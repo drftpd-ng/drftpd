@@ -516,6 +516,7 @@ public class SiteBot implements ReplyConstants, Runnable {
         String line;
         int tries = 1;
         int maxNickLength = 0; // unknown until the server truncates a nick
+        boolean registered = false; // set when the server completed registration (004)
         while ((line = readRegistrationLine(socket, breader, bwriter, sasl)) != null) {
 
             // Quickly process PING requests otherwise we might be kicked offline during our
@@ -562,6 +563,7 @@ public class SiteBot implements ReplyConstants, Runnable {
                     }
                 } else if (code.equals("004")) {
                     // We're connected to the server.
+                    registered = true;
                     break;
                 } else if (code.equals("433")) {
                     if (_config.getAutoNick() && tries < MAX_AUTONICK_TRIES) {
@@ -593,6 +595,11 @@ public class SiteBot implements ReplyConstants, Runnable {
             }
         }
 
+        if (!registered) {
+            // readLine() returned null: the server closed the connection before completing registration
+            return connectionClosedDuringLogin(socket, "before registration completed");
+        }
+
         if (sasl != null && sasl.isAuthenticated()) {
             // reset the SASL backoff
             _saslFailures = 0;
@@ -601,6 +608,7 @@ public class SiteBot implements ReplyConstants, Runnable {
         // Find what the server considers our hostmask to be
         OutputThread.sendRawLine(this, bwriter, "WHOIS " + nick);
         String hostMask = "";
+        boolean whoisDone = false;
         while ((line = breader.readLine()) != null) {
 
             // Quickly process PING requests otherwise we might be kicked offline during our
@@ -625,15 +633,21 @@ public class SiteBot implements ReplyConstants, Runnable {
                 String ourUser = tokenizer.nextToken();
                 String ourHost = tokenizer.nextToken();
                 hostMask = ourNick + "!" + ourUser + "@" + ourHost;
+                whoisDone = true;
                 break;
             } else if (code.equals("318")) {
                 // End of whois reached.
+                whoisDone = true;
                 break;
             } else if (code.startsWith("4") || code.startsWith("5")) {
                 // Error returned from command
                 logger.error("Error returned from whois command: {}", line);
+                whoisDone = true;
                 break;
             }
+        }
+        if (!whoisDone) {
+            return connectionClosedDuringLogin(socket, "while waiting for the WHOIS reply");
         }
         this.setHostMask(hostMask);
 
@@ -659,6 +673,22 @@ public class SiteBot implements ReplyConstants, Runnable {
 
         this.onConnect();
         return ConnectOutcome.CONNECTED;
+    }
+
+    /**
+     * The server closed the connection (EOF) during login: clean up and report a connection failure
+     * so that {@link #connect()} retries, instead of going on as if we were logged on.
+     */
+    private ConnectOutcome connectionClosedDuringLogin(Socket socket, String when) {
+        logger.warn("Connection to {}:{} was closed by the server {}, retrying or trying next server if one is available",
+                _server, _port, when);
+        try {
+            socket.close();
+        } catch (IOException e) {
+            // already closing, nothing to do
+        }
+        _inputThread = null;
+        return ConnectOutcome.CONNECTION_FAILED;
     }
 
     /**
