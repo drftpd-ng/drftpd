@@ -1,0 +1,3 @@
+org.drftpd.traffic.master.TrafficBanAnnouncer
+org.drftpd.traffic.master.TrafficDefaultAnnouncer
+org.drftpd.traffic.master.TrafficKickAnnouncer

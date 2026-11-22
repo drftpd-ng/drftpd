@@ -1,0 +1,2 @@
+org.drftpd.statistics.master.StatsPostHook
+org.drftpd.statistics.master.StatsPreHook

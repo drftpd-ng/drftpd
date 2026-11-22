@@ -1,0 +1,2 @@
+org.drftpd.imdb.master.hooks.IMDBPREPostHook
+org.drftpd.imdb.master.hooks.IMDBPostHook

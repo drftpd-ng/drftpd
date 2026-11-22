@@ -1,0 +1,2 @@
+org.drftpd.master.commands.usermanagement.ipsecurity.IpSecurityManager
+org.drftpd.master.commands.usermanagement.securepass.SecurePassManager

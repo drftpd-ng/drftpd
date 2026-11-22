@@ -1,0 +1,6 @@
+org.drftpd.links.master.LinkManager
+org.drftpd.links.master.types.latestdir.LatestDirManager
+org.drftpd.links.master.types.nfomissing.NFOMissingManager
+org.drftpd.links.master.types.sfvincomplete.SFVIncompleteManager
+org.drftpd.links.master.types.sfvmissing.SFVMissingManager
+org.drftpd.links.master.types.zipincomplete.ZipIncompleteManager

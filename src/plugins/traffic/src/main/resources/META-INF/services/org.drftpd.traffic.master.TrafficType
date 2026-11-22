@@ -1,0 +1,3 @@
+org.drftpd.traffic.master.types.ban.TrafficBan
+org.drftpd.traffic.master.types.def.TrafficDefault
+org.drftpd.traffic.master.types.kick.TrafficKick

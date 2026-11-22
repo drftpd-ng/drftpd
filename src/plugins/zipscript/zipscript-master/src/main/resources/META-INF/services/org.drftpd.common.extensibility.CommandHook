@@ -1,0 +1,5 @@
+org.drftpd.zipscript.master.flac.hooks.ZipscriptFlacPostHook
+org.drftpd.zipscript.master.mp3.hooks.ZipscriptMP3PostHook
+org.drftpd.zipscript.master.sfv.hooks.ZipscriptPostHook
+org.drftpd.zipscript.master.sfv.hooks.ZipscriptPreHook
+org.drftpd.zipscript.master.zip.hooks.ZipscriptZipPostHook

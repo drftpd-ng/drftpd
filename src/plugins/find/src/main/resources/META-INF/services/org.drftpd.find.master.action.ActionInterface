@@ -1,0 +1,8 @@
+org.drftpd.find.master.action.DeleteAction
+org.drftpd.find.master.action.DeleteFromSlavesAction
+org.drftpd.find.master.action.NukeAction
+org.drftpd.find.master.action.PrintAction
+org.drftpd.find.master.action.PrintfAction
+org.drftpd.find.master.action.SendToSlavesAction
+org.drftpd.find.master.action.UnnukeAction
+org.drftpd.find.master.action.WipeAction

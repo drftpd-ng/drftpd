@@ -1,0 +1,4 @@
+org.drftpd.master.commands.config.ConfigExtendedPermissions
+org.drftpd.master.commands.fxp.FXPExtendedPermissions
+org.drftpd.master.commands.pre.PreExtendedPermissions
+org.drftpd.master.permissions.denydownload.DenyDownloadPermissions

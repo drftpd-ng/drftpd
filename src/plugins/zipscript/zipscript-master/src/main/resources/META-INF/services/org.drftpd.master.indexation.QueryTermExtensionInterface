@@ -1,0 +1,3 @@
+org.drftpd.zipscript.master.flac.indexation.FlacQueryExtension
+org.drftpd.zipscript.master.mp3.indexation.MP3QueryExtension
+org.drftpd.zipscript.master.sfv.indexation.ZipscriptQueryExtension

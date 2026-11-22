@@ -1,0 +1,14 @@
+org.drftpd.find.master.flac.FlacOption
+org.drftpd.find.master.mp3.MP3Option
+org.drftpd.find.master.option.AgeOption
+org.drftpd.find.master.option.DupeOption
+org.drftpd.find.master.option.LimitOption
+org.drftpd.find.master.option.NameOption
+org.drftpd.find.master.option.QuietOption
+org.drftpd.find.master.option.SectionOption
+org.drftpd.find.master.option.SizeOption
+org.drftpd.find.master.option.SlaveOption
+org.drftpd.find.master.option.SortOption
+org.drftpd.find.master.option.TypeOption
+org.drftpd.find.master.option.UserOption
+org.drftpd.find.master.zipscript.ZipscriptOption

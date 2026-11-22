@@ -1,0 +1,6 @@
+org.drftpd.slave.diskselection.filter.CycleFilter
+org.drftpd.slave.diskselection.filter.MatchdirExFilter
+org.drftpd.slave.diskselection.filter.MatchdirFilter
+org.drftpd.slave.diskselection.filter.MinfreespaceFilter
+org.drftpd.slave.diskselection.filter.PriorityFilter
+org.drftpd.slave.diskselection.filter.RandomspreadFilter

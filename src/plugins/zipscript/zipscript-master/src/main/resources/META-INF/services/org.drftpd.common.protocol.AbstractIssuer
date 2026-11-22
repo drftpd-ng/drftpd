@@ -1,0 +1,4 @@
+org.drftpd.zipscript.master.flac.ZipscriptFlacIssuer
+org.drftpd.zipscript.master.mp3.ZipscriptMP3Issuer
+org.drftpd.zipscript.master.sfv.ZipscriptIssuer
+org.drftpd.zipscript.master.zip.ZipscriptZipIssuer

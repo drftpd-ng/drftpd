@@ -1,0 +1,4 @@
+org.drftpd.zipscript.master.flac.FlacAnnouncer
+org.drftpd.zipscript.master.mp3.MP3Announcer
+org.drftpd.zipscript.master.sfv.SFVAnnouncer
+org.drftpd.zipscript.master.zip.ZipAnnouncer

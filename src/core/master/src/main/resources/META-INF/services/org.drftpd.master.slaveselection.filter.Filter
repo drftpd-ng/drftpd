@@ -1,0 +1,11 @@
+org.drftpd.master.slaveselection.filter.BandwidthFilter
+org.drftpd.master.slaveselection.filter.CycleFilter
+org.drftpd.master.slaveselection.filter.MatchdirExFilter
+org.drftpd.master.slaveselection.filter.MatchdirFilter
+org.drftpd.master.slaveselection.filter.MaxbandwidthFilter
+org.drftpd.master.slaveselection.filter.MaxtransfersFilter
+org.drftpd.master.slaveselection.filter.MinfreespaceFilter
+org.drftpd.master.slaveselection.filter.MintimeonlineFilter
+org.drftpd.master.slaveselection.filter.SlavetopFilter
+org.drftpd.master.slaveselection.filter.maxtransfers.MaxtransfersPerslaveFilter
+org.drftpd.master.slaveselection.filter.stripefiles.StripefilesFilter
