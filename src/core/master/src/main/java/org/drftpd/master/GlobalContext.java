@@ -19,9 +19,6 @@ package org.drftpd.master;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
-import org.bushe.swing.event.EventServiceExistsException;
-import org.bushe.swing.event.EventServiceLocator;
-import org.bushe.swing.event.annotation.AnnotationProcessor;
 import org.drftpd.common.extensibility.CommandHook;
 import org.drftpd.common.extensibility.PluginDependencies;
 import org.drftpd.common.extensibility.PluginInterface;
@@ -34,7 +31,8 @@ import org.drftpd.master.config.ConfigInterface;
 import org.drftpd.master.config.ConfigManager;
 import org.drftpd.master.cron.TimeEventInterface;
 import org.drftpd.master.cron.TimeManager;
-import org.drftpd.master.event.AsyncThreadSafeEventService;
+import org.drftpd.master.event.AnnotationProcessor;
+import org.drftpd.master.event.EventService;
 import org.drftpd.master.event.MessageEvent;
 import org.drftpd.master.exceptions.FatalException;
 import org.drftpd.master.exceptions.SlaveFileException;
@@ -78,7 +76,7 @@ public class GlobalContext {
     private static final Logger logger = LogManager.getLogger(GlobalContext.class);
     protected static GlobalContext _gctx;
     private static final DirectoryHandle root = new DirectoryHandle(VirtualFileSystem.separator);
-    private static final AsyncThreadSafeEventService eventService = new AsyncThreadSafeEventService();
+    private static final EventService eventService = new EventService();
     private static Set<Method> hooksMethods;
     protected SectionManagerInterface _sectionManager;
     protected SlaveManager _slaveManager;
@@ -120,11 +118,6 @@ public class GlobalContext {
     public static GlobalContext getGlobalContext() {
         if (_gctx == null) {
             _gctx = new GlobalContext();
-            try {
-                EventServiceLocator.setEventService(EventServiceLocator.SERVICE_NAME_EVENT_BUS, eventService);
-            } catch (EventServiceExistsException e) {
-                logger.error("Error setting event service, likely something using the event bus before GlobalContext is instantiated", e);
-            }
         }
         return _gctx;
     }
@@ -233,7 +226,7 @@ public class GlobalContext {
         throw new FatalException("Premature end of file, not enough \"}\" characters exist.");
     }
 
-    public static AsyncThreadSafeEventService getEventService() {
+    public static EventService getEventService() {
         return eventService;
     }
 

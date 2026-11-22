@@ -165,7 +165,7 @@
         <Logger name="org.drftpd.master.vfs" level="warn" additivity="false">
             <AppenderRef ref="vfs" />
         </Logger>
-        <Logger name="org.bushe.swing.event" level="warn" additivity="false">
+        <Logger name="org.drftpd.master.event.EventService" level="warn" additivity="false">
             <AppenderRef ref="events" />
         </Logger>
         <Root level="warn">

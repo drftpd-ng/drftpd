@@ -19,7 +19,7 @@ package org.drftpd.zipscript.master.sfv.list;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
-import org.bushe.swing.event.annotation.AnnotationProcessor;
+import org.drftpd.master.event.AnnotationProcessor;
 import org.drftpd.common.slave.LightRemoteInode;
 import org.drftpd.common.util.Bytes;
 import org.drftpd.common.util.ConfigLoader;

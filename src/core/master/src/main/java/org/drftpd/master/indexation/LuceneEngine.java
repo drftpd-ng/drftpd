@@ -32,7 +32,7 @@ import org.apache.lucene.store.Directory;
 import org.apache.lucene.store.FSDirectory;
 import org.apache.lucene.store.NativeFSLockFactory;
 import org.apache.lucene.util.Version;
-import org.bushe.swing.event.annotation.AnnotationProcessor;
+import org.drftpd.master.event.AnnotationProcessor;
 import org.drftpd.common.io.PhysicalFile;
 import org.drftpd.common.util.Bytes;
 import org.drftpd.common.util.ConfigLoader;

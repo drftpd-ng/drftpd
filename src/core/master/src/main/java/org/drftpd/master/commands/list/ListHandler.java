@@ -20,7 +20,7 @@ package org.drftpd.master.commands.list;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
-import org.bushe.swing.event.annotation.AnnotationProcessor;
+import org.drftpd.master.event.AnnotationProcessor;
 import org.drftpd.common.network.SocketCloser;
 import org.drftpd.common.slave.LightRemoteInode;
 import org.drftpd.common.vfs.InodeHandleInterface;

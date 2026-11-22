@@ -17,8 +17,8 @@
  */
 package org.drftpd.autofreespace.master;
 
-import org.bushe.swing.event.annotation.AnnotationProcessor;
-import org.bushe.swing.event.annotation.EventSubscriber;
+import org.drftpd.master.event.AnnotationProcessor;
+import org.drftpd.master.event.EventSubscriber;
 import org.drftpd.autofreespace.master.event.AFSEvent;
 import org.drftpd.common.util.Bytes;
 import org.drftpd.master.exceptions.SlaveUnavailableException;

@@ -19,8 +19,8 @@ package org.drftpd.autofreespace.master;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
-import org.bushe.swing.event.annotation.AnnotationProcessor;
-import org.bushe.swing.event.annotation.EventSubscriber;
+import org.drftpd.master.event.AnnotationProcessor;
+import org.drftpd.master.event.EventSubscriber;
 import org.drftpd.autofreespace.master.event.AFSEvent;
 import org.drftpd.common.extensibility.PluginInterface;
 import org.drftpd.common.util.Bytes;

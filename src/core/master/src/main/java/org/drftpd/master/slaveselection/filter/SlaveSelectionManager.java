@@ -19,7 +19,7 @@ package org.drftpd.master.slaveselection.filter;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
-import org.bushe.swing.event.annotation.EventSubscriber;
+import org.drftpd.master.event.EventSubscriber;
 import org.drftpd.common.misc.CaseInsensitiveHashMap;
 import org.drftpd.master.event.ReloadEvent;
 import org.drftpd.master.exceptions.NoAvailableSlaveException;

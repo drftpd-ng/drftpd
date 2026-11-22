@@ -17,13 +17,8 @@
  */
 package org.drftpd.master.event;
 
-import org.bushe.swing.event.EventServiceExistsException;
-import org.bushe.swing.event.EventServiceLocator;
-import org.bushe.swing.event.annotation.AnnotationProcessor;
-import org.bushe.swing.event.annotation.EventSubscriber;
 import org.drftpd.master.GlobalContext;
 import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import java.lang.ref.WeakReference;
@@ -45,16 +40,6 @@ import static org.junit.jupiter.api.Assertions.*;
 public class EventServiceCharacterizationTest {
 
     private final List<Object> _registered = new ArrayList<>();
-
-    @BeforeAll
-    static void wireBus() {
-        try {
-            // GlobalContext.getGlobalContext() does this in production
-            EventServiceLocator.setEventService(EventServiceLocator.SERVICE_NAME_EVENT_BUS, GlobalContext.getEventService());
-        } catch (EventServiceExistsException ignored) {
-        }
-        assertSame(GlobalContext.getEventService(), EventServiceLocator.getEventBusService());
-    }
 
     @AfterEach
     void unregister() {
