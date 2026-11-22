@@ -22,12 +22,12 @@ import org.apache.logging.log4j.Logger;
 import org.bushe.swing.event.annotation.AnnotationProcessor;
 import org.bushe.swing.event.annotation.EventSubscriber;
 import org.drftpd.common.extensibility.PluginInterface;
+import org.drftpd.common.extensibility.ServiceTypes;
 import org.drftpd.common.misc.CaseInsensitiveHashMap;
 import org.drftpd.common.util.ConfigLoader;
 import org.drftpd.common.util.PropertyHelper;
 import org.drftpd.master.GlobalContext;
 import org.drftpd.master.event.ReloadEvent;
-import org.reflections.Reflections;
 
 import java.util.ArrayList;
 import java.util.Properties;
@@ -100,8 +100,7 @@ public class TrialManager implements PluginInterface {
     private void initTypes() {
         CaseInsensitiveHashMap<String, Class<? extends TrialType>> typesMap = new CaseInsensitiveHashMap<>();
 
-        Set<Class<? extends TrialType>> trialTypes = new Reflections("org.drftpd")
-                .getSubTypesOf(TrialType.class);
+        Set<Class<? extends TrialType>> trialTypes = ServiceTypes.find(TrialType.class);
         for (Class<? extends TrialType> trial : trialTypes) {
             typesMap.put(trial.getSimpleName(), trial);
         }

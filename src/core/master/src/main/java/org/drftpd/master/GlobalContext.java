@@ -25,6 +25,7 @@ import org.bushe.swing.event.annotation.AnnotationProcessor;
 import org.drftpd.common.extensibility.CommandHook;
 import org.drftpd.common.extensibility.PluginDependencies;
 import org.drftpd.common.extensibility.PluginInterface;
+import org.drftpd.common.extensibility.ServiceTypes;
 import org.drftpd.common.network.SSLGetContext;
 import org.drftpd.common.slave.SystemInfo;
 import org.drftpd.common.util.PortRange;
@@ -47,10 +48,6 @@ import org.drftpd.master.usermanager.UserManager;
 import org.drftpd.master.vfs.CommitManager;
 import org.drftpd.master.vfs.DirectoryHandle;
 import org.drftpd.master.vfs.VirtualFileSystem;
-import org.reflections.Reflections;
-import org.reflections.scanners.MethodAnnotationsScanner;
-import org.reflections.util.ClasspathHelper;
-import org.reflections.util.ConfigurationBuilder;
 
 import javax.net.ssl.SSLContext;
 import java.io.File;
@@ -97,11 +94,7 @@ public class GlobalContext {
      * you're not doing it correctly, GlobalContext is a Singleton
      */
     protected GlobalContext() {
-        Reflections reflections = new Reflections(new ConfigurationBuilder()
-                .setUrls(ClasspathHelper.forPackage("org.drftpd"))
-                .setScanners(new MethodAnnotationsScanner()));
-
-        hooksMethods = reflections.getMethodsAnnotatedWith(CommandHook.class);
+        hooksMethods = ServiceTypes.findAnnotatedMethods(CommandHook.class);
         logger.debug("We have annotated (found) [{}] hook methods", hooksMethods.size());
     }
 
@@ -305,7 +298,7 @@ public class GlobalContext {
     }
 
     private void loadPlugins() {
-        Set<Class<? extends PluginInterface>> plugins = new Reflections("org.drftpd").getSubTypesOf(PluginInterface.class);
+        Set<Class<? extends PluginInterface>> plugins = ServiceTypes.find(PluginInterface.class);
         logger.debug("We have found [{}] PluginInterface SubTypes", plugins.size());
         List<String> alreadyResolved = new ArrayList<>();
         try {

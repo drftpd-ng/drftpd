@@ -20,6 +20,7 @@ package org.drftpd.zipscript.master.sfv.list;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.bushe.swing.event.annotation.AnnotationProcessor;
+import org.drftpd.common.extensibility.ServiceTypes;
 import org.drftpd.common.slave.LightRemoteInode;
 import org.drftpd.common.util.Bytes;
 import org.drftpd.common.util.ConfigLoader;
@@ -34,7 +35,6 @@ import org.drftpd.zipscript.common.sfv.SFVInfo;
 import org.drftpd.zipscript.common.sfv.SFVStatus;
 import org.drftpd.zipscript.master.sfv.SFVTools;
 import org.drftpd.zipscript.master.sfv.vfs.ZipscriptVFSDataSFV;
-import org.reflections.Reflections;
 
 import java.io.FileNotFoundException;
 import java.io.IOException;
@@ -55,8 +55,7 @@ public class ZipscriptList extends SFVTools implements AddListElementsInterface 
         AnnotationProcessor.process(this);
 
         try {
-            Set<Class<? extends ZipscriptListStatusBarInterface>> bars = new Reflections("org.drftpd")
-                    .getSubTypesOf(ZipscriptListStatusBarInterface.class);
+            Set<Class<? extends ZipscriptListStatusBarInterface>> bars = ServiceTypes.find(ZipscriptListStatusBarInterface.class);
             for (Class<? extends ZipscriptListStatusBarInterface> sbAddon : bars) {
                 ZipscriptListStatusBarInterface barInterface = sbAddon.getConstructor().newInstance();
                 _statusBarProviders.add(barInterface);

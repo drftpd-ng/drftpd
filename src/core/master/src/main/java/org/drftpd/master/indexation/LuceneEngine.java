@@ -33,6 +33,7 @@ import org.apache.lucene.store.FSDirectory;
 import org.apache.lucene.store.NativeFSLockFactory;
 import org.apache.lucene.util.Version;
 import org.bushe.swing.event.annotation.AnnotationProcessor;
+import org.drftpd.common.extensibility.ServiceTypes;
 import org.drftpd.common.io.PhysicalFile;
 import org.drftpd.common.util.Bytes;
 import org.drftpd.common.util.ConfigLoader;
@@ -43,7 +44,6 @@ import org.drftpd.master.vfs.DirectoryHandle;
 import org.drftpd.master.vfs.InodeHandle;
 import org.drftpd.master.vfs.VirtualFileSystem;
 import org.drftpd.master.vfs.event.ImmutableInodeHandle;
-import org.reflections.Reflections;
 
 import java.io.File;
 import java.io.FileNotFoundException;
@@ -144,8 +144,7 @@ public class LuceneEngine implements IndexEngineInterface {
         logger.debug("Initializing Index");
 
         // Load index data extensions
-        Set<Class<? extends IndexDataExtensionInterface>> indexExtensions = new Reflections("org.drftpd")
-                .getSubTypesOf(IndexDataExtensionInterface.class);
+        Set<Class<? extends IndexDataExtensionInterface>> indexExtensions = ServiceTypes.find(IndexDataExtensionInterface.class);
         try {
             for (Class<? extends IndexDataExtensionInterface> indexExtension : indexExtensions) {
                 IndexDataExtensionInterface dataExtensionInterface = indexExtension.getConstructor().newInstance();
@@ -158,8 +157,7 @@ public class LuceneEngine implements IndexEngineInterface {
         }
 
         // Load query term extensions
-        Set<Class<? extends QueryTermExtensionInterface>> queryExtensions = new Reflections("org.drftpd")
-                .getSubTypesOf(QueryTermExtensionInterface.class);
+        Set<Class<? extends QueryTermExtensionInterface>> queryExtensions = ServiceTypes.find(QueryTermExtensionInterface.class);
         try {
             for (Class<? extends QueryTermExtensionInterface> queryExtension : queryExtensions) {
                 QueryTermExtensionInterface queryTermExtensionInterface = queryExtension.getConstructor().newInstance();

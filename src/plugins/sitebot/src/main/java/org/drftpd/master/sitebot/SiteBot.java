@@ -21,6 +21,7 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.bushe.swing.event.annotation.AnnotationProcessor;
 import org.bushe.swing.event.annotation.EventSubscriber;
+import org.drftpd.common.extensibility.ServiceTypes;
 import org.drftpd.common.misc.CaseInsensitiveConcurrentHashMap;
 import org.drftpd.common.misc.CaseInsensitiveHashMap;
 import org.drftpd.common.util.ConfigLoader;
@@ -36,7 +37,6 @@ import org.drftpd.master.sitebot.config.ServerConfig;
 import org.drftpd.master.sitebot.config.SiteBotConfig;
 import org.drftpd.master.sitebot.event.InviteEvent;
 import org.drftpd.master.vfs.DirectoryHandle;
-import org.reflections.Reflections;
 
 import javax.net.SocketFactory;
 import javax.net.ssl.SSLException;
@@ -3183,8 +3183,7 @@ public class SiteBot implements ReplyConstants, Runnable {
     private void loadListeners() {
         List<ListenerInterface> listeners = new ArrayList<>();
 
-        Set<Class<? extends ListenerInterface>> sitebotListeners = new Reflections("org.drftpd")
-                .getSubTypesOf(ListenerInterface.class);
+        Set<Class<? extends ListenerInterface>> sitebotListeners = ServiceTypes.find(ListenerInterface.class);
         try {
             for (Class<? extends ListenerInterface> sitebotListener : sitebotListeners) {
                 ListenerInterface listener = sitebotListener.getConstructor().newInstance();
@@ -3201,8 +3200,7 @@ public class SiteBot implements ReplyConstants, Runnable {
 
     private void loadAnnouncers(String confDir) {
         // TODO @k2r Load sitebot announcers
-        Set<Class<? extends AbstractAnnouncer>> abstractAnnouncers = new Reflections("org.drftpd")
-                .getSubTypesOf(AbstractAnnouncer.class);
+        Set<Class<? extends AbstractAnnouncer>> abstractAnnouncers = ServiceTypes.find(AbstractAnnouncer.class);
         try {
             for (Class<? extends AbstractAnnouncer> abstractAnnouncer : abstractAnnouncers) {
                 AbstractAnnouncer announcer = abstractAnnouncer.getConstructor().newInstance();

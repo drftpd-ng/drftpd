@@ -18,11 +18,8 @@
 package org.drftpd.discovery;
 
 import org.drftpd.common.extensibility.CommandHook;
+import org.drftpd.common.extensibility.ServiceTypes;
 import org.junit.jupiter.api.Test;
-import org.reflections.Reflections;
-import org.reflections.scanners.MethodAnnotationsScanner;
-import org.reflections.util.ClasspathHelper;
-import org.reflections.util.ConfigurationBuilder;
 
 import java.io.InputStream;
 import java.lang.reflect.Method;
@@ -34,6 +31,7 @@ import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -47,10 +45,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
  * Inventory of every extension point that DrFTPD discovers at runtime, run on the full
  * reactor classpath (master, slave and every plugin).
  * <p>
- * For each extension point the classes that are actually usable (concrete classes) are
- * compared with {@code expected-discovery.txt}. Abstract classes and interfaces that the
- * classpath scan also returns are written as {@code #} comments: they are never instantiated
- * and are ignored by the comparison.
+ * For each extension point the classes registered in {@code META-INF/services} are compared
+ * with {@code expected-discovery.txt}, which was recorded with the org.reflections classpath
+ * scanning that this registration replaced. Abstract classes and interfaces that the scan also
+ * returned are kept there as {@code #} comments: they were never instantiated and are ignored
+ * by the comparison.
  * <p>
  * The rendered inventory is written to {@code target/discovery-actual.txt}; run
  * {@link #main(String[])} to print it for any other classpath (for example a runtime
@@ -97,19 +96,15 @@ public class DiscoveryInventoryTest {
     }
 
     // ---------------------------------------------------------------------------------------
-    // Discovery, exactly as the call sites do it today.
+    // Discovery, exactly as the call sites do it.
     // ---------------------------------------------------------------------------------------
 
     static Set<Class<?>> discoverSubTypes(Class<?> point) {
-        return new Reflections("org.drftpd").getSubTypesOf(point).stream()
-                .map(c -> (Class<?>) c).collect(Collectors.toSet());
+        return new LinkedHashSet<>(ServiceTypes.find(point));
     }
 
     static Set<Method> discoverMethods(Class<? extends java.lang.annotation.Annotation> annotation) {
-        Reflections reflections = new Reflections(new ConfigurationBuilder()
-                .setUrls(ClasspathHelper.forPackage("org.drftpd"))
-                .setScanners(new MethodAnnotationsScanner()));
-        return reflections.getMethodsAnnotatedWith(annotation);
+        return ServiceTypes.findAnnotatedMethods(annotation);
     }
 
     // ---------------------------------------------------------------------------------------

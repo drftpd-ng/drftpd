@@ -20,12 +20,12 @@ package org.drftpd.slave.protocol;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.drftpd.common.exceptions.AsyncResponseException;
+import org.drftpd.common.extensibility.ServiceTypes;
 import org.drftpd.common.network.AsyncCommandArgument;
 import org.drftpd.common.network.AsyncResponse;
 import org.drftpd.common.protocol.HandshakeWrapper;
 import org.drftpd.common.protocol.ProtocolException;
 import org.drftpd.slave.Slave;
-import org.reflections.Reflections;
 
 import java.io.IOException;
 import java.lang.reflect.Method;
@@ -130,8 +130,7 @@ public class SlaveProtocolCentral {
         HashMap<String, HandlerWrapper> handlers = new HashMap<>();
         ArrayList<String> protocols = new ArrayList<>();
 
-        Set<Class<? extends AbstractHandler>> aHandlers = new Reflections("org.drftpd")
-                .getSubTypesOf(AbstractHandler.class);
+        Set<Class<? extends AbstractHandler>> aHandlers = ServiceTypes.find(AbstractHandler.class);
         List<Class<? extends AbstractHandler>> handlersProtocols = aHandlers.stream()
                 .filter(aClass -> !Modifier.isAbstract(aClass.getModifiers())).collect(Collectors.toList());
         try {

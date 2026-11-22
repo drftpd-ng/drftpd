@@ -22,6 +22,7 @@ import org.apache.logging.log4j.Logger;
 import org.bushe.swing.event.annotation.AnnotationProcessor;
 import org.bushe.swing.event.annotation.EventSubscriber;
 import org.drftpd.common.extensibility.PluginInterface;
+import org.drftpd.common.extensibility.ServiceTypes;
 import org.drftpd.common.misc.CaseInsensitiveHashMap;
 import org.drftpd.common.util.ConfigLoader;
 import org.drftpd.common.util.PropertyHelper;
@@ -32,7 +33,6 @@ import org.drftpd.master.vfs.InodeHandle;
 import org.drftpd.master.vfs.event.ImmutableInodeHandle;
 import org.drftpd.master.vfs.event.VirtualFileSystemInodeDeletedEvent;
 import org.drftpd.master.vfs.event.VirtualFileSystemRenameEvent;
-import org.reflections.Reflections;
 
 import java.util.ArrayList;
 import java.util.Properties;
@@ -105,7 +105,7 @@ public class LinkManager implements PluginInterface {
     private void initTypes() {
         CaseInsensitiveHashMap<String, Class<? extends LinkType>> typesMap = new CaseInsensitiveHashMap<>();
 
-        Set<Class<? extends LinkType>> LinkTypes = new Reflections("org.drftpd").getSubTypesOf(LinkType.class);
+        Set<Class<? extends LinkType>> LinkTypes = ServiceTypes.find(LinkType.class);
         for (Class<? extends LinkType> linkType : LinkTypes) {
             logger.debug("Loading link type - {}", linkType.getSimpleName());
             typesMap.put(linkType.getSimpleName(), linkType);

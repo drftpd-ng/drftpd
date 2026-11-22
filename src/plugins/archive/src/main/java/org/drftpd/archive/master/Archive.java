@@ -24,6 +24,7 @@ import org.bushe.swing.event.annotation.EventSubscriber;
 import org.drftpd.archive.master.archivetypes.ArchiveHandler;
 import org.drftpd.archive.master.archivetypes.ArchiveType;
 import org.drftpd.common.extensibility.PluginInterface;
+import org.drftpd.common.extensibility.ServiceTypes;
 import org.drftpd.common.misc.CaseInsensitiveHashMap;
 import org.drftpd.common.util.ConfigLoader;
 import org.drftpd.common.util.PropertyHelper;
@@ -31,7 +32,6 @@ import org.drftpd.master.GlobalContext;
 import org.drftpd.master.event.ReloadEvent;
 import org.drftpd.master.sections.SectionInterface;
 import org.drftpd.master.vfs.DirectoryHandle;
-import org.reflections.Reflections;
 
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
@@ -120,7 +120,7 @@ public class Archive implements PluginInterface {
      */
     private void initTypes() {
         CaseInsensitiveHashMap<String, Class<? extends ArchiveType>> typesMap = new CaseInsensitiveHashMap<>();
-        Set<Class<? extends ArchiveType>> archiveTypes = new Reflections("org.drftpd").getSubTypesOf(ArchiveType.class);
+        Set<Class<? extends ArchiveType>> archiveTypes = ServiceTypes.find(ArchiveType.class);
         for (Class<? extends ArchiveType> archiveType : archiveTypes) {
             typesMap.put(archiveType.getSimpleName(), archiveType);
         }

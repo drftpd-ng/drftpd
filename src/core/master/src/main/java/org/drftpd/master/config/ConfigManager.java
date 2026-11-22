@@ -21,6 +21,7 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.drftpd.common.dynamicdata.Key;
 import org.drftpd.common.dynamicdata.KeyedMap;
+import org.drftpd.common.extensibility.ServiceTypes;
 import org.drftpd.common.util.ConfigLoader;
 import org.drftpd.common.util.PortRange;
 import org.drftpd.common.util.SSLConfigParser;
@@ -32,7 +33,6 @@ import org.drftpd.master.permissions.PermissionDefinition;
 import org.drftpd.master.usermanager.User;
 import org.drftpd.master.vfs.DirectoryHandle;
 import org.drftpd.master.vfs.perms.VFSPermissions;
-import org.reflections.Reflections;
 
 import java.io.File;
 import java.io.FileReader;
@@ -121,7 +121,7 @@ public class ConfigManager implements ConfigInterface {
     private void loadConfigHandlers() {
         HashMap<String, ConfigContainer> directivesMap = new HashMap<>();
 
-        Set<Class<? extends ExtendedPermissions>> extendedPermissions = new Reflections("org.drftpd").getSubTypesOf(ExtendedPermissions.class);
+        Set<Class<? extends ExtendedPermissions>> extendedPermissions = ServiceTypes.find(ExtendedPermissions.class);
         try {
             for (Class<? extends ExtendedPermissions> extendedPermission : extendedPermissions) {
                 ExtendedPermissions perms = extendedPermission.getConstructor().newInstance();

@@ -19,6 +19,7 @@ package org.drftpd.master.sections.conf;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.drftpd.common.extensibility.ServiceTypes;
 import org.drftpd.common.misc.CaseInsensitiveHashMap;
 import org.drftpd.common.util.ConfigLoader;
 import org.drftpd.master.GlobalContext;
@@ -26,7 +27,6 @@ import org.drftpd.master.exceptions.FatalException;
 import org.drftpd.master.sections.SectionInterface;
 import org.drftpd.master.sections.SectionManagerInterface;
 import org.drftpd.master.vfs.DirectoryHandle;
-import org.reflections.Reflections;
 
 import java.util.*;
 
@@ -88,8 +88,7 @@ public class SectionManager implements SectionManagerInterface {
     private void initTypes() {
         CaseInsensitiveHashMap<String, Class<? extends ConfigurableSectionInterface>> typesMap = new CaseInsensitiveHashMap<>();
 
-        Set<Class<? extends ConfigurableSectionInterface>> sectionsConf = new Reflections("org.drftpd")
-                .getSubTypesOf(ConfigurableSectionInterface.class);
+        Set<Class<? extends ConfigurableSectionInterface>> sectionsConf = ServiceTypes.find(ConfigurableSectionInterface.class);
         for (Class<? extends ConfigurableSectionInterface> aClass : sectionsConf) {
             String sectionName = aClass.getSimpleName().replace("Section", "");
             typesMap.put(sectionName, aClass);

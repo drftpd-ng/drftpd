@@ -223,13 +223,6 @@
             <version>${project.version}</version>
             <scope>test</scope>
         </dependency>
-        <dependency>
-            <!-- Only used to record what the classpath scanning finds today. -->
-            <groupId>org.reflections</groupId>
-            <artifactId>reflections</artifactId>
-            <version>0.10.2</version>
-            <scope>test</scope>
-        </dependency>
     </dependencies>
 
     <build>

@@ -21,6 +21,7 @@ import org.apache.commons.lang3.StringUtils;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.bushe.swing.event.annotation.AnnotationProcessor;
+import org.drftpd.common.extensibility.ServiceTypes;
 import org.drftpd.common.network.SocketCloser;
 import org.drftpd.common.slave.LightRemoteInode;
 import org.drftpd.common.vfs.InodeHandleInterface;
@@ -32,7 +33,6 @@ import org.drftpd.master.network.*;
 import org.drftpd.master.slavemanagement.RemoteSlave;
 import org.drftpd.master.usermanager.User;
 import org.drftpd.master.vfs.*;
-import org.reflections.Reflections;
 
 import java.io.*;
 import java.net.Socket;
@@ -86,8 +86,7 @@ public class ListHandler extends CommandInterface {
 
         // Load any additional element providers from plugins
         try {
-            Set<Class<? extends AddListElementsInterface>> addListElements = new Reflections("org.drftpd")
-                    .getSubTypesOf(AddListElementsInterface.class);
+            Set<Class<? extends AddListElementsInterface>> addListElements = ServiceTypes.find(AddListElementsInterface.class);
             for (Class<? extends AddListElementsInterface> addListElement : addListElements) {
                 AddListElementsInterface listAddon = addListElement.getConstructor().newInstance();
                 listAddon.initialize();

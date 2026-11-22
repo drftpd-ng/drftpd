@@ -20,6 +20,7 @@ package org.drftpd.master.slaveselection.filter;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.bushe.swing.event.annotation.EventSubscriber;
+import org.drftpd.common.extensibility.ServiceTypes;
 import org.drftpd.common.misc.CaseInsensitiveHashMap;
 import org.drftpd.master.event.ReloadEvent;
 import org.drftpd.master.exceptions.NoAvailableSlaveException;
@@ -29,7 +30,6 @@ import org.drftpd.master.slaveselection.SlaveSelectionManagerInterface;
 import org.drftpd.master.vfs.FileHandle;
 import org.drftpd.master.vfs.InodeHandle;
 import org.drftpd.slave.network.Transfer;
-import org.reflections.Reflections;
 
 import java.io.FileNotFoundException;
 import java.io.IOException;
@@ -88,7 +88,7 @@ public class SlaveSelectionManager extends SlaveSelectionManagerInterface {
     private void initFilters() {
         CaseInsensitiveHashMap<String, Class<? extends Filter>> filtersMap = new CaseInsensitiveHashMap<>();
 
-        Set<Class<? extends Filter>> filters = new Reflections("org.drftpd").getSubTypesOf(Filter.class);
+        Set<Class<? extends Filter>> filters = ServiceTypes.find(Filter.class);
         for (Class<? extends Filter> filter : filters) {
             String simpleName = filter.getSimpleName().replace("Filter", "");
             logger.debug("Registering {} filter", simpleName);

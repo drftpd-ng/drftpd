@@ -20,6 +20,7 @@ package org.drftpd.zipscript.master;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.bushe.swing.event.annotation.AnnotationProcessor;
+import org.drftpd.common.extensibility.ServiceTypes;
 import org.drftpd.master.commands.*;
 import org.drftpd.master.exceptions.NoAvailableSlaveException;
 import org.drftpd.master.exceptions.SlaveUnavailableException;
@@ -31,7 +32,6 @@ import org.drftpd.master.vfs.*;
 import org.drftpd.zipscript.common.sfv.SFVInfo;
 import org.drftpd.zipscript.master.sfv.vfs.ZipscriptVFSDataSFV;
 import org.drftpd.zipscript.master.zip.RescanPostProcessDirInterface;
-import org.reflections.Reflections;
 
 import java.io.FileNotFoundException;
 import java.io.IOException;
@@ -54,8 +54,7 @@ public class ZipscriptCommands extends CommandInterface {
         // Subscribe to events
         AnnotationProcessor.process(this);
 
-        Set<Class<? extends RescanPostProcessDirInterface>> rescanProcesses = new Reflections("org.drftpd")
-                .getSubTypesOf(RescanPostProcessDirInterface.class);
+        Set<Class<? extends RescanPostProcessDirInterface>> rescanProcesses = ServiceTypes.find(RescanPostProcessDirInterface.class);
         try {
             for (Class<? extends RescanPostProcessDirInterface> rescanProcess : rescanProcesses) {
                 RescanPostProcessDirInterface anInterface = rescanProcess.getConstructor().newInstance();

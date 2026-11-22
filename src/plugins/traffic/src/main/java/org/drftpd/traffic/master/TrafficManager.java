@@ -22,13 +22,13 @@ import org.apache.logging.log4j.Logger;
 import org.bushe.swing.event.annotation.AnnotationProcessor;
 import org.bushe.swing.event.annotation.EventSubscriber;
 import org.drftpd.common.extensibility.PluginInterface;
+import org.drftpd.common.extensibility.ServiceTypes;
 import org.drftpd.common.misc.CaseInsensitiveHashMap;
 import org.drftpd.common.util.ConfigLoader;
 import org.drftpd.common.util.PropertyHelper;
 import org.drftpd.master.GlobalContext;
 import org.drftpd.master.commands.dataconnection.event.SlowTransferEvent;
 import org.drftpd.master.event.ReloadEvent;
-import org.reflections.Reflections;
 
 import java.util.ArrayList;
 import java.util.Properties;
@@ -100,8 +100,7 @@ public class TrafficManager implements PluginInterface {
     private void initTypes() {
         CaseInsensitiveHashMap<String, Class<? extends TrafficType>> typesMap = new CaseInsensitiveHashMap<>();
 
-        Set<Class<? extends TrafficType>> trafficTypes = new Reflections("org.drftpd")
-                .getSubTypesOf(TrafficType.class);
+        Set<Class<? extends TrafficType>> trafficTypes = ServiceTypes.find(TrafficType.class);
         for (Class<? extends TrafficType> trafficType : trafficTypes) {
             String simpleName = trafficType.getSimpleName().replace("Traffic", "");
             typesMap.put(simpleName, trafficType);
