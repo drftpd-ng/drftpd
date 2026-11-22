@@ -96,12 +96,6 @@
             <version>33.8.0-jre</version>
         </dependency>
         <dependency>
-            <!-- org.bushe.swing.event (EventBus); previously only available bundled inside nifty -->
-            <groupId>org.bushe</groupId>
-            <artifactId>eventbus</artifactId>
-            <version>1.4</version>
-        </dependency>
-        <dependency>
             <groupId>org.apache.lucene</groupId>
             <artifactId>lucene-core</artifactId>
             <version>3.6.2</version>
