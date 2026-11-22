@@ -18,6 +18,7 @@
     <modules>
         <module>src/core</module>
         <module>src/plugins</module>
+        <module>src/discovery-test</module>
     </modules>
 
     <dependencies>
