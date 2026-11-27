@@ -230,11 +230,11 @@ public abstract class AbstractUser extends User implements Commitable {
     }
 
     public boolean isMemberOf(String group) {
-        if (getGroup() == null) {
+        Group primary = getGroup();
+        if (primary == null) {
+            // Still check the secondary groups, "deleted" and groups used in deny rules can be one of them
             logger.error("Something is wrong with ({}) as the primary group has an issue.", getName());
-            return false;
-        }
-        if (getGroup().getName().equals(group)) {
+        } else if (primary.getName().equals(group)) {
             return true;
         }
 
