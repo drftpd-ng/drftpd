@@ -28,14 +28,17 @@ public class NameValidatorTest {
 
     private static final String[] ACCEPTED = {
             "bob", "Bob_2", "a.b-c", "drftpd", "siteop", "deleted", "NoGroup", "default.user", "0day",
-            "x", "A-Team", "a..b", "x".repeat(NameValidator.MAX_LENGTH), "console", "com10", "lpt", "nullx",
+            "x", "A-Team", "a..b", "_ice_", "_", "__x", "x".repeat(NameValidator.MAX_LENGTH), "console", "com10", "lpt", "nullx",
     };
 
     private static final String[] REFUSED = {
-            "", "../x", "..", ".", "a/b", "a\\b", ".hidden", "-x", "_x", "=g", "!x", "*", "tb:x",
+            "", "../x", "..", ".", "a/b", "a\\b", ".hidden", "-x", "-", ".x", "=g", "!x", "*", "tb:x",
             "a\u0000b", "a\u0003b", "a\tb", "a b", " bob", "bob ", "x".repeat(NameValidator.MAX_LENGTH + 1),
             "CON", "con", "nul.x", "NUL.json", "com1", "COM9", "lpt0", "aux.tar.gz", "prn", "x.", "bob.",
-            "a*b", "a?b", "a\"b", "a<b", "a>b", "a|b", "a;b", "a,b", "a@b", "a%b", "a$b", "[grp]", "été",
+            "a*b", "a?b", "a\"b", "a<b", "a>b", "a|b", "a;b", "a,b", "a@b", "a%b", "a$b", "[grp]", "\u00e9t\u00e9",
+            // Unicode look-alikes and case-folding traps: full-width bob, dotted capital I, dotless i,
+            // Kelvin sign; and Windows console device names
+            "\uff42\uff4f\uff42", "\u0130", "\u0131", "\u212a", "\u212aelvin", "b\u0131ll", "CONIN$", "conout$",
     };
 
     @TestFactory
