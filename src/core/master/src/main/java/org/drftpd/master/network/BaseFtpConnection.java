@@ -34,6 +34,7 @@ import org.drftpd.master.usermanager.NoSuchUserException;
 import org.drftpd.master.usermanager.User;
 import org.drftpd.master.usermanager.UserFileException;
 import org.drftpd.master.util.FtpRequest;
+import org.drftpd.master.util.LogMasker;
 import org.drftpd.master.util.Time;
 import org.drftpd.master.vfs.DirectoryHandle;
 
@@ -451,10 +452,8 @@ public class BaseFtpConnection extends Session implements Runnable {
 
                 _request = new FtpRequest(commandLine);
 
-                if (_request.getCommand().equals("PASS")) {
-                    logger.debug("<< PASS");
-                } else {
-                    logger.debug("<< {}", _request.getCommandLine());
+                if (logger.isDebugEnabled()) {
+                    logger.debug("<< {}", LogMasker.maskCommandLine(_request.getCommandLine(), getCommands()));
                 }
 
                 // execute command
