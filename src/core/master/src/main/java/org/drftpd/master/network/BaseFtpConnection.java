@@ -452,7 +452,9 @@ public class BaseFtpConnection extends Session implements Runnable {
 
                 _request = new FtpRequest(commandLine);
 
-                logger.debug("<< {}", LogMasker.maskCommandLine(_request.getCommandLine(), getCommands()));
+                if (logger.isDebugEnabled()) {
+                    logger.debug("<< {}", LogMasker.maskCommandLine(_request.getCommandLine(), getCommands()));
+                }
 
                 // execute command
                 // If we get ABOR handle it directly otherwise hand it over to the executor

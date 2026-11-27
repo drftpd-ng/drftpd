@@ -1004,7 +1004,9 @@ public class SiteBot implements ReplyConstants, Runnable {
         if (line.length() == 0) {
             return;
         }
-        logger.debug("[RAW INPUT]: {}", maskCommandForLog(line));
+        if (logger.isDebugEnabled()) {
+            logger.debug("[RAW INPUT]: {}", maskCommandForLog(line));
+        }
 
         // Check for server pings.
         if (line.startsWith("PING ")) {
@@ -1459,7 +1461,9 @@ public class SiteBot implements ReplyConstants, Runnable {
                 }
                 logger.debug("Encrypted message: {}", message);
                 message = chanCipher.decrypt(message);
-                logger.debug("Decrypted message: {}", maskCommandForLog(message));
+                if (logger.isDebugEnabled()) {
+                    logger.debug("Decrypted message: {}", maskCommandForLog(message));
+                }
             } else {
                 // means we got an unencrypted line from a chan that should be encrypted
                 if (_config.getBlowfishPunish()) {
