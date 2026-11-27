@@ -230,7 +230,11 @@ public class UserHandler extends CommandInterface {
             }
         }
         logger.info("Unset IRC ident for {}", user.getName());
-        request.getSession().printOutput("Unset IRC ident for " + user.getName() + "");
+        if (!(request.getSession() instanceof ServiceCommand)) {
+            // ftp needs a final reply
+            return new CommandResponse(200, "IRC ident cleared for " + user.getName());
+        }
+        request.getSession().printOutput("Unset IRC ident for " + user.getName());
         return null;
     }
 

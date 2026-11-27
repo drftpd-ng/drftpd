@@ -23,6 +23,7 @@ import org.apache.logging.log4j.core.Logger;
 import org.apache.logging.log4j.core.appender.AbstractAppender;
 import org.apache.logging.log4j.core.config.Property;
 import org.drftpd.master.commands.CommandRequest;
+import org.drftpd.master.commands.CommandResponse;
 import org.drftpd.master.commands.ImproperUsageException;
 import org.drftpd.master.commands.usermanagement.UserManagement;
 import org.drftpd.master.commands.usermanagement.expireduser.metadata.ExpiredUserData;
@@ -102,8 +103,20 @@ public class UserHandlerTest {
 
     @Test
     public void ftpUnidentOfOwnAccountNeedsNoPassword() throws Exception {
-        _handler.doUNIdent(ftpRequest("alice", "alice", new Properties()));
+        CommandResponse response = _handler.doUNIdent(ftpRequest("alice", "alice", new Properties()));
         assertEquals("", _alice.getKeyedMap().getObjectString(UserManagement.IRCIDENT));
+        // ftp clients wait for a final reply
+        assertNotNull(response);
+        assertEquals(200, response.getCode());
+    }
+
+    @Test
+    public void ftpUnidentWithPasswordRepliesToo() throws Exception {
+        _um.add("carol", "carolpass");
+        CommandResponse response = _handler.doUNIdent(ftpRequest("alice secret", "carol", new Properties()));
+        assertEquals("", _alice.getKeyedMap().getObjectString(UserManagement.IRCIDENT));
+        assertNotNull(response);
+        assertEquals(200, response.getCode());
     }
 
     @Test
@@ -144,7 +157,8 @@ public class UserHandlerTest {
 
     @Test
     public void unidentWithPasswordUnsetsTheIdent() throws Exception {
-        _handler.doUNIdent(ircRequest("unident", "alice secret"));
+        // on IRC the reply goes through the session (printOutput), as before
+        assertNull(_handler.doUNIdent(ircRequest("unident", "alice secret")));
         assertEquals("", _alice.getKeyedMap().getObjectString(UserManagement.IRCIDENT));
     }
 
