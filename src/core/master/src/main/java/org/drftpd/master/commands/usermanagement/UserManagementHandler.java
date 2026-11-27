@@ -295,7 +295,7 @@ public class UserManagementHandler extends CommandInterface {
             return new CommandResponse(501, e.getMessage());
         } catch (IllegalArgumentException e) {
             logger.error(e, e);
-            return new CommandResponse(500, e.getMessage());
+            return new CommandResponse(501, e.getMessage());
         }
 
         while (st.hasMoreTokens()) {
@@ -1377,6 +1377,9 @@ public class UserManagementHandler extends CommandInterface {
             return new CommandResponse(452, "Target username is already taken");
         } catch (UserFileException e) {
             return new CommandResponse(452, e.getMessage());
+        } catch (IllegalArgumentException e) {
+            // invalid new name, refused before anything changed
+            return new CommandResponse(501, e.getMessage());
         }
 
         return StandardCommandManager.genericResponse("RESPONSE_200_COMMAND_OK");
