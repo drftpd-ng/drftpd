@@ -5,6 +5,8 @@ reqfilled.error=${color}15${bold}REQFILLED${bold}${coloroff} -> An error occurre
 reqfilled.exists=${color}15${bold}REQFILLED${bold}${coloroff} -> ${bold}${request.name}${bold} is already filled for ${bold}${user}${bold}, duplicate request detected
 reqfilled.notfound=${color}15${bold}REQUEST${bold}${coloroff} -> Can't fill an unexisting request - ${bold}${request.name}${bold}
 reqfilled.root.notfound=${color}15${bold}REQUEST${bold}${coloroff} -> ${bold}${request.root}${bold} doesn't exist, unable to fill request
+reqfilled.empty=${color}15${bold}REQFILLED${bold}${coloroff} -> ${bold}${request.name}${bold} is empty, upload the release into it before filling the request
+reqfilled.notuploader=${color}15${bold}REQFILLED${bold}${coloroff} -> You did not upload anything into ${bold}${request.name}${bold}, you can't fill it
 
 requests.header=${color}15${bold}REQUESTS${bold}${coloroff}:
 requests.list=${color}15[${coloroff}${num}${color}15]${coloroff} ${request.name} by ${bold}${request.user}${bold} on ${bold}${request.date}${bold}

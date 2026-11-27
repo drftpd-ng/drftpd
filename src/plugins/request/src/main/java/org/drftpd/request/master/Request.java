@@ -30,6 +30,7 @@ import org.drftpd.master.network.Session;
 import org.drftpd.master.permissions.Permission;
 import org.drftpd.master.usermanager.User;
 import org.drftpd.master.vfs.DirectoryHandle;
+import org.drftpd.master.vfs.FileHandle;
 import org.drftpd.master.vfs.ListUtils;
 import org.drftpd.master.vfs.ObjectNotValidException;
 import org.drftpd.request.master.event.RequestEvent;
@@ -182,6 +183,24 @@ public class Request extends CommandInterface {
             return new CommandResponse(500, "Internal Server error occurred, stopping execution");
         }
         env.put("request.owner", reqEntry.getUser());
+
+        // Only someone who uploaded into the request dir (or the override perm, siteop by default) may fill it
+        Permission fillOverridePerm = new Permission(request.getProperties().getProperty("request.fill.override", "=siteop"));
+        List<String> uploaders = new ArrayList<>();
+        for (FileHandle file : reqEntryDirHandle.getAllFilesRecursiveUnchecked()) {
+            try {
+                uploaders.add(file.getUsername());
+            } catch (FileNotFoundException e) {
+                // file vanished meanwhile, it does not count
+            }
+        }
+        FillCheck check = checkFiller(user.getName(), fillOverridePerm.check(user), uploaders);
+        if (check != FillCheck.ALLOWED) {
+            logger.debug("{} is not allowed to fill {}: {}", user.getName(), reqEntry.getName(), check);
+            String key = check == FillCheck.EMPTY ? "reqfilled.empty" : "reqfilled.notuploader";
+            return new CommandResponse(550, session.jprintf(_bundle, key, env, request.getUser()));
+        }
+
         String filledDirectoryName = reqEntry.getFilledDirectoryName(getSettings().getRequestFilledPrefix());
         logger.debug("Request {} is being filled. Moving directory from {} to {}", reqEntry.getName(), reqEntryDirHandle.getName(), filledDirectoryName);
 
@@ -205,6 +224,27 @@ public class Request extends CommandInterface {
         // Return ok status to IRC so we know the command was successful
         return StandardCommandManager.genericResponse("RESPONSE_200_COMMAND_OK");
 
+    }
+
+    enum FillCheck {
+        ALLOWED, EMPTY, NOT_UPLOADER
+    }
+
+    /**
+     * Decides whether a user may mark a request as filled.
+     *
+     * @param userName  the user filling the request
+     * @param override  true if the user holds the 'request.fill.override' permission
+     * @param fileOwners owners of all the files found in the request directory (recursively)
+     */
+    static FillCheck checkFiller(String userName, boolean override, Collection<String> fileOwners) {
+        if (fileOwners.isEmpty()) {
+            return FillCheck.EMPTY;
+        }
+        if (override || fileOwners.contains(userName)) {
+            return FillCheck.ALLOWED;
+        }
+        return FillCheck.NOT_UPLOADER;
     }
 
     public CommandResponse doSITE_REQUEST(CommandRequest request) throws ImproperUsageException {

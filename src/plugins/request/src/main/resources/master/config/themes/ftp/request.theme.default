@@ -7,6 +7,8 @@ reqfilled.error=An error occurred while filling ${request.name}, check your logs
 reqfilled.exists=${request.name} is already filled for ${user}, duplicate request detected
 reqfilled.notfound=Can't fill an unexisting request - ${request.name}
 reqfilled.root.notfound=${request.root} doesn't exist, unable to fill request
+reqfilled.empty=${request.name} is empty, upload the release into it before filling the request
+reqfilled.notuploader=You did not upload anything into ${request.name}, you can't fill it
 
 requests.header=REQUESTS:
 requests.list=[${num}] ${request.name} by ${request.user} on ${request.date}
