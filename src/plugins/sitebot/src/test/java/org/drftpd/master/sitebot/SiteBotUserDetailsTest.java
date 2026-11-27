@@ -142,6 +142,37 @@ public class SiteBotUserDetailsTest {
     }
 
     @Test
+    public void inviteFromIrcDoesNotUseWhoisReply() {
+        _bot.onInviteEvent(new InviteEvent("INVITE", "Carol", "Carol!carol@carol.example.org", _carol,
+                SiteBotTestSupport.BOT_NAME));
+        // someone else holds the nick when the reply to any WHOIS arrives
+        _bot.onServerResponse(ReplyConstants.RPL_WHOISUSER, "drftpd Carol other other.example.net * :Other");
+        assertEquals("", _carol.getKeyedMap().getObjectString(UserManagement.IRCIDENT));
+    }
+
+    @Test
+    public void pendingInviteDroppedWhenNickQuits() {
+        _bot.onInviteEvent(new InviteEvent("INVITE", "Carol", _carol, SiteBotTestSupport.BOT_NAME));
+        _bot.onQuit("Carol", "carol", "carol.example.org", "bye");
+        _bot.onServerResponse(ReplyConstants.RPL_WHOISUSER, "drftpd Carol other other.example.net * :Other");
+        assertEquals("", _carol.getKeyedMap().getObjectString(UserManagement.IRCIDENT));
+    }
+
+    @Test
+    public void pendingInviteDroppedWhenNickChanges() {
+        _bot.onInviteEvent(new InviteEvent("INVITE", "Carol", _carol, SiteBotTestSupport.BOT_NAME));
+        _bot.onNickChange("Carol", "carol", "carol.example.org", "Carol2");
+        _bot.onServerResponse(ReplyConstants.RPL_WHOISUSER, "drftpd Carol other other.example.net * :Other");
+        assertEquals("", _carol.getKeyedMap().getObjectString(UserManagement.IRCIDENT));
+    }
+
+    @Test
+    public void inviteWithoutUserIsIgnored() {
+        assertDoesNotThrow(() -> _bot.onInviteEvent(new InviteEvent("INVITE", "Carol", null,
+                SiteBotTestSupport.BOT_NAME)));
+    }
+
+    @Test
     public void expiredAccountRunsCommandsAsUnknown() {
         UserDetails details = _bot.getUserDetails("Alice", ALICE);
         assertEquals("alice", details.getFtpUser());

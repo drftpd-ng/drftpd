@@ -26,6 +26,7 @@ import org.drftpd.master.commands.CommandInterface;
 import org.drftpd.master.commands.CommandRequest;
 import org.drftpd.master.commands.CommandResponse;
 import org.drftpd.master.commands.ImproperUsageException;
+import org.drftpd.master.commands.StandardCommandManager;
 import org.drftpd.master.commands.usermanagement.UserManagement;
 import org.drftpd.master.sitebot.ServiceCommand;
 import org.drftpd.master.sitebot.SiteBot;
@@ -185,8 +186,8 @@ public class UserHandler extends CommandInterface {
         ServiceCommand session = (ServiceCommand) request.getSession();
         boolean success = checkLogin(user, password);
         GlobalContext.getEventService().publish(
-                new InviteEvent(success ? "INVITE" : "BINVITE", session.getIrcUser().getNick(), user,
-                        session.getBot().getBotName()));
+                new InviteEvent(success ? "INVITE" : "BINVITE", session.getIrcUser().getNick(),
+                        session.getIdent(), user, session.getBot().getBotName()));
 
         if (success) {
             String ident = session.getIdent();
@@ -259,15 +260,20 @@ public class UserHandler extends CommandInterface {
             botname = wrapper.getBots().get(0).getBotName();
         }
         String nickname = st.nextToken();
+        User user = request.getSession().getUserNull(request.getUser());
+        if (user == null) {
+            // e.g. from an IRC nick that is not linked to an ftp user
+            return StandardCommandManager.genericResponse("RESPONSE_530_ACCESS_DENIED");
+        }
         if (multipleBots) {
             logger.info("Inviting {} with nickname {} using bot {}", request.getUser(), nickname, botname);
             GlobalContext.getEventService().publish(
-                    new InviteEvent("INVITE", nickname, request.getSession().getUserNull(request.getUser()), botname));
+                    new InviteEvent("INVITE", nickname, user, botname));
             return new CommandResponse(200, "Inviting " + nickname + " with bot " + botname);
         }
         logger.info("Inviting {} with nickname {}", request.getUser(), nickname);
         GlobalContext.getEventService().publish(
-                new InviteEvent("INVITE", nickname, request.getSession().getUserNull(request.getUser()), botname));
+                new InviteEvent("INVITE", nickname, user, botname));
         return new CommandResponse(200, "Inviting " + nickname);
     }
 }

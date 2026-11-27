@@ -1729,6 +1729,7 @@ public class SiteBot implements ReplyConstants, Runnable {
         logger.debug("onNickChange: oldNick: {}, login: {}, hostname: {}, newNick: {}", oldNick, login, hostname,
                 newNick);
         synchronized (_users) {
+            removeNick(_pendingInvites, oldNick);
             UserDetails user = removeNick(_users, oldNick);
             // Only follow the nick change if the entry belongs to the user changing nick,
             // a stale entry left by an earlier user of the old nick is dropped
@@ -1760,8 +1761,9 @@ public class SiteBot implements ReplyConstants, Runnable {
                 channel, kickerNick, kickerLogin, kickerHostname, recipientNick, reason);
         // Check whether the kicked user is still in another channel with us, if not
         // tidy up
-        if (isUnknownNick(recipientNick)) {
-            synchronized (_users) {
+        synchronized (_users) {
+            removeNick(_pendingInvites, recipientNick);
+            if (isUnknownNick(recipientNick)) {
                 removeNick(_users, recipientNick);
             }
         }
@@ -1785,6 +1787,7 @@ public class SiteBot implements ReplyConstants, Runnable {
                 sourceHostname, reason);
         // Remove userDetails if we have them
         synchronized (_users) {
+            removeNick(_pendingInvites, sourceNick);
             removeNick(_users, sourceNick);
         }
     }
@@ -3362,16 +3365,25 @@ public class SiteBot implements ReplyConstants, Runnable {
     @EventSubscriber
     public void onInviteEvent(InviteEvent event) {
         // BINVITE is a failed !invite (bad password), only announced
-        if (event.getTargetBot().equalsIgnoreCase(_name) && "INVITE".equals(event.getCommand())) {
-            // The ident of the invited nick is stored for the ftp user when the WHOIS reply arrives
-            synchronized (_users) {
-                long now = System.currentTimeMillis();
-                _pendingInvites.values().removeIf(i -> now - i.time() > PENDING_INVITE_TIMEOUT_MILLIS);
-                _pendingInvites.put(event.getIrcNick(),
-                        new PendingInvite(event.getUser().getName(), now));
-            }
-            sendRawLineViaQueue("WHOIS " + event.getIrcNick());
+        if (!event.getTargetBot().equalsIgnoreCase(_name) || !"INVITE".equals(event.getCommand())
+                || event.getUser() == null) {
+            return;
         }
+        if (event.getIrcIdent() != null) {
+            // From IRC: the command already stored the ident of its sender, the details
+            // of the nick are built again from the user database on its next message
+            synchronized (_users) {
+                removeNick(_users, event.getIrcNick());
+            }
+            return;
+        }
+        // From ftp: the ident of the invited nick is stored for the ftp user when the WHOIS reply arrives
+        synchronized (_users) {
+            long now = System.currentTimeMillis();
+            _pendingInvites.values().removeIf(i -> now - i.time() > PENDING_INVITE_TIMEOUT_MILLIS);
+            _pendingInvites.put(event.getIrcNick(), new PendingInvite(event.getUser().getName(), now));
+        }
+        sendRawLineViaQueue("WHOIS " + event.getIrcNick());
     }
 
     protected void terminate(String reason) {
