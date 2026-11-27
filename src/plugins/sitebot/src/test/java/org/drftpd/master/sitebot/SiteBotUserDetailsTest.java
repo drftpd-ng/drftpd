@@ -173,6 +173,33 @@ public class SiteBotUserDetailsTest {
     }
 
     @Test
+    public void replacedLinkStopsAtOnce() {
+        UserDetails details = _bot.getUserDetails("Alice", ALICE);
+        assertEquals("alice", details.getFtpUser());
+        // e.g. SITE CHANGE or an !ident from another host
+        _alice.getKeyedMap().setObject(UserManagement.IRCIDENT, SiteBotTestSupport.BOT_NAME + "|Alice!alice@elsewhere.example.org");
+        assertNull(details.getFtpUser());
+    }
+
+    @Test
+    public void linkOfAnotherBotDoesNotCount() {
+        UserDetails details = _bot.getUserDetails("Alice", ALICE);
+        assertEquals("alice", details.getFtpUser());
+        _alice.getKeyedMap().setObject(UserManagement.IRCIDENT, "otherbot|" + ALICE);
+        assertNull(details.getFtpUser());
+    }
+
+    @Test
+    public void linkMovedToAnotherUserIsFollowed() {
+        UserDetails details = _bot.getUserDetails("Alice", ALICE);
+        assertEquals("alice", details.getFtpUser());
+        // the same IRC user did !ident carol
+        _alice.getKeyedMap().setObject(UserManagement.IRCIDENT, "");
+        _carol.getKeyedMap().setObject(UserManagement.IRCIDENT, SiteBotTestSupport.BOT_NAME + "|" + ALICE);
+        assertEquals("carol", details.getFtpUser());
+    }
+
+    @Test
     public void expiredAccountRunsCommandsAsUnknown() {
         UserDetails details = _bot.getUserDetails("Alice", ALICE);
         assertEquals("alice", details.getFtpUser());

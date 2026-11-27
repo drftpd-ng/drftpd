@@ -260,7 +260,7 @@ public abstract class AbstractUserManager implements UserManager {
      * by the sitebot's IDENT command) contain exactly this bot and ident.
      * The comparison is literal: the nick, user and host come from the IRC server and are not a pattern.
      */
-    static boolean identListContains(String identList, String botName, String ident) {
+    public static boolean identListContains(String identList, String botName, String ident) {
         if (identList == null || botName == null || ident == null) {
             return false;
         }

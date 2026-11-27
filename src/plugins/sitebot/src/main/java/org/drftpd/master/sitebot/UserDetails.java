@@ -24,6 +24,7 @@ import org.drftpd.common.dynamicdata.KeyNotFoundException;
 import org.drftpd.master.GlobalContext;
 import org.drftpd.master.commands.usermanagement.UserManagement;
 import org.drftpd.master.commands.usermanagement.expireduser.metadata.ExpiredUserData;
+import org.drftpd.master.usermanager.AbstractUserManager;
 import org.drftpd.master.usermanager.NoSuchUserException;
 import org.drftpd.master.usermanager.User;
 import org.drftpd.master.usermanager.UserFileException;
@@ -48,7 +49,10 @@ public class UserDetails {
 
     private String _blowMode = null;
 
-    private String _ftpUser = null;
+    private volatile String _ftpUser = null;
+
+    // The ident _ftpUser was found with (the nick part does not follow nick changes)
+    private volatile String _linkedIdent = null;
 
     // nick!user@host this entry was created for, see SiteBot.getUserDetails()
     private volatile String _ident;
@@ -99,25 +103,52 @@ public class UserDetails {
             getDetailsFromDB();
         }
         String ftpUser = _ftpUser;
+        if (ftpUser == null) {
+            return null;
+        }
+        User user = loadUser(ftpUser);
+        if (user != null && !isLinked(user)) {
+            // The link was removed or replaced since (IDENT, UNIDENT, SITE CHANGE...), look again
+            logger.debug("{} is no longer the IRC ident of {} on bot {}", _linkedIdent, ftpUser, _bot.getBotName());
+            _ftpUser = null;
+            _linkedIdent = null;
+            getDetailsFromDB();
+            ftpUser = _ftpUser;
+            if (ftpUser == null) {
+                return null;
+            }
+            user = loadUser(ftpUser);
+        }
         // Commands of a deleted or expired account run as if the nick was not linked,
         // the link is kept so it works again if the account is reactivated
-        if (ftpUser != null && !isUsableAccount(ftpUser)) {
-            logger.info("Not running IRC command from {} as {}: the account is deleted or expired", _ident, ftpUser);
+        if (user == null || isExpired(user)) {
+            logger.debug("Not running IRC command from {} as {}: the account is deleted or expired", _ident, ftpUser);
             return null;
         }
         return ftpUser;
     }
 
-    private static boolean isUsableAccount(String ftpUser) {
+    /**
+     * @return the user, null if deleted or unknown
+     */
+    private static User loadUser(String ftpUser) {
         try {
             // getUserByName refuses deleted users
-            return !isExpired(GlobalContext.getGlobalContext().getUserManager().getUserByName(ftpUser));
+            return GlobalContext.getGlobalContext().getUserManager().getUserByName(ftpUser);
         } catch (NoSuchUserException e) {
-            return false;
+            return null;
         } catch (UserFileException e) {
             logger.warn("Error loading userfile for {}", ftpUser, e);
-            return false;
+            return null;
         }
+    }
+
+    /**
+     * @return true if the user's IRC idents still hold the ident we found the user with
+     */
+    private boolean isLinked(User user) {
+        return AbstractUserManager.identListContains(user.getKeyedMap().getObjectString(UserManagement.IRCIDENT),
+                _bot.getBotName(), _linkedIdent);
     }
 
     /**
@@ -133,10 +164,6 @@ public class UserDetails {
      */
     protected String getKnownFtpUser() {
         return _ftpUser;
-    }
-
-    protected void setFtpUser(String ftpUser) {
-        _ftpUser = ftpUser;
     }
 
     protected BlowfishManager getBlowCipher() {
@@ -178,6 +205,7 @@ public class UserDetails {
             if (_ftpUser == null) {
                 user = GlobalContext.getGlobalContext().getUserManager().getUserByIdent(_ident, _bot.getBotName());
                 _ftpUser = user.getName();
+                _linkedIdent = _ident;
                 // Force any known blowkey to be flushed into user database
                 if (_blowKey != null) {
                     setUserBlowKey(user);
