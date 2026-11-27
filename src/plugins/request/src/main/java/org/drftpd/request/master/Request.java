@@ -154,6 +154,9 @@ public class Request extends CommandInterface {
 
         Session session = request.getSession();
         User user = session.getUserNull(request.getUser());
+        if (user == null) {
+            return StandardCommandManager.genericResponse("RESPONSE_530_ACCESS_DENIED");
+        }
         DirectoryHandle requestDir = getRequestDirectory(request);
         RequestData requests = getRequestData(requestDir);
 
@@ -189,7 +192,7 @@ public class Request extends CommandInterface {
         List<Map.Entry<String, Long>> files = new ArrayList<>();
         for (FileHandle file : reqEntryDirHandle.getAllFilesRecursiveUnchecked()) {
             try {
-                files.add(Map.entry(file.getUsername(), file.getSize()));
+                files.add(new AbstractMap.SimpleEntry<>(file.getUsername(), file.getSize()));
             } catch (FileNotFoundException e) {
                 // file vanished meanwhile, it does not count
             }
@@ -238,7 +241,7 @@ public class Request extends CommandInterface {
     static List<String> nonEmptyFileOwners(Collection<Map.Entry<String, Long>> files) {
         List<String> owners = new ArrayList<>();
         for (Map.Entry<String, Long> f : files) {
-            if (f.getValue() != null && f.getValue() > 0) {
+            if (f.getKey() != null && f.getValue() != null && f.getValue() > 0) {
                 owners.add(f.getKey());
             }
         }

@@ -19,6 +19,7 @@ package org.drftpd.request.master;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.AbstractMap;
 import java.util.List;
 import java.util.Map;
 
@@ -63,5 +64,13 @@ public class RequestFillCheckTest {
         files = List.of(Map.entry("alice", 0L), Map.entry("bob", 10L));
         assertEquals(Request.FillCheck.NOT_UPLOADER, Request.checkFiller("alice", false, Request.nonEmptyFileOwners(files)));
         assertEquals(Request.FillCheck.ALLOWED, Request.checkFiller("bob", false, Request.nonEmptyFileOwners(files)));
+    }
+
+    @Test
+    public void filesWithoutOwnerAreSkipped() {
+        List<Map.Entry<String, Long>> files = List.of(
+                new AbstractMap.SimpleEntry<>(null, 10L), new AbstractMap.SimpleEntry<>("alice", 10L));
+        assertEquals(List.of("alice"), Request.nonEmptyFileOwners(files));
+        assertEquals(Request.FillCheck.NOT_UPLOADER, Request.checkFiller("bob", false, Request.nonEmptyFileOwners(files)));
     }
 }
