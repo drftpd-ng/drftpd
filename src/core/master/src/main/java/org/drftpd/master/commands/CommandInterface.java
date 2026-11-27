@@ -53,6 +53,9 @@ public abstract class CommandInterface {
 
     private Multimap<Integer, HookContainer> _preHooks;
 
+    // Name of the handler method of this command (e.g. doUSER), set in initialize()
+    private String _handlerMethod;
+
     public CommandInterface() {
         // Subscribe to events
         AnnotationProcessor.process(this);
@@ -100,6 +103,7 @@ public abstract class CommandInterface {
         }
         _preHooks = preHooks;
         _postHooks = postHooks;
+        _handlerMethod = method;
     }
 
     protected void doPostHooks(CommandRequestInterface request, CommandResponseInterface response) {
@@ -136,15 +140,16 @@ public abstract class CommandInterface {
         return request;
     }
 
-    private static void denyAfterFailedPreHook(CommandRequestInterface request) {
+    private void denyAfterFailedPreHook(CommandRequestInterface request) {
         // Keep the response of a pre hook that already denied the request
         if (request.isAllowed() && request instanceof CommandRequest) {
-            String command = request.getCommand();
-            // Login commands reply "not logged in", the others "requested action not taken"
-            boolean login = command != null && (command.equalsIgnoreCase("USER")
-                    || command.equalsIgnoreCase("PASS") || command.equalsIgnoreCase("IDNT"));
-            ((CommandRequest) request).setDeniedResponse(StandardCommandManager.genericResponse(
-                    login ? "RESPONSE_530_ACCESS_DENIED" : "RESPONSE_550_REQUESTED_ACTION_NOT_TAKEN"));
+            // Login commands reply "not logged in", the others "requested action not taken".
+            // Use the handler method, command names can be changed in the configuration
+            boolean login = "doUSER".equals(_handlerMethod) || "doPASS".equals(_handlerMethod)
+                    || "doIDNT".equals(_handlerMethod);
+            ((CommandRequest) request).setDeniedResponse(login
+                    ? StandardCommandManager.genericResponse("RESPONSE_530_ACCESS_DENIED")
+                    : new CommandResponse(550, "Request denied: a server check failed, see the server log"));
         }
         request.setAllowed(false);
     }

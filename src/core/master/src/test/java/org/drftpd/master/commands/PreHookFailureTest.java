@@ -66,6 +66,10 @@ public class PreHookFailureTest {
     }
 
     private static TestCommand commandWithPreHooks(Hooks hooks, String... methods) throws Exception {
+        return commandWithPreHooks("doRETR", hooks, methods);
+    }
+
+    private static TestCommand commandWithPreHooks(String handlerMethod, Hooks hooks, String... methods) throws Exception {
         Multimap<Integer, HookContainer> preHooks = MultimapBuilder.treeKeys().linkedListValues().build();
         int priority = 1;
         for (String name : methods) {
@@ -76,6 +80,9 @@ public class PreHookFailureTest {
         Field field = CommandInterface.class.getDeclaredField("_preHooks");
         field.setAccessible(true);
         field.set(command, preHooks);
+        Field handler = CommandInterface.class.getDeclaredField("_handlerMethod");
+        handler.setAccessible(true);
+        handler.set(command, handlerMethod);
         return command;
     }
 
@@ -85,13 +92,23 @@ public class PreHookFailureTest {
 
     @Test
     public void loginCommandsGetNotLoggedInWhenAPreHookThrows() throws Exception {
-        for (String command : new String[]{"USER", "PASS", "IDNT"}) {
+        for (String handler : new String[]{"doUSER", "doPASS", "doIDNT"}) {
             Hooks hooks = new Hooks();
-            CommandRequest login = new CommandRequest("alice", command, new DirectoryHandle("/"), "alice");
-            CommandRequestInterface request = commandWithPreHooks(hooks, "fail").doPreHooks(login);
+            // The command name can be changed in the configuration, the handler method decides
+            CommandRequest login = new CommandRequest("alice", "RENAMED", new DirectoryHandle("/"), "alice");
+            CommandRequestInterface request = commandWithPreHooks(handler, hooks, "fail").doPreHooks(login);
             assertFalse(request.isAllowed());
-            assertEquals(530, request.getDeniedResponse().getCode(), command);
+            assertEquals(530, request.getDeniedResponse().getCode(), handler);
         }
+    }
+
+    @Test
+    public void otherHandlerNamedLikeALoginCommandGets550() throws Exception {
+        Hooks hooks = new Hooks();
+        CommandRequest renamed = new CommandRequest("x", "USER", new DirectoryHandle("/"), "alice");
+        CommandRequestInterface request = commandWithPreHooks("doSITE_HELP", hooks, "fail").doPreHooks(renamed);
+        assertFalse(request.isAllowed());
+        assertEquals(550, request.getDeniedResponse().getCode());
     }
 
     @Test
@@ -109,6 +126,7 @@ public class PreHookFailureTest {
         assertFalse(request.isAllowed());
         assertNotNull(request.getDeniedResponse());
         assertEquals(550, request.getDeniedResponse().getCode());
+        assertTrue(request.getDeniedResponse().getMessage().contains("see the server log"));
         // The remaining pre hooks are not run once the request is denied
         assertEquals(0, hooks.laterCalls);
     }
