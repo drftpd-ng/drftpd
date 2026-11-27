@@ -62,6 +62,7 @@ public class UserHandlerTest {
         _alice.getKeyedMap().setObject(UserManagement.IRCIDENT, IDENTS);
         _bot = SiteBotTestSupport.newBot();
         _handler = new UserHandler();
+        UserHandler.getThrottle().clear();
     }
 
     private CommandRequest ircRequest(String command, String argument) {
@@ -69,9 +70,12 @@ public class UserHandlerTest {
     }
 
     private CommandRequest ircRequest(String command, String argument, String ftpUser) {
-        String ident = "Mallory!mallory@mallory.example.net";
+        return ircRequestFrom("Mallory!mallory@mallory.example.net", command, argument, ftpUser);
+    }
+
+    private CommandRequest ircRequestFrom(String ident, String command, String argument, String ftpUser) {
         ServiceCommand session = new ServiceCommand(_bot, new ArrayList<OutputWriter>(),
-                new UserDetails("Mallory", ident, _bot), ident, null);
+                new UserDetails(ident.substring(0, ident.indexOf('!')), ident, _bot), ident, null);
         return new CommandRequest(command, argument, new DirectoryHandle("/"), ftpUser, session, new Properties());
     }
 
@@ -235,5 +239,44 @@ public class UserHandlerTest {
         for (String line : lines) {
             assertFalse(line.contains("hunter2guess"), line);
         }
+    }
+    @Test
+    public void identRefusedAfterTooManyBadPasswords() throws Exception {
+        _alice.getKeyedMap().setObject(UserManagement.IRCIDENT, "");
+        for (int i = 0; i < PasswordFailureThrottle.FREE_FAILURES; i++) {
+            _handler.doIdent(ircRequest("ident", "alice wrong" + i));
+        }
+        // the right password is not even checked now
+        _handler.doIdent(ircRequest("ident", "alice secret"));
+        assertEquals("", _alice.getKeyedMap().getObjectString(UserManagement.IRCIDENT));
+    }
+
+    @Test
+    public void targetUserRefusedAfterTooManyBadPasswordsFromAnywhere() throws Exception {
+        _alice.getKeyedMap().setObject(UserManagement.IRCIDENT, "");
+        for (int i = 0; i < PasswordFailureThrottle.FREE_FAILURES; i++) {
+            _handler.doIdent(ircRequestFrom("N" + i + "!u" + i + "@host" + i + ".example.net", "ident", "alice wrong", null));
+        }
+        _handler.doIdent(ircRequestFrom("Alice!alice@alice.example.org", "ident", "alice secret", null));
+        assertEquals("", _alice.getKeyedMap().getObjectString(UserManagement.IRCIDENT));
+    }
+
+    @Test
+    public void inviteRefusedAfterTooManyBadPasswords() throws Exception {
+        for (int i = 0; i < PasswordFailureThrottle.FREE_FAILURES; i++) {
+            _handler.doInvite(ircRequest("invite", "alice wrong" + i));
+        }
+        _handler.doInvite(ircRequest("invite", "alice secret"));
+        assertEquals(IDENTS, _alice.getKeyedMap().getObjectString(UserManagement.IRCIDENT));
+    }
+
+    @Test
+    public void fewerFailuresThenRightPasswordStillWorks() throws Exception {
+        _alice.getKeyedMap().setObject(UserManagement.IRCIDENT, "");
+        for (int i = 0; i < PasswordFailureThrottle.FREE_FAILURES - 1; i++) {
+            _handler.doIdent(ircRequest("ident", "alice wrong"));
+        }
+        _handler.doIdent(ircRequest("ident", "alice secret"));
+        assertEquals("testbot|" + MALLORY, _alice.getKeyedMap().getObjectString(UserManagement.IRCIDENT));
     }
 }

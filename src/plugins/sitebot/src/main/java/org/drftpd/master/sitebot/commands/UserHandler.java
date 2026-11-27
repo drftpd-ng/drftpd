@@ -47,6 +47,23 @@ public class UserHandler extends CommandInterface {
 
     private static final Logger logger = LogManager.getLogger(UserHandler.class);
 
+    // Failed passwords of IDENT, INVITE and UNIDENT, per sender and per target user
+    private static final PasswordFailureThrottle THROTTLE = new PasswordFailureThrottle();
+
+    static PasswordFailureThrottle getThrottle() {
+        return THROTTLE;
+    }
+
+    /**
+     * @return the key the password failures of the sender of request are counted under
+     */
+    private static String senderKey(CommandRequest request) {
+        if (request.getSession() instanceof ServiceCommand) {
+            return "irc:" + ((ServiceCommand) request.getSession()).getIdent();
+        }
+        return request.getUser() == null ? null : "ftp:" + request.getUser();
+    }
+
     public CommandResponse doIdent(CommandRequest request) throws ImproperUsageException {
         StringTokenizer st = new StringTokenizer(request.getArgument());
         if (st.countTokens() < 2) {
@@ -56,7 +73,7 @@ public class UserHandler extends CommandInterface {
         String username = st.nextToken();
         String password = st.nextToken();
 
-        User user = getUserWithPassword(username, password);
+        User user = getUserWithPassword(username, password, senderKey(request));
         if (user != null) {
             ServiceCommand commSession = (ServiceCommand) request.getSession();
             String ident = commSession.getIdent();
@@ -102,28 +119,46 @@ public class UserHandler extends CommandInterface {
     /**
      * @return the user if the password is the user's password, otherwise null
      */
-    private static User getUserWithPassword(String username, String password) {
-        User user;
+    private static User getUserWithPassword(String username, String password, String sender) {
+        User user = getUserOrCountFailure(username, sender);
+        return user != null && checkLogin(user, password, sender) ? user : null;
+    }
+
+    /**
+     * @return the user, or null (counted as a password failure of the sender) if unknown
+     */
+    private static User getUserOrCountFailure(String username, String sender) {
         try {
-            user = GlobalContext.getGlobalContext().getUserManager().getUserByName(username);
+            return GlobalContext.getGlobalContext().getUserManager().getUserByName(username);
         } catch (NoSuchUserException e) {
             logger.warn("{} {}", username, e.getMessage(), e);
+            THROTTLE.failure(sender, System.currentTimeMillis());
             return null;
         } catch (UserFileException e) {
             logger.warn("Error loading userfile for {}", username, e);
             return null;
         }
-        return checkLogin(user, password) ? user : null;
     }
 
     /**
      * @return true if password is the user's password and the account has not expired, like an ftp login
-     * (deleted users are already refused by getUserByName)
+     * (deleted users are already refused by getUserByName). After too many failures from the sender
+     * or for the user the password is not checked for a while and this fails the same way.
      */
-    private static boolean checkLogin(User user, String password) {
-        if (!user.checkPassword(password)) {
+    private static boolean checkLogin(User user, String password, String sender) {
+        long now = System.currentTimeMillis();
+        String userKey = "user:" + user.getName();
+        if (THROTTLE.isRefused(userKey, now) || THROTTLE.isRefused(sender, now)) {
+            logger.info("Not checking the password for {} from {}: too many failures", user.getName(), sender);
             return false;
         }
+        if (!user.checkPassword(password)) {
+            THROTTLE.failure(userKey, now);
+            THROTTLE.failure(sender, now);
+            return false;
+        }
+        THROTTLE.success(userKey);
+        THROTTLE.success(sender);
         if (UserDetails.isExpired(user)) {
             logger.info("Refusing IRC ident/invite for expired user {}", user.getName());
             return false;
@@ -175,7 +210,7 @@ public class UserHandler extends CommandInterface {
             if (password == null) {
                 throw new ImproperUsageException();
             }
-            user = getUserWithPassword(username, password);
+            user = getUserWithPassword(username, password, senderKey(request));
             if (user == null) {
                 logger.warn("Not unsetting the IRC ident of {}: unknown user or bad password", username);
                 if (!(request.getSession() instanceof ServiceCommand)) {
@@ -209,18 +244,12 @@ public class UserHandler extends CommandInterface {
         String username = st.nextToken();
         String password = st.nextToken();
 
-        User user;
-        try {
-            user = GlobalContext.getGlobalContext().getUserManager().getUserByName(username);
-        } catch (NoSuchUserException e) {
-            logger.warn("{} {}", username, e.getMessage(), e);
-            return null;
-        } catch (UserFileException e) {
-            logger.warn("Error loading userfile for {}", username, e);
+        User user = getUserOrCountFailure(username, senderKey(request));
+        if (user == null) {
             return null;
         }
         ServiceCommand session = (ServiceCommand) request.getSession();
-        boolean success = checkLogin(user, password);
+        boolean success = checkLogin(user, password, senderKey(request));
         GlobalContext.getEventService().publish(
                 new InviteEvent(success ? "INVITE" : "BINVITE", session.getIrcUser().getNick(),
                         session.getIdent(), user, session.getBot().getBotName()));
