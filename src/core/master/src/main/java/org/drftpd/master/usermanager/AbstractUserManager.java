@@ -104,22 +104,39 @@ public abstract class AbstractUserManager implements UserManager {
         user.commit();
     }
 
-    public User createUser(String username) throws UserFileException, FileExistsException {
+    public synchronized User createUser(String username) throws UserFileException, FileExistsException {
+        NameValidator.checkUserName(username);
         try {
-            getUserByName(username);
+            User old = getUserByNameIncludeDeleted(username);
+            if (old.isDeleted()) {
+                // Don't silently replace a deleted account (which may belong to another group)
+                throw new FileExistsException("User " + username + " is deleted but not purged, purge it first");
+            }
             // bad, .json file already exists.
             throw new FileExistsException("User " + username + " already exists");
         } catch (NoSuchUserException e) {
             // good, no such user was found. create it!
         }
+        // The file name is the user name: refuse a name that only differs by case (same file on Windows/macOS)
+        String existing = findCaseVariant(_users.keySet(), username, null);
+        if (existing != null) {
+            throw new FileExistsException("User " + username + " already exists as " + existing);
+        }
 
         User user = createUserImpl(username);
         user.commit();
+        // The commit logs and swallows a write error: don't keep an account that only exists in memory
+        if (!isSaved(getUserFile(username))) {
+            _users.remove(username);
+            logger.error("User {} could not be saved to {}", username, getUserFile(username));
+            throw new UserFileException("User " + username + " could not be saved");
+        }
 
         return user;
     }
 
-    public Group createGroup(String groupname) throws GroupFileException, FileExistsException {
+    public synchronized Group createGroup(String groupname) throws GroupFileException, FileExistsException {
+        NameValidator.checkGroupName(groupname);
         try {
             getGroupByName(groupname);
             // bad, .json file already exists.
@@ -127,11 +144,37 @@ public abstract class AbstractUserManager implements UserManager {
         } catch (NoSuchGroupException e) {
             // good, no such group was found. create it!
         }
+        String existing = findCaseVariant(_groups.keySet(), groupname, null);
+        if (existing != null) {
+            throw new FileExistsException("Group " + groupname + " already exists as " + existing);
+        }
 
         Group group = createGroupImpl(groupname);
         group.commit();
+        if (!isSaved(getGroupFile(groupname))) {
+            _groups.remove(groupname);
+            logger.error("Group {} could not be saved to {}", groupname, getGroupFile(groupname));
+            throw new GroupFileException("Group " + groupname + " could not be saved");
+        }
 
         return group;
+    }
+
+    /**
+     * @return a name of {@code names} equal to {@code name} ignoring case but not exactly equal,
+     * other than {@code exclude}, or null if there is none
+     */
+    static String findCaseVariant(Collection<String> names, String name, String exclude) {
+        for (String other : names) {
+            if (other.equalsIgnoreCase(name) && !other.equals(name) && !other.equals(exclude)) {
+                return other;
+            }
+        }
+        return null;
+    }
+
+    private static boolean isSaved(File file) {
+        return file.isFile() && file.length() > 0;
     }
 
     protected abstract User createUserImpl(String username);
@@ -281,8 +324,14 @@ public abstract class AbstractUserManager implements UserManager {
     public abstract Group getGroupByNameUnchecked(String groupname) throws NoSuchGroupException, GroupFileException;
 
     protected synchronized void renameUser(User oldUser, String newUsername) throws UserExistsException, UserFileException {
+        NameValidator.checkUserName(newUsername);
         if (_users.containsKey(newUsername)) {
             throw new UserExistsException("user " + newUsername + " exists");
+        }
+        // bob -> Bob is allowed, alice -> Bob is not while bob exists
+        String existing = findCaseVariant(_users.keySet(), newUsername, oldUser.getName());
+        if (existing != null) {
+            throw new UserExistsException("user " + newUsername + " exists as " + existing);
         }
 
         try {
@@ -294,6 +343,11 @@ public abstract class AbstractUserManager implements UserManager {
     }
 
     protected synchronized void renameGroup(Group oldGroup, String newGroupname) throws GroupExistsException, GroupFileException {
+        NameValidator.checkGroupName(newGroupname);
+        String existing = findCaseVariant(_groups.keySet(), newGroupname, oldGroup.getName());
+        if (existing != null) {
+            throw new GroupExistsException("group " + newGroupname + " exists as " + existing);
+        }
         if (!_groups.containsKey(newGroupname)) {
             try {
                 getGroupByNameUnchecked(newGroupname);

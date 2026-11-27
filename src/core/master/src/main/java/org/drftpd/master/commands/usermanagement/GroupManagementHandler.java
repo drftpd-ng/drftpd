@@ -99,12 +99,12 @@ public class GroupManagementHandler extends CommandInterface {
             response.addComment(session.jprintf(_bundle, "addgroup.success", env, request.getUser()));
 
         } catch (IllegalArgumentException e) {
-            return new CommandResponse(500, e.getMessage());
+            return new CommandResponse(501, e.getMessage());
         } catch (FileExistsException e) {
-            return new CommandResponse(500, "Group already exists");
+            return new CommandResponse(500, e.getMessage());
         } catch (GroupFileException e) {
             logger.error(e, e);
-            return new CommandResponse(452, e.getMessage());
+            return new CommandResponse(550, e.getMessage());
         }
 
         return response;
@@ -642,6 +642,9 @@ public class GroupManagementHandler extends CommandInterface {
         }
 
         Group g = session.getGroupNull(st.nextToken());
+        if (g == null) {
+            return new CommandResponse(500, "Group does not exist");
+        }
         String oldGroup = g.getName();
         String newGroup = st.nextToken();
         Group g2 = session.getGroupNull(newGroup);
@@ -650,6 +653,18 @@ public class GroupManagementHandler extends CommandInterface {
 
         if (g2 != null) {
             return new CommandResponse(500, newGroup + " already exists");
+        }
+
+        // Check the new name before the memberships are changed below (the rename checks it again)
+        try {
+            NameValidator.checkGroupName(newGroup);
+        } catch (IllegalArgumentException e) {
+            return new CommandResponse(501, e.getMessage());
+        }
+        for (Group other : GlobalContext.getGlobalContext().getUserManager().getAllGroups()) {
+            if (other.getName().equalsIgnoreCase(newGroup) && !other.getName().equals(oldGroup)) {
+                return new CommandResponse(500, newGroup + " already exists as " + other.getName());
+            }
         }
 
         CommandResponse response = new CommandResponse(200);
@@ -673,6 +688,8 @@ public class GroupManagementHandler extends CommandInterface {
 
         try {
             g.rename(newGroup);
+        } catch (IllegalArgumentException e) {
+            return new CommandResponse(501, e.getMessage());
         } catch (GroupFileException | GroupExistsException e) {
             logger.error("Unable to rename group from {} to {}", oldGroup, newGroup, e);
             return new CommandResponse(500, "Failed to rename group from " + oldGroup + " to " + newGroup);
