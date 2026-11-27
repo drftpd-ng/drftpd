@@ -183,7 +183,8 @@ public abstract class AbstractUserManager implements UserManager {
 
         // Then check secondary groups
         for (Group g : groups) {
-            if (g.isAdmin(groupadminUser)) {
+            // The primary group is null when its group file is missing or unreadable
+            if (g != null && g.isAdmin(groupadminUser)) {
                 if (requestedUser.isMemberOf(g.getName())) {
                     return true;
                 }
@@ -198,7 +199,8 @@ public abstract class AbstractUserManager implements UserManager {
 
         // Then check secondary groups
         for (Group g : groups) {
-            if (g.isAdmin(user)) {
+            // The primary group is null when its group file is missing or unreadable
+            if (g != null && g.isAdmin(user)) {
                 return true;
             }
         }
@@ -212,7 +214,8 @@ public abstract class AbstractUserManager implements UserManager {
         groups.add(groupadminUser.getGroup());
 
         for (Group g : groups) {
-            if (g.isAdmin(groupadminUser)) {
+            // The primary group is null when its group file is missing or unreadable
+            if (g != null && g.isAdmin(groupadminUser)) {
                 groups_admin.add(g);
             }
         }
