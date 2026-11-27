@@ -105,6 +105,7 @@ public abstract class AbstractUserManager implements UserManager {
     }
 
     public User createUser(String username) throws UserFileException, FileExistsException {
+        NameValidator.checkUserName(username);
         try {
             getUserByName(username);
             // bad, .json file already exists.
@@ -120,6 +121,7 @@ public abstract class AbstractUserManager implements UserManager {
     }
 
     public Group createGroup(String groupname) throws GroupFileException, FileExistsException {
+        NameValidator.checkGroupName(groupname);
         try {
             getGroupByName(groupname);
             // bad, .json file already exists.
@@ -278,6 +280,7 @@ public abstract class AbstractUserManager implements UserManager {
     public abstract Group getGroupByNameUnchecked(String groupname) throws NoSuchGroupException, GroupFileException;
 
     protected synchronized void renameUser(User oldUser, String newUsername) throws UserExistsException, UserFileException {
+        NameValidator.checkUserName(newUsername);
         if (_users.containsKey(newUsername)) {
             throw new UserExistsException("user " + newUsername + " exists");
         }
@@ -291,6 +294,7 @@ public abstract class AbstractUserManager implements UserManager {
     }
 
     protected synchronized void renameGroup(Group oldGroup, String newGroupname) throws GroupExistsException, GroupFileException {
+        NameValidator.checkGroupName(newGroupname);
         if (!_groups.containsKey(newGroupname)) {
             try {
                 getGroupByNameUnchecked(newGroupname);
