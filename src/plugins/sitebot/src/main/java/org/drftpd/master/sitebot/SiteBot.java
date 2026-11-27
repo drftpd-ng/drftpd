@@ -1480,7 +1480,7 @@ public class SiteBot implements ReplyConstants, Runnable {
                     return;
                 }
                 logger.debug("Encrypted message: {}", message);
-                message = chanCipher.decrypt(message);
+                message = removeLineBreaks(chanCipher.decrypt(message));
                 logger.debug("Decrypted message: {}", message);
             } else {
                 // means we got an unencrypted line from a chan that should be encrypted
@@ -1522,7 +1522,7 @@ public class SiteBot implements ReplyConstants, Runnable {
                      */
                     return;
                 }
-                message = cipher.decrypt(message);
+                message = removeLineBreaks(cipher.decrypt(message));
             } else {
                 if (_users.containsKey(sender)) {
                     StringBuilder reply = new StringBuilder("Use site command ");
@@ -3230,6 +3230,17 @@ public class SiteBot implements ReplyConstants, Runnable {
                 }
             }
         }
+    }
+
+    /**
+     * Removes CR, LF and NUL from decrypted text (like FiSH does), they cannot be part of an
+     * IRC line and must not end up in a line the bot sends
+     */
+    static String removeLineBreaks(String text) {
+        if (text == null) {
+            return null;
+        }
+        return text.replace("\r", "").replace("\n", "").replace("\0", "");
     }
 
     /**

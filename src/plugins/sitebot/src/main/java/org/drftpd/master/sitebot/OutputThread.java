@@ -53,9 +53,11 @@ public class OutputThread extends Thread {
      * the line to the log method of the supplied SiteBot instance.
      *
      * @param bot  The underlying SiteBot instance.
-     * @param line The line to be written. "\r\n" is appended to the end.
+     * @param line The line to be written. "\r\n" is appended to the end, CR and LF in it
+     *             are replaced by a space and NUL is removed so that it stays one IRC line.
      */
     static void sendRawLine(SiteBot bot, BufferedWriter bwriter, String line) {
+        line = toSingleLine(line);
         if (line.length() > bot.getConfig().getMaxLineLength() - 2) {
             line = line.substring(0, bot.getConfig().getMaxLineLength() - 2);
         }
@@ -70,6 +72,13 @@ public class OutputThread extends Thread {
                 // Silent response - just lose the line.
             }
         }
+    }
+
+    /**
+     * Returns line with CR and LF replaced by a space and NUL removed
+     */
+    static String toSingleLine(String line) {
+        return line.replace('\r', ' ').replace('\n', ' ').replace("\0", "");
     }
 
     /**
