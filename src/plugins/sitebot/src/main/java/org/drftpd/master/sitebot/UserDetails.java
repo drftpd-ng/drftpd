@@ -23,11 +23,13 @@ import org.drftpd.common.dynamicdata.Key;
 import org.drftpd.common.dynamicdata.KeyNotFoundException;
 import org.drftpd.master.GlobalContext;
 import org.drftpd.master.commands.usermanagement.UserManagement;
+import org.drftpd.master.commands.usermanagement.expireduser.metadata.ExpiredUserData;
 import org.drftpd.master.usermanager.NoSuchUserException;
 import org.drftpd.master.usermanager.User;
 import org.drftpd.master.usermanager.UserFileException;
 
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.List;
 
 /**
@@ -96,7 +98,34 @@ public class UserDetails {
         if (_ftpUser == null) {
             getDetailsFromDB();
         }
-        return _ftpUser;
+        String ftpUser = _ftpUser;
+        // Commands of a deleted or expired account run as if the nick was not linked,
+        // the link is kept so it works again if the account is reactivated
+        if (ftpUser != null && !isUsableAccount(ftpUser)) {
+            logger.info("Not running IRC command from {} as {}: the account is deleted or expired", _ident, ftpUser);
+            return null;
+        }
+        return ftpUser;
+    }
+
+    private static boolean isUsableAccount(String ftpUser) {
+        try {
+            // getUserByName refuses deleted users
+            return !isExpired(GlobalContext.getGlobalContext().getUserManager().getUserByName(ftpUser));
+        } catch (NoSuchUserException e) {
+            return false;
+        } catch (UserFileException e) {
+            logger.warn("Error loading userfile for {}", ftpUser, e);
+            return false;
+        }
+    }
+
+    /**
+     * @return true if the account has expired, same check and default as the ftp login
+     * (ExpiredUserPreHook)
+     */
+    public static boolean isExpired(User user) {
+        return user.getKeyedMap().getObject(ExpiredUserData.EXPIRES, new Date(4102441199000L)).before(new Date());
     }
 
     /**

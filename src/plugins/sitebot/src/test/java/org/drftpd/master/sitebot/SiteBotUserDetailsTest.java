@@ -18,6 +18,7 @@
 package org.drftpd.master.sitebot;
 
 import org.drftpd.master.commands.usermanagement.UserManagement;
+import org.drftpd.master.commands.usermanagement.expireduser.metadata.ExpiredUserData;
 import org.drftpd.master.sitebot.SiteBotTestSupport.TestUser;
 import org.drftpd.master.sitebot.SiteBotTestSupport.TestUserManager;
 import org.drftpd.master.sitebot.event.InviteEvent;
@@ -138,6 +139,27 @@ public class SiteBotUserDetailsTest {
         assertEquals(SiteBotTestSupport.BOT_NAME + "|Carol!carol@carol.example.org",
                 _carol.getKeyedMap().getObjectString(UserManagement.IRCIDENT));
         assertEquals("carol", _bot.getUserDetails("Carol", "Carol!carol@carol.example.org").getFtpUser());
+    }
+
+    @Test
+    public void expiredAccountRunsCommandsAsUnknown() {
+        UserDetails details = _bot.getUserDetails("Alice", ALICE);
+        assertEquals("alice", details.getFtpUser());
+        _alice.getKeyedMap().setObject(ExpiredUserData.EXPIRES, new java.util.Date(System.currentTimeMillis() - 60000L));
+        assertNull(details.getFtpUser());
+        assertNull(_bot.getUserDetails("Alice", ALICE).getFtpUser());
+        // reactivated: the link works again
+        _alice.getKeyedMap().setObject(ExpiredUserData.EXPIRES, new java.util.Date(System.currentTimeMillis() + 3600000L));
+        assertEquals("alice", details.getFtpUser());
+    }
+
+    @Test
+    public void deletedAccountRunsCommandsAsUnknown() {
+        UserDetails details = _bot.getUserDetails("Alice", ALICE);
+        assertEquals("alice", details.getFtpUser());
+        _alice.setDeleted(true);
+        assertNull(details.getFtpUser());
+        assertNull(_bot.getUserDetails("Alice", ALICE).getFtpUser());
     }
 
     @Test

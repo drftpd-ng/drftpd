@@ -27,16 +27,15 @@ import org.drftpd.master.commands.CommandRequest;
 import org.drftpd.master.commands.CommandResponse;
 import org.drftpd.master.commands.ImproperUsageException;
 import org.drftpd.master.commands.usermanagement.UserManagement;
-import org.drftpd.master.commands.usermanagement.expireduser.metadata.ExpiredUserData;
 import org.drftpd.master.sitebot.ServiceCommand;
 import org.drftpd.master.sitebot.SiteBot;
 import org.drftpd.master.sitebot.SiteBotWrapper;
+import org.drftpd.master.sitebot.UserDetails;
 import org.drftpd.master.sitebot.event.InviteEvent;
 import org.drftpd.master.usermanager.NoSuchUserException;
 import org.drftpd.master.usermanager.User;
 import org.drftpd.master.usermanager.UserFileException;
 
-import java.util.Date;
 import java.util.StringTokenizer;
 
 /**
@@ -124,8 +123,7 @@ public class UserHandler extends CommandInterface {
         if (!user.checkPassword(password)) {
             return false;
         }
-        // Same check and default as ExpiredUserPreHook
-        if (user.getKeyedMap().getObject(ExpiredUserData.EXPIRES, new Date(4102441199000L)).before(new Date())) {
+        if (UserDetails.isExpired(user)) {
             logger.info("Refusing IRC ident/invite for expired user {}", user.getName());
             return false;
         }
