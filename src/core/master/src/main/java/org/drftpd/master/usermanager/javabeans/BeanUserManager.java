@@ -45,6 +45,9 @@ public class BeanUserManager extends AbstractUserManager {
     private static final String _grouppath = "userdata/groups/javabeans/";
     private final File _userpathFile;
     private final File _grouppathFile;
+    // canonical forms of the two directories, computed on first use
+    private volatile File _userpathCanonical;
+    private volatile File _grouppathCanonical;
 
     public BeanUserManager() {
         this(new File(_userpath), new File(_grouppath));
@@ -333,11 +336,31 @@ public class BeanUserManager extends AbstractUserManager {
     }
 
     protected final File getUserFile(String username) {
-        return fileIn(_userpathFile, username);
+        File canonical = _userpathCanonical;
+        if (canonical == null) {
+            canonical = _userpathCanonical = canonicalOrNull(_userpathFile);
+        }
+        return fileIn(_userpathFile, canonical, username);
     }
 
     protected final File getGroupFile(String groupname) {
-        return fileIn(_grouppathFile, groupname);
+        File canonical = _grouppathCanonical;
+        if (canonical == null) {
+            canonical = _grouppathCanonical = canonicalOrNull(_grouppathFile);
+        }
+        return fileIn(_grouppathFile, canonical, groupname);
+    }
+
+    private static File canonicalOrNull(File dir) {
+        try {
+            return dir.getCanonicalFile();
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    static File fileIn(File dir, String name) {
+        return fileIn(dir, canonicalOrNull(dir), name);
     }
 
     /**
@@ -345,7 +368,7 @@ public class BeanUserManager extends AbstractUserManager {
      * (the file itself may be a link, only its directory is resolved)
      * @throws IllegalArgumentException if the name would lead to a file elsewhere
      */
-    static File fileIn(File dir, String name) {
+    private static File fileIn(File dir, File canonicalDir, String name) {
         String fileName = name + ".json";
         File file = new File(dir, fileName);
         // A name with a separator (or a Windows stream name) does not give a plain file in dir
@@ -354,7 +377,7 @@ public class BeanUserManager extends AbstractUserManager {
         if (plainName) {
             try {
                 File parent = file.getParentFile();
-                if (parent != null && parent.getCanonicalFile().equals(dir.getCanonicalFile())) {
+                if (parent != null && canonicalDir != null && parent.getCanonicalFile().equals(canonicalDir)) {
                     return file;
                 }
             } catch (IOException ignored) {

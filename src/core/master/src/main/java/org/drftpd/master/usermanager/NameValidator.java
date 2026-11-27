@@ -22,7 +22,7 @@ import java.util.regex.Pattern;
 /**
  * Checks the names given to new users and groups (create and rename).
  * The name is used as a file name by the user manager and as a token in many commands, so only
- * 1 to 32 characters among A-Z a-z 0-9 . _ - are accepted, starting with a letter or a digit,
+ * 1 to 32 characters among A-Z a-z 0-9 . _ - are accepted, starting with a letter, a digit or _,
  * not ending with a dot and not a reserved Windows device name (con, prn, aux, nul, com0-9, lpt0-9).
  * Names already stored on disk are not checked, so existing accounts keep working.
  */
@@ -30,7 +30,7 @@ public final class NameValidator {
 
     public static final int MAX_LENGTH = 32;
 
-    private static final Pattern NAME = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._-]{0," + (MAX_LENGTH - 1) + "}");
+    private static final Pattern NAME = Pattern.compile("[A-Za-z0-9_][A-Za-z0-9._-]{0," + (MAX_LENGTH - 1) + "}");
 
     private static final Pattern WINDOWS_RESERVED = Pattern.compile("(?i)(con|prn|aux|nul|com[0-9]|lpt[0-9])(\\..*)?");
 
@@ -49,7 +49,7 @@ public final class NameValidator {
     public static void check(String kind, String name) {
         if (!isValid(name)) {
             throw new IllegalArgumentException("Invalid " + kind + " name: use 1-" + MAX_LENGTH
-                    + " characters among A-Z a-z 0-9 . _ - starting with a letter or a digit"
+                    + " characters among A-Z a-z 0-9 . _ - starting with a letter, a digit or _"
                     + " (no trailing dot, no reserved device name like con or nul)");
         }
     }

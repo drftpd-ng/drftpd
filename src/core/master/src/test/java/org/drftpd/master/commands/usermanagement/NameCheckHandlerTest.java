@@ -38,14 +38,14 @@ import java.util.Properties;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * SITE GRPREN and SITE RENUSER with a refused new name answer an error and change nothing.
+ * SITE ADDUSER, GADDUSER, ADDGROUP, GRPREN and RENUSER with a refused new name answer an error and change nothing.
  */
 public class NameCheckHandlerTest {
 
     @TempDir
     File _root;
 
-    private BeanUserManager _um;
+    private TestManager _um;
     private File _groups;
     private BaseFtpConnection _conn;
 
@@ -55,12 +55,7 @@ public class NameCheckHandlerTest {
         _groups = new File(_root, "groups");
         assertTrue(users.mkdirs());
         assertTrue(_groups.mkdirs());
-        _um = new BeanUserManager(users, _groups) {
-            {
-                _users = new HashMap<>();
-                _groups = new HashMap<>();
-            }
-        };
+        _um = new TestManager(users, _groups);
         new DummyGlobalContext().setUserManager(_um);
         _conn = new BaseFtpConnection() {
             @Override
@@ -83,6 +78,19 @@ public class NameCheckHandlerTest {
         };
     }
 
+    private static class TestManager extends BeanUserManager {
+        TestManager(File users, File groups) {
+            super(users, groups);
+            _users = new HashMap<>();
+            _groups = new HashMap<>();
+        }
+
+        /** A group known by its file name only, like at start-up */
+        void addGroupName(String name) {
+            _groups.put(name, null);
+        }
+    }
+
     private User user(String name, Group primary, Group secondary) throws Exception {
         User u = _um.createUser(name);
         u.setGroup(primary);
@@ -101,6 +109,78 @@ public class NameCheckHandlerTest {
     private CommandResponse renuser(String args) throws Exception {
         return new UserManagementHandler().doSITE_RENUSER(new CommandRequest("SITE RENUSER", args,
                 new DirectoryHandle("/"), "admin", _conn, new Properties()));
+    }
+
+    private CommandResponse run(String command, String args) throws Exception {
+        CommandRequest request = new CommandRequest("SITE " + command, args, new DirectoryHandle("/"), "admin",
+                _conn, new Properties());
+        return switch (command) {
+            case "ADDUSER" -> new UserManagementHandler().doSITE_ADDUSER(request);
+            case "GADDUSER" -> new UserManagementHandler().doSITE_GADDUSER(request);
+            case "ADDGROUP" -> new GroupManagementHandler().doSITE_ADDGROUP(request);
+            default -> throw new IllegalArgumentException(command);
+        };
+    }
+
+    private List<String> userFiles() {
+        return List.of(java.util.Objects.requireNonNull(new File(_root, "users").list())).stream().sorted().toList();
+    }
+
+    @Test
+    public void testAddRefusedNames() throws Exception {
+        Group siteop = _um.createGroup("siteop");
+        Group users = _um.createGroup("users");
+        _um.createGroup("deleted");
+        user("admin", siteop, null);
+        user("bob", users, null);
+        User carol = user("carol", users, null);
+        carol.setDeleted(true);
+        carol.commit();
+        List<String> before = userFiles();
+
+        CommandResponse r;
+        assertEquals(501, run("ADDUSER", "a/b pass").getCode());
+        assertEquals(501, run("ADDUSER", "../x pass").getCode());
+        assertEquals(501, run("ADDUSER", "-x pass").getCode());
+        r = run("ADDUSER", "BOB pass");
+        assertEquals(500, r.getCode());
+        assertTrue(r.getMessage().contains("as bob"), r.getMessage());
+        assertEquals(500, run("ADDUSER", "bob pass").getCode());
+        r = run("ADDUSER", "carol pass");
+        assertEquals(500, r.getCode());
+        assertTrue(r.getMessage().contains("purge"), r.getMessage());
+
+        assertEquals(501, run("GADDUSER", "users tb:x pass").getCode());
+        assertEquals(500, run("GADDUSER", "users Bob pass").getCode());
+        assertEquals(500, run("GADDUSER", "users carol pass").getCode());
+
+        assertEquals(before, userFiles());
+        assertSame(carol, _um.getUserByNameIncludeDeleted("carol"));
+
+        assertEquals(501, run("ADDGROUP", "con").getCode());
+        assertEquals(501, run("ADDGROUP", "a\b").getCode());
+        r = run("ADDGROUP", "USERS");
+        assertEquals(500, r.getCode());
+        assertTrue(r.getMessage().contains("as users"), r.getMessage());
+        assertEquals(500, run("ADDGROUP", "users").getCode());
+        assertEquals(List.of("deleted.json", "siteop.json", "users.json"),
+                List.of(_groups.list()).stream().sorted().toList());
+    }
+
+    @Test
+    public void testGrprenToCaseVariantOfUnreadableGroup() throws Exception {
+        Group users = _um.createGroup("users");
+        Group alpha = _um.createGroup("alpha");
+        User u = user("u1", users, alpha);
+        // a group file that can't be loaded still holds its name
+        java.nio.file.Files.writeString(new File(_groups, "Broken.json").toPath(), "not json");
+        _um.addGroupName("Broken");
+
+        CommandResponse r = grpren("alpha BROKEN");
+        assertEquals(500, r.getCode());
+        assertTrue(r.getMessage().contains("as Broken"), r.getMessage());
+        assertEquals("alpha", alpha.getName());
+        assertTrue(u.isMemberOf("alpha"));
     }
 
     @Test

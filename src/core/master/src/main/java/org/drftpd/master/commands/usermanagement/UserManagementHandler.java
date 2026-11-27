@@ -212,6 +212,12 @@ public class UserManagementHandler extends CommandInterface {
         try {
             String newUsername = st.nextToken();
             env.put("targetuser", newUsername);
+            // Refuse an invalid or taken name before anything else (an invalid name ends in the catch below)
+            try {
+                GlobalContext.getGlobalContext().getUserManager().checkNewUserName(newUsername, null);
+            } catch (UserExistsException e) {
+                return new CommandResponse(500, e.getMessage());
+            }
             String pass = st.nextToken();
 
             Properties cfg = ConfigLoader.loadConfig("defaultuser.conf");
@@ -294,7 +300,7 @@ public class UserManagementHandler extends CommandInterface {
             logger.error(e, e);
             return new CommandResponse(501, e.getMessage());
         } catch (IllegalArgumentException e) {
-            logger.error(e, e);
+            logger.debug("'{}' ADDUSER refused: {}", request.getUser(), e.getMessage());
             return new CommandResponse(501, e.getMessage());
         }
 

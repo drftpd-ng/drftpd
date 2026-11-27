@@ -74,6 +74,14 @@ public class GroupManagementHandler extends CommandInterface {
         }
         String newGroupname = st.nextToken();
 
+        try {
+            GlobalContext.getGlobalContext().getUserManager().checkNewGroupName(newGroupname, null);
+        } catch (IllegalArgumentException e) {
+            return new CommandResponse(501, e.getMessage());
+        } catch (GroupExistsException e) {
+            return new CommandResponse(500, e.getMessage());
+        }
+
         CommandResponse response = StandardCommandManager.genericResponse("RESPONSE_200_COMMAND_OK");
         Map<String, Object> env = new HashMap<>();
         env.put("targetgroup", newGroupname);
@@ -657,14 +665,11 @@ public class GroupManagementHandler extends CommandInterface {
 
         // Check the new name before the memberships are changed below (the rename checks it again)
         try {
-            NameValidator.checkGroupName(newGroup);
+            GlobalContext.getGlobalContext().getUserManager().checkNewGroupName(newGroup, oldGroup);
         } catch (IllegalArgumentException e) {
             return new CommandResponse(501, e.getMessage());
-        }
-        for (Group other : GlobalContext.getGlobalContext().getUserManager().getAllGroups()) {
-            if (other.getName().equalsIgnoreCase(newGroup) && !other.getName().equals(oldGroup)) {
-                return new CommandResponse(500, newGroup + " already exists as " + other.getName());
-            }
+        } catch (GroupExistsException e) {
+            return new CommandResponse(500, e.getMessage());
         }
 
         CommandResponse response = new CommandResponse(200);

@@ -64,14 +64,21 @@ public class SafeFileOutputStream extends OutputStream {
         if (_out == null) {
             return;
         }
-        _out.flush();
-        _out.close();
-        _out = null;
-        if (!failed) {
+        try {
+            _out.flush();
+        } finally {
+            _out.close();
+            _out = null;
+        }
+        if (failed) {
+            // nothing usable was written: don't leave the temporary file behind
+            deleteTempFile();
+        } else {
             // logger.debug("Renaming " +
             // _tempFile + " (" + _tempFile.length() + ") to " + _actualFile);
 
             if (_actualFile.exists() && !_actualFile.delete()) {
+                deleteTempFile();
                 throw new IOException("delete() failed");
             }
 
@@ -80,9 +87,16 @@ public class SafeFileOutputStream extends OutputStream {
             }
 
             if (!_tempFile.renameTo(_actualFile)) {
+                deleteTempFile();
                 throw new IOException("renameTo(" + _tempFile + ", "
                         + _actualFile + ") failed");
             }
+        }
+    }
+
+    private void deleteTempFile() {
+        if (_tempFile.exists() && !_tempFile.delete()) {
+            _tempFile.deleteOnExit();
         }
     }
 
