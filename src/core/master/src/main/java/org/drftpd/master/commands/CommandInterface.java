@@ -32,6 +32,7 @@ import org.drftpd.master.usermanager.User;
 import org.drftpd.master.usermanager.UserFileException;
 
 import java.lang.reflect.Constructor;
+import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.Arrays;
 import java.util.List;
@@ -119,14 +120,29 @@ public abstract class CommandInterface {
         for (HookContainer hook : _preHooks.values()) {
             Method m = hook.getMethod();
             try {
-                request = (CommandRequestInterface) m.invoke(hook.getHookInterfaceInstance(), new Object[]{request});
+                CommandRequestInterface result = (CommandRequestInterface) m.invoke(hook.getHookInterfaceInstance(), new Object[]{request});
+                if (result == null) {
+                    throw new IllegalStateException("prehook returned no request");
+                }
+                request = result;
             } catch (Exception e) {
-                // Not that important, this just means that this pre hook failed and we'll just move onto the next one
-                logger.error("Error while loading/invoking prehook [{}], reason: {}", m.toString(), e.getCause());
-                logger.error(e.toString());
+                // A pre hook that fails could not do its check, so the request must not go through
+                Throwable cause = (e instanceof InvocationTargetException && e.getCause() != null) ? e.getCause() : e;
+                logger.error("Prehook [{}] failed for command [{}], denying the request", m, request.getCommand(), cause);
+                denyAfterFailedPreHook(request);
+                break;
             }
         }
         return request;
+    }
+
+    private static void denyAfterFailedPreHook(CommandRequestInterface request) {
+        // Keep the response of a pre hook that already denied the request
+        if (request.isAllowed() && request instanceof CommandRequest) {
+            ((CommandRequest) request).setDeniedResponse(
+                    StandardCommandManager.genericResponse("RESPONSE_550_REQUESTED_ACTION_NOT_TAKEN"));
+        }
+        request.setAllowed(false);
     }
 
     protected User getUserObject(String user) throws NoSuchUserException, UserFileException {

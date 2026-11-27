@@ -58,6 +58,10 @@ public class DefaultConfigPreHook {
 
     @CommandHook(commands = "doRETR", priority = 2, type = HookType.PRE)
     public CommandRequestInterface checkDownloadPermsHook(CommandRequest request) {
+        if (!request.hasArgument()) {
+            // Syntax error, let RETR handle it
+            return request;
+        }
         VFSPermissions vfsPerms = GlobalContext.getConfig().getVFSPermissions();
 
         if (!vfsPerms.checkPathPermission("download", request.getSession().getUserNull(request.getUser()), request.getCurrentDirectory().getNonExistentFileHandle(request.getArgument()))) {
