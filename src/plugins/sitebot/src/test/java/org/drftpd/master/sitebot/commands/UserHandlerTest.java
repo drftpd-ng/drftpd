@@ -17,6 +17,11 @@
  */
 package org.drftpd.master.sitebot.commands;
 
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.core.LogEvent;
+import org.apache.logging.log4j.core.Logger;
+import org.apache.logging.log4j.core.appender.AbstractAppender;
+import org.apache.logging.log4j.core.config.Property;
 import org.drftpd.master.commands.CommandRequest;
 import org.drftpd.master.commands.ImproperUsageException;
 import org.drftpd.master.commands.usermanagement.UserManagement;
@@ -32,7 +37,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Properties;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -76,5 +83,49 @@ public class UserHandlerTest {
     public void unidentWithPasswordUnsetsTheIdent() throws Exception {
         _handler.doUNIdent(ircRequest("unident", "alice secret"));
         assertEquals("", _alice.getKeyedMap().getObjectString(UserManagement.IRCIDENT));
+    }
+
+    /**
+     * Runs the request and returns what UserHandler logged meanwhile
+     */
+    private List<String> logOf(CommandRequest request) throws Exception {
+        List<String> lines = new CopyOnWriteArrayList<>();
+        AbstractAppender appender = new AbstractAppender("UserHandlerTest", null, null, true, Property.EMPTY_ARRAY) {
+            @Override
+            public void append(LogEvent event) {
+                lines.add(event.getMessage().getFormattedMessage());
+            }
+        };
+        appender.start();
+        Logger logger = (Logger) LogManager.getLogger(UserHandler.class);
+        logger.addAppender(appender);
+        try {
+            if (request.getCommand().equals("invite")) {
+                _handler.doInvite(request);
+            } else {
+                _handler.doUNIdent(request);
+            }
+        } finally {
+            logger.removeAppender(appender);
+            appender.stop();
+        }
+        return lines;
+    }
+
+    @Test
+    public void badInviteDoesNotLogThePassword() throws Exception {
+        List<String> lines = logOf(ircRequest("invite", "alice hunter2guess"));
+        assertFalse(lines.isEmpty(), "the bad invite is logged");
+        for (String line : lines) {
+            assertFalse(line.contains("hunter2guess"), line);
+        }
+    }
+
+    @Test
+    public void badUnidentDoesNotLogThePassword() throws Exception {
+        List<String> lines = logOf(ircRequest("unident", "alice hunter2guess"));
+        for (String line : lines) {
+            assertFalse(line.contains("hunter2guess"), line);
+        }
     }
 }

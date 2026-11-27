@@ -209,7 +209,9 @@ public class UserHandler extends CommandInterface {
             user.getKeyedMap().setObject(UserManagement.IRCIDENT, newIdents.toString());
             user.commit();
         } else {
-            logger.warn("{} attempted invite with bad password: {} {}", session.getIrcUser().getNick(), request.getCommand(), request.getArgument());
+            // Never log the argument, it holds the password that was tried
+            logger.warn("{} attempted {} for user {} with a bad password", session.getIrcUser().getNick(),
+                    request.getCommand(), user.getName());
         }
         return null;
     }
