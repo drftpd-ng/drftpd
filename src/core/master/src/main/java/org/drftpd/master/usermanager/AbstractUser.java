@@ -230,22 +230,12 @@ public abstract class AbstractUser extends User implements Commitable {
     }
 
     public boolean isMemberOf(String group) {
-        Group primary = getGroup();
-        if (primary == null) {
-            // Still check the secondary groups, "deleted" and groups used in deny rules can be one of them
-            logger.error("Something is wrong with ({}) as the primary group has an issue.", getName());
-        } else if (primary.getName().equals(group)) {
-            return true;
+        // Compare the stored group names: membership must not depend on loading the group files,
+        // "deleted" and groups used in deny rules have to match even when their group file is unavailable
+        if (group == null) {
+            return false;
         }
-
-        // This can never be null, it can however return an empty Collection (not a problem)
-        for (Group myGroup : getGroups()) {
-            if (group.equals(myGroup.getName())) {
-                return true;
-            }
-        }
-
-        return false;
+        return group.equals(_group) || _groups.contains(group);
     }
 
     public void removeIpMask(String mask) throws NoSuchFieldException {

@@ -17,6 +17,7 @@
  */
 package org.drftpd.master.usermanager;
 
+import org.drftpd.master.permissions.Permission;
 import org.drftpd.master.tests.DummyGroup;
 import org.drftpd.master.tests.DummyUser;
 import org.drftpd.master.tests.DummyUserManager;
@@ -42,6 +43,10 @@ public class MissingPrimaryGroupTest {
 
         void add(Group g) {
             _groupMap.put(g.getName(), g);
+        }
+
+        void remove(String name) {
+            _groupMap.remove(name);
         }
 
         @Override
@@ -101,7 +106,8 @@ public class MissingPrimaryGroupTest {
     public void secondaryGroupsStillCountWithMissingPrimaryGroup() throws Exception {
         _user.addSecondaryGroup(_secondary);
         assertTrue(_user.isMemberOf("secondary"));
-        assertFalse(_user.isMemberOf("gone"));
+        // Membership uses the stored group name, the group file is not needed
+        assertTrue(_user.isMemberOf("gone"));
         assertFalse(_user.isMemberOf("otherprimary"));
     }
 
@@ -111,5 +117,26 @@ public class MissingPrimaryGroupTest {
         _um.add(deleted);
         _user.setDeleted(true);
         assertTrue(_user.isDeleted());
+    }
+
+    @Test
+    public void deletedUserIsStillDeletedWhenTheDeletedGroupFileIsMissing() throws Exception {
+        DummyGroup deleted = new DummyGroup("deleted", _um);
+        _um.add(deleted);
+        _other.setDeleted(true);
+        // The "deleted" group file becomes unavailable
+        _um.remove("deleted");
+        assertTrue(_other.isDeleted());
+    }
+
+    @Test
+    public void denyRuleMatchesWhenTheSecondaryGroupFileIsMissing() throws Exception {
+        DummyGroup banned = new DummyGroup("banned", _um);
+        _um.add(banned);
+        _other.addSecondaryGroup(banned);
+        _um.remove("banned");
+        assertTrue(_other.isMemberOf("banned"));
+        assertFalse(new Permission("!=banned *").check(_other));
+        assertTrue(new Permission("!=banned *").check(_user));
     }
 }
