@@ -35,6 +35,7 @@ import org.drftpd.master.sitebot.config.ChannelConfig;
 import org.drftpd.master.sitebot.config.ServerConfig;
 import org.drftpd.master.sitebot.config.SiteBotConfig;
 import org.drftpd.master.sitebot.event.InviteEvent;
+import org.drftpd.master.util.LogMasker;
 import org.drftpd.master.vfs.DirectoryHandle;
 import org.reflections.Reflections;
 
@@ -1003,7 +1004,7 @@ public class SiteBot implements ReplyConstants, Runnable {
         if (line.length() == 0) {
             return;
         }
-        logger.debug("[RAW INPUT]: {}", line);
+        logger.debug("[RAW INPUT]: {}", maskCommandForLog(line));
 
         // Check for server pings.
         if (line.startsWith("PING ")) {
@@ -1458,7 +1459,7 @@ public class SiteBot implements ReplyConstants, Runnable {
                 }
                 logger.debug("Encrypted message: {}", message);
                 message = chanCipher.decrypt(message);
-                logger.debug("Decrypted message: {}", message);
+                logger.debug("Decrypted message: {}", maskCommandForLog(message));
             } else {
                 // means we got an unencrypted line from a chan that should be encrypted
                 if (_config.getBlowfishPunish()) {
@@ -3026,6 +3027,35 @@ public class SiteBot implements ReplyConstants, Runnable {
      */
     public HashMap<String, Properties> getCommands() {
         return _cmds;
+    }
+
+    private String maskCommandForLog(String text) {
+        SiteBotConfig config = _config;
+        return config == null ? text : maskCommandForLog(text, config.getCommandTrigger());
+    }
+
+    /**
+     * Masks the password or key of a bot command (e.g. "!invite user pass") found in a
+     * message or in the text of a raw PRIVMSG line, so the line can be logged.
+     */
+    static String maskCommandForLog(String text, String trigger) {
+        if (text == null || trigger == null) {
+            return text;
+        }
+        int start = 0;
+        int privmsg = text.indexOf(" PRIVMSG ");
+        if (privmsg >= 0) {
+            int colon = text.indexOf(" :", privmsg + 9);
+            if (colon < 0) {
+                return text;
+            }
+            start = colon + 2;
+        }
+        if (!text.startsWith(trigger, start)) {
+            return text;
+        }
+        int commandStart = start + trigger.length();
+        return text.substring(0, commandStart) + LogMasker.maskCommandLine(text.substring(commandStart));
     }
 
     private void handleCommand(String channel, String sender, String ident, String message, boolean isPublic) {
