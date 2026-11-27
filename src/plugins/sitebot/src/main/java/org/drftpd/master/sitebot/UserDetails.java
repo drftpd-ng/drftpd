@@ -23,11 +23,14 @@ import org.drftpd.common.dynamicdata.Key;
 import org.drftpd.common.dynamicdata.KeyNotFoundException;
 import org.drftpd.master.GlobalContext;
 import org.drftpd.master.commands.usermanagement.UserManagement;
+import org.drftpd.master.commands.usermanagement.expireduser.metadata.ExpiredUserData;
+import org.drftpd.master.usermanager.AbstractUserManager;
 import org.drftpd.master.usermanager.NoSuchUserException;
 import org.drftpd.master.usermanager.User;
 import org.drftpd.master.usermanager.UserFileException;
 
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.List;
 
 /**
@@ -46,13 +49,20 @@ public class UserDetails {
 
     private String _blowMode = null;
 
-    private String _ftpUser = null;
+    private volatile String _ftpUser = null;
 
-    private final String _ident;
+    // The ident _ftpUser was found with (the nick part does not follow nick changes)
+    private volatile String _linkedIdent = null;
 
-    private String _nick;
+    // nick!user@host this entry was created for, see SiteBot.getUserDetails()
+    private volatile String _ident;
 
-    private final OutputWriter _writer;
+    private volatile String _nick;
+
+    private volatile OutputWriter _writer;
+
+    // Last time the bot looked this entry up for the nick, used to expire unused entries
+    private volatile long _lastSeen = System.currentTimeMillis();
 
     private final ArrayList<ServiceCommand> _commandSessions = new ArrayList<>();
 
@@ -64,17 +74,96 @@ public class UserDetails {
         getDetailsFromDB();
     }
 
+    /**
+     * @return the nick!user@host this entry belongs to
+     */
+    protected String getIdent() {
+        return _ident;
+    }
+
+    /**
+     * @return true if this entry was created for exactly this nick!user@host
+     */
+    protected boolean isIdent(String ident) {
+        return ident != null && ident.equals(_ident);
+    }
+
+    protected long getLastSeen() {
+        return _lastSeen;
+    }
+
+    protected void setLastSeen(long lastSeen) {
+        _lastSeen = lastSeen;
+    }
+
     protected String getFtpUser() {
         // If we don't know the ftp username then check again as they may have updated the
         // ident in the userfile since we last tried.
         if (_ftpUser == null) {
             getDetailsFromDB();
         }
-        return _ftpUser;
+        String ftpUser = _ftpUser;
+        if (ftpUser == null) {
+            return null;
+        }
+        User user = loadUser(ftpUser);
+        if (user != null && !isLinked(user)) {
+            // The link was removed or replaced since (IDENT, UNIDENT, SITE CHANGE...), look again
+            logger.debug("{} is no longer the IRC ident of {} on bot {}", _linkedIdent, ftpUser, _bot.getBotName());
+            _ftpUser = null;
+            _linkedIdent = null;
+            getDetailsFromDB();
+            ftpUser = _ftpUser;
+            if (ftpUser == null) {
+                return null;
+            }
+            user = loadUser(ftpUser);
+        }
+        // Commands of a deleted or expired account run as if the nick was not linked,
+        // the link is kept so it works again if the account is reactivated
+        if (user == null || isExpired(user)) {
+            logger.debug("Not running IRC command from {} as {}: the account is deleted or expired", _ident, ftpUser);
+            return null;
+        }
+        return ftpUser;
     }
 
-    protected void setFtpUser(String ftpUser) {
-        _ftpUser = ftpUser;
+    /**
+     * @return the user, null if deleted or unknown
+     */
+    private static User loadUser(String ftpUser) {
+        try {
+            // getUserByName refuses deleted users
+            return GlobalContext.getGlobalContext().getUserManager().getUserByName(ftpUser);
+        } catch (NoSuchUserException e) {
+            return null;
+        } catch (UserFileException e) {
+            logger.warn("Error loading userfile for {}", ftpUser, e);
+            return null;
+        }
+    }
+
+    /**
+     * @return true if the user's IRC idents still hold the ident we found the user with
+     */
+    private boolean isLinked(User user) {
+        return AbstractUserManager.identListContains(user.getKeyedMap().getObjectString(UserManagement.IRCIDENT),
+                _bot.getBotName(), _linkedIdent);
+    }
+
+    /**
+     * @return true if the account has expired, same check and default as the ftp login
+     * (ExpiredUserPreHook)
+     */
+    public static boolean isExpired(User user) {
+        return user.getKeyedMap().getObject(ExpiredUserData.EXPIRES, new Date(4102441199000L)).before(new Date());
+    }
+
+    /**
+     * @return the ftp user if already known, without looking it up
+     */
+    protected String getKnownFtpUser() {
+        return _ftpUser;
     }
 
     protected BlowfishManager getBlowCipher() {
@@ -116,6 +205,7 @@ public class UserDetails {
             if (_ftpUser == null) {
                 user = GlobalContext.getGlobalContext().getUserManager().getUserByIdent(_ident, _bot.getBotName());
                 _ftpUser = user.getName();
+                _linkedIdent = _ident;
                 // Force any known blowkey to be flushed into user database
                 if (_blowKey != null) {
                     setUserBlowKey(user);
@@ -213,21 +303,32 @@ public class UserDetails {
         return _nick;
     }
 
-    protected void setNick(String nick) {
+    /**
+     * The user changed nick, private replies now go to the new nick
+     *
+     * @param nick  The new nick
+     * @param ident The new nick!user@host
+     */
+    protected void setNick(String nick, String ident) {
         _nick = nick;
+        _ident = ident;
+        _writer = new OutputWriter(_bot, nick, _cipher);
     }
 
-    protected void setIdent(String ident) {
+    /**
+     * Stores ident as the IRC ident of the ftp user ftpUser for the given bot
+     */
+    protected static void storeIdent(SiteBot bot, String ftpUser, String ident) {
         String existIdentString = "";
         User user;
 
         try {
-            user = GlobalContext.getGlobalContext().getUserManager().getUserByName(_ftpUser);
+            user = GlobalContext.getGlobalContext().getUserManager().getUserByName(ftpUser);
         } catch (NoSuchUserException e) {
             // can't set ident, just return
             return;
         } catch (UserFileException e) {
-            logger.warn("Error loading userfile for {}", _ftpUser, e);
+            logger.warn("Error loading userfile for {}", ftpUser, e);
             // can't set ident, just return
             return;
         }
@@ -239,7 +340,7 @@ public class UserDetails {
         boolean foundOld = false;
         String[] existIdents = existIdentString.split(",");
         StringBuilder newIdents = new StringBuilder();
-        String sourceBot = _bot.getBotName();
+        String sourceBot = bot.getBotName();
         for (int i = 0; i < existIdents.length; i++) {
             if (existIdents[i].startsWith(sourceBot + "|")) {
                 newIdents.append(sourceBot);
@@ -278,6 +379,10 @@ public class UserDetails {
 
     protected synchronized void removeCommandSession(ServiceCommand session) {
         _commandSessions.remove(session);
+    }
+
+    protected synchronized boolean hasCommandSessions() {
+        return !_commandSessions.isEmpty();
     }
 
     protected List<ServiceCommand> getCommandSessions() {
