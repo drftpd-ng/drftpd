@@ -48,11 +48,15 @@ public class UserDetails {
 
     private String _ftpUser = null;
 
-    private final String _ident;
+    // nick!user@host this entry was created for, see SiteBot.getUserDetails()
+    private volatile String _ident;
 
-    private String _nick;
+    private volatile String _nick;
 
-    private final OutputWriter _writer;
+    private volatile OutputWriter _writer;
+
+    // Last time the bot looked this entry up for the nick, used to expire unused entries
+    private volatile long _lastSeen = System.currentTimeMillis();
 
     private final ArrayList<ServiceCommand> _commandSessions = new ArrayList<>();
 
@@ -62,6 +66,28 @@ public class UserDetails {
         _nick = nick;
         _writer = new OutputWriter(_bot, _nick, null);
         getDetailsFromDB();
+    }
+
+    /**
+     * @return the nick!user@host this entry belongs to
+     */
+    protected String getIdent() {
+        return _ident;
+    }
+
+    /**
+     * @return true if this entry was created for exactly this nick!user@host
+     */
+    protected boolean isIdent(String ident) {
+        return ident != null && ident.equals(_ident);
+    }
+
+    protected long getLastSeen() {
+        return _lastSeen;
+    }
+
+    protected void setLastSeen(long lastSeen) {
+        _lastSeen = lastSeen;
     }
 
     protected String getFtpUser() {
@@ -213,21 +239,32 @@ public class UserDetails {
         return _nick;
     }
 
-    protected void setNick(String nick) {
+    /**
+     * The user changed nick, private replies now go to the new nick
+     *
+     * @param nick  The new nick
+     * @param ident The new nick!user@host
+     */
+    protected void setNick(String nick, String ident) {
         _nick = nick;
+        _ident = ident;
+        _writer = new OutputWriter(_bot, nick, _cipher);
     }
 
-    protected void setIdent(String ident) {
+    /**
+     * Stores ident as the IRC ident of the ftp user ftpUser for the given bot
+     */
+    protected static void storeIdent(SiteBot bot, String ftpUser, String ident) {
         String existIdentString = "";
         User user;
 
         try {
-            user = GlobalContext.getGlobalContext().getUserManager().getUserByName(_ftpUser);
+            user = GlobalContext.getGlobalContext().getUserManager().getUserByName(ftpUser);
         } catch (NoSuchUserException e) {
             // can't set ident, just return
             return;
         } catch (UserFileException e) {
-            logger.warn("Error loading userfile for {}", _ftpUser, e);
+            logger.warn("Error loading userfile for {}", ftpUser, e);
             // can't set ident, just return
             return;
         }
@@ -239,7 +276,7 @@ public class UserDetails {
         boolean foundOld = false;
         String[] existIdents = existIdentString.split(",");
         StringBuilder newIdents = new StringBuilder();
-        String sourceBot = _bot.getBotName();
+        String sourceBot = bot.getBotName();
         for (int i = 0; i < existIdents.length; i++) {
             if (existIdents[i].startsWith(sourceBot + "|")) {
                 newIdents.append(sourceBot);
@@ -278,6 +315,10 @@ public class UserDetails {
 
     protected synchronized void removeCommandSession(ServiceCommand session) {
         _commandSessions.remove(session);
+    }
+
+    protected synchronized boolean hasCommandSessions() {
+        return !_commandSessions.isEmpty();
     }
 
     protected List<ServiceCommand> getCommandSessions() {
