@@ -104,7 +104,7 @@ public class GroupManagementHandler extends CommandInterface {
             return new CommandResponse(500, e.getMessage());
         } catch (GroupFileException e) {
             logger.error(e, e);
-            return new CommandResponse(452, e.getMessage());
+            return new CommandResponse(550, e.getMessage());
         }
 
         return response;

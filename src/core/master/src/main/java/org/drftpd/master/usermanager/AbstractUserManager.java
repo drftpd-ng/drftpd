@@ -125,6 +125,12 @@ public abstract class AbstractUserManager implements UserManager {
 
         User user = createUserImpl(username);
         user.commit();
+        // The commit logs and swallows a write error: don't keep an account that only exists in memory
+        if (!isSaved(getUserFile(username))) {
+            _users.remove(username);
+            logger.error("User {} could not be saved to {}", username, getUserFile(username));
+            throw new UserFileException("User " + username + " could not be saved");
+        }
 
         return user;
     }
@@ -145,6 +151,11 @@ public abstract class AbstractUserManager implements UserManager {
 
         Group group = createGroupImpl(groupname);
         group.commit();
+        if (!isSaved(getGroupFile(groupname))) {
+            _groups.remove(groupname);
+            logger.error("Group {} could not be saved to {}", groupname, getGroupFile(groupname));
+            throw new GroupFileException("Group " + groupname + " could not be saved");
+        }
 
         return group;
     }
@@ -160,6 +171,10 @@ public abstract class AbstractUserManager implements UserManager {
             }
         }
         return null;
+    }
+
+    private static boolean isSaved(File file) {
+        return file.isFile() && file.length() > 0;
     }
 
     protected abstract User createUserImpl(String username);

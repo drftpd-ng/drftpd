@@ -289,7 +289,7 @@ public class UserManagementHandler extends CommandInterface {
             return new CommandResponse(501, session.jprintf(_bundle, "adduser.missingpass", request.getUser()));
         } catch (UserFileException e) {
             logger.error(e, e);
-            return new CommandResponse(452, e.getMessage());
+            return new CommandResponse(550, e.getMessage());
         } catch (NumberFormatException e) {
             logger.error(e, e);
             return new CommandResponse(501, e.getMessage());
