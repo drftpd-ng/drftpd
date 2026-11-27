@@ -1524,7 +1524,7 @@ public class SiteBot implements ReplyConstants, Runnable {
                 }
                 message = removeLineBreaks(cipher.decrypt(message));
             } else {
-                if (_users.containsKey(sender)) {
+                if (knowsNick(sender)) {
                     StringBuilder reply = new StringBuilder("Use site command ");
                     if (_config.getDH1080Enabled()) {
                         reply.append("or DH1080 key-exchange ");
@@ -3171,12 +3171,34 @@ public class SiteBot implements ReplyConstants, Runnable {
                 removeNick(_users, nick);
                 user = null;
             }
-            if (user == null) {
-                user = new UserDetails(nick, ident, this);
+            if (user != null) {
+                user.setLastSeen(now);
+                return user;
+            }
+        }
+        // Built without holding the lock: it reads the user database and may start a DH1080 exchange
+        UserDetails created = new UserDetails(nick, ident, this);
+        synchronized (_users) {
+            UserDetails user = _users.get(nick);
+            // Another thread may have built the same details meanwhile, use theirs
+            if (user == null || !user.isIdent(ident)) {
+                user = created;
                 _users.put(nick, user);
             }
             user.setLastSeen(now);
             return user;
+        }
+    }
+
+    private boolean knowsNick(String nick) {
+        synchronized (_users) {
+            return _users.containsKey(nick);
+        }
+    }
+
+    private List<UserDetails> copyOfUsers() {
+        synchronized (_users) {
+            return new ArrayList<>(_users.values());
         }
     }
 
@@ -3357,7 +3379,7 @@ public class SiteBot implements ReplyConstants, Runnable {
 
         // Update OutputWriters for users, not required for channels as new ones have
         // been constructed in the joinChannels() call
-        for (UserDetails userDets : _users.values()) {
+        for (UserDetails userDets : copyOfUsers()) {
             userDets.getOutputWriter().reload();
         }
     }
@@ -3387,8 +3409,12 @@ public class SiteBot implements ReplyConstants, Runnable {
     }
 
     protected void terminate(String reason) {
-        for (UserDetails user : _users.values()) {
-            for (ServiceCommand command : user.getCommandSessions()) {
+        for (UserDetails user : copyOfUsers()) {
+            List<ServiceCommand> sessions;
+            synchronized (user) {
+                sessions = new ArrayList<>(user.getCommandSessions());
+            }
+            for (ServiceCommand command : sessions) {
                 command.abortCommand();
             }
         }

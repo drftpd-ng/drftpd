@@ -37,6 +37,7 @@ public class SiteBotUserDetailsTest {
     private static final String OTHER = "Alice!other@other.example.net";
     private static final String ALICE_KEY = SiteBotTestSupport.BOT_NAME + "|alicekey|cbc";
 
+    private TestUserManager _um;
     private TestUser _alice;
     private TestUser _carol;
     private SiteBot _bot;
@@ -44,6 +45,7 @@ public class SiteBotUserDetailsTest {
     @BeforeEach
     public void setUp() throws Exception {
         TestUserManager um = SiteBotTestSupport.installUserManager();
+        _um = um;
         _alice = um.add("alice", "secret");
         _alice.getKeyedMap().setObject(UserManagement.IRCIDENT, SiteBotTestSupport.BOT_NAME + "|" + ALICE);
         _alice.getKeyedMap().setObject(UserDetails.BLOWKEY, ALICE_KEY);
@@ -170,6 +172,17 @@ public class SiteBotUserDetailsTest {
     public void inviteWithoutUserIsIgnored() {
         assertDoesNotThrow(() -> _bot.onInviteEvent(new InviteEvent("INVITE", "Carol", null,
                 SiteBotTestSupport.BOT_NAME)));
+    }
+
+    @Test
+    public void detailsAreBuiltWithoutHoldingTheLock() throws Exception {
+        java.lang.reflect.Field f = SiteBot.class.getDeclaredField("_users");
+        f.setAccessible(true);
+        Object users = f.get(_bot);
+        boolean[] held = {false};
+        _um.onGetAllUsers = () -> held[0] |= Thread.holdsLock(users);
+        assertEquals("alice", _bot.getUserDetails("Alice", ALICE).getFtpUser());
+        assertFalse(held[0], "the user database was read while holding the lock of the known users");
     }
 
     @Test

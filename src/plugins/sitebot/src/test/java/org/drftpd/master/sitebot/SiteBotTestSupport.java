@@ -88,6 +88,9 @@ public class SiteBotTestSupport {
     public static class TestUserManager extends AbstractUserManager {
         private final Map<String, User> _byName = new LinkedHashMap<>();
 
+        // Called on every getAllUsers() (the lookup by IRC ident)
+        public volatile Runnable onGetAllUsers;
+
         public TestUser add(String name, String password) {
             TestUser user = new TestUser(name, password, this);
             _byName.put(name, user);
@@ -126,6 +129,9 @@ public class SiteBotTestSupport {
 
         @Override
         public Collection<User> getAllUsers() {
+            if (onGetAllUsers != null) {
+                onGetAllUsers.run();
+            }
             return new ArrayList<>(_byName.values());
         }
 
