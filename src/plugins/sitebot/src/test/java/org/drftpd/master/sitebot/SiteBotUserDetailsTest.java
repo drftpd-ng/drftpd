@@ -141,6 +141,17 @@ public class SiteBotUserDetailsTest {
     }
 
     @Test
+    public void failedInviteDoesNotStoreTheIdent() {
+        // !invite alice <wrong password> from Mallory
+        _bot.onInviteEvent(new InviteEvent("BINVITE", "Mallory", _alice, SiteBotTestSupport.BOT_NAME));
+        _bot.onServerResponse(ReplyConstants.RPL_WHOISUSER,
+                "drftpd Mallory mallory mallory.example.net * :Mallory");
+        assertEquals(SiteBotTestSupport.BOT_NAME + "|" + ALICE,
+                _alice.getKeyedMap().getObjectString(UserManagement.IRCIDENT));
+        assertNull(_bot.getUserDetails("Mallory", "Mallory!mallory@mallory.example.net").getFtpUser());
+    }
+
+    @Test
     public void whoisReplyDoesNotLinkStaleDetails() {
         _bot.getUserDetails("Alice", ALICE);
         // A WHOIS reply for the nick that wasn't asked for by an invite

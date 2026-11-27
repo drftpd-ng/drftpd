@@ -3341,7 +3341,8 @@ public class SiteBot implements ReplyConstants, Runnable {
 
     @EventSubscriber
     public void onInviteEvent(InviteEvent event) {
-        if (event.getTargetBot().equalsIgnoreCase(_name)) {
+        // BINVITE is a failed !invite (bad password), only announced
+        if (event.getTargetBot().equalsIgnoreCase(_name) && "INVITE".equals(event.getCommand())) {
             // The ident of the invited nick is stored for the ftp user when the WHOIS reply arrives
             synchronized (_users) {
                 long now = System.currentTimeMillis();
