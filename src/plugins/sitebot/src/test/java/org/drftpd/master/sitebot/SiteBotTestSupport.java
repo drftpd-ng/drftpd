@@ -158,6 +158,19 @@ public class SiteBotTestSupport {
             _um = um;
         }
 
+        private boolean _deleted = false;
+
+        @Override
+        public boolean isDeleted() {
+            return _deleted;
+        }
+
+        @Override
+        public void setDeleted(boolean deleted) {
+            // AbstractUser moves the user to a "deleted" group, no groups here
+            _deleted = deleted;
+        }
+
         @Override
         public AbstractUserManager getAbstractUserManager() {
             return _um;

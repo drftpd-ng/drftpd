@@ -25,6 +25,7 @@ import org.apache.logging.log4j.core.config.Property;
 import org.drftpd.master.commands.CommandRequest;
 import org.drftpd.master.commands.ImproperUsageException;
 import org.drftpd.master.commands.usermanagement.UserManagement;
+import org.drftpd.master.commands.usermanagement.expireduser.metadata.ExpiredUserData;
 import org.drftpd.master.sitebot.OutputWriter;
 import org.drftpd.master.sitebot.ServiceCommand;
 import org.drftpd.master.sitebot.SiteBot;
@@ -37,6 +38,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.List;
 import java.util.Properties;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -83,6 +85,55 @@ public class UserHandlerTest {
     public void unidentWithPasswordUnsetsTheIdent() throws Exception {
         _handler.doUNIdent(ircRequest("unident", "alice secret"));
         assertEquals("", _alice.getKeyedMap().getObjectString(UserManagement.IRCIDENT));
+    }
+
+    private static final String MALLORY = "Mallory!mallory@mallory.example.net";
+
+    private void expireAlice() {
+        _alice.getKeyedMap().setObject(ExpiredUserData.EXPIRES, new Date(System.currentTimeMillis() - 60000L));
+    }
+
+    @Test
+    public void identLinksTheIdent() throws Exception {
+        _alice.getKeyedMap().setObject(UserManagement.IRCIDENT, "");
+        _handler.doIdent(ircRequest("ident", "alice secret"));
+        assertEquals("testbot|" + MALLORY, _alice.getKeyedMap().getObjectString(UserManagement.IRCIDENT));
+    }
+
+    @Test
+    public void identOfExpiredUserIsRefused() throws Exception {
+        expireAlice();
+        _handler.doIdent(ircRequest("ident", "alice secret"));
+        assertEquals(IDENTS, _alice.getKeyedMap().getObjectString(UserManagement.IRCIDENT));
+    }
+
+    @Test
+    public void notYetExpiredUserCanIdent() throws Exception {
+        _alice.getKeyedMap().setObject(UserManagement.IRCIDENT, "");
+        _alice.getKeyedMap().setObject(ExpiredUserData.EXPIRES, new Date(System.currentTimeMillis() + 3600000L));
+        _handler.doIdent(ircRequest("ident", "alice secret"));
+        assertEquals("testbot|" + MALLORY, _alice.getKeyedMap().getObjectString(UserManagement.IRCIDENT));
+    }
+
+    @Test
+    public void inviteOfExpiredUserIsRefused() throws Exception {
+        expireAlice();
+        _handler.doInvite(ircRequest("invite", "alice secret"));
+        assertEquals(IDENTS, _alice.getKeyedMap().getObjectString(UserManagement.IRCIDENT));
+    }
+
+    @Test
+    public void unidentOfExpiredUserIsRefused() throws Exception {
+        expireAlice();
+        _handler.doUNIdent(ircRequest("unident", "alice secret"));
+        assertEquals(IDENTS, _alice.getKeyedMap().getObjectString(UserManagement.IRCIDENT));
+    }
+
+    @Test
+    public void deletedUserCannotIdent() throws Exception {
+        _alice.setDeleted(true);
+        _handler.doIdent(ircRequest("ident", "alice secret"));
+        assertEquals(IDENTS, _alice.getKeyedMap().getObjectString(UserManagement.IRCIDENT));
     }
 
     /**
