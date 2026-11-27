@@ -99,6 +99,13 @@ public class UserDetails {
         return _ftpUser;
     }
 
+    /**
+     * @return the ftp user if already known, without looking it up
+     */
+    protected String getKnownFtpUser() {
+        return _ftpUser;
+    }
+
     protected void setFtpUser(String ftpUser) {
         _ftpUser = ftpUser;
     }

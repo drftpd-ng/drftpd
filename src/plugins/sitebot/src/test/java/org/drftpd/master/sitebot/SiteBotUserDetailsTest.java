@@ -141,6 +141,16 @@ public class SiteBotUserDetailsTest {
     }
 
     @Test
+    public void forgetFtpUserDropsItsDetails() {
+        UserDetails details = _bot.getUserDetails("Alice", ALICE);
+        assertEquals("alice", details.getFtpUser());
+        // what !unident does after unsetting the ident
+        _alice.getKeyedMap().setObject(UserManagement.IRCIDENT, "");
+        _bot.forgetFtpUser("alice");
+        assertNull(_bot.getUserDetails("Alice", ALICE).getFtpUser());
+    }
+
+    @Test
     public void failedInviteDoesNotStoreTheIdent() {
         // !invite alice <wrong password> from Mallory
         _bot.onInviteEvent(new InviteEvent("BINVITE", "Mallory", _alice, SiteBotTestSupport.BOT_NAME));

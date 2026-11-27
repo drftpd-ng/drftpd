@@ -28,6 +28,7 @@ import org.drftpd.master.commands.CommandResponse;
 import org.drftpd.master.commands.ImproperUsageException;
 import org.drftpd.master.commands.usermanagement.UserManagement;
 import org.drftpd.master.sitebot.ServiceCommand;
+import org.drftpd.master.sitebot.SiteBot;
 import org.drftpd.master.sitebot.SiteBotWrapper;
 import org.drftpd.master.sitebot.event.InviteEvent;
 import org.drftpd.master.usermanager.NoSuchUserException;
@@ -53,18 +54,8 @@ public class UserHandler extends CommandInterface {
         String username = st.nextToken();
         String password = st.nextToken();
 
-        User user;
-        try {
-            user = GlobalContext.getGlobalContext().getUserManager().getUserByName(username);
-        } catch (NoSuchUserException e) {
-            logger.warn("{} {}", username, e.getMessage(), e);
-            return null;
-        } catch (UserFileException e) {
-            logger.warn("Error loading userfile for {}", username, e);
-            return null;
-        }
-
-        if (user.checkPassword(password)) {
+        User user = getUserWithPassword(username, password);
+        if (user != null) {
             ServiceCommand commSession = (ServiceCommand) request.getSession();
             String ident = commSession.getIdent();
             String existIdentString = "";
@@ -106,14 +97,10 @@ public class UserHandler extends CommandInterface {
         return null;
     }
 
-    public CommandResponse doUNIdent(CommandRequest request) throws ImproperUsageException {
-        StringTokenizer st = new StringTokenizer(request.getArgument());
-        if (st.countTokens() < 1) {
-            throw new ImproperUsageException();
-        }
-
-        String username = st.nextToken();
-
+    /**
+     * @return the user if the password is the user's password, otherwise null
+     */
+    private static User getUserWithPassword(String username, String password) {
         User user;
         try {
             user = GlobalContext.getGlobalContext().getUserManager().getUserByName(username);
@@ -124,9 +111,36 @@ public class UserHandler extends CommandInterface {
             logger.warn("Error loading userfile for {}", username, e);
             return null;
         }
+        return user.checkPassword(password) ? user : null;
+    }
 
+    public CommandResponse doUNIdent(CommandRequest request) throws ImproperUsageException {
+        if (!request.hasArgument()) {
+            throw new ImproperUsageException();
+        }
+        StringTokenizer st = new StringTokenizer(request.getArgument());
+        if (st.countTokens() < 2) {
+            throw new ImproperUsageException();
+        }
+
+        String username = st.nextToken();
+        String password = st.nextToken();
+
+        User user = getUserWithPassword(username, password);
+        if (user == null) {
+            logger.warn("Not unsetting the IRC ident of {}: unknown user or bad password", username);
+            return null;
+        }
+
+        // Unset for all bots, the command is also available from ftp where there is no bot
         user.getKeyedMap().setObject(UserManagement.IRCIDENT, "");
         user.commit();
+        SiteBotWrapper wrapper = getSiteBotWrapper();
+        if (wrapper != null) {
+            for (SiteBot bot : wrapper.getBots()) {
+                bot.forgetFtpUser(user.getName());
+            }
+        }
         logger.info("Unset IRC ident for {}", user.getName());
         request.getSession().printOutput("Unset IRC ident for " + user.getName() + "");
         return null;
@@ -200,17 +214,20 @@ public class UserHandler extends CommandInterface {
         return null;
     }
 
+    private static SiteBotWrapper getSiteBotWrapper() {
+        for (PluginInterface plugin : GlobalContext.getGlobalContext().getPlugins()) {
+            if (plugin instanceof SiteBotWrapper) {
+                return (SiteBotWrapper) plugin;
+            }
+        }
+        return null;
+    }
+
     public CommandResponse doSITE_INVITE(CommandRequest request) throws ImproperUsageException {
         if (!request.hasArgument()) {
             throw new ImproperUsageException();
         }
-        SiteBotWrapper wrapper = null;
-        for (PluginInterface plugin : GlobalContext.getGlobalContext().getPlugins()) {
-            if (plugin instanceof SiteBotWrapper) {
-                wrapper = (SiteBotWrapper) plugin;
-                break;
-            }
-        }
+        SiteBotWrapper wrapper = getSiteBotWrapper();
         if (wrapper == null) {
             return new CommandResponse(500, "No SiteBots loaded");
         }

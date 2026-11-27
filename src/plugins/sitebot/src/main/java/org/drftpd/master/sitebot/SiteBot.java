@@ -3177,6 +3177,15 @@ public class SiteBot implements ReplyConstants, Runnable {
         }
     }
 
+    /**
+     * Forgets the IRC users known to be the ftp user ftpUser, for when their IRC ident was unset
+     */
+    public void forgetFtpUser(String ftpUser) {
+        synchronized (_users) {
+            _users.values().removeIf(u -> ftpUser.equals(u.getKnownFtpUser()));
+        }
+    }
+
     private static boolean isIdle(UserDetails user, long now) {
         return now - user.getLastSeen() > USER_IDLE_TIMEOUT_MILLIS && !user.hasCommandSessions();
     }
