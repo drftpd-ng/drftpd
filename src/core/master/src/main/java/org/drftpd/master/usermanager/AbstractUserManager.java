@@ -107,7 +107,11 @@ public abstract class AbstractUserManager implements UserManager {
     public synchronized User createUser(String username) throws UserFileException, FileExistsException {
         NameValidator.checkUserName(username);
         try {
-            getUserByName(username);
+            User old = getUserByNameIncludeDeleted(username);
+            if (old.isDeleted()) {
+                // Don't silently replace a deleted account (which may belong to another group)
+                throw new FileExistsException("User " + username + " is deleted but not purged, purge it first");
+            }
             // bad, .json file already exists.
             throw new FileExistsException("User " + username + " already exists");
         } catch (NoSuchUserException e) {

@@ -284,7 +284,7 @@ public class UserManagementHandler extends CommandInterface {
             response.addComment(session.jprintf(_bundle, "adduser.success", env, request.getUser()));
 
         } catch (FileExistsException e) {
-            return new CommandResponse(500, "User already exists");
+            return new CommandResponse(500, e.getMessage());
         } catch (NoSuchElementException e) {
             return new CommandResponse(501, session.jprintf(_bundle, "adduser.missingpass", request.getUser()));
         } catch (UserFileException e) {
