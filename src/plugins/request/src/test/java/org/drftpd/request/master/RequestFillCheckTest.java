@@ -20,6 +20,7 @@ package org.drftpd.request.master;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -51,5 +52,16 @@ public class RequestFillCheckTest {
     public void emptyDirIsRefusedEvenForOverride() {
         assertEquals(Request.FillCheck.EMPTY, Request.checkFiller("alice", false, List.of()));
         assertEquals(Request.FillCheck.EMPTY, Request.checkFiller("siteop", true, List.of()));
+    }
+
+    @Test
+    public void zeroByteFilesDoNotCount() {
+        List<Map.Entry<String, Long>> files = List.of(Map.entry("alice", 0L));
+        assertEquals(Request.FillCheck.EMPTY, Request.checkFiller("alice", false, Request.nonEmptyFileOwners(files)));
+        assertEquals(Request.FillCheck.EMPTY, Request.checkFiller("siteop", true, Request.nonEmptyFileOwners(files)));
+
+        files = List.of(Map.entry("alice", 0L), Map.entry("bob", 10L));
+        assertEquals(Request.FillCheck.NOT_UPLOADER, Request.checkFiller("alice", false, Request.nonEmptyFileOwners(files)));
+        assertEquals(Request.FillCheck.ALLOWED, Request.checkFiller("bob", false, Request.nonEmptyFileOwners(files)));
     }
 }

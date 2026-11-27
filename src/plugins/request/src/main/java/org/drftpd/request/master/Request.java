@@ -186,14 +186,15 @@ public class Request extends CommandInterface {
 
         // Only someone who uploaded into the request dir (or the override perm, siteop by default) may fill it
         Permission fillOverridePerm = new Permission(request.getProperties().getProperty("request.fill.override", "=siteop"));
-        List<String> uploaders = new ArrayList<>();
+        List<Map.Entry<String, Long>> files = new ArrayList<>();
         for (FileHandle file : reqEntryDirHandle.getAllFilesRecursiveUnchecked()) {
             try {
-                uploaders.add(file.getUsername());
+                files.add(Map.entry(file.getUsername(), file.getSize()));
             } catch (FileNotFoundException e) {
                 // file vanished meanwhile, it does not count
             }
         }
+        List<String> uploaders = nonEmptyFileOwners(files);
         FillCheck check = checkFiller(user.getName(), fillOverridePerm.check(user), uploaders);
         if (check != FillCheck.ALLOWED) {
             logger.debug("{} is not allowed to fill {}: {}", user.getName(), reqEntry.getName(), check);
@@ -228,6 +229,20 @@ public class Request extends CommandInterface {
 
     enum FillCheck {
         ALLOWED, EMPTY, NOT_UPLOADER
+    }
+
+    /**
+     * @param files (owner, size) of every file in the request directory
+     * @return the owners of the files that are not empty; 0-byte files do not count as an upload
+     */
+    static List<String> nonEmptyFileOwners(Collection<Map.Entry<String, Long>> files) {
+        List<String> owners = new ArrayList<>();
+        for (Map.Entry<String, Long> f : files) {
+            if (f.getValue() != null && f.getValue() > 0) {
+                owners.add(f.getKey());
+            }
+        }
+        return owners;
     }
 
     /**
