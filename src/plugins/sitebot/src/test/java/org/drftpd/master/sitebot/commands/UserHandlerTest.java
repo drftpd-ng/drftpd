@@ -26,6 +26,7 @@ import org.drftpd.master.commands.CommandRequest;
 import org.drftpd.master.commands.ImproperUsageException;
 import org.drftpd.master.commands.usermanagement.UserManagement;
 import org.drftpd.master.commands.usermanagement.expireduser.metadata.ExpiredUserData;
+import org.drftpd.master.network.Session;
 import org.drftpd.master.sitebot.OutputWriter;
 import org.drftpd.master.sitebot.ServiceCommand;
 import org.drftpd.master.sitebot.SiteBot;
@@ -49,24 +50,80 @@ public class UserHandlerTest {
 
     private static final String IDENTS = "testbot|Alice!alice@alice.example.org,otherbot|Alice!alice@alice.example.org";
 
+    private TestUserManager _um;
     private TestUser _alice;
     private SiteBot _bot;
     private UserHandler _handler;
 
     @BeforeEach
     public void setUp() throws Exception {
-        TestUserManager um = SiteBotTestSupport.installUserManager();
-        _alice = um.add("alice", "secret");
+        _um = SiteBotTestSupport.installUserManager();
+        _alice = _um.add("alice", "secret");
         _alice.getKeyedMap().setObject(UserManagement.IRCIDENT, IDENTS);
         _bot = SiteBotTestSupport.newBot();
         _handler = new UserHandler();
     }
 
     private CommandRequest ircRequest(String command, String argument) {
+        return ircRequest(command, argument, null);
+    }
+
+    private CommandRequest ircRequest(String command, String argument, String ftpUser) {
         String ident = "Mallory!mallory@mallory.example.net";
         ServiceCommand session = new ServiceCommand(_bot, new ArrayList<OutputWriter>(),
                 new UserDetails("Mallory", ident, _bot), ident, null);
-        return new CommandRequest(command, argument, new DirectoryHandle("/"), null, session, new Properties());
+        return new CommandRequest(command, argument, new DirectoryHandle("/"), ftpUser, session, new Properties());
+    }
+
+    /**
+     * A request from an ftp connection logged in as ftpUser
+     */
+    private static CommandRequest ftpRequest(String argument, String ftpUser, Properties conf) {
+        Session session = new Session() {
+            @Override
+            public boolean isSecure() {
+                return true;
+            }
+
+            @Override
+            public void printOutput(Object o) {
+            }
+
+            @Override
+            public void printOutput(int code, Object o) {
+            }
+        };
+        return new CommandRequest("SITE UNIDENT", argument, new DirectoryHandle("/"), ftpUser, session, conf);
+    }
+
+    @Test
+    public void ftpUnidentOfOwnAccountNeedsNoPassword() throws Exception {
+        _handler.doUNIdent(ftpRequest("alice", "alice", new Properties()));
+        assertEquals("", _alice.getKeyedMap().getObjectString(UserManagement.IRCIDENT));
+    }
+
+    @Test
+    public void ftpUnidentOfOtherAccountNeedsPasswordWithoutPermission() {
+        _um.add("carol", "carolpass");
+        assertThrows(ImproperUsageException.class,
+                () -> _handler.doUNIdent(ftpRequest("alice", "carol", new Properties())));
+        assertEquals(IDENTS, _alice.getKeyedMap().getObjectString(UserManagement.IRCIDENT));
+    }
+
+    @Test
+    public void ftpUnidentOfOtherAccountWithPermission() throws Exception {
+        _um.add("carol", "carolpass");
+        Properties conf = new Properties();
+        conf.setProperty("unident.others", "-carol");
+        _handler.doUNIdent(ftpRequest("alice", "carol", conf));
+        assertEquals("", _alice.getKeyedMap().getObjectString(UserManagement.IRCIDENT));
+    }
+
+    @Test
+    public void ircUnidentOfOwnAccountStillNeedsThePassword() {
+        assertThrows(ImproperUsageException.class,
+                () -> _handler.doUNIdent(ircRequest("unident", "alice", "alice")));
+        assertEquals(IDENTS, _alice.getKeyedMap().getObjectString(UserManagement.IRCIDENT));
     }
 
     @Test

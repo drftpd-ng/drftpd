@@ -131,22 +131,58 @@ public class UserHandler extends CommandInterface {
         return true;
     }
 
+    /**
+     * From ftp, unsetting the IRC ident of the caller's own account, or of any account when the
+     * caller matches the unident.others permission (default =siteop), needs no password
+     */
+    private boolean mayUnidentWithoutPassword(CommandRequest request, String username) {
+        if (request.getUser() == null) {
+            return false;
+        }
+        if (request.getUser().equals(username)) {
+            return true;
+        }
+        return checkCustomPermission(request, "unident.others", "=siteop");
+    }
+
+    private static User getUserObjectOrNull(String username) {
+        try {
+            return GlobalContext.getGlobalContext().getUserManager().getUserByName(username);
+        } catch (NoSuchUserException e) {
+            return null;
+        } catch (UserFileException e) {
+            logger.warn("Error loading userfile for {}", username, e);
+            return null;
+        }
+    }
+
     public CommandResponse doUNIdent(CommandRequest request) throws ImproperUsageException {
         if (!request.hasArgument()) {
             throw new ImproperUsageException();
         }
         StringTokenizer st = new StringTokenizer(request.getArgument());
-        if (st.countTokens() < 2) {
-            throw new ImproperUsageException();
-        }
-
         String username = st.nextToken();
-        String password = st.nextToken();
+        String password = st.hasMoreTokens() ? st.nextToken() : null;
 
-        User user = getUserWithPassword(username, password);
-        if (user == null) {
-            logger.warn("Not unsetting the IRC ident of {}: unknown user or bad password", username);
-            return null;
+        User user;
+        if (!(request.getSession() instanceof ServiceCommand) && mayUnidentWithoutPassword(request, username)) {
+            // From ftp: the caller's own account, or any account with the unident.others permission
+            user = getUserObjectOrNull(username);
+            if (user == null) {
+                return new CommandResponse(550, "No such user " + username);
+            }
+        } else {
+            if (password == null) {
+                throw new ImproperUsageException();
+            }
+            user = getUserWithPassword(username, password);
+            if (user == null) {
+                logger.warn("Not unsetting the IRC ident of {}: unknown user or bad password", username);
+                if (!(request.getSession() instanceof ServiceCommand)) {
+                    return StandardCommandManager.genericResponse("RESPONSE_530_ACCESS_DENIED");
+                }
+                return null;
+            }
         }
 
         // Unset for all bots, the command is also available from ftp where there is no bot
