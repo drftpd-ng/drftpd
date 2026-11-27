@@ -20,6 +20,9 @@ package org.drftpd.master.sitebot;
 import org.drftpd.master.util.LogMasker;
 import org.junit.jupiter.api.Test;
 
+import java.util.HashMap;
+import java.util.Properties;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
@@ -27,24 +30,46 @@ public class SiteBotLogMaskTest {
 
     private static final String M = LogMasker.MASK;
 
+    private static String mask(String text, String trigger) {
+        return SiteBot.maskCommandForLog(text, trigger, null);
+    }
+
     @Test
     public void testRawPrivmsgMasked() {
         assertEquals(":nick!id@host PRIVMSG bot :!invite bob " + M,
-                SiteBot.maskCommandForLog(":nick!id@host PRIVMSG bot :!invite bob secret", "!"));
+                mask(":nick!id@host PRIVMSG bot :!invite bob secret", "!"));
         assertEquals(":nick!id@host PRIVMSG bot :!ident bob " + M,
-                SiteBot.maskCommandForLog(":nick!id@host PRIVMSG bot :!ident bob secret", "!"));
+                mask(":nick!id@host PRIVMSG bot :!ident bob secret", "!"));
         assertEquals(":nick!id@host PRIVMSG bot :!chpass bob " + M,
-                SiteBot.maskCommandForLog(":nick!id@host PRIVMSG bot :!chpass bob secret", "!"));
+                mask(":nick!id@host PRIVMSG bot :!chpass bob secret", "!"));
         assertEquals("@time=x :nick!id@host PRIVMSG #chan :!adduser bob " + M + " *@1.2.3.4",
-                SiteBot.maskCommandForLog("@time=x :nick!id@host PRIVMSG #chan :!adduser bob secret *@1.2.3.4", "!"));
+                mask("@time=x :nick!id@host PRIVMSG #chan :!adduser bob secret *@1.2.3.4", "!"));
         assertEquals(":nick!id@host PRIVMSG bot :.setblowfish " + M,
-                SiteBot.maskCommandForLog(":nick!id@host PRIVMSG bot :.setblowfish mykey", "."));
+                mask(":nick!id@host PRIVMSG bot :.setblowfish mykey", "."));
     }
 
     @Test
     public void testDecryptedMessageMasked() {
-        assertEquals("!passwd " + M, SiteBot.maskCommandForLog("!passwd secret", "!"));
-        assertEquals("!gadduser grp bob " + M, SiteBot.maskCommandForLog("!gadduser grp bob secret", "!"));
+        assertEquals("!passwd " + M, mask("!passwd secret", "!"));
+        assertEquals("!gadduser grp bob " + M, mask("!gadduser grp bob secret", "!"));
+    }
+
+    @Test
+    public void testRenamedCommandMasked() {
+        HashMap<String, Properties> cmds = new HashMap<>();
+        Properties addUser = new Properties();
+        addUser.setProperty("method", "doSITE_ADDUSER");
+        cmds.put("nu", addUser);
+        Properties invite = new Properties();
+        invite.setProperty("method", "doInvite");
+        cmds.put("letmein", invite);
+        Properties who = new Properties();
+        who.setProperty("method", "doSITE_WHO");
+        cmds.put("who", who);
+        assertEquals(":nick!id@host PRIVMSG bot :!nu bob " + M + " *@1.2.3.4",
+                SiteBot.maskCommandForLog(":nick!id@host PRIVMSG bot :!nu bob secret *@1.2.3.4", "!", cmds));
+        assertEquals("!letmein bob " + M, SiteBot.maskCommandForLog("!letmein bob secret", "!", cmds));
+        assertEquals("!who bob secret", SiteBot.maskCommandForLog("!who bob secret", "!", cmds));
     }
 
     @Test
@@ -59,9 +84,9 @@ public class SiteBotLogMaskTest {
                 "hello there",
         };
         for (String line : lines) {
-            assertEquals(line, SiteBot.maskCommandForLog(line, "!"));
+            assertEquals(line, mask(line, "!"));
         }
-        assertEquals("!invite bob secret", SiteBot.maskCommandForLog("!invite bob secret", null));
-        assertNull(SiteBot.maskCommandForLog(null, "!"));
+        assertEquals("!invite bob secret", mask("!invite bob secret", null));
+        assertNull(mask(null, "!"));
     }
 }

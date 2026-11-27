@@ -3031,14 +3031,16 @@ public class SiteBot implements ReplyConstants, Runnable {
 
     private String maskCommandForLog(String text) {
         SiteBotConfig config = _config;
-        return config == null ? text : maskCommandForLog(text, config.getCommandTrigger());
+        return config == null ? text : maskCommandForLog(text, config.getCommandTrigger(), _cmds);
     }
 
     /**
      * Masks the password or key of a bot command (e.g. "!invite user pass") found in a
-     * message or in the text of a raw PRIVMSG line, so the line can be logged.
+     * message or in the text of a raw PRIVMSG line, so the line can be logged. The command
+     * is looked up in {@code commands} to find its handler method, so renamed commands
+     * are masked too.
      */
-    static String maskCommandForLog(String text, String trigger) {
+    static String maskCommandForLog(String text, String trigger, Map<String, Properties> commands) {
         if (text == null || trigger == null) {
             return text;
         }
@@ -3055,7 +3057,7 @@ public class SiteBot implements ReplyConstants, Runnable {
             return text;
         }
         int commandStart = start + trigger.length();
-        return text.substring(0, commandStart) + LogMasker.maskCommandLine(text.substring(commandStart));
+        return text.substring(0, commandStart) + LogMasker.maskCommandLine(text.substring(commandStart), commands);
     }
 
     private void handleCommand(String channel, String sender, String ident, String message, boolean isPublic) {

@@ -244,7 +244,7 @@ public class StandardCommandManager implements CommandManagerInterface {
             if (!(t instanceof Error)) {
                 CommandResponseInterface cmdFailed = new CommandResponse(540, "Command execution failed");
                 logger.error("Command {} failed: '{}'", request.getCommand(),
-                        LogMasker.maskArgument(request.getCommand(), request.getArgument()));
+                        LogMasker.maskArgument(commandContainer.getMethod().getName(), request.getCommand(), request.getArgument()));
                 logger.error("Throwable:", t);
                 return cmdFailed;
             }

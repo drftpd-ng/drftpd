@@ -19,6 +19,10 @@ package org.drftpd.master.util;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Properties;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
@@ -109,6 +113,51 @@ public class LogMaskerTest {
         assertEquals("  ", LogMasker.maskArgument("SITE PASSWD", "  "));
         assertEquals("", LogMasker.maskCommandLine(""));
         assertNull(LogMasker.maskCommandLine(null));
+    }
+
+    private static Map<String, Properties> conf(String command, String method) {
+        Properties p = new Properties();
+        p.setProperty("method", method);
+        Map<String, Properties> commands = new HashMap<>();
+        commands.put(command, p);
+        return commands;
+    }
+
+    @Test
+    public void testMaskedByHandlerMethod() {
+        // renamed / aliased commands are recognised by their handler method
+        assertEquals("bob " + M, LogMasker.maskArgument("doSITE_CHPASS", "site setpw", "bob secret"));
+        assertEquals("bob " + M + " *@1.2.3.4", LogMasker.maskArgument("doSITE_ADDUSER", "site nu", "bob secret *@1.2.3.4"));
+        assertEquals("grp bob " + M, LogMasker.maskArgument("doSITE_GADDUSER", "site gnu", "grp bob secret"));
+        assertEquals(M, LogMasker.maskArgument("doSITE_PASSWD", "site mypw", "secret"));
+        assertEquals(M, LogMasker.maskArgument("doPASS", "pass", "secret"));
+        assertEquals("bob " + M, LogMasker.maskArgument("doIdent", "id", "bob secret"));
+        assertEquals("bob " + M, LogMasker.maskArgument("doInvite", "inv", "bob secret"));
+        assertEquals("bob " + M, LogMasker.maskArgument("doUNIdent", "unid", "bob secret"));
+        assertEquals(M, LogMasker.maskArgument("doSITE_SETBLOWFISH", "site bf", "bot key"));
+        // other handlers are unchanged
+        assertEquals("mybot bobnick", LogMasker.maskArgument("doSITE_INVITE", "site inv", "mybot bobnick"));
+        assertEquals("hello world", LogMasker.maskArgument("doSITE_TAGLINE", "site tagline", "hello world"));
+        // a handler not in the table falls back to the default command name
+        assertEquals("bob " + M, LogMasker.maskArgument("doSomethingElse", "site chpass", "bob secret"));
+        assertEquals("bob " + M, LogMasker.maskArgument(null, "site chpass", "bob secret"));
+        assertNull(LogMasker.maskArgument("doSITE_CHPASS", "site chpass", null));
+    }
+
+    @Test
+    public void testCommandLineMaskedByConfiguredMethod() {
+        assertEquals("SITE SETPW bob " + M,
+                LogMasker.maskCommandLine("SITE SETPW bob secret", conf("site setpw", "doSITE_CHPASS")));
+        assertEquals("site nu bob " + M + " *@1.2.3.4",
+                LogMasker.maskCommandLine("site nu bob secret *@1.2.3.4", conf("site nu", "doSITE_ADDUSER")));
+        assertEquals("id bob " + M, LogMasker.maskCommandLine("id bob secret", conf("id", "doIdent")));
+        assertEquals("LOGINPW " + M, LogMasker.maskCommandLine("LOGINPW secret", conf("loginpw", "doPASS")));
+        // without the configuration the renamed command is not recognised
+        assertEquals("SITE SETPW bob secret", LogMasker.maskCommandLine("SITE SETPW bob secret"));
+        // non-secret configured commands are unchanged, default names are still masked
+        assertEquals("SITE TAGLINE a b", LogMasker.maskCommandLine("SITE TAGLINE a b", conf("site tagline", "doSITE_TAGLINE")));
+        assertEquals("SITE CHPASS bob " + M, LogMasker.maskCommandLine("SITE CHPASS bob secret", conf("site tagline", "doSITE_TAGLINE")));
+        assertEquals("PASS " + M, LogMasker.maskCommandLine("PASS secret", new HashMap<>()));
     }
 
     @Test

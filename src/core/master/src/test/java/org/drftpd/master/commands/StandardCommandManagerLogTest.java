@@ -51,6 +51,10 @@ public class StandardCommandManagerLogTest {
         public CommandResponse doFail(CommandRequest request) {
             throw new IllegalStateException("handler failure");
         }
+
+        public CommandResponse doSITE_CHPASS(CommandRequest request) {
+            throw new IllegalStateException("handler failure");
+        }
     }
 
     static class StubSession extends Session {
@@ -103,12 +107,16 @@ public class StandardCommandManagerLogTest {
     }
 
     private CommandResponseInterface runFailing(String command, String argument) throws Exception {
+        return runFailing(command, "doFail", argument);
+    }
+
+    private CommandResponseInterface runFailing(String command, String method, String argument) throws Exception {
         StandardCommandManager manager = new StandardCommandManager();
         ThrowingCommand cmd = new ThrowingCommand();
-        cmd.initialize("doFail", "test", manager);
+        cmd.initialize(method, "test", manager);
         // CommandRequest stores the command in lower case
         Map<String, CommandInstanceContainer> commands = new HashMap<>();
-        commands.put(command.toLowerCase(), new CommandInstanceContainer(ThrowingCommand.class.getMethod("doFail", CommandRequest.class), cmd));
+        commands.put(command.toLowerCase(), new CommandInstanceContainer(ThrowingCommand.class.getMethod(method, CommandRequest.class), cmd));
         Field f = StandardCommandManager.class.getDeclaredField("_commands");
         f.setAccessible(true);
         f.set(manager, commands);
@@ -149,6 +157,16 @@ public class StandardCommandManagerLogTest {
         assertNotNull(line);
         assertFalse(line.contains("hunter2secret"), line);
         assertTrue(line.contains("bob " + LogMasker.MASK + " *@127.0.0.1"), line);
+    }
+
+    @Test
+    public void testFailedRenamedChpassDoesNotLogPassword() throws Exception {
+        // a site can give the command another name, the handler method is what counts
+        runFailing("SITE SETPW", "doSITE_CHPASS", "bob hunter2secret");
+        String line = failedLine();
+        assertNotNull(line);
+        assertFalse(line.contains("hunter2secret"), line);
+        assertTrue(line.contains("site setpw") && line.contains("bob " + LogMasker.MASK), line);
     }
 
     @Test

@@ -20,6 +20,7 @@ package org.drftpd.master.util;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Properties;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -28,9 +29,10 @@ import java.util.regex.Pattern;
  * part of the commands listed below is replaced by {@link #MASK}, the command and the
  * other arguments (user name, group, idents...) are kept.
  * <p>
- * Command names are matched case-insensitively. FTP commands are registered with their
- * full name ("PASS", "SITE PASSWD"); sitebot (IRC) commands with their name without the
- * trigger ("passwd", "invite"). To cover a new command add a line to the static block.
+ * Command names can be changed in the commands configuration, so the commands are
+ * identified first by the handler method that runs them ("doSITE_CHPASS"). The table of
+ * default command names is only a fallback, used when the handler method is unknown or
+ * is not in the method table. To cover a new command add a line to the static block.
  */
 public final class LogMasker {
 
@@ -38,53 +40,87 @@ public final class LogMasker {
 
     private static final Pattern TOKEN = Pattern.compile("\\S+");
 
-    private static final Map<String, Rule> SECRET_ARGUMENTS = new HashMap<>();
+    /** Handler method name -> secret part of the argument */
+    private static final Map<String, Rule> SECRET_BY_METHOD = new HashMap<>();
+
+    /** Default command name (upper case) -> secret part of the argument */
+    private static final Map<String, Rule> SECRET_BY_NAME = new HashMap<>();
 
     static {
         // PASS <password>
-        register(Rule.from(0), "PASS");
+        register(Rule.from(0), "doPASS", "PASS");
         // SITE PASSWD <password>
-        register(Rule.from(0), "SITE PASSWD", "PASSWD");
+        register(Rule.from(0), "doSITE_PASSWD", "SITE PASSWD", "PASSWD");
         // SITE CHPASS <user> <password>
-        register(Rule.from(1), "SITE CHPASS", "CHPASS");
+        register(Rule.from(1), "doSITE_CHPASS", "SITE CHPASS", "CHPASS");
         // SITE ADDUSER <user> <password> [<ident@ip> ...]
-        register(Rule.only(1), "SITE ADDUSER", "ADDUSER");
+        register(Rule.only(1), "doSITE_ADDUSER", "SITE ADDUSER", "ADDUSER");
         // SITE GADDUSER <group> <user> <password> [<ident@ip> ...]
-        register(Rule.only(2), "SITE GADDUSER", "GADDUSER");
-        // sitebot: SITE IDENT / ident / invite / SITE UNIDENT / unident <user> <password>
-        // (SITE INVITE over FTP takes [<botname>] <nick> and is left alone)
-        register(Rule.from(1), "SITE IDENT", "IDENT", "INVITE", "SITE UNIDENT", "UNIDENT");
+        register(Rule.only(2), "doSITE_GADDUSER", "SITE GADDUSER", "GADDUSER");
+        // sitebot: SITE IDENT / ident <user> <password>
+        register(Rule.from(1), "doIdent", "SITE IDENT", "IDENT");
+        // sitebot: invite <user> <password> (SITE INVITE over FTP is doSITE_INVITE [<botname>] <nick>, no secret)
+        register(Rule.from(1), "doInvite", "INVITE");
+        // sitebot: SITE UNIDENT / unident <user> <password>
+        register(Rule.from(1), "doUNIdent", "SITE UNIDENT", "UNIDENT");
         // sitebot: SITE SETBLOWFISH / SITE SETKEY [<botname>] <blowkey>
-        register(Rule.from(0), "SITE SETBLOWFISH", "SETBLOWFISH", "SITE SETKEY", "SETKEY");
+        register(Rule.from(0), "doSITE_SETBLOWFISH", "SITE SETBLOWFISH", "SETBLOWFISH", "SITE SETKEY", "SETKEY");
     }
 
     private LogMasker() {
     }
 
-    private static void register(Rule rule, String... commands) {
-        for (String command : commands) {
-            SECRET_ARGUMENTS.put(command.toUpperCase(Locale.ROOT), rule);
+    private static void register(Rule rule, String method, String... defaultNames) {
+        SECRET_BY_METHOD.put(method, rule);
+        for (String name : defaultNames) {
+            SECRET_BY_NAME.put(normalize(name), rule);
         }
     }
 
+    private static Rule findRule(String method, String command) {
+        Rule rule = method == null ? null : SECRET_BY_METHOD.get(method);
+        if (rule == null && command != null) {
+            rule = SECRET_BY_NAME.get(normalize(command));
+        }
+        return rule;
+    }
+
     /**
-     * @param command  the command as dispatched, e.g. "PASS", "SITE CHPASS" or "chpass"
+     * @param method   the name of the handler method that runs the command (e.g. "doSITE_CHPASS"), may be null
+     * @param command  the command as dispatched (e.g. "site chpass" or "chpass"), may be null
      * @param argument its argument, may be null
      * @return the argument with its secret part masked, or the argument unchanged
      */
-    public static String maskArgument(String command, String argument) {
-        if (command == null || argument == null) {
-            return argument;
+    public static String maskArgument(String method, String command, String argument) {
+        if (argument == null) {
+            return null;
         }
-        Rule rule = SECRET_ARGUMENTS.get(normalize(command));
+        Rule rule = findRule(method, command);
         return rule == null ? argument : rule.apply(argument);
     }
 
     /**
-     * @param commandLine a full command line, e.g. "SITE CHPASS bob secret" or "invite bob secret"
-     * @return the line with the secret part of the argument masked, or the line unchanged
+     * Same as {@link #maskArgument(String, String, String)} when only the command name is known.
+     */
+    public static String maskArgument(String command, String argument) {
+        return maskArgument(null, command, argument);
+    }
+
+    /**
+     * Same as {@link #maskCommandLine(String, Map)} without the commands configuration:
+     * only the default command names are recognised.
      */
     public static String maskCommandLine(String commandLine) {
+        return maskCommandLine(commandLine, null);
+    }
+
+    /**
+     * @param commandLine a full command line, e.g. "SITE CHPASS bob secret" or "invite bob secret"
+     * @param commands    the commands configuration (lower case command name -> properties with
+     *                    the "method" of its handler) used to find the handler method, may be null
+     * @return the line with the secret part of the argument masked, or the line unchanged
+     */
+    public static String maskCommandLine(String commandLine, Map<String, Properties> commands) {
         if (commandLine == null) {
             return null;
         }
@@ -98,7 +134,14 @@ public final class LogMasker {
             command = command + " " + m.group();
             commandEnd = m.end();
         }
-        Rule rule = SECRET_ARGUMENTS.get(normalize(command));
+        String method = null;
+        if (commands != null) {
+            Properties p = commands.get(command.toLowerCase(Locale.ROOT));
+            if (p != null) {
+                method = p.getProperty("method");
+            }
+        }
+        Rule rule = findRule(method, command);
         if (rule == null) {
             return commandLine;
         }
