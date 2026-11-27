@@ -84,6 +84,17 @@ public class PreHookFailureTest {
     }
 
     @Test
+    public void loginCommandsGetNotLoggedInWhenAPreHookThrows() throws Exception {
+        for (String command : new String[]{"USER", "PASS", "IDNT"}) {
+            Hooks hooks = new Hooks();
+            CommandRequest login = new CommandRequest("alice", command, new DirectoryHandle("/"), "alice");
+            CommandRequestInterface request = commandWithPreHooks(hooks, "fail").doPreHooks(login);
+            assertFalse(request.isAllowed());
+            assertEquals(530, request.getDeniedResponse().getCode(), command);
+        }
+    }
+
+    @Test
     public void allowedWhenAllPreHooksPass() throws Exception {
         Hooks hooks = new Hooks();
         CommandRequestInterface request = commandWithPreHooks(hooks, "allow", "later").doPreHooks(newRequest());

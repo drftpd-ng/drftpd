@@ -139,8 +139,12 @@ public abstract class CommandInterface {
     private static void denyAfterFailedPreHook(CommandRequestInterface request) {
         // Keep the response of a pre hook that already denied the request
         if (request.isAllowed() && request instanceof CommandRequest) {
-            ((CommandRequest) request).setDeniedResponse(
-                    StandardCommandManager.genericResponse("RESPONSE_550_REQUESTED_ACTION_NOT_TAKEN"));
+            String command = request.getCommand();
+            // Login commands reply "not logged in", the others "requested action not taken"
+            boolean login = command != null && (command.equalsIgnoreCase("USER")
+                    || command.equalsIgnoreCase("PASS") || command.equalsIgnoreCase("IDNT"));
+            ((CommandRequest) request).setDeniedResponse(StandardCommandManager.genericResponse(
+                    login ? "RESPONSE_530_ACCESS_DENIED" : "RESPONSE_550_REQUESTED_ACTION_NOT_TAKEN"));
         }
         request.setAllowed(false);
     }
