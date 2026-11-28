@@ -17,9 +17,11 @@
  */
 package org.drftpd.zipscript.master.mp3.vfs;
 
+import org.drftpd.zipscript.common.mp3.ID3Tag;
 import org.drftpd.zipscript.common.mp3.MP3Info;
 import org.junit.jupiter.api.Test;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
@@ -29,8 +31,28 @@ class ZipscriptVFSDataMP3Test {
     void untaggedTrackIsJudgedByTheAlbumInfoWhenThereIsOne() {
         MP3Info album = new MP3Info();
         MP3Info untagged = new MP3Info();
-        assertSame(album, ZipscriptVFSDataMP3.pickForRules(album, untagged));
-        assertSame(album, ZipscriptVFSDataMP3.pickForRules(album, null));
+        assertSame(album.getID3Tag(), ZipscriptVFSDataMP3.pickForRules(album, untagged).getID3Tag());
+    }
+
+    @Test
+    void albumTagButOwnBitrate() {
+        MP3Info album = new MP3Info();
+        ID3Tag tag = new ID3Tag();
+        tag.setYear("1995");
+        album.setID3Tag(tag);
+        album.setBitrate(320000);
+        album.setEncodingtype("CBR");
+        MP3Info bonus = new MP3Info();
+        bonus.setBitrate(128000);
+        bonus.setEncodingtype("VBR");
+
+        MP3Info picked = ZipscriptVFSDataMP3.pickForRules(album, bonus);
+        assertSame(tag, picked.getID3Tag());
+        assertEquals(128000, picked.getBitrate());
+        assertEquals("VBR", picked.getEncodingtype());
+        // unreadable file: album tag, no bitrate (not checked)
+        assertEquals(0, ZipscriptVFSDataMP3.pickForRules(album, null).getBitrate());
+        assertSame(tag, ZipscriptVFSDataMP3.pickForRules(album, null).getID3Tag());
     }
 
     @Test

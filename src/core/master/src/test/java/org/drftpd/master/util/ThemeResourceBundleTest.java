@@ -49,6 +49,19 @@ public class ThemeResourceBundleTest {
     }
 
     @Test
+    public void overrideOfExistingKeysOnlyIsUnchanged() throws IOException {
+        // characterization: same results as before the override keys were listed
+        write("a.theme.default", "one=default one\ntwo=default two\n");
+        write("a.theme", "one=override one\n");
+        ThemeResourceBundle bundle = new ThemeResourceBundle(dir.toString());
+
+        assertEquals("override one", bundle.getString("one"));
+        assertEquals("default two", bundle.getString("two"));
+        assertFalse(bundle.containsKey("three"));
+        assertEquals(2, java.util.Collections.list(bundle.getKeys()).size());
+    }
+
+    @Test
     public void defaultOnlyKeysStillWork() throws IOException {
         write("a.theme.default", "plain=default plain\nplain.zip=default variant\n");
         ThemeResourceBundle bundle = new ThemeResourceBundle(dir.toString());
