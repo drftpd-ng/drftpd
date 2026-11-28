@@ -165,7 +165,10 @@ public class VirtualFileSystem {
             // while the tree is removed
             inode.markDeleted();
         }
-        recursiveDelete(new File(getRealPath(inode.getPath())));
+        if (!recursiveDelete(new File(getRealPath(inode.getPath())))) {
+            logger.error("Some VFS entries of {} could not be removed from {} (see the warnings above), the remaining"
+                    + " ones come back after a restart until they are removed", inode.getPath(), fileSystemPath);
+        }
     }
 
     /**
@@ -289,20 +292,33 @@ public class VirtualFileSystem {
     /**
      * If 'file' is a directory, it recurses through it and deletes, everything
      * inside it.<br>
-     * If 'file' is an actual file, it simply deletes it.
+     * If 'file' is an actual file, it simply deletes it.<br>
+     * An entry that cannot be listed or deleted is logged with its path and the walk goes on with the
+     * others: stopping halfway (a directory whose listing failed used to throw a NullPointerException)
+     * left more of the tree on disk. A failed delete is tried once more, as a file can be held briefly
+     * (for instance by a virus scanner on Windows).
      *
      * @param file
+     * @return true if 'file' and everything inside it are gone (or were not there)
      */
-    private void recursiveDelete(File file) {
+    static boolean recursiveDelete(File file) {
+        boolean deleted = true;
         if (file.isDirectory()) {
             File[] files = file.listFiles();
-            for (File file1 : files) {
-                recursiveDelete(file1);
+            if (files == null) {
+                logger.warn("Could not list local entry {}, deleting what can be deleted", file.getAbsolutePath());
+                deleted = false;
+            } else {
+                for (File file1 : files) {
+                    deleted &= recursiveDelete(file1);
+                }
             }
         }
-        if (file.exists() && !file.delete()) {
-            logger.error("Could not delete local entry {}, check permissions", file.getAbsolutePath());
+        if (file.exists() && !file.delete() && file.exists() && !file.delete()) {
+            logger.warn("Could not delete local entry {}, check permissions", file.getAbsolutePath());
+            return false;
         }
+        return deleted;
     }
 
     /**
