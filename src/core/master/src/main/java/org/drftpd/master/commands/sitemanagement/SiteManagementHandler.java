@@ -88,23 +88,45 @@ public class SiteManagementHandler extends CommandInterface {
     }
 
     public CommandResponse doSITE_RELOAD(CommandRequest request) {
+        // every step runs even if another one failed, the reply lists what did
+        List<String> failures = new ArrayList<>();
+        String note = null;
         try {
             GlobalContext.getGlobalContext().getSectionManager().reload();
-            GlobalContext.getGlobalContext().reloadFtpConfig();
-            GlobalContext.getGlobalContext().getSlaveSelectionManager().reload();
-            // Send event to every plugins
-            GlobalContext.getEventService().publish(new ReloadEvent());
-        } catch (IOException e) {
-            logger.log(Level.FATAL, "Error reloading config", e);
-            return new CommandResponse(200, e.getMessage());
         } catch (RuntimeException e) {
             logger.log(Level.FATAL, "Error reloading config", e);
-            return new CommandResponse(200, "Error reloading config: " + e);
+            failures.add(String.valueOf(e.getMessage()));
+        }
+        try {
+            note = GlobalContext.getGlobalContext().reloadFtpConfig();
+        } catch (RuntimeException e) {
+            logger.log(Level.FATAL, "Error reloading config", e);
+            failures.add(String.valueOf(e.getMessage()));
+        }
+        try {
+            GlobalContext.getGlobalContext().getSlaveSelectionManager().reload();
+        } catch (IOException | RuntimeException e) {
+            logger.log(Level.FATAL, "Error reloading config", e);
+            failures.add(String.valueOf(e.getMessage()));
+        }
+        try {
+            // Send event to every plugins
+            GlobalContext.getEventService().publish(new ReloadEvent());
+        } catch (RuntimeException e) {
+            logger.log(Level.FATAL, "Error reloading config", e);
+            failures.add(String.valueOf(e.getMessage()));
         }
 
         // Clear base system classloader also
         ResourceBundle.clearCache(ClassLoader.getSystemClassLoader());
-        return StandardCommandManager.genericResponse("RESPONSE_200_COMMAND_OK");
+        if (!failures.isEmpty()) {
+            return new CommandResponse(200, String.join("; ", failures));
+        }
+        CommandResponse response = StandardCommandManager.genericResponse("RESPONSE_200_COMMAND_OK");
+        if (note != null) {
+            response.addComment(note);
+        }
+        return response;
     }
 
     public CommandResponse doSITE_SHUTDOWN(CommandRequest request) {
