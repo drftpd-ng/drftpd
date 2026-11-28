@@ -196,8 +196,8 @@ public class BytesTest {
 
     @Test
     public void testParseRejectsInvalidInput() {
-        for (String bad : new String[]{"10x", "1.5.3G", "", "   ", "G", "B", "KB", "1e3", "NaN", "Infinity",
-                "0x10", "1IB", "1 0G", "--1G", "1GG", "1,5G"}) {
+        for (String bad : new String[]{"10x", "1.5.3G", "", "   ", "G", "B", "KB", "1e+", "1E+G", "NaN", "Infinity",
+                "0x10", "0x1p3", "1DG", "1 0G", "--1G", "1GG", "1,5G"}) {
             assertThrows(NumberFormatException.class, () -> Bytes.parseBytes(bad), "should reject '" + bad + "'");
         }
         assertThrows(NumberFormatException.class, () -> Bytes.parseBytes(null));
@@ -210,5 +210,24 @@ public class BytesTest {
         assertThrows(NumberFormatException.class, () -> Bytes.parseBytes("-10E"));
         assertThrows(NumberFormatException.class, () -> Bytes.parseBytes("99999999999999999999"));
         assertEquals(9 * Bytes.PETA * 1000, Bytes.parseBytes("9E"));
+    }
+
+    /** Inputs accepted by the original parser, pinned to its results. */
+    @Test
+    public void testParseCharacterizationOfLegacyInputs() {
+        Object[][] cases = {
+                {"0", 0L}, {"1", 1L}, {"123", 123L}, {"+5", 5L}, {"-2.5", -2L}, {"2.5", 3L}, {".5", 1L},
+                {"1b", 1L}, {"1B", 1L}, {"1i", 1L}, {"1ib", 1L}, {"1e3", 1000L}, {"1E3", 1000L}, {"1e3k", 1000000L},
+                {"1k", 1000L}, {"1K", 1000L}, {"1kb", 1000L}, {"1KiB", 1024L}, {"1ki", 1024L},
+                {"1.5G", 1500000000L}, {"1.5GiB", 1610612736L}, {"1.5 G", 1500000000L}, {"500M", 500000000L},
+                {"10 GB", 10000000000L}, {"10 MB", 10000000L}, {"1 G", 1000000000L}, {"1  g", 1000000000L},
+                {"1	GB", 1000000000L}, {"1 GiB", 1073741824L}, {" 1G", 1000000000L}, {"  10 MB", 10000000L},
+                {"-50MB", -50000000L}, {"+1T", 1000000000000L}, {"1TiB", 1099511627776L}, {"1p", 1000000000000000L},
+                {"1PiB", 1125899906842624L}, {"9E", 9000000000000000000L}, {"1.5e", 1500000000000000000L},
+                {"0.4", 0L}, {"0.5", 1L}, {"1.0000000001k", 1000L}
+        };
+        for (Object[] c : cases) {
+            assertEquals((long) (Long) c[1], Bytes.parseBytes((String) c[0]), "input '" + c[0] + "'");
+        }
     }
 }

@@ -191,6 +191,9 @@ public class Find extends CommandInterface {
                 try {
                     OptionInterface option = _optionsMap.get(arg);
                     option.executeOption(arg, getArgs(args), params, settings);
+                } catch (ImproperUsageException e) {
+                    logger.debug("Option = {}", arg, e);
+                    return new CommandResponse(501, e.getMessage() != null ? e.getMessage() : "Invalid argument for " + arg);
                 } catch (Exception e) {
                     logger.debug("Option = {}", arg, e);
                     return new CommandResponse(500, e.getMessage());
@@ -206,6 +209,9 @@ public class Find extends CommandInterface {
                     ActionInterface action = _actionsMap.get(arg);
                     action.initialize(arg, getArgs(args));
                     actions.add(action);
+                } catch (ImproperUsageException e) {
+                    logger.debug("Action = {}", arg, e);
+                    return new CommandResponse(501, e.getMessage() != null ? e.getMessage() : "Invalid argument for " + arg);
                 } catch (Exception e) {
                     logger.debug("Action = {}", arg, e);
                     return new CommandResponse(500, e.getMessage());

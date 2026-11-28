@@ -128,8 +128,9 @@ public class Bytes {
         return 0;
     }
 
-    private static final Pattern SIZE_PATTERN =
-            Pattern.compile("([+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+))(?:([KMGTPE])(I)?)?B?");
+    // number, then either (whitespace, unit, optional i) or a lone i (accepted by the legacy parser), then optional b
+    private static final Pattern SIZE_PATTERN = Pattern.compile(
+            "([+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:E[+-]?\\d+)?)(?:\\s*([KMGTPE])(I)?|(I))?B?");
 
     /**
      * Parse a string representation of an amount of bytes. The suffix b is
@@ -138,9 +139,9 @@ public class Bytes {
      * For example: 1000 = 1000 bytes 1000b = 1000 bytes 1000B = 1000 bytes 1k =
      * 1000 bytes 1kb = 1000 bytes 1t = 1 terrabyte 1tib = 1 tebibyte
      * <p>
-     * The number may be fractional and signed. Anything else (null, empty,
-     * unknown suffix, several dots, exponent notation, NaN, a value that does
-     * not fit in a long) is rejected.
+     * The number may be fractional and signed, and may be separated from the unit by
+     * whitespace ("10 GB"). Anything else (null, empty, unknown suffix, several dots,
+     * NaN, hex, a value that does not fit in a long) is rejected.
      *
      * @throws NumberFormatException if the string is not a valid size or is out of range
      */
@@ -150,9 +151,16 @@ public class Bytes {
         }
         Matcher m = SIZE_PATTERN.matcher(str.trim().toUpperCase(Locale.ROOT));
         if (!m.matches()) {
-            throw new NumberFormatException("Invalid size '" + str + "', expected a number with an optional unit such as 500, 1.5G or 10MiB");
+            throw new NumberFormatException("Invalid size '" + str + "', expected a number with an optional unit such as 500, 1.5G or 10 MiB");
         }
         BigDecimal value = new BigDecimal(m.group(1));
+        int magnitude = value.precision() - value.scale(); // number of integer digits
+        if (magnitude > 40) {
+            throw new NumberFormatException("Size '" + str + "' is out of range");
+        }
+        if (magnitude < -2) {
+            value = BigDecimal.ZERO;
+        }
         if (m.group(2) != null) {
             char suffix = m.group(2).charAt(0);
             boolean binary = m.group(3) != null;
@@ -162,8 +170,6 @@ public class Bytes {
                     break;
                 }
             }
-        } else if (m.group(3) != null) {
-            throw new NumberFormatException("Invalid size '" + str + "'");
         }
         try {
             // round half up like Math.round
