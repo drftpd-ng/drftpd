@@ -28,7 +28,8 @@ import java.util.TimerTask;
  * An uncaught exception in a task terminates its {@link java.util.Timer} for good, and the timer returned by
  * GlobalContext#getTimer() is shared by the core and many plugins, so one failing task would silently stop all
  * of them. Subclasses implement {@link #safeRun()}; anything thrown from it is logged and swallowed, and the
- * task keeps being scheduled.
+ * task keeps being scheduled. A {@link VirtualMachineError} (out of memory, stack overflow) is logged on a best-effort
+ * basis and rethrown, since the JVM state is no longer trustworthy.
  */
 public abstract class SafeTimerTask extends TimerTask {
 
@@ -38,6 +39,15 @@ public abstract class SafeTimerTask extends TimerTask {
     public final void run() {
         try {
             safeRun();
+        } catch (VirtualMachineError e) {
+            // OutOfMemoryError, StackOverflowError...: the JVM is in trouble, do not hide it. Log best effort
+            // (logging itself may fail) and let it propagate.
+            try {
+                logger.error("Fatal error in timer task {}", getClass().getName(), e);
+            } catch (Throwable ignored) {
+                // nothing more we can do
+            }
+            throw e;
         } catch (Throwable t) {
             logger.error("Unhandled error in timer task {}, the timer is kept alive", getClass().getName(), t);
         }
