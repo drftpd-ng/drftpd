@@ -74,7 +74,8 @@ public class SpeedTestUtils {
                 String data = HttpUtils.retrieveHttpAsString(url);
                 serverList.addAll(parseXML(data));
             } catch (UnsupportedEncodingException e) {
-                logger.warn("UnsupportedEncodingException parsing {} :: {}", url, e.getMessage(), e);
+                logger.warn("UnsupportedEncodingException parsing {} :: {}", url, e.getMessage());
+                logger.debug("UnsupportedEncodingException parsing {}", url, e);
             } catch (XMLStreamException e) {
                 logger.warn("XMLStreamException parsing {} :: {}", url, e.getMessage(), e);
             } catch (Exception e) {
@@ -206,7 +207,8 @@ public class SpeedTestUtils {
                 servers.add(server);
             }
         } catch (RuntimeException e) {
-            logger.warn("Unable to parse speedtest.net server list: {}", e.getMessage(), e);
+            logger.warn("Unable to parse speedtest.net server list: {}", e.getMessage());
+            logger.debug("Unable to parse speedtest.net server list", e);
             servers.clear();
         }
         return servers;
