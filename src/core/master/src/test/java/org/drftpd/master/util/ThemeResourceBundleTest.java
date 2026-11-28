@@ -56,9 +56,18 @@ public class ThemeResourceBundleTest {
         ThemeResourceBundle bundle = new ThemeResourceBundle(dir.toString());
 
         assertEquals("override one", bundle.getString("one"));
-        assertEquals("default two", bundle.getString("two"));
         assertFalse(bundle.containsKey("three"));
         assertEquals(2, java.util.Collections.list(bundle.getKeys()).size());
+    }
+
+    @Test
+    public void overrideCopyFallsBackToDefaultForKeysItLacks() throws IOException {
+        // fixed behaviour: the old code listed the key but returned nothing for it
+        write("a.theme.default", "one=default one\ntwo=default two\n");
+        write("a.theme", "one=override one\n");
+        ThemeResourceBundle bundle = new ThemeResourceBundle(dir.toString());
+
+        assertEquals("default two", bundle.getString("two"));
     }
 
     @Test
