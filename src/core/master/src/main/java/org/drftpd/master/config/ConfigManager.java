@@ -135,7 +135,7 @@ public class ConfigManager implements ConfigInterface {
      * Also re-read the config files, choosing again between perms.conf and perms.conf.dist.
      * The new configuration is built completely before it replaces the current one. If any line of the perms
      * file is invalid, or the file can not be found or read, nothing is replaced (the previous permissions
-     * stay active) and a {@link ReloadFailedException} says why. At startup, where there is nothing to keep,
+     * stay active, master.conf is still applied) and a {@link ReloadFailedException} says why. At startup, where there is nothing to keep,
      * the same errors stop the master from starting, as invalid lines always did.
      *
      * @return a note for the admin when something is worth saying (the perms file in use changed, directives
@@ -145,6 +145,11 @@ public class ConfigManager implements ConfigInterface {
         Properties mainCfg = readMainProperties();
         String[] cipherSuites = SSLConfigParser.parseCipherSuites(mainCfg);
         String[] sslProtocols = SSLConfigParser.parseSSLProtocols(mainCfg);
+
+        // master.conf is independent of perms.conf: it is applied even when the perms file is rejected below
+        _mainCfg = mainCfg;
+        _cipherSuites = cipherSuites;
+        _sslProtocols = sslProtocols;
 
         State previous = _state;
         State fresh = new State();
@@ -201,9 +206,6 @@ public class ConfigManager implements ConfigInterface {
             notes.add(fresh.unknownDirectives + " unknown directive(s) in " + used + " were ignored, see the log");
         }
 
-        _mainCfg = mainCfg;
-        _cipherSuites = cipherSuites;
-        _sslProtocols = sslProtocols;
         _state = fresh;
         return notes.isEmpty() ? null : String.join("; ", notes);
     }

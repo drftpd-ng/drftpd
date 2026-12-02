@@ -39,6 +39,7 @@ class ConfigManagerReloadTest {
 
     /** A ConfigManager that resolves perms.conf / perms.conf.dist in the temp directory, like ConfigLoader does. */
     private class TestManager extends ConfigManager {
+        Properties main = new Properties();
         Runnable duringBuild = () -> {
         };
 
@@ -59,7 +60,7 @@ class ConfigManagerReloadTest {
 
         @Override
         Properties readMainProperties() {
-            return new Properties();
+            return main;
         }
     }
 
@@ -236,5 +237,19 @@ class ConfigManagerReloadTest {
         String toDist = cm.reload();
         assertTrue(toDist.contains("perms.conf.dist instead of perms.conf"), toDist);
         assertEquals("d", cm.getLoginPrompt());
+    }
+
+    @Test
+    void masterConfIsAppliedEvenWhenPermsAreRejected() throws IOException {
+        write("perms.conf", "login_prompt ok\n");
+        TestManager cm = new TestManager();
+        cm.reload();
+
+        cm.main = new Properties();
+        cm.main.setProperty("default.pre.user", "changed");
+        write("perms.conf", "max_users x y\n");
+        assertThrows(ConfigManager.ReloadFailedException.class, cm::reload);
+        assertEquals("changed", cm.getDefaultPreUser());
+        assertEquals("ok", cm.getLoginPrompt());
     }
 }
