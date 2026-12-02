@@ -540,6 +540,45 @@ public class RemoteSlaveSysInfoTest {
     }
 
     @Test
+    public void testSimpleDeleteSendErrorWhileSocketLooksConnectedQueues() {
+        // a broken pipe: sendCommand fails while isOnline() is still true
+        _slave._deleteSender = () -> {
+            throw new SlaveUnavailableException("error sending command (exception already handled)",
+                    new IOException("Broken pipe"));
+        };
+        _slave.simpleDelete("/dir/file");
+        // used to drop the delete (the file came back at the next remerge)
+        assertEquals("Broken pipe", _slave._offlineReason);
+        assertEquals(List.of("/dir/file"), _slave._queued);
+    }
+
+    @Test
+    public void testSimpleRenameSendErrorWhileSocketLooksConnectedQueues() {
+        _slave._deleteSender = () -> {
+            throw new SlaveUnavailableException("error sending command (exception already handled)",
+                    new IOException("Broken pipe"));
+        };
+        _slave.simpleRename("/dir/a", "/dir", "b");
+        assertEquals("Broken pipe", _slave._offlineReason);
+        assertEquals(List.of("/dir/a"), _slave._queued);
+    }
+
+    @Test
+    public void testInitialRemergeOfPreviousConnectionDoesNotTouchNewOne() {
+        long generation = _slave.getConnectionGeneration();
+        _slave.resetIndexes();
+        // instant mode: the old connection's remerge thread must not make the new connection available
+        assertFalse(_slave.setAvailableIfCurrent(generation));
+        assertFalse(_slave.isAvailable());
+        // nor end the new connection's remerge with its own completion message
+        assertFalse(_slave.putRemergeQueueIfCurrent(new RemergeMessage(_slave), generation));
+        assertTrue(_slave.getRemergeQueue().isEmpty());
+
+        assertTrue(_slave.setAvailableIfCurrent(_slave.getConnectionGeneration()));
+        assertTrue(_slave.isAvailable());
+    }
+
+    @Test
     public void testSimpleDeleteFailingTwiceWhileOnlineDoesNotThrow() {
         // e.g. a send error on a connection that does not look closed yet: never queue while online
         _slave._deleteSender = () -> {

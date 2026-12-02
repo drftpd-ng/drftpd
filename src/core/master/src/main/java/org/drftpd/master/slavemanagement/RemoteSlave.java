@@ -113,6 +113,13 @@ public class RemoteSlave extends ExtendedTimedStats implements Runnable, Compara
     private transient volatile long _connectionGeneration;
     // Passed to setOfflineReal by the callers that mean whatever connection is current.
     private static final long CURRENT_CONNECTION = -1L;
+    // The index this thread last took from fetchIndex and the generation of the pool it came from. sendCommand
+    // refuses to send that index once the generation changed: the slave's reply would land in the new connection's
+    // _indexWithCommands, where the next command taking that index would get it.
+    private final transient ThreadLocal<IssuedIndex> _issuedIndex = new ThreadLocal<>();
+
+    private record IssuedIndex(String index, long generation) {
+    }
     private transient volatile ObjectInputStream _sin;
     private transient volatile Socket _socket;
     private transient volatile ObjectOutputStream _sout;
@@ -396,9 +403,11 @@ public class RemoteSlave extends ExtendedTimedStats implements Runnable, Compara
     private void initializeSlaveAfterThreadIsRunning(long generation) throws IOException,
             SlaveUnavailableException, ProtocolException {
         commit();
+        ensureCurrent(generation);
         processQueue(generation);
 
         // checking ssl availability
+        ensureCurrent(generation);
         String checkSSLIndex = SlaveManager.getBasicIssuer().issueCheckSSL(this);
         try {
             getTransientKeyedMap().setObject(SSL,
@@ -435,12 +444,15 @@ public class RemoteSlave extends ExtendedTimedStats implements Runnable, Compara
                 }
             } else if (remergeMode.equalsIgnoreCase("instant")) {
                 instantOnline = true;
-                setAvailable(true);
+                if (!setAvailableIfCurrent(generation)) {
+                    throw new SlaveUnavailableException("Slave reconnected during its initial remerge");
+                }
                 logger.info("Slave added: '{}' status: {}", getName(), _status);
                 GlobalContext.getEventService().publishAsync(new SlaveEvent("ADDSLAVE", this));
             }
         }
         String remergeIndex;
+        ensureCurrent(generation);
         if (partialRemerge) {
             remergeIndex = SlaveManager.getBasicIssuer().issueRemergeToSlave(this, "/", true, skipAgeCutoff, System.currentTimeMillis(), false);
         } else if (instantOnline) {
@@ -456,14 +468,52 @@ public class RemoteSlave extends ExtendedTimedStats implements Runnable, Compara
         }
 
         setCRCThreadFinished();
-        putRemergeQueue(new RemergeMessage(this));
+        if (!putRemergeQueueIfCurrent(new RemergeMessage(this), generation)) {
+            throw new SlaveUnavailableException("Slave reconnected during its initial remerge");
+        }
 
         if (_remergePaused.get()) {
             String message = ("Remerge was paused on slave after completion, issuing resume so not to break manual remerges");
             GlobalContext.getEventService().publishAsync(new SlaveEvent("MSGSLAVE", message, this));
             logger.debug("Remerge was paused on slave after completion, issuing resume so not to break manual remerges");
+            ensureCurrent(generation);
             SlaveManager.getBasicIssuer().issueRemergeResumeToSlave(this);
             _remergePaused.set(false);
+        }
+    }
+
+    /** The initial remerge of a connection stops once the slave has reconnected: the new connection runs its own. */
+    private void ensureCurrent(long generation) throws SlaveUnavailableException {
+        if (_connectionGeneration != generation) {
+            throw new SlaveUnavailableException("Slave reconnected during its initial remerge");
+        }
+    }
+
+    /**
+     * Marks the slave available (instant remerge) unless it has reconnected since the given generation. Checked
+     * under the lock connect() and setOffline change the connection under.
+     */
+    boolean setAvailableIfCurrent(long generation) {
+        synchronized (_abandonedIndexes) {
+            if (_connectionGeneration != generation) {
+                return false;
+            }
+            setAvailable(true);
+            return true;
+        }
+    }
+
+    /**
+     * Queues the end of the initial remerge of the connection of this generation; nothing is queued if the slave
+     * has reconnected, the new connection must not be made available by the old one's remerge.
+     */
+    boolean putRemergeQueueIfCurrent(RemergeMessage message, long generation) {
+        synchronized (_abandonedIndexes) {
+            if (_connectionGeneration != generation) {
+                return false;
+            }
+            putRemergeQueue(message);
+            return true;
         }
     }
 
@@ -632,6 +682,7 @@ public class RemoteSlave extends ExtendedTimedStats implements Runnable, Compara
                 logger.error("IOException deleting file, file will be deleted when slave comes online", e);
             } catch (SlaveUnavailableException e) {
                 // offline (the delete is queued below), or the slave reconnected while we waited
+                dropIfSendFailed(e, generation);
             }
             if (queueIfOffline(path, null)) {
                 // Already offline and we ARE successful in deleting the file
@@ -642,6 +693,16 @@ public class RemoteSlave extends ExtendedTimedStats implements Runnable, Compara
                 return;
             }
             // the command was lost with the previous connection: once more on the current one
+        }
+    }
+
+    /**
+     * sendCommand failed with an I/O error (e.g. a broken pipe) while the socket still looks connected: put that
+     * connection offline so the operation can be queued for the next connect instead of being dropped.
+     */
+    private void dropIfSendFailed(SlaveUnavailableException e, long generation) {
+        if (e.getCause() instanceof IOException) {
+            setOffline(e.getCause(), generation);
         }
     }
 
@@ -693,6 +754,7 @@ public class RemoteSlave extends ExtendedTimedStats implements Runnable, Compara
                 setOffline(e, generation);
             } catch (SlaveUnavailableException e) {
                 // offline (the rename is queued below), or the slave reconnected while we waited
+                dropIfSendFailed(e, generation);
             }
             if (queueIfOffline(from, simplePath)) {
                 return;
@@ -837,10 +899,14 @@ public class RemoteSlave extends ExtendedTimedStats implements Runnable, Compara
         String index;
         while (isOnline()) {
             try {
+                // read before the poll: if a reconnect overlaps the poll, the index may come from either pool and
+                // sendCommand refuses it (worst case one index of the new pool stays out until the next reconnect)
+                long generation = _connectionGeneration;
                 index = _indexPool.poll(1000, TimeUnit.MILLISECONDS);
                 if (index == null) {
                     logger.error("Too many commands sent, need to wait for the slave to process commands");
                 } else {
+                    _issuedIndex.set(new IssuedIndex(index, generation));
                     return index;
                 }
                 if (getActualTimeout() < (System.currentTimeMillis() - _lastResponseReceived)) {
@@ -1169,18 +1235,26 @@ public class RemoteSlave extends ExtendedTimedStats implements Runnable, Compara
     }
 
     public synchronized String getPASVIP() throws SlaveUnavailableException {
-        if (!isOnline())
+        // read once: setOffline can null the field at any time
+        Socket socket = _socket;
+        if (!isOnline() || socket == null)
             throw new SlaveUnavailableException();
 
-        return getProperty("pasv_addr", _socket.getInetAddress().getHostAddress());
+        return getProperty("pasv_addr", socket.getInetAddress().getHostAddress());
     }
 
     public int getPort() {
-        return _socket.getPort();
+        Socket socket = _socket;
+        if (socket == null) {
+            // offline: what the old code returned instead of a NullPointerException is undefined, 0 is "no port"
+            return 0;
+        }
+        return socket.getPort();
     }
 
     public boolean isOnline() {
-        return ((_socket != null) && _socket.isConnected());
+        Socket socket = _socket;
+        return ((socket != null) && socket.isConnected());
     }
 
     /**
@@ -1603,6 +1677,16 @@ public class RemoteSlave extends ExtendedTimedStats implements Runnable, Compara
             throws SlaveUnavailableException {
         if (rac == null) {
             throw new NullPointerException();
+        }
+
+        IssuedIndex issued = _issuedIndex.get();
+        if (issued != null && issued.index().equals(rac.getIndex())) {
+            _issuedIndex.remove();
+            // connect() changes the generation while holding this monitor, so it cannot change before the write
+            if (issued.generation() != _connectionGeneration) {
+                throw new SlaveUnavailableException("Slave reconnected after index " + issued.index()
+                        + " was taken, not sending it on the new connection");
+            }
         }
 
         ObjectOutputStream out = _sout;

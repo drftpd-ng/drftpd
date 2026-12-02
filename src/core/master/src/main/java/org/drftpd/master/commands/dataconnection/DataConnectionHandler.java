@@ -195,6 +195,8 @@ public class DataConnectionHandler extends CommandInterface {
         } else {
             RemoteSlave slave = null;
             ConnectInfo ci;
+            // connection generation of the selected slave, read before the listen is issued
+            long generation = 0L;
             if (ts.isPASVDownload()) {
                 logger.debug("PASV Download started");
                 while (slave == null) {
@@ -202,10 +204,11 @@ public class DataConnectionHandler extends CommandInterface {
                         slave = conn.getGlobalContext().getSlaveSelectionManager().getASlave(conn,
                                 Transfer.TRANSFER_SENDING_DOWNLOAD, ts.getTransferFile());
                         logger.debug("PASV Download slave selected {}", slave.getName());
+                        generation = slave.getConnectionGeneration();
                         String index = SlaveManager.getBasicIssuer().issueListenToSlave(slave,
                                 ts.getSendFilesEncrypted(), ts.getSSLHandshakeClientMode());
                         logger.debug("PASV Download index calculated {}", index);
-                        ci = slave.fetchTransferResponseFromIndex(index);
+                        ci = slave.fetchTransferResponseFromIndex(index, generation);
                         logger.debug("PASV Download fetch connection info {}", ci.toString());
                         ts.setTransfer(slave.getTransfer(ci.getTransferIndex()));
                         logger.debug("PASV Download transfer set to index");
@@ -220,7 +223,8 @@ public class DataConnectionHandler extends CommandInterface {
                         logger.error("Slave unavailable for download", e);
                         slave = null;
                     } catch (RemoteIOException e) {
-                        slave.setOffline("Slave could not listen for a connection");
+                        // the error came from the connection the listen was sent on, not from a newer one
+                        slave.setOffline("Slave could not listen for a connection", generation);
                         logger.error("Slave could not listen for a connection", e);
                         // make it loop until it finds a good one
                         slave = null;
@@ -236,10 +240,11 @@ public class DataConnectionHandler extends CommandInterface {
                         slave = conn.getGlobalContext().getSlaveSelectionManager().getASlave(
                                 conn, Transfer.TRANSFER_RECEIVING_UPLOAD, ts.getTransferFile());
                         logger.debug("PASV Upload slave selected {}", slave.getName());
+                        generation = slave.getConnectionGeneration();
                         String index = SlaveManager.getBasicIssuer().issueListenToSlave(slave,
                                 ts.getSendFilesEncrypted(), ts.getSSLHandshakeClientMode());
                         logger.debug("PASV Upload index calculated {}", index);
-                        ci = slave.fetchTransferResponseFromIndex(index);
+                        ci = slave.fetchTransferResponseFromIndex(index, generation);
                         logger.debug("PASV Upload fetch connection info {}", ci.toString());
                         ts.setTransfer(slave.getTransfer(ci.getTransferIndex()));
                         logger.debug("PASV Upload transfer set to index");
@@ -254,7 +259,8 @@ public class DataConnectionHandler extends CommandInterface {
                         logger.error("Slave unavailable for upload", e);
                         slave = null;
                     } catch (RemoteIOException e) {
-                        slave.setOffline("Slave could not listen for a connection");
+                        // the error came from the connection the listen was sent on, not from a newer one
+                        slave.setOffline("Slave could not listen for a connection", generation);
                         logger.error("Slave could not listen for a connection", e);
                         // make it loop until it finds a good one
                         slave = null;
