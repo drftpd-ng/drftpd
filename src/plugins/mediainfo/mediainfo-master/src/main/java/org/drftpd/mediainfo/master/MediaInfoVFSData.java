@@ -112,7 +112,7 @@ public class MediaInfoVFSData {
             } catch (RemoteIOException e) {
                 logger.error("RemoteIOException while fetching MediaInfo for file {}: {}", _file, e.getMessage());
                 logger.debug("RemoteIOException while fetching MediaInfo for file {}", _file, e);
-                throw new IOException(e.getMessage());
+                throw new IOException(e.getMessage(), e);
             } catch (Exception e) {
                 logger.error("Unexpected exception while fetching MediaInfo for file {}: {}", _file, e.getMessage(), e);
             }

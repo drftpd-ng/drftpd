@@ -77,7 +77,8 @@ public class SpeedTestUtils {
                 logger.warn("UnsupportedEncodingException parsing {} :: {}", url, e.getMessage());
                 logger.debug("UnsupportedEncodingException parsing {}", url, e);
             } catch (XMLStreamException e) {
-                logger.warn("XMLStreamException parsing {} :: {}", url, e.getMessage(), e);
+                logger.warn("XMLStreamException parsing {} :: {}", url, e.getMessage());
+                logger.debug("XMLStreamException parsing {}", url, e);
             } catch (Exception e) {
                 logger.warn("Failed to get data from {} :: {}", url, e.getMessage());
                 logger.debug("Failed to get data from {}", url, e);
