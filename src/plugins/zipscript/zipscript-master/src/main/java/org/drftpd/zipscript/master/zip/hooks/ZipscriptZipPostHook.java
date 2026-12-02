@@ -71,7 +71,7 @@ public class ZipscriptZipPostHook extends ZipTools {
     private static final Logger logger = LogManager.getLogger(ZipscriptZipPostHook.class);
 
     /** Set on the STOR response by the integrity check when the zip passed it. */
-    public static final Key<Boolean> ZIP_INTEGRITY_OK = new Key<>(ZipscriptZipPostHook.class, "zip_integrity_ok");
+    private static final Key<Boolean> ZIP_INTEGRITY_OK = new Key<>(ZipscriptZipPostHook.class, "zip_integrity_ok");
 
     private final ResourceBundle _bundle;
 
