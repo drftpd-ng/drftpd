@@ -60,8 +60,9 @@ public class AutoFreeSpaceSettings {
         try {
             _minFreeSpace = Bytes.parseBytes(keepFree);
         } catch (NumberFormatException e) {
-            logger.warn("Invalid keepFree value '{}' in autofreespace.conf, using the default 100GB", keepFree);
-            _minFreeSpace = Bytes.parseBytes("100GB");
+            // fail closed: refuse the load rather than guess a threshold that makes it delete
+            logger.error("Invalid keepFree value '{}' in autofreespace.conf, configuration not loaded", keepFree);
+            throw e;
         }
         _cycleTime = Long.parseLong(p.getProperty("cycleTime", "1440").trim()) * 60000L;
         _maxIterations = Integer.parseInt(p.getProperty("max.iterations", "5").trim());

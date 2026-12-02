@@ -204,11 +204,15 @@ public class BytesTest {
     }
 
     @Test
-    public void testParseRejectsOverflow() {
-        assertThrows(NumberFormatException.class, () -> Bytes.parseBytes("99999999999T"));
-        assertThrows(NumberFormatException.class, () -> Bytes.parseBytes("10E"));
-        assertThrows(NumberFormatException.class, () -> Bytes.parseBytes("-10E"));
-        assertThrows(NumberFormatException.class, () -> Bytes.parseBytes("99999999999999999999"));
+    public void testParseClampsOverflow() {
+        assertEquals(Long.MAX_VALUE, Bytes.parseBytes("99999999999T"));
+        assertEquals(Long.MAX_VALUE, Bytes.parseBytes("10E"));
+        assertEquals(Long.MAX_VALUE, Bytes.parseBytes("16EiB"));
+        assertEquals(Long.MAX_VALUE, Bytes.parseBytes("9223372036854775808"));
+        assertEquals(Long.MAX_VALUE, Bytes.parseBytes("1e400"));
+        assertEquals(Long.MIN_VALUE, Bytes.parseBytes("-10E"));
+        assertEquals(0L, Bytes.parseBytes("0E999999999"));
+        assertEquals(0L, Bytes.parseBytes("1E-999999999"));
         assertEquals(9 * Bytes.PETA * 1000, Bytes.parseBytes("9E"));
     }
 
@@ -224,7 +228,7 @@ public class BytesTest {
                 {"1	GB", 1000000000L}, {"1 GiB", 1073741824L}, {" 1G", 1000000000L}, {"  10 MB", 10000000L},
                 {"-50MB", -50000000L}, {"+1T", 1000000000000L}, {"1TiB", 1099511627776L}, {"1p", 1000000000000000L},
                 {"1PiB", 1125899906842624L}, {"9E", 9000000000000000000L}, {"1.5e", 1500000000000000000L},
-                {"0.4", 0L}, {"0.5", 1L}, {"1.0000000001k", 1000L}
+                {"0.0001G", 100000L}, {"0.0005T", 500000000L}, {"1e-4G", 100000L}, {"0.4", 0L}, {"0.5", 1L}, {"1.0000000001k", 1000L}
         };
         for (Object[] c : cases) {
             assertEquals((long) (Long) c[1], Bytes.parseBytes((String) c[0]), "input '" + c[0] + "'");

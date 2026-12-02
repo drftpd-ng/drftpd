@@ -141,9 +141,10 @@ public class Bytes {
      * <p>
      * The number may be fractional and signed, and may be separated from the unit by
      * whitespace ("10 GB"). Anything else (null, empty, unknown suffix, several dots,
-     * NaN, hex, a value that does not fit in a long) is rejected.
+     * NaN, hex) is rejected. A value that does not fit in a long is clamped to
+     * Long.MAX_VALUE / Long.MIN_VALUE, as before.
      *
-     * @throws NumberFormatException if the string is not a valid size or is out of range
+     * @throws NumberFormatException if the string is not a valid size
      */
     public static long parseBytes(String str) throws NumberFormatException {
         if (str == null) {
@@ -154,12 +155,15 @@ public class Bytes {
             throw new NumberFormatException("Invalid size '" + str + "', expected a number with an optional unit such as 500, 1.5G or 10 MiB");
         }
         BigDecimal value = new BigDecimal(m.group(1));
+        if (value.signum() == 0) {
+            return 0;
+        }
         int magnitude = value.precision() - value.scale(); // number of integer digits
         if (magnitude > 40) {
-            throw new NumberFormatException("Size '" + str + "' is out of range");
+            return value.signum() < 0 ? Long.MIN_VALUE : Long.MAX_VALUE;
         }
-        if (magnitude < -2) {
-            value = BigDecimal.ZERO;
+        if (magnitude < -30) {
+            return 0; // far below one byte even with the largest unit, avoids huge scales
         }
         if (m.group(2) != null) {
             char suffix = m.group(2).charAt(0);
@@ -175,7 +179,8 @@ public class Bytes {
             // round half up like Math.round
             return value.add(new BigDecimal("0.5")).setScale(0, RoundingMode.FLOOR).longValueExact();
         } catch (ArithmeticException e) {
-            throw new NumberFormatException("Size '" + str + "' is out of range");
+            // out of range: clamp like the original Math.round based parser did
+            return value.signum() < 0 ? Long.MIN_VALUE : Long.MAX_VALUE;
         }
     }
 
