@@ -102,6 +102,20 @@ class BadFileAnnouncerTest {
     }
 
     @Test
+    void hideuserOffLeavesNamesUnchanged() {
+        // default config, and groups configured but hideuser.enabled=false
+        Properties props = new Properties();
+        props.setProperty("hideuser.groups", "testers");
+        BadFileEvent event = new BadFileEvent("lambda", null, "bad.bin", BadFileReason.OTHER, "x");
+        for (Properties p : new Properties[]{new Properties(), props}) {
+            Map<String, Object> env = new HashMap<>();
+            BadFileAnnouncer.fillEnv(env, event, "testers", new RaceNameMasker(p), "TV", "TV", "5", "Rel-GRP");
+            assertEquals("lambda", env.get("user"));
+            assertEquals("testers", env.get("group"));
+        }
+    }
+
+    @Test
     void cooldownSuppressesRepeatsOfTheSameFile() {
         BadFileCooldown c = new BadFileCooldown(60_000L);
         assertTrue(c.tryAnnounce("/TV/Rel/a.rar", 1_000L));

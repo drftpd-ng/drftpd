@@ -172,6 +172,10 @@ announce.norace=true
 # Replace SECTION by the section name as in sections.conf. Only the first audio
 # file of a release is checked. Lists are comma separated, matching is case
 # insensitive. A file without a tag value never matches an allowed.* list.
+# In an album whose first track is tagged, an untagged track (or one the slave cannot
+# read as MP3/FLAC) uses the album's genre and year; an MP3 uses its own bitrate, or
+# the album's when it cannot be read. Only without any album info is such a file
+# rejected by allowed.genres or allowed.years (and it has no bitrate to check).
 #
 # Limitation: the check only runs for the upload that leaves exactly one file of
 # its type (.mp3 or .flac) in the directory. Two files of a release uploaded at
