@@ -85,6 +85,14 @@ public class ConfigManager implements ConfigInterface {
         private boolean hideIps = true;
         private int maxUsersTotal = 1;
         private int maxUsersExempt = 0;
+        /** The perms file this state was read from. */
+        private File file;
+        /** Lines that made the old code throw (and so refuse to start), or a file that cannot be read. */
+        private final List<String> hardErrors = new ArrayList<>();
+        /** Lines that the old code ignored without failing (a handler that threw, an unknown bouncer_ips host). */
+        private final List<String> softErrors = new ArrayList<>();
+        /** Directives nobody handles, ignored as they always were. */
+        private int unknownDirectives = 0;
 
         private State() {
             keyedMap.setObject(PATHPERMS, new ConcurrentHashMap<>());
@@ -115,20 +123,36 @@ public class ConfigManager implements ConfigInterface {
         return ConfigLoader.loadConfig(masterConfigFile);
     }
 
+    /** Thrown by {@link #reload()} when the new permissions could not be loaded and the previous ones stay active. */
+    public static class ReloadFailedException extends RuntimeException {
+        public ReloadFailedException(String message) {
+            super(message);
+        }
+    }
+
     /**
      * Reload all VFSPermHandlers and ConfigHandlers.
      * Also re-read the config files, choosing again between perms.conf and perms.conf.dist.
-     * The new configuration is built completely before it replaces the current one, if it can not be
-     * read the current one stays active.
+     * The new configuration is built completely before it replaces the current one. If any line of the perms
+     * file is invalid, or the file can not be found or read, nothing is replaced (the previous permissions
+     * stay active, master.conf is still applied) and a {@link ReloadFailedException} says why. At startup, where there is nothing to keep,
+     * the same errors stop the master from starting, as invalid lines always did.
+     *
+     * @return a note for the admin when something is worth saying (the perms file in use changed, directives
+     * were ignored), otherwise null
      */
-    public synchronized void reload() {
+    public synchronized String reload() {
         Properties mainCfg = readMainProperties();
         String[] cipherSuites = SSLConfigParser.parseCipherSuites(mainCfg);
         String[] sslProtocols = SSLConfigParser.parseSSLProtocols(mainCfg);
 
+        // master.conf is independent of perms.conf: it is applied even when the perms file is rejected below
+        _mainCfg = mainCfg;
+        _cipherSuites = cipherSuites;
+        _sslProtocols = sslProtocols;
+
         State previous = _state;
         State fresh = new State();
-        boolean readable;
         BUILDING.set(fresh);
         try {
             fresh.vfsPerms = new VFSPermissions();
@@ -141,21 +165,49 @@ public class ConfigManager implements ConfigInterface {
                 if (previous == null) {
                     throw e;
                 }
-                logger.error("Unable to find {} or its .dist file", permsFileName, e);
+                fresh.hardErrors.add("neither config/" + permsFileName + " nor config/" + permsFileName
+                        + ".dist can be found");
             }
-            readable = permsFile != null && readConf(fresh, permsFile);
+            if (permsFile != null) {
+                fresh.file = permsFile;
+                readConf(fresh, permsFile);
+            }
         } finally {
             BUILDING.remove();
         }
 
-        _mainCfg = mainCfg;
-        _cipherSuites = cipherSuites;
-        _sslProtocols = sslProtocols;
-        if (readable || previous == null) {
-            _state = fresh;
-        } else {
-            logger.warn("Keeping the previous permissions configuration");
+        for (String error : fresh.hardErrors) {
+            logger.error("Invalid permissions configuration: {}", error);
         }
+        for (String error : fresh.softErrors) {
+            logger.error("Problem in the permissions configuration: {}", error);
+        }
+        boolean failed = !fresh.hardErrors.isEmpty() || (previous != null && !fresh.softErrors.isEmpty());
+        if (failed) {
+            String first = !fresh.hardErrors.isEmpty() ? fresh.hardErrors.get(0) : fresh.softErrors.get(0);
+            int count = fresh.hardErrors.size() + fresh.softErrors.size();
+            if (previous == null) {
+                throw new IllegalStateException("Invalid permissions configuration, refusing to start (" + count
+                        + " error(s)): " + first);
+            }
+            throw new ReloadFailedException("Permissions NOT reloaded, the previous permissions stay active ("
+                    + count + " error(s), see the log), first problem: " + first);
+        }
+
+        List<String> notes = new ArrayList<>();
+        String used = fresh.file.getName();
+        logger.info("Loaded permissions from {}", fresh.file);
+        if (previous != null && !previous.file.getName().equals(used)) {
+            String change = "Permissions are now read from " + used + " instead of " + previous.file.getName();
+            logger.warn(change);
+            notes.add(change);
+        }
+        if (fresh.unknownDirectives > 0) {
+            notes.add(fresh.unknownDirectives + " unknown directive(s) in " + used + " were ignored, see the log");
+        }
+
+        _state = fresh;
+        return notes.isEmpty() ? null : String.join("; ", notes);
     }
 
     /**
@@ -226,14 +278,14 @@ public class ConfigManager implements ConfigInterface {
 
     /**
      * Reads the given perms file handling what can be handled, ignoring what's does not have an available handler.
-     *
-     * @return false if the file could not be read
+     * Problems are recorded in the state, the caller decides what they mean.
      */
-    private boolean readConf(State s, File permsFile) {
+    private void readConf(State s, File permsFile) {
         try (LineNumberReader in = new LineNumberReader(new FileReader(permsFile))) {
             String line;
 
             while ((line = in.readLine()) != null) {
+                String where = permsFile.getName() + " line " + in.getLineNumber() + " '" + line.trim() + "'";
                 StringTokenizer st = new StringTokenizer(line);
 
                 if (line.startsWith("#") || !st.hasMoreTokens()) {
@@ -273,7 +325,7 @@ public class ConfigManager implements ConfigInterface {
                             try {
                                 ips.add(InetAddress.getByName(host));
                             } catch (UnknownHostException e) {
-                                logger.warn("{} line {}: unknown bouncer_ips host '{}', skipping it", permsFile.getName(), in.getLineNumber(), host);
+                                s.softErrors.add(where + ": unknown bouncer_ips host '" + host + "'");
                             }
                         }
                         s.bouncerIps = ips;
@@ -282,20 +334,19 @@ public class ConfigManager implements ConfigInterface {
                         while (st.hasMoreTokens())
                             s.hideInStats = s.hideInStats + st.nextToken() + " ";
                     }
-                    default -> handleLine(drct, st);
+                    default -> handleLine(s, where, drct, st);
                 }
                 } catch (RuntimeException e) {
-                    logger.warn("{} line {}: ignoring invalid line '{}'", permsFile.getName(), in.getLineNumber(), line, e);
+                    s.hardErrors.add(where + ": " + e);
                 }
             }
-            return true;
         } catch (IOException e) {
-            logger.info("Unable to parse {}", permsFile.getName(), e);
-            return false;
+            logger.error("Unable to read {}", permsFile, e);
+            s.hardErrors.add("unable to read " + permsFile + ": " + e);
         }
     }
 
-    private void handleLine(String directive, StringTokenizer st) {
+    private void handleLine(State s, String where, String directive, StringTokenizer st) {
         try {
             getVFSPermissions().handleLine(directive, st);
             return; // successfully handled by VFSPermissions, stop!
@@ -307,13 +358,16 @@ public class ConfigManager implements ConfigInterface {
 
         if (cc == null) {
             logger.error("No handler found for '{}' ignoring line", directive);
+            s.unknownDirectives++;
             return;
         }
 
         try {
             cc.getMethod().invoke(cc.getInstance(), directive, st);
         } catch (Exception e) {
+            Throwable cause = e.getCause() != null ? e.getCause() : e;
             logger.debug("Error while handling directive: {}", directive, e);
+            s.softErrors.add(where + ": " + cause);
         }
     }
 
