@@ -50,8 +50,9 @@ class ZipscriptVFSDataMP3Test {
         assertSame(tag, picked.getID3Tag());
         assertEquals(128000, picked.getBitrate());
         assertEquals("VBR", picked.getEncodingtype());
-        // unreadable file: album tag, no bitrate (not checked)
-        assertEquals(0, ZipscriptVFSDataMP3.pickForRules(album, null).getBitrate());
+        // unreadable file: the album's bitrate is kept, so allowed.bitrates still applies
+        assertEquals(320000, ZipscriptVFSDataMP3.pickForRules(album, null).getBitrate());
+        assertEquals("CBR", ZipscriptVFSDataMP3.pickForRules(album, null).getEncodingtype());
         assertSame(tag, ZipscriptVFSDataMP3.pickForRules(album, null).getID3Tag());
     }
 

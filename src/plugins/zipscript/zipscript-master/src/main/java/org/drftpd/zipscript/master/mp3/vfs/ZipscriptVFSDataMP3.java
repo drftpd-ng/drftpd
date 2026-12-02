@@ -198,8 +198,8 @@ public class ZipscriptVFSDataMP3 {
 
     /**
      * The tag (genre, year) of a usable directory info wins over the file's own, untagged one, but
-     * the bitrate and encoding always are the file's own: they come from its audio frames. A file
-     * the slave could not parse has bitrate 0, which the bitrate rule does not check.
+     * the bitrate and encoding are the file's own when it has them: they come from its audio frames.
+     * A file the slave could not parse keeps the directory's bitrate, so the bitrate rule still applies.
      */
     static MP3Info pickForRules(MP3Info validDirInfo, MP3Info fileInfo) {
         if (validDirInfo == null) {
@@ -207,10 +207,9 @@ public class ZipscriptVFSDataMP3 {
         }
         MP3Info merged = new MP3Info();
         merged.setID3Tag(validDirInfo.getID3Tag());
-        if (fileInfo != null) {
-            merged.setBitrate(fileInfo.getBitrate());
-            merged.setEncodingtype(fileInfo.getEncodingtype());
-        }
+        MP3Info frames = fileInfo != null ? fileInfo : validDirInfo;
+        merged.setBitrate(frames.getBitrate());
+        merged.setEncodingtype(frames.getEncodingtype());
         return merged;
     }
 
