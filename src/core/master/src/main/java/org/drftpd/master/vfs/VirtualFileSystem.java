@@ -302,23 +302,21 @@ public class VirtualFileSystem {
      * @return true if 'file' and everything inside it are gone (or were not there)
      */
     static boolean recursiveDelete(File file) {
-        boolean deleted = true;
         if (file.isDirectory()) {
             File[] files = file.listFiles();
             if (files == null) {
                 logger.warn("Could not list local entry {}, deleting what can be deleted", file.getAbsolutePath());
-                deleted = false;
             } else {
                 for (File file1 : files) {
-                    deleted &= recursiveDelete(file1);
+                    recursiveDelete(file1);
                 }
             }
         }
         if (file.exists() && !file.delete() && file.exists() && !file.delete()) {
             logger.warn("Could not delete local entry {}, check permissions", file.getAbsolutePath());
-            return false;
         }
-        return deleted;
+        // A directory with something left inside cannot be deleted, so this covers the whole tree
+        return !file.exists();
     }
 
     /**

@@ -96,6 +96,22 @@ public class VirtualFileSystemRecursiveDeleteTest {
         assertTrue(rel.exists(), "a directory with content cannot be removed");
     }
 
+    /**
+     * The listing failed but the directory was empty and is gone: nothing is left, so no failure is reported.
+     */
+    @Test
+    void unlistableEmptyDirectoryThatIsRemovedIsNotReported() throws Exception {
+        File empty = new File(tree(), "Empty");
+        File unlistable = new File(empty.getPath()) {
+            @Override
+            public File[] listFiles() {
+                return null;
+            }
+        };
+        assertTrue(VirtualFileSystem.recursiveDelete(unlistable));
+        assertFalse(empty.exists());
+    }
+
     @Test
     void failedDeleteIsRetriedOnceAndReported() throws Exception {
         File real = new File(tree(), "a.rar");
