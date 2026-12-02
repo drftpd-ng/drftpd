@@ -120,6 +120,17 @@ public class RemoteSlave extends ExtendedTimedStats implements Runnable, Compara
 
     private record IssuedIndex(String index, long generation) {
     }
+
+    // Set while a thread works for one connection only (the initial remerge): sendCommand refuses every command of
+    // that thread once the slave has reconnected, so a reconnect between a generation check and the send cannot
+    // put the old connection's commands on the new one.
+    private final transient ThreadLocal<Long> _pinnedGeneration = new ThreadLocal<>();
+
+    /** Work done for the connection of one generation, see {@link #runForConnection}. */
+    @FunctionalInterface
+    interface ConnectionTask {
+        void run() throws Exception;
+    }
     private transient volatile ObjectInputStream _sin;
     private transient volatile Socket _socket;
     private transient volatile ObjectOutputStream _sout;
@@ -467,10 +478,10 @@ public class RemoteSlave extends ExtendedTimedStats implements Runnable, Compara
             throw new IOException(e.getMessage());
         }
 
-        setCRCThreadFinished();
         if (!putRemergeQueueIfCurrent(new RemergeMessage(this), generation)) {
-            throw new SlaveUnavailableException("Slave reconnected during its initial remerge");
+            throw new SlaveUnavailableException("Slave reconnected or went offline during its initial remerge");
         }
+        setCRCThreadFinished();
 
         if (_remergePaused.get()) {
             String message = ("Remerge was paused on slave after completion, issuing resume so not to break manual remerges");
@@ -490,12 +501,12 @@ public class RemoteSlave extends ExtendedTimedStats implements Runnable, Compara
     }
 
     /**
-     * Marks the slave available (instant remerge) unless it has reconnected since the given generation. Checked
-     * under the lock connect() and setOffline change the connection under.
+     * Marks the slave available (instant remerge) unless it went offline or reconnected since the given
+     * generation. Checked under the lock connect() and setOffline change the connection under.
      */
     boolean setAvailableIfCurrent(long generation) {
         synchronized (_abandonedIndexes) {
-            if (_connectionGeneration != generation) {
+            if (_connectionGeneration != generation || !isOnline()) {
                 return false;
             }
             setAvailable(true);
@@ -505,11 +516,11 @@ public class RemoteSlave extends ExtendedTimedStats implements Runnable, Compara
 
     /**
      * Queues the end of the initial remerge of the connection of this generation; nothing is queued if the slave
-     * has reconnected, the new connection must not be made available by the old one's remerge.
+     * went offline or reconnected: an offline slave, or the new connection, must not be made available by it.
      */
     boolean putRemergeQueueIfCurrent(RemergeMessage message, long generation) {
         synchronized (_abandonedIndexes) {
-            if (_connectionGeneration != generation) {
+            if (_connectionGeneration != generation || !isOnline()) {
                 return false;
             }
             putRemergeQueue(message);
@@ -872,7 +883,7 @@ public class RemoteSlave extends ExtendedTimedStats implements Runnable, Compara
         class InitiateRemergeThread implements Runnable {
             public void run() {
                 try {
-                    initializeSlaveAfterThreadIsRunning(generation);
+                    runForConnection(generation, () -> initializeSlaveAfterThreadIsRunning(generation));
                 } catch (Exception e) {
                     setOffline(e, generation);
                 }
@@ -881,6 +892,19 @@ public class RemoteSlave extends ExtendedTimedStats implements Runnable, Compara
 
         new Thread(new InitiateRemergeThread(), "RemoteSlaveRemerge - " + getName()).start();
         start(in, socket, generation);
+    }
+
+    /**
+     * Runs the task on this thread with every command it sends tied to the connection of the given generation:
+     * after a reconnect, sendCommand refuses them.
+     */
+    void runForConnection(long generation, ConnectionTask task) throws Exception {
+        _pinnedGeneration.set(generation);
+        try {
+            task.run();
+        } finally {
+            _pinnedGeneration.remove();
+        }
     }
 
     /** Starts the reader thread of the connection of this generation; it only ever reads that connection's stream. */
@@ -1679,6 +1703,12 @@ public class RemoteSlave extends ExtendedTimedStats implements Runnable, Compara
             throw new NullPointerException();
         }
 
+        Long pinned = _pinnedGeneration.get();
+        // connect() changes the generation while holding this monitor, so it cannot change before the write
+        if (pinned != null && pinned != _connectionGeneration) {
+            throw new SlaveUnavailableException("Slave reconnected, not sending " + rac.getName()
+                    + " of the previous connection on the new one");
+        }
         IssuedIndex issued = _issuedIndex.get();
         if (issued != null && issued.index().equals(rac.getIndex())) {
             _issuedIndex.remove();
@@ -1690,7 +1720,7 @@ public class RemoteSlave extends ExtendedTimedStats implements Runnable, Compara
         }
 
         ObjectOutputStream out = _sout;
-        if (!isOnline()) {
+        if (!isOnline() || out == null) {
             throw new SlaveUnavailableException();
         }
 

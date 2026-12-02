@@ -230,6 +230,34 @@ public class RemoteSlaveStableConnectionTest {
         assertTrue(_socket._closed);
     }
 
+    /** New behaviour: a thread working for one connection (the initial remerge) sends nothing on a later one. */
+    @Test
+    public void testThreadPinnedToConnectionSendsNothingAfterReconnect() throws Exception {
+        _slave._replies = c -> null;
+        long generation = _slave.getConnectionGeneration();
+        _slave.runForConnection(generation, () -> {
+            _slave.sendCommand(new AsyncCommand("remergePause", "remergePause"));
+            // a reconnect between the remerge thread's generation check and its next command
+            _slave.resetIndexes();
+            assertThrows(SlaveUnavailableException.class,
+                    () -> _slave.sendCommand(new AsyncCommand("remergeResume", "remergeResume")));
+            assertThrows(SlaveUnavailableException.class,
+                    () -> SlaveManager.getBasicIssuer().issueRemergeToSlave(_slave, "/", false, 0L, 0L, false));
+        });
+        assertEquals(List.of("remergePause"), sentNames());
+        // other threads, and this one once unpinned, send as usual
+        _slave.sendCommand(new AsyncCommand("remergeResume", "remergeResume"));
+        assertEquals(List.of("remergePause", "remergeResume"), sentNames());
+    }
+
+    @Test
+    public void testSendWithoutOutputStreamIsUnavailable() throws Exception {
+        // setOffline nulls the stream: a sender that still sees the socket must not get a NullPointerException
+        field(RemoteSlave.class, "_sout").set(_slave, null);
+        assertThrows(SlaveUnavailableException.class,
+                () -> _slave.sendCommand(new AsyncCommand("remergePause", "remergePause")));
+    }
+
     /** New behaviour (fails on the code before it): an index of the previous pool is not sent on a new connection. */
     @Test
     public void testIndexTakenBeforeReconnectIsNotSentOnNewConnection() throws Exception {

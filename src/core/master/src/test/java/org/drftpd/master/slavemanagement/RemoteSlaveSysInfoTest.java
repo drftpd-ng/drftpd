@@ -579,6 +579,17 @@ public class RemoteSlaveSysInfoTest {
     }
 
     @Test
+    public void testInitialRemergeEndingAfterDropDoesNotMakeOfflineSlaveAvailable() {
+        long generation = _slave.getConnectionGeneration();
+        // the connection drops (no reconnect yet) just before the remerge thread finishes
+        _slave._online = false;
+        assertFalse(_slave.setAvailableIfCurrent(generation));
+        assertFalse(_slave.isAvailable());
+        assertFalse(_slave.putRemergeQueueIfCurrent(new RemergeMessage(_slave), generation));
+        assertTrue(_slave.getRemergeQueue().isEmpty());
+    }
+
+    @Test
     public void testSimpleDeleteFailingTwiceWhileOnlineDoesNotThrow() {
         // e.g. a send error on a connection that does not look closed yet: never queue while online
         _slave._deleteSender = () -> {
