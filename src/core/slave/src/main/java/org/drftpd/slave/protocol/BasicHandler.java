@@ -196,6 +196,9 @@ public class BasicHandler extends AbstractHandler {
         long minSpeed = Long.parseLong(ac.getArgsArray()[5]);
         long maxSpeed = Long.parseLong(ac.getArgsArray()[6]);
         Transfer t = getSlaveObject().getTransfer(transferIndex);
+        if (t == null) {
+            return missingTransferResponse(ac, transferIndex, "receive");
+        }
         t.setMinSpeed(minSpeed);
         t.setMaxSpeed(maxSpeed);
         getSlaveObject().sendResponse(new AsyncResponse(ac.getIndex())); // return calling thread on master
@@ -370,6 +373,9 @@ public class BasicHandler extends AbstractHandler {
         long minSpeed = Long.parseLong(ac.getArgsArray()[5]);
         long maxSpeed = Long.parseLong(ac.getArgsArray()[6]);
         Transfer t = getSlaveObject().getTransfer(transferIndex);
+        if (t == null) {
+            return missingTransferResponse(ac, transferIndex, "send");
+        }
         t.setMinSpeed(minSpeed);
         t.setMaxSpeed(maxSpeed);
         sendResponse(new AsyncResponse(ac.getIndex()));
@@ -381,6 +387,19 @@ public class BasicHandler extends AbstractHandler {
             return new AsyncResponseTransferStatus(new TransferStatus(t
                     .getTransferIndex(), e));
         }
+    }
+
+    /**
+     * A send or receive for a transfer this slave no longer has (its connection already timed out or was aborted):
+     * answered like a transfer that failed at once, the command is acknowledged and a final status with the error
+     * follows. It used to throw a NullPointerException, which the master treats as a fatal slave error.
+     */
+    private AsyncResponse missingTransferResponse(AsyncCommandArgument ac, TransferIndex transferIndex,
+                                                  String operation) {
+        logger.warn("Ignoring {} for transfer {}: the transfer no longer exists", operation, transferIndex);
+        sendResponse(new AsyncResponse(ac.getIndex()));
+        return new AsyncResponseTransferStatus(new TransferStatus(transferIndex,
+                new IOException("Transfer " + transferIndex + " no longer exists on the slave")));
     }
 
     // CHECKSUM
