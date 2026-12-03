@@ -74,7 +74,7 @@ public class DatedSection extends PlainSection implements TimeEventInterface {
 
         // end rollingcalendar...
         logger.debug("Configured to roll at {}", rc.getNextCheckDate(new Date()));
-        getGlobalContext().addTimeEvent(this);
+        // Registered with the TimeManager by SectionManager, which replaces the registrations on reload
     }
 
     /**
@@ -219,8 +219,8 @@ public class DatedSection extends PlainSection implements TimeEventInterface {
                 return;
             }
         } else {
-            logger.warn("DatedDirectory {} already exists in section {}", dateDirName, getName());
-            return;
+            logger.info("DatedDirectory {} already exists in section {}; ensuring the current symlink is correct",
+                    dateDirName, getName());
         }
         createLink(newDir);
     }
@@ -280,7 +280,9 @@ public class DatedSection extends PlainSection implements TimeEventInterface {
         } else if (rc._type == HALF_DAY) {
             Calendar cal = Calendar.getInstance();
             cal.setTime(d);
-            if (cal.get(Calendar.HOUR_OF_DAY) == 12) {
+            // midday and midnight, the next two checks of RollingCalendar for HALF_DAY
+            int hour = cal.get(Calendar.HOUR_OF_DAY);
+            if (hour == 0 || hour == 12) {
                 processNewDate(d);
             }
         }
@@ -292,7 +294,6 @@ public class DatedSection extends PlainSection implements TimeEventInterface {
         }
         // must do this to conform to TimeEventInterface
         resetDay(d);
-        resetHour(d);
     }
 
     public void resetWeek(Date d) {
@@ -307,8 +308,6 @@ public class DatedSection extends PlainSection implements TimeEventInterface {
         }
         // must do this to conform to TimeEventInterface
         resetMonth(d);
-        resetDay(d);
-        resetHour(d);
     }
 
     public SimpleDateFormat getDateFormat() {

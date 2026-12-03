@@ -43,6 +43,10 @@ public class SectionManager implements SectionManagerInterface {
 
     private boolean _mkdirs = false;
 
+    private final SectionTimeEvents _timeEvents = new SectionTimeEvents(
+            e -> GlobalContext.getGlobalContext().addTimeEvent(e),
+            e -> GlobalContext.getGlobalContext().removeTimeEvent(e));
+
     private CaseInsensitiveHashMap<String, Class<? extends ConfigurableSectionInterface>> _typesMap;
 
     public SectionManager() {
@@ -97,7 +101,7 @@ public class SectionManager implements SectionManagerInterface {
         _typesMap = typesMap;
     }
 
-    public void reload() {
+    public synchronized void reload() {
         initTypes();
         Properties p = ConfigLoader.loadConfig("sections.conf");
         HashMap<String, SectionInterface> sections = new HashMap<>();
@@ -132,6 +136,8 @@ public class SectionManager implements SectionManagerInterface {
                 throw new FatalException("Unknown section type: " + i + ".type = " + type);
             }
         }
+        // Only after the whole configuration loaded: a failed reload keeps the previous registrations
+        _timeEvents.replace(sections.values());
         _sections = sections;
     }
 
