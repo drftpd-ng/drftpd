@@ -24,6 +24,13 @@ slave.masterSSL=true
 #slave.portfrom=30000
 #slave.portto=33000
 
+# Release a PASV listener when STOR/RETR has not started within this many seconds
+# of the PASV command. A transfer that has begun is never interrupted. A client that
+# waits longer between PASV and STOR/RETR gets a failed transfer and has to PASV again.
+# Range: 30..3600, other values fall back to the default.
+# Default: [180]
+#passive.listener.timeout.seconds=180
+
 # BIND IP - This will bind SLAVE ip to this address.
 #bind.ip=xxx.xxx.xxx.xxx
 

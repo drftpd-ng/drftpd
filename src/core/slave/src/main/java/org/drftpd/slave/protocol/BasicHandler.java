@@ -169,6 +169,8 @@ public class BasicHandler extends AbstractHandler {
 
         Transfer t = new Transfer(c, getSlaveObject(), new TransferIndex());
         getSlaveObject().addTransfer(t);
+        // release the listener if the client never starts the transfer
+        t.expireUnusedListenerAfter(getSlaveObject().getPassiveListenerTimeoutSeconds(), TimeUnit.SECONDS);
 
         return new AsyncResponseTransfer(ac.getIndex(), new ConnectInfo(c.getLocalPort(), t.getTransferIndex(), t.getTransferStatus()));
     }

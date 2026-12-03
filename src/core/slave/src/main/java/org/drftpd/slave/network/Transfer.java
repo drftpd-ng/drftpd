@@ -40,6 +40,9 @@ import java.net.InetAddress;
 import java.net.Socket;
 import java.net.SocketException;
 import java.net.SocketTimeoutException;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.PatternSyntaxException;
 import java.util.zip.CRC32;
 import java.util.zip.CheckedInputStream;
@@ -57,6 +60,11 @@ public class Transfer {
     private static final String separator = "/";
     private static final long _transferProgressAnnounce = 524288L; // Report every 512KB
     private String _abortReason = null;
+    // set once receiveFile()/sendFile() has been called, i.e. the PASV listener is in use
+    private boolean _transferStarted = false;
+    private boolean _removedFromSlave = false;
+    private ScheduledFuture<?> _listenerExpiry;
+    private static final ScheduledThreadPoolExecutor LISTENER_EXPIRY = listenerExpiryExecutor();
     private CRC32 _checksum = null;
     private Connection _conn;
     private char _direction;
@@ -103,7 +111,51 @@ public class Transfer {
         return _transferIndex.hashCode();
     }
 
+    private static ScheduledThreadPoolExecutor listenerExpiryExecutor() {
+        ScheduledThreadPoolExecutor executor = new ScheduledThreadPoolExecutor(1, runnable -> {
+            Thread thread = new Thread(runnable, "Slave Passive Listener Expiry");
+            thread.setDaemon(true);
+            return thread;
+        });
+        executor.setRemoveOnCancelPolicy(true);
+        return executor;
+    }
+
+    /**
+     * Releases the passive listener of this transfer if receiveFile()/sendFile() has not been
+     * called within the given time. A transfer that has begun is never touched.
+     */
+    public synchronized void expireUnusedListenerAfter(long timeout, TimeUnit unit) {
+        if (_transferStarted || _abortReason != null) {
+            return;
+        }
+        cancelListenerExpiry();
+        _listenerExpiry = LISTENER_EXPIRY.schedule(this::expireUnusedListener, timeout, unit);
+    }
+
+    synchronized void expireUnusedListener() {
+        if (!_transferStarted && _abortReason == null) {
+            abort("Unused passive listener expired before STOR/RETR");
+        }
+    }
+
+    private synchronized void cancelListenerExpiry() {
+        if (_listenerExpiry != null) {
+            _listenerExpiry.cancel(false);
+            _listenerExpiry = null;
+        }
+    }
+
+    private synchronized void beginTransfer() throws IOException {
+        if (_abortReason != null) {
+            throw new IOException("Transfer was aborted before starting: " + _abortReason);
+        }
+        _transferStarted = true;
+        cancelListenerExpiry();
+    }
+
     public synchronized void abort(String reason) {
+        cancelListenerExpiry();
         logger.warn("Abort was requested, starting to abort transfer. Reason: " + reason);
         try {
             _abortReason = reason;
@@ -129,6 +181,15 @@ public class Transfer {
                 try {
                     _in.close();
                 } catch (IOException ignored) {}
+            }
+            if (!_transferStarted && !_removedFromSlave) {
+                // a passive listener that was never used would otherwise stay in the slave's list forever
+                _removedFromSlave = true;
+                try {
+                    _slave.removeTransfer(this);
+                } catch (IllegalStateException alreadyRemoved) {
+                    logger.debug("Transfer {} was not registered with the slave", _transferIndex);
+                }
             }
         }
     }
@@ -243,6 +304,7 @@ public class Transfer {
      */
     public TransferStatus receiveFile(String dirname, char mode, String filename, long offset, String inetAddress)
             throws IOException, TransferDeniedException {
+        beginTransfer();
         _pathForUpload = dirname + separator + filename;
         boolean success = false;
         try {
@@ -305,6 +367,7 @@ public class Transfer {
      */
     public TransferStatus sendFile(String path, char mode, long offset, String inetAddress)
             throws IOException, TransferDeniedException {
+        beginTransfer();
         boolean success = false;
         try {
 
