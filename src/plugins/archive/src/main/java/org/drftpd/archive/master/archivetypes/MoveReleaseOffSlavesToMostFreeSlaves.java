@@ -99,17 +99,12 @@ public class MoveReleaseOffSlavesToMostFreeSlaves extends ArchiveType {
      */
     @Override
     public Set<RemoteSlave> findDestinationSlaves() {
-        HashSet<RemoteSlave> destSlaves = new HashSet<>();
-        for (RemoteSlave freeslave : GlobalContext.getGlobalContext().getSlaveManager().findSlavesBySpace(_numOfSlaves, _offOfSlaves, false)) {
-            for (RemoteSlave confslave : _slaveList) {
-                if (freeslave.getName().equals(confslave.getName())) {
-                    destSlaves.add(confslave);
-                    break;
-                }
-            }
-        }
+        return ArchiveDestinationSelection.mostFree(_slaveList, _offOfSlaves, _numOfSlaves);
+    }
 
-        return destSlaves;
+    @Override
+    public boolean hasEnoughDestinations(Set<RemoteSlave> destinations) {
+        return destinations != null && destinations.size() >= _numOfSlaves;
     }
 
     /*

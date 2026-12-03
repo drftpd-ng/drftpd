@@ -227,15 +227,26 @@ public class Archive implements PluginInterface {
             String ahPath = dirHandle.getPath();
 
             if (ahPath.length() > handlerPath.length()) {
-                if (ahPath.startsWith(handlerPath)) {
+                if (isSameOrChildPath(ahPath, handlerPath)) {
                     throw new DuplicateArchiveException(ahPath + " is already being archived");
                 }
             } else {
-                if (handlerPath.startsWith(ahPath)) {
+                if (isSameOrChildPath(handlerPath, ahPath)) {
                     throw new DuplicateArchiveException(handlerPath + " is already being archived");
                 }
             }
         }
+    }
+
+    /**
+     * True if path is parent or a descendant of parent, respecting path separators:
+     * /ARCHIVE/Foo.Bar is not below /ARCHIVE/Foo.
+     */
+    static boolean isSameOrChildPath(String path, String parent) {
+        if (!path.startsWith(parent)) {
+            return false;
+        }
+        return path.length() == parent.length() || parent.endsWith("/") || path.charAt(parent.length()) == '/';
     }
 
     @EventSubscriber

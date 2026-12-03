@@ -273,6 +273,15 @@ public abstract class ArchiveType {
     public abstract Set<RemoteSlave> findDestinationSlaves();
 
     /**
+     * Tells whether a set returned by {@link #findDestinationSlaves()} is usable to queue jobs.
+     * By default any non-empty set is; types that choose their destinations dynamically also
+     * require as many slaves as configured.
+     */
+    public boolean hasEnoughDestinations(Set<RemoteSlave> destinations) {
+        return destinations != null && !destinations.isEmpty();
+    }
+
+    /**
      * if the directory is archived by this type's definition, this method
      * returns true
      *
