@@ -76,6 +76,9 @@ public class RemoteSlave extends ExtendedTimedStats implements Runnable, Compara
     protected transient long _lastNetworkError;
     private transient boolean _isAvailable;
     private transient boolean _isRemerging;
+    // When the latest remerge of this slave started (master clock), 0 before the first one. Kept after the remerge
+    // ends: directory listings of that remerge may still be in the remerge queue.
+    private transient volatile long _remergeStartedAt = 0L;
     private transient boolean _remergeChecksums;
     private transient int _prevSocketTimeout;
     private transient volatile long _lastDownloadSending = 0L;
@@ -569,7 +572,19 @@ public class RemoteSlave extends ExtendedTimedStats implements Runnable, Compara
     }
 
     public void setRemerging(boolean remerging) {
+        if (remerging) {
+            _remergeStartedAt = System.currentTimeMillis();
+        }
         _isRemerging = remerging;
+    }
+
+    /**
+     * @return when the latest remerge of this slave started (master clock), 0 if it never remerged. A directory
+     * listing of the slave can be older than files created on the slave after this time, so the remerge must not
+     * remove the slave from them.
+     */
+    public long getRemergeStartedAt() {
+        return _remergeStartedAt;
     }
 
     /**
