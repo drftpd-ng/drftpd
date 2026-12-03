@@ -136,9 +136,10 @@ public class ArchiveHandler implements Runnable {
                 if (!_archiveType.moveReleaseOnly()) {
                     Set<RemoteSlave> destSlaves = _archiveType.findDestinationSlaves();
 
-                    if (destSlaves == null) {
+                    if (!_archiveType.hasEnoughDestinations(destSlaves)) {
                         _archiveType.setDirectory(null);
-                        logger.warn("Unable to allocate destination Slaves, nothing we can do.");
+                        logger.warn("Unable to allocate enough destination Slaves (found {}, need {}), retrying next cycle.",
+                                destSlaves == null ? 0 : destSlaves.size(), _archiveType._numOfSlaves);
                         break; // no available slaves to use
                     }
 
