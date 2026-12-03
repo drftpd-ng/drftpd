@@ -81,7 +81,9 @@ public class PathMatcher {
                 try {
                     String truncate = m.group("truncate");
                     if (truncate != null) {
-                        return inode.getPath().substring(truncate.length());
+                        // A truncate group longer than the path would throw, keep the name instead
+                        return truncate.length() < inode.getPath().length()
+                                ? inode.getPath().substring(truncate.length()) : inode.getName();
                     }
                 } catch (IllegalArgumentException e) {
                     // No "truncate" group specified in regex, this is fine
@@ -89,7 +91,11 @@ public class PathMatcher {
             }
             return path;
         } else {
-            return inode.getPath().substring(getPathSuffix().length() + 1);
+            // The pattern prefix can be as long as the path itself (a dated directory matched by
+            // "/SEC/****-****/*"): substring would throw or return "", announce the name instead.
+            String path = inode.getPath();
+            int start = getPathSuffix().length() + 1;
+            return start >= path.length() ? inode.getName() : path.substring(start);
         }
     }
 }
