@@ -1428,18 +1428,10 @@ public class RemoteSlave extends ExtendedTimedStats implements Runnable, Compara
                     case "Remerge" -> putRemergeQueue(new RemergeMessage((AsyncResponseRemerge) ar, this));
                     case "DiskStatus" -> _status = ((AsyncResponseDiskStatus) ar).getDiskStatus();
                     case "TransferStatus" -> {
-                        TransferStatus ats = ((AsyncResponseTransferStatus) ar).getTransferStatus();
-                        RemoteTransfer rt;
-                        try {
-                            rt = getTransfer(ats.getTransferIndex());
-                        } catch (SlaveUnavailableException e1) {
+                        if (!handleTransferStatus(((AsyncResponseTransferStatus) ar).getTransferStatus())) {
                             // no reason for slave thread to be running if the
                             // slave is not online
                             return;
-                        }
-                        rt.updateTransferStatus(ats);
-                        if (ats.isFinished()) {
-                            removeTransfer(ats.getTransferIndex());
                         }
                     }
                     default -> {
@@ -1471,6 +1463,30 @@ public class RemoteSlave extends ExtendedTimedStats implements Runnable, Compara
             logger.error("Slave thread threw an error, dropping slave offline", e);
             setOffline("error: " + e.getMessage(), generation);
         }
+    }
+
+    /**
+     * Hands a transfer status read from the slave to its transfer, and forgets the transfer once it is finished.
+     * A status for a transfer the master no longer knows (a late or second final status, for instance after a
+     * stale send or receive) is logged and dropped: it used to throw in the reader thread and drop the slave.
+     *
+     * @return false if the slave is offline: the reader stops
+     */
+    boolean handleTransferStatus(TransferStatus ats) {
+        if (!isOnline()) {
+            return false;
+        }
+        RemoteTransfer rt = _transfers.get(ats.getTransferIndex());
+        if (rt == null) {
+            logger.warn("Ignoring status for transfer {} on slave {}: the transfer is no longer known",
+                    ats.getTransferIndex(), getName());
+            return true;
+        }
+        rt.updateTransferStatus(ats);
+        if (ats.isFinished()) {
+            removeTransfer(ats.getTransferIndex());
+        }
+        return true;
     }
 
     /**
