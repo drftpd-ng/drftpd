@@ -39,6 +39,7 @@ import org.drftpd.common.util.HostMaskCollection;
 import org.drftpd.master.GlobalContext;
 import org.drftpd.master.event.SlaveEvent;
 import org.drftpd.master.exceptions.FatalException;
+import org.drftpd.master.exceptions.SlaveResponseTimeoutException;
 import org.drftpd.master.exceptions.SlaveUnavailableException;
 import org.drftpd.master.io.SafeFileOutputStream;
 import org.drftpd.master.network.RemoteTransfer;
@@ -94,7 +95,8 @@ public class RemoteSlave extends ExtendedTimedStats implements Runnable, Compara
     // Indexes whose caller gave up waiting without dropping the slave (see fetchSystemInfo).
     // Guarded by itself together with the insertion into _indexWithCommands.
     private final transient Set<String> _abandonedIndexes = new HashSet<>();
-    // Indexes of pings the reader gave up on; recycled when the late reply arrives. Guarded by _abandonedIndexes.
+    // Indexes of pings the reader gave up on, and of checksums that timed out (see abandonTimedOutIndex); recycled
+    // when the late reply arrives. Guarded by _abandonedIndexes.
     private final transient Set<String> _abandonedPingIndexes = new HashSet<>();
     // True from the moment a sysinfo request is issued until its reply has been consumed or discarded, so at
     // most one sysinfo is in flight per slave. Guarded by _abandonedIndexes.
@@ -914,9 +916,14 @@ public class RemoteSlave extends ExtendedTimedStats implements Runnable, Compara
         t.start();
     }
 
+    /**
+     * Waits for the reply of a checksum command. A slave that takes too long does not go offline: the wait ends
+     * with a {@link RemoteIOException} whose cause is a {@link SlaveResponseTimeoutException}.
+     */
     public long fetchChecksumFromIndex(String index) throws RemoteIOException,
             SlaveUnavailableException {
-        return ((AsyncResponseChecksum) fetchResponse(index)).getChecksum();
+        return ((AsyncResponseChecksum) fetchResponse(index, getActualTimeout(), _connectionGeneration, false))
+                .getChecksum();
     }
 
     public String fetchIndex() throws SlaveUnavailableException {
@@ -1174,6 +1181,16 @@ public class RemoteSlave extends ExtendedTimedStats implements Runnable, Compara
      */
     public AsyncResponse fetchResponse(String index, int wait, long generation)
             throws SlaveUnavailableException, RemoteIOException {
+        return fetchResponse(index, wait, generation, true);
+    }
+
+    /**
+     * @param dropOnTimeout true to set the slave offline when the reply takes longer than <tt>wait</tt>; false to
+     *                      give up on the index instead (it is recycled when the late reply arrives) and throw a
+     *                      {@link RemoteIOException} caused by a {@link SlaveResponseTimeoutException}
+     */
+    private AsyncResponse fetchResponse(String index, int wait, long generation, boolean dropOnTimeout)
+            throws SlaveUnavailableException, RemoteIOException {
         long total = System.currentTimeMillis();
         long lastUpdate = 0L;
         long reportIdle = 60000L;
@@ -1195,7 +1212,15 @@ public class RemoteSlave extends ExtendedTimedStats implements Runnable, Compara
             }
 
             if ((wait != 0) && ((System.currentTimeMillis() - total) >= wait)) {
-                setOffline("Slave has taken too long while waiting for reply " + index, generation);
+                if (dropOnTimeout) {
+                    setOffline("Slave has taken too long while waiting for reply " + index, generation);
+                } else if (abandonTimedOutIndex(index, generation)) {
+                    long duration = System.currentTimeMillis() - total;
+                    logger.warn("Slave {} did not answer {} within {} ms, giving up without setting it offline",
+                            _name, index, duration);
+                    throw new RemoteIOException(new SlaveResponseTimeoutException("Slave " + _name
+                            + " has taken too long while waiting for reply " + index + " | wait time: " + duration));
+                }
             }
 
             // Handle remerge status reporting if we are remerging
@@ -1312,8 +1337,9 @@ public class RemoteSlave extends ExtendedTimedStats implements Runnable, Compara
             SlaveUnavailableException {
         long generation = getConnectionGeneration();
         try {
+            // a checksum of a large file can take long on a busy disk: a timeout is not a reason to drop the slave
             return ((AsyncResponseChecksum) fetchResponse(SlaveManager.getBasicIssuer().issueChecksumToSlave(this, path),
-                    getActualTimeout(), generation)).getChecksum();
+                    getActualTimeout(), generation, false)).getChecksum();
         } catch (RemoteIOException e) {
             throw e.getCause();
         }
@@ -1484,6 +1510,23 @@ public class RemoteSlave extends ExtendedTimedStats implements Runnable, Compara
     boolean abandonPingIndex(String index, long generation) {
         synchronized (_abandonedIndexes) {
             if (_connectionGeneration != generation) {
+                return false;
+            }
+            _abandonedPingIndexes.add(index);
+            return true;
+        }
+    }
+
+    /**
+     * Gives up on a command whose reply did not come in time, like {@link #abandonPingIndex(String, long)}: the
+     * index goes back into the pool when the late reply arrives.
+     *
+     * @return false if there is nothing to give up on: the reply arrived meanwhile, or the connection of this
+     * generation is gone
+     */
+    private boolean abandonTimedOutIndex(String index, long generation) {
+        synchronized (_abandonedIndexes) {
+            if (_connectionGeneration != generation || _indexWithCommands.containsKey(index)) {
                 return false;
             }
             _abandonedPingIndexes.add(index);

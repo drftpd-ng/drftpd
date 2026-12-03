@@ -20,6 +20,7 @@ package org.drftpd.master.vfs;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.drftpd.master.exceptions.NoAvailableSlaveException;
+import org.drftpd.master.exceptions.SlaveResponseTimeoutException;
 import org.drftpd.master.exceptions.SlaveUnavailableException;
 import org.drftpd.master.slavemanagement.RemoteSlave;
 import org.drftpd.slave.exceptions.ObjectNotFoundException;
@@ -29,6 +30,9 @@ import java.io.IOException;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
 
 /**
  * @author zubov
@@ -36,6 +40,10 @@ import java.util.Set;
  */
 public class FileHandle extends InodeHandle implements FileHandleInterface {
     protected static final Logger logger = LogManager.getLogger(FileHandle.class.getName());
+
+    // Checksum scans in progress, so concurrent requests for the same file share one (see getCheckSumFromSlave)
+    private static final ConcurrentHashMap<ChecksumRequest, CompletableFuture<Long>> ACTIVE_CHECKSUMS =
+            new ConcurrentHashMap<>();
 
     public FileHandle(String path) {
         super(path);
@@ -184,39 +192,108 @@ public class FileHandle extends InodeHandle implements FileHandleInterface {
      */
     public long getCheckSumFromSlave() throws NoAvailableSlaveException,
             FileNotFoundException {
-        long checksum = 0L;
-        if (getSize() != 0L) {
-            // Slaves that reported the file as missing, so we don't ask them again
+        long size = getSize();
+        if (size == 0L) {
+            return 0L;
+        }
+        // Several users or plugins asking for the checksum of the same file at the same time share one scan
+        // instead of each making a slave read the whole file again. A new size or mtime means a new scan.
+        ChecksumRequest request = new ChecksumRequest(getPath(), size, lastModified());
+        CompletableFuture<Long> mine = new CompletableFuture<>();
+        CompletableFuture<Long> running = ACTIVE_CHECKSUMS.putIfAbsent(request, mine);
+        if (running != null) {
+            logger.debug("Joining the checksum scan already running for {}", request.path());
+            return awaitChecksum(request, running);
+        }
+        try {
+            long checksum = fetchChecksumFromSlaves();
+            mine.complete(checksum);
+            return checksum;
+        } catch (FileNotFoundException | NoAvailableSlaveException | RuntimeException | Error e) {
+            mine.completeExceptionally(e);
+            throw e;
+        } finally {
+            // removed as soon as the scan ends: the map only ever holds the scans in progress
+            ACTIVE_CHECKSUMS.remove(request, mine);
+        }
+    }
+
+    /**
+     * Asks the available slaves holding the file for its checksum, each at most once, until one answers.
+     */
+    private long fetchChecksumFromSlaves() throws NoAvailableSlaveException, FileNotFoundException {
+        synchronized (getInode()) {
+            // Slaves that reported the file as missing
             Set<RemoteSlave> missingOn = new HashSet<>();
-            while (true) {
-                synchronized (getInode()) {
-                    RemoteSlave rslave = getASlaveForFunction(missingOn);
-                    // an error from a connection that is gone by now must not drop the slave's new connection
-                    long generation = rslave.getConnectionGeneration();
-                    try {
-                        checksum = rslave.getCheckSumForPath(getPath());
-                    } catch (FileNotFoundException e) {
-                        // The slave does not have the file at this path. This is usually a race with a
-                        // delete, nuke, move or wipe of the file, not a fault of the slave, so we must
-                        // not set the slave offline for it (see #328). Try the next slave instead; if the
-                        // file itself is gone from the VFS, getInode() throws FileNotFoundException.
-                        logger.warn("Slave {} reported {} as missing while getting its checksum: {}",
-                                rslave.getName(), getPath(), e.getMessage());
-                        logger.debug("Slave {} reported {} as missing", rslave.getName(), getPath(), e);
-                        missingOn.add(rslave);
-                        continue;
-                    } catch (IOException e) {
-                        rslave.setOffline(e, generation);
-                        continue;
-                    } catch (SlaveUnavailableException e) {
-                        continue;
-                    }
+            Exception lastFailure = null;
+            for (RemoteSlave rslave : getAvailableSlaves()) {
+                // an error from a connection that is gone by now must not drop the slave's new connection
+                long generation = rslave.getConnectionGeneration();
+                try {
+                    long checksum = rslave.getCheckSumForPath(getPath());
                     setCheckSum(checksum);
                     return checksum;
+                } catch (FileNotFoundException e) {
+                    // The slave does not have the file at this path. This is usually a race with a
+                    // delete, nuke, move or wipe of the file, not a fault of the slave, so we must
+                    // not set the slave offline for it (see #328). Try the next slave instead; if the
+                    // file itself is gone from the VFS, getInode() throws FileNotFoundException.
+                    logger.warn("Slave {} reported {} as missing while getting its checksum: {}",
+                            rslave.getName(), getPath(), e.getMessage());
+                    logger.debug("Slave {} reported {} as missing", rslave.getName(), getPath(), e);
+                    missingOn.add(rslave);
+                } catch (SlaveResponseTimeoutException e) {
+                    // a slow answer (large file, busy disk) is not a broken slave: keep it online
+                    logger.warn("Slave {} did not send the checksum of {} in time: {}",
+                            rslave.getName(), getPath(), e.getMessage());
+                    lastFailure = e;
+                } catch (IOException e) {
+                    rslave.setOffline(e, generation);
+                    lastFailure = e;
+                } catch (SlaveUnavailableException e) {
+                    lastFailure = e;
                 }
             }
+            if (!missingOn.isEmpty()) {
+                throw new FileNotFoundException(getPath() + " was not found on any available slave");
+            }
+            throw new NoAvailableSlaveException("Unable to get the checksum of " + getPath()
+                    + (lastFailure == null || lastFailure.getMessage() == null ? "" : ": " + lastFailure.getMessage()));
         }
-        return checksum;
+    }
+
+    private static long awaitChecksum(ChecksumRequest request, CompletableFuture<Long> running)
+            throws NoAvailableSlaveException, FileNotFoundException {
+        try {
+            // no timeout needed: the scan we wait for asks each slave at most once, each within the slave timeout
+            return running.get();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new NoAvailableSlaveException("Interrupted while waiting for the checksum of " + request.path());
+        } catch (ExecutionException e) {
+            Throwable cause = e.getCause();
+            if (cause instanceof FileNotFoundException fnf) {
+                throw fnf;
+            }
+            if (cause instanceof NoAvailableSlaveException nase) {
+                throw nase;
+            }
+            if (cause instanceof RuntimeException re) {
+                throw re;
+            }
+            if (cause instanceof Error err) {
+                throw err;
+            }
+            throw new NoAvailableSlaveException("Unable to get the checksum of " + request.path() + ": " + cause);
+        }
+    }
+
+    private record ChecksumRequest(String path, long size, long lastModified) {
+    }
+
+    /** Number of checksum scans in progress. For tests. */
+    static int activeChecksumScans() {
+        return ACTIVE_CHECKSUMS.size();
     }
 
     /**
