@@ -62,15 +62,25 @@ public class PortRange {
 
     private ServerSocket createServerSocket(int port, ServerSocketFactory ssf, InetAddress bindIP) throws IOException {
         ServerSocket ss = ssf.createServerSocket();
-        if (_bufferSize > 0) {
-            ss.setReceiveBufferSize(_bufferSize);
+        try {
+            if (_bufferSize > 0) {
+                ss.setReceiveBufferSize(_bufferSize);
+            }
+            if (bindIP == null) {
+                ss.bind(new InetSocketAddress(port), 1);
+            } else {
+                ss.bind(new InetSocketAddress(bindIP, port), 1);
+            }
+            return ss;
+        } catch (IOException | RuntimeException failure) {
+            // an unbound socket still holds a file descriptor until it is closed (or finalized)
+            try {
+                ss.close();
+            } catch (IOException closeFailure) {
+                failure.addSuppressed(closeFailure);
+            }
+            throw failure;
         }
-        if (bindIP == null) {
-            ss.bind(new InetSocketAddress(port), 1);
-        } else {
-            ss.bind(new InetSocketAddress(bindIP, port), 1);
-        }
-        return ss;
     }
 
     /**
@@ -86,7 +96,6 @@ public class PortRange {
         if (_minPort != 0) {
             int pos = rand.nextInt(_maxPort - _minPort + 1) + _minPort;
             int initPos = pos;
-            boolean retry = true;
             while (true) {
                 try {
                     ss = createServerSocket(pos, ssf, bindIP);
@@ -99,11 +108,7 @@ public class PortRange {
                     pos = _minPort;
                 }
                 if (pos == initPos) {
-                    if (!retry) {
-                        throw new RuntimeException("PortRange exhausted");
-                    }
-                    System.runFinalization();
-                    retry = false;
+                    throw new RuntimeException("PortRange exhausted");
                 }
             }
         } else
