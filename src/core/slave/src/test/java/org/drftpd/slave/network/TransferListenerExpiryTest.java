@@ -95,6 +95,26 @@ class TransferListenerExpiryTest {
     }
 
     @Test
+    void unconfiguredSlaveSchedulesNoExpiry() throws Exception {
+        RecordingSlave slave = RecordingSlave.create();
+        assertEquals(0, slave.getPassiveListenerTimeoutSeconds());
+        PassiveConnection listener = new PassiveConnection(null, new PortRange(0), false, LOOPBACK);
+        Transfer transfer = new Transfer(listener, slave, new TransferIndex());
+
+        // what BasicHandler.handleListen() does with an unconfigured slave
+        transfer.expireUnusedListenerAfter(slave.getPassiveListenerTimeoutSeconds(), TimeUnit.SECONDS);
+        transfer.expireUnusedListenerAfter(0, TimeUnit.SECONDS);
+
+        Field expiry = Transfer.class.getDeclaredField("_listenerExpiry");
+        expiry.setAccessible(true);
+        assertNull(expiry.get(transfer));
+        Thread.sleep(100);
+        assertTrue(slave.removed.isEmpty());
+        assertTrue(transfer.getLocalPort() > 0);
+        transfer.abort("test cleanup");
+    }
+
+    @Test
     void normalPassiveSetupIsUnchangedUntilTheTimeoutElapses() throws Exception {
         RecordingSlave slave = RecordingSlave.create();
         PassiveConnection listener = new PassiveConnection(null, new PortRange(0), false, LOOPBACK);

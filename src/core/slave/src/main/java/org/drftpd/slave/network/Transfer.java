@@ -64,7 +64,8 @@ public class Transfer {
     private boolean _transferStarted = false;
     private boolean _removedFromSlave = false;
     private ScheduledFuture<?> _listenerExpiry;
-    private static final ScheduledThreadPoolExecutor LISTENER_EXPIRY = listenerExpiryExecutor();
+    // created on first use, so a slave that does not enable the expiry never starts the thread
+    private static ScheduledThreadPoolExecutor listenerExpiry;
     private CRC32 _checksum = null;
     private Connection _conn;
     private char _direction;
@@ -111,26 +112,39 @@ public class Transfer {
         return _transferIndex.hashCode();
     }
 
-    private static ScheduledThreadPoolExecutor listenerExpiryExecutor() {
+    private static synchronized ScheduledThreadPoolExecutor listenerExpiryExecutor() {
+        if (listenerExpiry != null) {
+            return listenerExpiry;
+        }
         ScheduledThreadPoolExecutor executor = new ScheduledThreadPoolExecutor(1, runnable -> {
             Thread thread = new Thread(runnable, "Slave Passive Listener Expiry");
             thread.setDaemon(true);
             return thread;
         });
         executor.setRemoveOnCancelPolicy(true);
+        listenerExpiry = executor;
         return executor;
+    }
+
+    /** @return true once the expiry executor was created (test hook) */
+    static synchronized boolean isListenerExpiryExecutorCreated() {
+        return listenerExpiry != null;
     }
 
     /**
      * Releases the passive listener of this transfer if receiveFile()/sendFile() has not been
      * called within the given time. A transfer that has begun is never touched.
+     * A timeout of 0 or less means disabled: nothing is scheduled.
      */
     public synchronized void expireUnusedListenerAfter(long timeout, TimeUnit unit) {
+        if (timeout <= 0) {
+            return;
+        }
         if (_transferStarted || _abortReason != null) {
             return;
         }
         cancelListenerExpiry();
-        _listenerExpiry = LISTENER_EXPIRY.schedule(this::expireUnusedListener, timeout, unit);
+        _listenerExpiry = listenerExpiryExecutor().schedule(this::expireUnusedListener, timeout, unit);
     }
 
     synchronized void expireUnusedListener() {

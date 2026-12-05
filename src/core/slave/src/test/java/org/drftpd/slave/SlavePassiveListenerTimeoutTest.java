@@ -23,25 +23,34 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class SlavePassiveListenerTimeoutTest {
     @Test
-    void missingOrBlankValueUsesTheDefault() {
-        assertEquals(180, Slave.parsePassiveListenerTimeout(null));
-        assertEquals(180, Slave.parsePassiveListenerTimeout(""));
-        assertEquals(180, Slave.parsePassiveListenerTimeout("  "));
+    void defaultIsDisabled() {
+        assertEquals(0, Slave.DEFAULT_PASSIVE_LISTENER_TIMEOUT_SECONDS);
+    }
+
+    @Test
+    void missingBlankOrZeroDisablesExpiry() {
+        assertEquals(0, Slave.parsePassiveListenerTimeout(null));
+        assertEquals(0, Slave.parsePassiveListenerTimeout(""));
+        assertEquals(0, Slave.parsePassiveListenerTimeout("  "));
+        assertEquals(0, Slave.parsePassiveListenerTimeout("0"));
+        assertEquals(0, Slave.parsePassiveListenerTimeout(" 0 "));
     }
 
     @Test
     void validValuesAreUsedAndTrimmed() {
         assertEquals(30, Slave.parsePassiveListenerTimeout("30"));
+        assertEquals(180, Slave.parsePassiveListenerTimeout("180"));
         assertEquals(600, Slave.parsePassiveListenerTimeout(" 600 "));
         assertEquals(3600, Slave.parsePassiveListenerTimeout("3600"));
     }
 
     @Test
-    void invalidValuesFallBackToTheDefault() {
-        assertEquals(180, Slave.parsePassiveListenerTimeout("29"));
-        assertEquals(180, Slave.parsePassiveListenerTimeout("3601"));
-        assertEquals(180, Slave.parsePassiveListenerTimeout("-5"));
-        assertEquals(180, Slave.parsePassiveListenerTimeout("abc"));
-        assertEquals(180, Slave.parsePassiveListenerTimeout("1.5"));
+    void invalidOrOutOfRangeValuesDisableExpiry() {
+        assertEquals(0, Slave.parsePassiveListenerTimeout("29"));
+        assertEquals(0, Slave.parsePassiveListenerTimeout("3601"));
+        assertEquals(0, Slave.parsePassiveListenerTimeout("-5"));
+        assertEquals(0, Slave.parsePassiveListenerTimeout("abc"));
+        assertEquals(0, Slave.parsePassiveListenerTimeout("1.5"));
+        assertEquals(0, Slave.parsePassiveListenerTimeout("99999999999"));
     }
 }

@@ -159,3 +159,10 @@ than numofslaves, or slaves of the pool are offline), the rule logs a WARN each 
 archive, where it used to archive to the slaves it found. Check that each rule lists at least
 numofslaves slaves. The destinations are picked once per release, and a release that is on
 numofslaves slaves of the pool counts as archived even if they are no longer the most free.
+
+### Slave: optional expiry of unused PASV listeners
+
+New optional slave.conf setting passive.listener.timeout.seconds. It is disabled by default (0 or
+unset), so nothing changes unless you set it. Sites with many abandoned PASV connections can set it
+to e.g. 180 (allowed: 30..3600); a client that then waits longer than that between PASV and
+STOR/RETR gets a failed transfer and has to send PASV again.

@@ -91,8 +91,8 @@ public class Slave extends SslConfigurationLoader {
 
     private int _bufferSize;
 
-    /** Default for passive.listener.timeout.seconds */
-    public static final int DEFAULT_PASSIVE_LISTENER_TIMEOUT_SECONDS = 180;
+    /** Default for passive.listener.timeout.seconds: 0 = disabled, listeners never expire */
+    public static final int DEFAULT_PASSIVE_LISTENER_TIMEOUT_SECONDS = 0;
 
     private int _passiveListenerTimeoutSeconds = DEFAULT_PASSIVE_LISTENER_TIMEOUT_SECONDS;
 
@@ -390,26 +390,30 @@ public class Slave extends SslConfigurationLoader {
 
     /**
      * @param value the raw passive.listener.timeout.seconds value, may be null
-     * @return the timeout in seconds, 180 when the value is missing, not a number or outside 30..3600
+     * @return the timeout in seconds (30..3600), or 0 (disabled) when the value is missing, blank, 0,
+     * not a number or outside 30..3600. An invalid value never enables expiry.
      */
     static int parsePassiveListenerTimeout(String value) {
         if (value == null || value.trim().isEmpty()) {
-            return DEFAULT_PASSIVE_LISTENER_TIMEOUT_SECONDS;
+            return 0;
         }
         try {
             int seconds = Integer.parseInt(value.trim());
+            if (seconds == 0) {
+                return 0;
+            }
             if (seconds >= 30 && seconds <= 3600) {
                 return seconds;
             }
         } catch (NumberFormatException ignored) {
             // reported below
         }
-        logger.warn("Invalid passive.listener.timeout.seconds '{}' (30..3600), using {}", value,
-                DEFAULT_PASSIVE_LISTENER_TIMEOUT_SECONDS);
-        return DEFAULT_PASSIVE_LISTENER_TIMEOUT_SECONDS;
+        logger.warn("Invalid passive.listener.timeout.seconds '{}' (0 or 30..3600), passive listener expiry disabled",
+                value);
+        return 0;
     }
 
-    /** Seconds an unused passive listener (PASV without STOR/RETR) is kept before it is released. */
+    /** Seconds an unused passive listener (PASV without STOR/RETR) is kept before it is released, 0 = never. */
     public int getPassiveListenerTimeoutSeconds() {
         return _passiveListenerTimeoutSeconds;
     }
