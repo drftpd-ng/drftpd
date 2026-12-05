@@ -71,7 +71,7 @@
 # Recommended in a file or variable (not a default, as it changes what happens on OutOfMemoryError):
 # -XX:+ExitOnOutOfMemoryError, so the JVM exits and a service manager can restart it.
 #
-# The java used is $JAVA_HOME/bin/java when JAVA_HOME points to a java executable, else
+# The java used is $JAVA_HOME/bin/java when it is new enough, else the first java found in the PATH.
 # the first java found in the PATH.
 
 # Minimum Java major version, keep in sync with maven.compiler.release in the root pom.xml.
@@ -94,34 +94,59 @@ while [ -h "$SELF" ]; do
 done
 cd "$(dirname "$SELF")" || exit 1
 
-# Select java
+# Read the version of a java: sets JAVA_VERSION and JAVA_MAJOR (empty when it cannot be read).
+java_version() {
+    JAVA_VERSION=$("$1" -version 2>&1 | sed -n 's/^.* version "\([^"]*\)".*$/\1/p' | head -n 1)
+    JAVA_MAJOR=${JAVA_VERSION%%.*}
+    if [ "$JAVA_MAJOR" = 1 ]; then
+        # Old scheme: 1.8.0_x is Java 8
+        JAVA_MAJOR=${JAVA_VERSION#1.}
+        JAVA_MAJOR=${JAVA_MAJOR%%.*}
+    fi
+    JAVA_MAJOR=${JAVA_MAJOR%%[!0-9]*}
+}
+
+# True if the java is new enough (best effort: if its version cannot be read, it is accepted).
+java_is_new_enough() {
+    java_version "$1"
+    [ -z "$JAVA_MAJOR" ] || [ "$JAVA_MAJOR" -ge "$MIN_JAVA" ]
+}
+
+# Select java: JAVA_HOME first, then the PATH. A JAVA_HOME java that is missing or too old
+# is skipped with a warning when the java of the PATH can be used (older scripts always
+# used the PATH java).
 JAVA=
+HOME_JAVA=
+HOME_WHY=
+PATH_WHY=
 if [ -n "${JAVA_HOME:-}" ]; then
-    if [ -x "$JAVA_HOME/bin/java" ]; then
-        JAVA=$JAVA_HOME/bin/java
+    HOME_JAVA=$JAVA_HOME/bin/java
+    if [ ! -x "$HOME_JAVA" ]; then
+        HOME_WHY="has no executable bin/java"
+    elif java_is_new_enough "$HOME_JAVA"; then
+        JAVA=$HOME_JAVA
     else
-        echo "WARNING: JAVA_HOME ($JAVA_HOME) has no executable bin/java, using java from the PATH." >&2
+        HOME_WHY="is Java $JAVA_VERSION"
     fi
 fi
 if [ -z "$JAVA" ]; then
-    JAVA=$(command -v java) || JAVA=
+    PATH_JAVA=$(command -v java) || PATH_JAVA=
+    if [ -z "$PATH_JAVA" ]; then
+        PATH_WHY="no java in the PATH"
+    elif java_is_new_enough "$PATH_JAVA"; then
+        JAVA=$PATH_JAVA
+        if [ -n "$HOME_WHY" ]; then
+            echo "WARNING: JAVA_HOME ($JAVA_HOME) $HOME_WHY, using $JAVA (Java $JAVA_VERSION) from the PATH instead." >&2
+        fi
+    else
+        PATH_WHY="$PATH_JAVA is Java $JAVA_VERSION"
+    fi
 fi
 if [ -z "$JAVA" ]; then
-    echo "ERROR: java not found. Install Java $MIN_JAVA or newer, or set JAVA_HOME." >&2
-    exit 1
-fi
-
-# Check the java version (best effort: if it cannot be read, carry on)
-JAVA_VERSION=$("$JAVA" -version 2>&1 | sed -n 's/^.* version "\([^"]*\)".*$/\1/p' | head -n 1)
-JAVA_MAJOR=${JAVA_VERSION%%.*}
-if [ "$JAVA_MAJOR" = 1 ]; then
-    # Old scheme: 1.8.0_x is Java 8
-    JAVA_MAJOR=${JAVA_VERSION#1.}
-    JAVA_MAJOR=${JAVA_MAJOR%%.*}
-fi
-JAVA_MAJOR=${JAVA_MAJOR%%[!0-9]*}
-if [ -n "$JAVA_MAJOR" ] && [ "$JAVA_MAJOR" -lt "$MIN_JAVA" ]; then
-    echo "ERROR: Java $MIN_JAVA or newer is required, but $JAVA is version $JAVA_VERSION." >&2
+    echo "ERROR: no usable java found, Java $MIN_JAVA or newer is required." >&2
+    [ -n "$HOME_WHY" ] && echo "  JAVA_HOME ($JAVA_HOME) $HOME_WHY" >&2
+    echo "  PATH: $PATH_WHY" >&2
+    echo "  Install Java $MIN_JAVA or newer, or set JAVA_HOME to it." >&2
     exit 1
 fi
 

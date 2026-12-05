@@ -39,7 +39,7 @@ rem  3. Else the defaults below are used.
 rem Recommended in a file or variable (not a default, as it changes what happens on OutOfMemoryError):
 rem -XX:+ExitOnOutOfMemoryError, so the JVM exits and a service wrapper can restart it.
 rem
-rem The java used is %JAVA_HOME%\bin\java.exe when it exists, else the first java.exe found in the PATH.
+rem The java used is %JAVA_HOME%\bin\java.exe when it is new enough, else the first java.exe found in the PATH.
 rem
 rem Error window: if java exits with an error code (or cannot be started), the code is shown and the
 rem script waits for a key (pause) so that a double-clicked window does not vanish. A normal exit
@@ -67,43 +67,51 @@ if errorlevel 1 (
     goto :fail
 )
 
-rem Select java
+rem Select java: JAVA_HOME first, then the PATH. A JAVA_HOME java that is missing or too old
+rem is skipped with a warning when the java of the PATH can be used (older scripts always
+rem used the PATH java).
 set "JAVA="
-if not defined JAVA_HOME goto :usepath
-if exist "%JAVA_HOME%\bin\java.exe" goto :usehome
-echo WARNING: JAVA_HOME ^(%JAVA_HOME%^) has no bin\java.exe, using java from the PATH.
-goto :usepath
-:usehome
-set "JAVA=%JAVA_HOME%\bin\java.exe"
-goto :havejava
-:usepath
-for %%J in (java.exe) do set "JAVA=%%~$PATH:J"
-:havejava
-if defined JAVA goto :checkversion
-echo ERROR: java not found. Install Java %MIN_JAVA% or newer, or set JAVA_HOME.
+set "HOME_WHY="
+set "PATH_WHY="
+if not defined JAVA_HOME goto :trypath
+set "HOME_JAVA=%JAVA_HOME%\bin\java.exe"
+if exist "%HOME_JAVA%" goto :checkhome
+set "HOME_WHY=has no bin\java.exe"
+goto :trypath
+:checkhome
+set "CHECK_JAVA=%HOME_JAVA%"
+call :java_version
+if not defined JAVA_MAJOR goto :homeok
+if %JAVA_MAJOR% GEQ %MIN_JAVA% goto :homeok
+set "HOME_WHY=is Java %JAVA_SPEC%"
+goto :trypath
+:homeok
+set "JAVA=%HOME_JAVA%"
+goto :options
+:trypath
+set "PATH_JAVA="
+for %%J in (java.exe) do set "PATH_JAVA=%%~$PATH:J"
+if defined PATH_JAVA goto :checkpath
+set "PATH_WHY=no java.exe in the PATH"
+goto :nojava
+:checkpath
+set "CHECK_JAVA=%PATH_JAVA%"
+call :java_version
+if not defined JAVA_MAJOR goto :pathok
+if %JAVA_MAJOR% GEQ %MIN_JAVA% goto :pathok
+set "PATH_WHY=%PATH_JAVA% is Java %JAVA_SPEC%"
+goto :nojava
+:pathok
+set "JAVA=%PATH_JAVA%"
+if defined HOME_WHY echo WARNING: JAVA_HOME ^(%JAVA_HOME%^) %HOME_WHY%, using "%JAVA%" ^(Java %JAVA_SPEC%^) from the PATH instead.
+goto :options
+:nojava
+echo ERROR: no usable java found, Java %MIN_JAVA% or newer is required.
+if defined HOME_WHY echo   JAVA_HOME ^(%JAVA_HOME%^) %HOME_WHY%
+echo   PATH: %PATH_WHY%
+echo   Install Java %MIN_JAVA% or newer, or set JAVA_HOME to it.
 set RC=1
 goto :fail
-
-rem Check the java version (best effort: if it cannot be read, carry on)
-:checkversion
-set "JAVA_SPEC="
-for /f "tokens=1,2 delims== " %%A in ('"%JAVA%" -XshowSettings:properties -version 2^>^&1') do if "%%A"=="java.specification.version" set "JAVA_SPEC=%%B"
-if not defined JAVA_SPEC goto :options
-set "JAVA_MAJOR="
-set "JAVA_MINOR="
-for /f "tokens=1,2 delims=. " %%A in ("%JAVA_SPEC%") do (
-    set "JAVA_MAJOR=%%A"
-    set "JAVA_MINOR=%%B"
-)
-rem Old scheme: 1.8 is Java 8
-if "%JAVA_MAJOR%"=="1" set "JAVA_MAJOR=%JAVA_MINOR%"
-echo %JAVA_MAJOR%| findstr /r "^[0-9][0-9]*$" >nul
-if errorlevel 1 goto :options
-if %JAVA_MAJOR% LSS %MIN_JAVA% (
-    echo ERROR: Java %MIN_JAVA% or newer is required, but "%JAVA%" is version %JAVA_SPEC%.
-    set RC=1
-    goto :fail
-)
 
 rem Select the JVM options
 :options
@@ -120,3 +128,20 @@ echo.
 echo DrFTPD slave stopped with error code %RC%.
 if not defined DRFTPD_NOPAUSE pause
 exit /b %RC%
+
+rem Subroutine: read the version of %CHECK_JAVA%, sets JAVA_SPEC and JAVA_MAJOR (empty when it cannot be read).
+:java_version
+set "JAVA_SPEC="
+set "JAVA_MAJOR="
+set "JAVA_MINOR="
+for /f "tokens=1,2 delims== " %%A in ('"%CHECK_JAVA%" -XshowSettings:properties -version 2^>^&1') do if "%%A"=="java.specification.version" set "JAVA_SPEC=%%B"
+if not defined JAVA_SPEC exit /b 0
+for /f "tokens=1,2 delims=. " %%A in ("%JAVA_SPEC%") do (
+    set "JAVA_MAJOR=%%A"
+    set "JAVA_MINOR=%%B"
+)
+rem Old scheme: 1.8 is Java 8
+if "%JAVA_MAJOR%"=="1" set "JAVA_MAJOR=%JAVA_MINOR%"
+echo %JAVA_MAJOR%| findstr /r "^[0-9][0-9]*$" >nul
+if errorlevel 1 set "JAVA_MAJOR="
+exit /b 0
