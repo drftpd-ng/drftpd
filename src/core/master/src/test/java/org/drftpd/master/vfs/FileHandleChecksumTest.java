@@ -282,16 +282,51 @@ public class FileHandleChecksumTest {
         assertEquals(1, flapping.checksumCalls);
     }
 
+    // The file is reported missing only when every slave asked said so. Before, a slave that failed was set offline
+    // and the walk then threw FileNotFoundException because the remaining slaves had all reported the file missing.
+
     @Test
-    public void testMissingOnOneAndTimeoutOnOtherIsFileNotFound() throws Exception {
+    public void testMissingOnOneAndTimeoutOnOtherIsNoAvailableSlave() throws Exception {
         String path = createFile("crcMissingAndTimeout");
         StubSlave missing = new StubSlave("slave1", new FileNotFoundException("gone"));
         StubSlave slow = new StubSlave("slave2", new SlaveResponseTimeoutException("too slow"));
 
-        assertThrows(FileNotFoundException.class,
+        // the slow slave may well have the file: a rescan must not report it gone
+        assertThrows(NoAvailableSlaveException.class,
                 () -> new StubFileHandle(path, missing, slow).getCheckSumFromSlave());
         assertFalse(missing.wentOffline);
         assertFalse(slow.wentOffline);
+    }
+
+    @Test
+    public void testTimeoutOnOneAndMissingOnOtherIsNoAvailableSlave() throws Exception {
+        String path = createFile("crcTimeoutAndMissing");
+        StubSlave slow = new StubSlave("slave1", new SlaveResponseTimeoutException("too slow"));
+        StubSlave missing = new StubSlave("slave2", new FileNotFoundException("gone"));
+
+        assertThrows(NoAvailableSlaveException.class,
+                () -> new StubFileHandle(path, slow, missing).getCheckSumFromSlave());
+    }
+
+    @Test
+    public void testMissingOnOneAndIOErrorOnOtherIsNoAvailableSlave() throws Exception {
+        String path = createFile("crcMissingAndIOError");
+        StubSlave missing = new StubSlave("slave1", new FileNotFoundException("gone"));
+        StubSlave broken = new StubSlave("slave2", new IOException("Input/output error"));
+
+        assertThrows(NoAvailableSlaveException.class,
+                () -> new StubFileHandle(path, missing, broken).getCheckSumFromSlave());
+        assertTrue(broken.wentOffline, "Unchanged: a real I/O error sets the slave offline");
+    }
+
+    @Test
+    public void testMissingOnOneAndUnavailableOtherIsNoAvailableSlave() throws Exception {
+        String path = createFile("crcMissingAndUnavailable");
+        StubSlave missing = new StubSlave("slave1", new FileNotFoundException("gone"));
+        StubSlave offline = new StubSlave("slave2", new SlaveUnavailableException("went offline"));
+
+        assertThrows(NoAvailableSlaveException.class,
+                () -> new StubFileHandle(path, missing, offline).getCheckSumFromSlave());
     }
 
     // --- coalescing of concurrent scans ---
@@ -391,6 +426,17 @@ public class FileHandleChecksumTest {
         }
         assertEquals(1, stuck.calls.get(), "The request that gave up did not start a scan of its own");
         assertEquals(0, FileHandle.activeChecksumScans());
+    }
+
+    @Test
+    public void testJoinWaitIsTwiceTheTimeoutPerSlave() throws Exception {
+        String path = createFile("crcJoinWait");
+        StubSlave first = new StubSlave("slave1", 1L);
+        StubSlave second = new StubSlave("slave2", 1L);
+        StubSlave third = new StubSlave("slave3", 1L);
+
+        // the bound of the scan itself: each slave once, an index wait and a reply wait each
+        assertEquals(3 * 2 * 60000L, new StubFileHandle(path, first, second, third).joinWaitMillis());
     }
 
     @Test

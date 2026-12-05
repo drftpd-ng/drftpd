@@ -268,7 +268,9 @@ public class FileHandle extends InodeHandle implements FileHandleInterface {
         }
         // the file may have been deleted meanwhile: then this throws FileNotFoundException, as before
         getInode();
-        if (!missingOn.isEmpty()) {
+        // missing only if every slave asked said so: a slave that timed out or failed may still have the file (a
+        // slow disk), and reporting it gone could make a rescan drop it
+        if (lastFailure == null && !missingOn.isEmpty()) {
             throw new FileNotFoundException(getPath() + " was not found on any available slave");
         }
         throw new NoAvailableSlaveException("Unable to get the checksum of " + getPath()
