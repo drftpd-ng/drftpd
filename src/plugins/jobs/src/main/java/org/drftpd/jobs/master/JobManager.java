@@ -220,7 +220,7 @@ public class JobManager implements PluginInterface {
                 }
                 try {
                     availableSlaves.removeAll(job.getFile().getSlaves());
-                    destSlave = getGlobalContext().getSlaveSelectionManager().getASlaveForJobUpload(job.getFile(), destinationSlaveObjects, sourceSlave);
+                    destSlave = getGlobalContext().getSlaveSelectionManager().getASlaveForJobUpload(job.getFile(), withoutRemergingSlaves(destinationSlaveObjects), sourceSlave);
 
                     break; // we have a source slave and a destination
                     // slave,
@@ -256,6 +256,17 @@ public class JobManager implements PluginInterface {
             logger.debug("Job is finished, removing job {}", job.getFile());
             removeJobFromQueue(job);
         }
+    }
+
+    /**
+     * @return the given slaves without those that are remerging. The remerge of a slave can still process a directory
+     * listing taken during a copy to it, which has the partial file: that is handled as a collision (the slave's copy
+     * is deleted or renamed). A job waits for the end of the remerge to send a file to that slave.
+     */
+    static List<RemoteSlave> withoutRemergingSlaves(Collection<RemoteSlave> slaves) {
+        List<RemoteSlave> notRemerging = new ArrayList<>(slaves);
+        notRemerging.removeIf(RemoteSlave::isRemerging);
+        return notRemerging;
     }
 
     private GlobalContext getGlobalContext() {
