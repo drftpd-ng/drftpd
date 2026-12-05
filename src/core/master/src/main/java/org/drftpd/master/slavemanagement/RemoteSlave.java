@@ -925,14 +925,30 @@ public class RemoteSlave extends ExtendedTimedStats implements Runnable, Compara
     }
 
     /**
+     * Waits for the reply of a checksum command like {@link #fetchResponse(String)}: a slave that takes too long is
+     * set offline, as before. The connection generation is read here, after the command was issued, so it cannot
+     * tell whether the index belongs to the current connection: use {@link #fetchChecksumFromIndex(String, long)}.
+     *
+     * @deprecated use {@link #fetchChecksumFromIndex(String, long)}
+     */
+    @Deprecated
+    public long fetchChecksumFromIndex(String index) throws RemoteIOException,
+            SlaveUnavailableException {
+        return ((AsyncResponseChecksum) fetchResponse(index)).getChecksum();
+    }
+
+    /**
      * Waits for the reply of a checksum command. A slave that takes too long does not go offline: the wait ends
      * with a {@link RemoteIOException} whose cause is a {@link SlaveResponseTimeoutException}, unless the slave
      * already owes {@link #MAX_TIMED_OUT_INDEXES} late replies (then it is set offline).
+     *
+     * @param generation {@link #getConnectionGeneration()} read BEFORE the command was issued: if the slave
+     *                   reconnected meanwhile, the index belongs to the old connection and this throws
+     *                   {@link SlaveUnavailableException} without touching the new connection's indexes
      */
-    public long fetchChecksumFromIndex(String index) throws RemoteIOException,
+    public long fetchChecksumFromIndex(String index, long generation) throws RemoteIOException,
             SlaveUnavailableException {
-        return ((AsyncResponseChecksum) fetchResponse(index, getActualTimeout(), _connectionGeneration, false))
-                .getChecksum();
+        return ((AsyncResponseChecksum) fetchResponse(index, getActualTimeout(), generation, false)).getChecksum();
     }
 
     public String fetchIndex() throws SlaveUnavailableException {

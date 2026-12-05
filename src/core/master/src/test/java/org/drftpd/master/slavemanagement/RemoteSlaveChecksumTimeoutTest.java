@@ -163,14 +163,49 @@ public class RemoteSlaveChecksumTimeoutTest {
     @Test
     public void testFetchChecksumFromIndexTimeoutKeepsSlaveOnline() throws Exception {
         _slave._replies = c -> null;
+        long generation = _slave.getConnectionGeneration();
         String index = SlaveManager.getBasicIssuer().issueChecksumToSlave(_slave, "/dir/big");
 
-        RemoteIOException e = assertThrows(RemoteIOException.class, () -> _slave.fetchChecksumFromIndex(index));
+        RemoteIOException e = assertThrows(RemoteIOException.class,
+                () -> _slave.fetchChecksumFromIndex(index, generation));
 
         assertInstanceOf(SlaveResponseTimeoutException.class, e.getCause());
         assertTrue(_slave.isOnline());
         assertFalse(_slave.storeResponse(new AsyncResponseChecksum(index, 1L)));
         assertPoolComplete();
+    }
+
+    @Test
+    public void testFetchChecksumFromIndexOfOldConnectionLeavesNewConnectionAlone() throws Exception {
+        _slave._replies = c -> null;
+        long generation = _slave.getConnectionGeneration();
+        String index = SlaveManager.getBasicIssuer().issueChecksumToSlave(_slave, "/dir/big");
+
+        // the slave reconnects between the command and the wait for its reply: the new pool holds the index again
+        _slave.resetIndexes();
+
+        assertThrows(SlaveUnavailableException.class, () -> _slave.fetchChecksumFromIndex(index, generation));
+
+        assertTrue(_slave.isOnline(), "The new connection is not dropped for a command of the old one");
+        assertEquals(0, _slave.timedOutIndexCount(), "An index of the old connection is never marked timed out");
+        // a command of the new connection that gets the same index keeps its genuine reply
+        _slave._replies = c -> new AsyncResponseChecksum(c.getIndex(), 0xBEEFL);
+        assertEquals(0xBEEFL, _slave.getCheckSumForPath("/dir/big"));
+        assertPoolComplete();
+    }
+
+    @Test
+    public void testDeprecatedFetchChecksumFromIndexNeverMarksAnIndexTimedOut() throws Exception {
+        // it reads the generation after the command was issued, so it cannot tell an index of the old connection
+        // from one of the new: it keeps the behaviour it had before (a timeout sets the slave offline)
+        _slave._replies = c -> null;
+        String index = SlaveManager.getBasicIssuer().issueChecksumToSlave(_slave, "/dir/big");
+        _slave.resetIndexes();
+
+        assertThrows(SlaveUnavailableException.class, () -> _slave.fetchChecksumFromIndex(index));
+
+        assertEquals(0, _slave.timedOutIndexCount(),
+                "An index of the old connection must not be marked timed out on the new connection");
     }
 
     @Test
