@@ -419,6 +419,86 @@ public class DirectoryHandleRemergeTest {
         assertEquals(100L, new FileHandle("/RemergeSize/growing.rar").getSize());
     }
 
+    /**
+     * The slave is the file's only slave and listed it in the middle of an upload to it: the partial size of the
+     * stale listing must not overwrite the size the upload set, nor the size of an upload still running.
+     */
+    @Test
+    public void testSoleSlaveListingDuringUploadKeepsTheSize() throws Exception {
+        OnlineSlave slave = new OnlineSlave("soleA");
+        VirtualFileSystemDirectory dir = createDir(vfs.getRoot(), "RemergeSole");
+        VirtualFileSystemFile ended = createFile(dir, "ended.rar", 100L, "soleA");
+        VirtualFileSystemFile running = createFile(dir, "running.rar", 100L, "soleA");
+        makeOld(ended);
+        makeOld(running);
+        makeOld(dir);
+        RemoteTransfer upload = transfer(slave, false);
+        ended.addUpload(upload);
+        running.addUpload(transfer(slave, false));
+        slave.setRemerging(true);
+        clockPast(slave.getRemergeStartedAt());
+        ended.removeUpload(upload); // STOR ended and set the full size after the slave listed the directory
+
+        remerge("/RemergeSole", slave, new LightRemoteInode("ended.rar", LONG_AGO, 40L),
+                new LightRemoteInode("running.rar", LONG_AGO, 40L));
+
+        assertEquals(100L, new FileHandle("/RemergeSole/ended.rar").getSize());
+        assertEquals(Set.of("soleA"), slavesOf("/RemergeSole/ended.rar"));
+        assertEquals(100L, new FileHandle("/RemergeSole/running.rar").getSize());
+        assertEquals(Set.of("soleA"), slavesOf("/RemergeSole/running.rar"));
+    }
+
+    /** Characterization: the only slave of an untouched file lists another size, the VFS takes it, as before. */
+    @Test
+    public void testSoleSlaveSizeChangeWithoutUploadIsTaken() throws Exception {
+        RemoteSlave slave = new RemoteSlave("sizeOnlyA");
+        VirtualFileSystemDirectory dir = createDir(vfs.getRoot(), "RemergeSoleSize");
+        makeOld(createFile(dir, "x.rar", 100L, "sizeOnlyA"));
+        makeOld(dir);
+        slave.setRemerging(true);
+
+        List<String> collisions = remergeCollisions("/RemergeSoleSize", slave,
+                new LightRemoteInode("x.rar", LONG_AGO, 40L));
+
+        assertEquals(40L, new FileHandle("/RemergeSoleSize/x.rar").getSize());
+        assertEquals(Set.of("sizeOnlyA"), slavesOf("/RemergeSoleSize/x.rar"));
+        assertEquals(List.of(), collisions);
+    }
+
+    /** Characterization: a listed file of the same size gets the slave added, as before. */
+    @Test
+    public void testSameSizeAddsTheSlave() throws Exception {
+        RemoteSlave slave = new RemoteSlave("sameA");
+        VirtualFileSystemDirectory dir = createDir(vfs.getRoot(), "RemergeSame");
+        makeOld(createFile(dir, "x.rar", 100L, "sameB"));
+        makeOld(dir);
+        slave.setRemerging(true);
+
+        List<String> collisions = remergeCollisions("/RemergeSame", slave,
+                new LightRemoteInode("x.rar", LONG_AGO, 100L));
+
+        assertEquals(Set.of("sameA", "sameB"), slavesOf("/RemergeSame/x.rar"));
+        assertEquals(100L, new FileHandle("/RemergeSame/x.rar").getSize());
+        assertEquals(List.of(), collisions);
+    }
+
+    /** Characterization: a directory created just before the remerge started and emptied by it is deleted. */
+    @Test
+    public void testRecentDirectoryEmptiedByRemergeIsDeleted() throws Exception {
+        RemoteSlave slave = new RemoteSlave("emptyA");
+        VirtualFileSystemDirectory dir = createDir(vfs.getRoot(), "RemergeEmptied");
+        makeOld(dir);
+        VirtualFileSystemDirectory sub = createDir(dir, "Recent");
+        createFile(sub, "a.rar", 100L, "emptyA");
+        clockPast(System.currentTimeMillis());
+        slave.setRemerging(true);
+
+        remerge("/RemergeEmptied", slave);
+
+        assertFalse(exists("/RemergeEmptied/Recent/a.rar"));
+        assertFalse(new DirectoryHandle("/RemergeEmptied/Recent").exists());
+    }
+
     @Test
     public void testRemergeStartTime() throws Exception {
         RemoteSlave slave = new RemoteSlave("startTime");

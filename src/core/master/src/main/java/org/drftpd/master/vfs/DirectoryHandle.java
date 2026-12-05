@@ -759,14 +759,15 @@ public class DirectoryHandle extends InodeHandle implements DirectoryHandleInter
                     if (source.length() != destinationFile.getSize()) {
                         // handle collision
                         Set<RemoteSlave> rslaves = destinationFile.getSlaves();
-                        if (rslaves.contains(remoteSlave) && rslaves.size() == 1) {
-                            // size of the file has changed, but since this is the only slave with the file, just change the size
-                            destinationFile.setSize(source.length());
-                        } else if (rslaves.contains(remoteSlave)
+                        if (rslaves.contains(remoteSlave)
                                 && keepSlaveDuringRemerge(destinationFile, remoteSlave, remergeStartedAt)) {
                             // the slave listed its copy before it changed (an upload to it still running, or done
-                            // after the remerge started): the other size is not a collision, leave the file alone.
-                            // A file the master does not have on this slave is a real collision, handled below
+                            // after the remerge started): the other size is not a collision and not the file's
+                            // size, leave the file alone, even when this is its only slave (the upload sets the
+                            // size). A file the master does not have on this slave is a real collision, handled below
+                        } else if (rslaves.contains(remoteSlave) && rslaves.size() == 1) {
+                            // size of the file has changed, but since this is the only slave with the file, just change the size
+                            destinationFile.setSize(source.length());
                         } else {
                             if (rslaves.contains(remoteSlave)) {
                                 // the master thought the slave had the file, it's not the same size anymore, remove it
