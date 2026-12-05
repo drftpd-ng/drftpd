@@ -71,13 +71,17 @@ public class DirectoryHandleRemergeTest {
         FileUtils.deleteDirectory(new File("userdata"));
     }
 
-    /** Knows every slave name it is asked for; deleting a directory on the slaves does nothing. */
+    /** Knows every slave name it is asked for; deleting a directory or renaming a file on the slaves does nothing. */
     static class NamedSlaveManager extends DummySlaveManager {
         private final Map<String, RemoteSlave> _slaves = new ConcurrentHashMap<>();
 
         @Override
         public RemoteSlave getRemoteSlave(String name) {
-            return _slaves.computeIfAbsent(name, RemoteSlave::new);
+            return _slaves.computeIfAbsent(name, slaveName -> new RemoteSlave(slaveName) {
+                @Override
+                public void simpleRename(String from, String toDirPath, String toName) {
+                }
+            });
         }
 
         @Override
@@ -510,6 +514,132 @@ public class DirectoryHandleRemergeTest {
         // kept after the end: listings of that remerge may still be queued
         slave.setRemerging(false);
         assertEquals(startedAt, slave.getRemergeStartedAt());
+    }
+
+    /**
+     * RNFR/RNTO during the remerge: the slave's listing of the new parent predates the rename, it must not remove
+     * the slave from the renamed file (here its only slave, so the file would leave the VFS), and its listing of the
+     * old parent must not bring the old name back.
+     */
+    @Test
+    public void testFileRenamedDuringRemergeKeepsItsSlave() throws Exception {
+        RemoteSlave slave = new RemoteSlave("rnA");
+        VirtualFileSystemDirectory dir = createDir(vfs.getRoot(), "RemergeRename");
+        VirtualFileSystemDirectory from = createDir(dir, "From");
+        VirtualFileSystemDirectory to = createDir(dir, "To");
+        VirtualFileSystemFile file = createFile(from, "a.rar", 100L, "rnA");
+        makeOld(file);
+        makeOld(from);
+        makeOld(to);
+        makeOld(dir);
+        slave.setRemerging(true);
+        file.rename("/RemergeRename/To/b.rar");
+
+        // both listings were taken before the rename
+        remerge("/RemergeRename/To", slave);
+        remerge("/RemergeRename/From", slave, new LightRemoteInode("a.rar", LONG_AGO, 100L));
+
+        assertEquals(Set.of("rnA"), slavesOf("/RemergeRename/To/b.rar"));
+        assertFalse(exists("/RemergeRename/From/a.rar"), "the old name came back from the stale listing");
+    }
+
+    /**
+     * A directory moved during the remerge keeps its subtree, like a new directory, and the stale listings of its
+     * old path (its own, and the directory entry in its old parent's) do not create it again.
+     */
+    @Test
+    public void testDirectoryMovedDuringRemergeKeepsItsSubtree() throws Exception {
+        RemoteSlave slave = new RemoteSlave("mvA");
+        VirtualFileSystemDirectory dir = createDir(vfs.getRoot(), "RemergeMoveDir");
+        VirtualFileSystemDirectory incoming = createDir(dir, "Incoming");
+        VirtualFileSystemDirectory archive = createDir(dir, "Archive");
+        VirtualFileSystemDirectory release = createDir(incoming, "Rel");
+        makeOld(createFile(release, "a.rar", 100L, "mvA"));
+        makeOld(release);
+        makeOld(incoming);
+        makeOld(archive);
+        makeOld(dir);
+        slave.setRemerging(true);
+        release.rename("/RemergeMoveDir/Archive/Rel");
+
+        // the slave sends the deepest listings first, all taken before the move
+        remerge("/RemergeMoveDir/Incoming/Rel", slave, new LightRemoteInode("a.rar", LONG_AGO, 100L));
+        remerge("/RemergeMoveDir/Incoming", slave,
+                new LightRemoteInode("Rel", "drftpd", "drftpd", true, LONG_AGO, 0L));
+        remerge("/RemergeMoveDir/Archive", slave);
+
+        assertEquals(Set.of("mvA"), slavesOf("/RemergeMoveDir/Archive/Rel/a.rar"));
+        assertFalse(new DirectoryHandle("/RemergeMoveDir/Incoming/Rel").exists(),
+                "the old path came back from the stale listing");
+    }
+
+    /** A directory merged into an existing one by a rename: its old name does not come back either. */
+    @Test
+    public void testDirectoryMergedDuringRemergeIsNotCreatedAgain() throws Exception {
+        RemoteSlave slave = new RemoteSlave("mgA");
+        VirtualFileSystemDirectory dir = createDir(vfs.getRoot(), "RemergeMergeDir");
+        VirtualFileSystemDirectory release = createDir(dir, "Rel");
+        VirtualFileSystemDirectory target = createDir(dir, "Target");
+        makeOld(createFile(release, "a.rar", 100L, "mgA"));
+        makeOld(release);
+        makeOld(target);
+        makeOld(dir);
+        slave.setRemerging(true);
+        new DirectoryHandle("/RemergeMergeDir/Rel").renameToUnchecked(new DirectoryHandle("/RemergeMergeDir/Target"));
+        assertFalse(new DirectoryHandle("/RemergeMergeDir/Rel").exists());
+
+        remerge("/RemergeMergeDir/Rel", slave, new LightRemoteInode("a.rar", LONG_AGO, 100L));
+        remerge("/RemergeMergeDir", slave, new LightRemoteInode("Rel", "drftpd", "drftpd", true, LONG_AGO, 0L));
+        remerge("/RemergeMergeDir/Target", slave);
+
+        assertEquals(Set.of("mgA"), slavesOf("/RemergeMergeDir/Target/a.rar"));
+        assertFalse(new DirectoryHandle("/RemergeMergeDir/Rel").exists());
+    }
+
+    /**
+     * Characterization: a rename done before the remerge started protects nothing (the listings are newer), and
+     * listed names the VFS does not have are created, as before.
+     */
+    @Test
+    public void testRenameBeforeRemergeChangesNothing() throws Exception {
+        RemoteSlave slave = new RemoteSlave("rbA");
+        VirtualFileSystemDirectory dir = createDir(vfs.getRoot(), "RemergeRenameBefore");
+        VirtualFileSystemDirectory from = createDir(dir, "From");
+        VirtualFileSystemDirectory to = createDir(dir, "To");
+        VirtualFileSystemFile file = createFile(from, "x.rar", 100L, "rbA", "rbB");
+        makeOld(file);
+        makeOld(from);
+        makeOld(to);
+        makeOld(dir);
+        file.rename("/RemergeRenameBefore/To/x.rar");
+        clockPast(System.currentTimeMillis());
+        slave.setRemerging(true);
+
+        remerge("/RemergeRenameBefore/To", slave);
+        remerge("/RemergeRenameBefore/From", slave, new LightRemoteInode("new.rar", LONG_AGO, 10L),
+                new LightRemoteInode("x.rar", LONG_AGO, 100L));
+
+        assertEquals(Set.of("rbB"), slavesOf("/RemergeRenameBefore/To/x.rar"));
+        assertEquals(Set.of("rbA"), slavesOf("/RemergeRenameBefore/From/x.rar"));
+        assertEquals(Set.of("rbA"), slavesOf("/RemergeRenameBefore/From/new.rar"));
+    }
+
+    /** Characterization: a name taken again after the rename is a normal listed file, not skipped. */
+    @Test
+    public void testNameReusedAfterRenameIsMergedAsBefore() throws Exception {
+        RemoteSlave slave = new RemoteSlave("reuseA");
+        VirtualFileSystemDirectory dir = createDir(vfs.getRoot(), "RemergeReuse");
+        VirtualFileSystemFile file = createFile(dir, "x.rar", 100L, "reuseB");
+        makeOld(file);
+        makeOld(dir);
+        slave.setRemerging(true);
+        file.rename("/RemergeReuse/y.rar");
+        makeOld(createFile(dir, "x.rar", 100L, "reuseB"));
+
+        remerge("/RemergeReuse", slave, new LightRemoteInode("x.rar", LONG_AGO, 100L));
+
+        assertEquals(Set.of("reuseA", "reuseB"), slavesOf("/RemergeReuse/x.rar"));
+        assertEquals(0L, dir.getMovedAwayAt("X.RAR"));
     }
 
     private static RemoteTransfer transfer(RemoteSlave slave, boolean finished) throws Exception {

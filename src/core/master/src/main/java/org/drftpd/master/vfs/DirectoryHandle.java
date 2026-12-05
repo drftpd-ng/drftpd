@@ -514,6 +514,13 @@ public class DirectoryHandle extends InodeHandle implements DirectoryHandleInter
                         remoteSlave.getName(), inode.getPath());
                 return true;
             }
+            // a rename keeps the creation time: a listing of the new parent can predate the move as well. A moved
+            // directory is not walked, like a new one
+            if (duringRemerge(inode.getInode().getMovedAt(), remergeStartedAt)) {
+                logger.debug("[{}][{}] Keeping the slave on {}: moved after the remerge started", getPath(),
+                        remoteSlave.getName(), inode.getPath());
+                return true;
+            }
         }
         if (!inode.isFile()) {
             // the modification time of a directory follows its content and the slaves' listings, its files are
@@ -530,6 +537,51 @@ public class DirectoryHandle extends InodeHandle implements DirectoryHandleInter
             logger.debug("[{}][{}] Keeping the slave on {}: an upload to it is running", getPath(),
                     remoteSlave.getName(), inode.getPath());
             return true;
+        }
+        return false;
+    }
+
+    /**
+     * @return true if the given master time is set, not before the remerge started and not in the future
+     */
+    private static boolean duringRemerge(long time, long remergeStartedAt) {
+        return remergeStartedAt > 0L && time >= remergeStartedAt && time <= System.currentTimeMillis();
+    }
+
+    /**
+     * True if a name the slave listed in this directory, which the VFS does not have, was renamed or moved away
+     * after the remerge started: the listing predates the move and the slave's copy is under the new name now.
+     */
+    private boolean movedAwayDuringRemerge(String name, long remergeStartedAt) {
+        if (remergeStartedAt <= 0L) {
+            return false;
+        }
+        try {
+            return duringRemerge(getInode().getMovedAwayAt(name), remergeStartedAt);
+        } catch (FileNotFoundException e) {
+            return false;
+        }
+    }
+
+    /**
+     * True if this directory, which the VFS does not have, or one of its parents was renamed or moved away after
+     * the remerge started: the slave's listing of it predates the move.
+     */
+    private boolean pathMovedAwayDuringRemerge(long remergeStartedAt) {
+        if (remergeStartedAt <= 0L) {
+            return false;
+        }
+        String child = getPath();
+        while (!child.equals(VirtualFileSystem.separator)) {
+            String parent = VirtualFileSystem.stripLast(child);
+            try {
+                VirtualFileSystemInode inode = VirtualFileSystem.getVirtualFileSystem().getInodeByPath(parent);
+                return inode.isDirectory() && duringRemerge(
+                        ((VirtualFileSystemDirectory) inode).getMovedAwayAt(VirtualFileSystem.getLast(child)),
+                        remergeStartedAt);
+            } catch (FileNotFoundException e) {
+                child = parent;
+            }
         }
         return false;
     }
@@ -570,6 +622,13 @@ public class DirectoryHandle extends InodeHandle implements DirectoryHandleInter
         try {
             destinationList = new ArrayList<>(getInodeHandlesUnchecked());
         } catch (FileNotFoundException e) {
+            if (pathMovedAwayDuringRemerge(remergeStartedAt)) {
+                // the slave listed it before it was moved: its files are under the new path now, do not create the
+                // old one again
+                logger.debug("[{}][{}] Skipping the listing: the directory was moved after the remerge started",
+                        getPath(), remoteSlave.getName());
+                return;
+            }
             try {
                 // create directory for merging
                 getParent().createDirectoryRecursive(getName(), true);
@@ -635,7 +694,10 @@ public class DirectoryHandle extends InodeHandle implements DirectoryHandleInter
                 logger.debug("[{}][{}] hit case 2 (destination == null)", getPath(), remoteSlave.getName());
 
                 while (source != null) {
-                    if (source.isFile()) {
+                    if (movedAwayDuringRemerge(source.getName(), remergeStartedAt)) {
+                        logger.debug("[{}][{}] Not creating {} again: moved after the remerge started", getPath(),
+                                remoteSlave.getName(), source.getName());
+                    } else if (source.isFile()) {
                         try {
                             createRemergedFile(source, remoteSlave, false);
                         } catch (FileExistsException e) {
@@ -683,7 +745,11 @@ public class DirectoryHandle extends InodeHandle implements DirectoryHandleInter
                     remoteSlave.getName(), compare);
 
             if (compare < 0) {
-                if (source.isFile()) {
+                if (movedAwayDuringRemerge(source.getName(), remergeStartedAt)) {
+                    // the listing predates the rename of this name: not a new file, and not a missing directory
+                    logger.debug("[{}][{}] Not creating {} again: moved after the remerge started", getPath(),
+                            remoteSlave.getName(), source.getName());
+                } else if (source.isFile()) {
                     // add the file
                     try {
                         createRemergedFile(source, remoteSlave, false);

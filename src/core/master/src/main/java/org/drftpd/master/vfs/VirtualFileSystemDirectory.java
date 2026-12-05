@@ -43,6 +43,8 @@ public class VirtualFileSystemDirectory extends VirtualFileSystemInode {
             new CaseInsensitiveTreeMap<String, SoftReference<VirtualFileSystemInode>>();
     private boolean _placeHolderLastModified;
     private Map<String, AtomicInteger> _slaveRefCounts = new TreeMap<>();
+    // Names renamed or moved out of this directory, and when (master clock). Not saved, created on first use
+    private transient TreeMap<String, Long> _movedAway;
 
     public VirtualFileSystemDirectory(String user, String group) {
         super(user, group);
@@ -61,6 +63,10 @@ public class VirtualFileSystemDirectory extends VirtualFileSystemInode {
     protected synchronized void addChild(VirtualFileSystemInode inode, boolean updateLastModified) {
         _files.put(inode.getName(), new SoftReference<>(
                 inode));
+        if (_movedAway != null) {
+            // the name is in use again, a listing that has it is not about the inode that moved away
+            _movedAway.remove(inode.getName());
+        }
         if (updateLastModified &&
                 (getLastModified() < inode.getLastModified() || _placeHolderLastModified)) {
             setLastModified(inode.getLastModified());
@@ -340,6 +346,30 @@ public class VirtualFileSystemDirectory extends VirtualFileSystemInode {
             }
         }
         return inode;
+    }
+
+    /**
+     * Records that the inode with this name was renamed or moved out of this directory at the given time (master
+     * clock), until a new inode takes the name. A slave's listing of this directory taken before the move still has
+     * the name: the remerge uses this record not to create it again.
+     */
+    protected synchronized void recordMovedAway(String name, long movedAt) {
+        if (_movedAway == null) {
+            _movedAway = new CaseInsensitiveTreeMap<>();
+        }
+        _movedAway.put(name, movedAt);
+    }
+
+    /**
+     * @return when (master clock) the inode with this name was renamed or moved out of this directory, 0 if not since
+     * the master started or if a new inode took the name since
+     */
+    public synchronized long getMovedAwayAt(String name) {
+        if (_movedAway == null) {
+            return 0L;
+        }
+        Long movedAt = _movedAway.get(name);
+        return movedAt == null ? 0L : movedAt;
     }
 
     /**
