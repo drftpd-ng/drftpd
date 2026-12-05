@@ -42,6 +42,12 @@ public class VirtualFileSystemFile extends VirtualFileSystemInode implements Sta
 
     private final transient Queue<RemoteTransfer> _downloads = new ConcurrentLinkedQueue<>();
 
+    /** The slave and the time (master clock) of the latest upload of this file that ended, not saved. */
+    private record UploadEnd(String slave, long endedAt) {
+    }
+
+    private transient volatile UploadEnd _lastUploadEnd = null;
+
     private long _size;
 
     private static final Object _slavesLock = new Object();
@@ -183,7 +189,37 @@ public class VirtualFileSystemFile extends VirtualFileSystemInode implements Sta
     }
 
     public void removeUpload(RemoteTransfer transfer) {
-        _uploads.remove(transfer);
+        if (_uploads.remove(transfer)) {
+            _lastUploadEnd = new UploadEnd(transfer.getTransferSlave().getName(), System.currentTimeMillis());
+        }
+    }
+
+    /**
+     * @return true if an upload of this file to the given slave has not finished yet
+     */
+    public boolean isUploadingTo(String slave) {
+        for (RemoteTransfer transfer : _uploads) {
+            if (!transfer.getTransferSlave().getName().equals(slave)) {
+                continue;
+            }
+            try {
+                if (!transfer.getTransferStatus().isFinished()) {
+                    return true;
+                }
+            } catch (TransferFailedException e) {
+                // this one failed but another might be transferring
+            }
+        }
+        return false;
+    }
+
+    /**
+     * @return when (master clock) the latest upload of this file ended, if it was to the given slave, else 0. Only
+     * kept in memory: 0 for uploads that ended before the master started.
+     */
+    public long getUploadEndedAt(String slave) {
+        UploadEnd end = _lastUploadEnd;
+        return end != null && end.slave().equals(slave) ? end.endedAt() : 0L;
     }
 
     public void removeDownload(RemoteTransfer transfer) {

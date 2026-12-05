@@ -136,6 +136,39 @@ public class DirectoryHandleRemergeTest {
         new DirectoryHandle(dirPath).remerge(files, slave, LONG_AGO);
     }
 
+    /** Records the collisions instead of deleting the slave's copy. */
+    static class CollisionRecorder extends DirectoryHandle {
+        final List<String> collisions = new ArrayList<>();
+
+        CollisionRecorder(String path) {
+            super(path);
+        }
+
+        @Override
+        public boolean collisionhandle() {
+            return true;
+        }
+
+        @Override
+        public void collisionHandler(LightRemoteInode lrf, RemoteSlave rslave) {
+            collisions.add(lrf.getName() + "@" + rslave.getName());
+        }
+    }
+
+    private static List<String> remergeCollisions(String dirPath, RemoteSlave slave, LightRemoteInode... listing)
+            throws Exception {
+        CollisionRecorder dir = new CollisionRecorder(dirPath);
+        dir.remerge(new ArrayList<>(List.of(listing)), slave, LONG_AGO);
+        return dir.collisions;
+    }
+
+    /** Waits until the master clock moved past the given time. */
+    private static void clockPast(long time) {
+        while (System.currentTimeMillis() <= time) {
+            Thread.onSpinWait();
+        }
+    }
+
     @Test
     public void testFileUploadedDuringRemergeKeepsItsSlave() throws Exception {
         RemoteSlave slave = new RemoteSlave("upA");
@@ -164,18 +197,152 @@ public class DirectoryHandleRemergeTest {
     }
 
     @Test
-    public void testFileModifiedDuringRemergeKeepsItsSlave() throws Exception {
-        RemoteSlave slave = new RemoteSlave("modA");
+    public void testFileUploadedToTheSlaveDuringRemergeKeepsItsSlave() throws Exception {
+        OnlineSlave slave = new OnlineSlave("modA");
         VirtualFileSystemDirectory dir = createDir(vfs.getRoot(), "RemergeModified");
         VirtualFileSystemFile file = createFile(dir, "resumed.rar", 100L, "modA", "modB");
         makeOld(file);
         makeOld(dir);
+        RemoteTransfer upload = transfer(slave, false);
+        file.addUpload(upload);
         slave.setRemerging(true);
-        file.setLastModified(System.currentTimeMillis());
+        clockPast(slave.getRemergeStartedAt());
+        file.removeUpload(upload); // the upload ends after the remerge started
 
         remerge("/RemergeModified", slave);
 
         assertEquals(Set.of("modA", "modB"), slavesOf("/RemergeModified/resumed.rar"));
+    }
+
+    @Test
+    public void testUploadEndedBeforeRemergeOrOnAnotherSlaveDoesNotKeepTheSlave() throws Exception {
+        OnlineSlave slave = new OnlineSlave("endA");
+        OnlineSlave other = new OnlineSlave("endB");
+        VirtualFileSystemDirectory dir = createDir(vfs.getRoot(), "RemergeUploadEnded");
+        VirtualFileSystemFile before = createFile(dir, "before.rar", 100L, "endA", "endB");
+        VirtualFileSystemFile elsewhere = createFile(dir, "elsewhere.rar", 100L, "endA", "endB");
+        makeOld(before);
+        makeOld(elsewhere);
+        makeOld(dir);
+        RemoteTransfer early = transfer(slave, false);
+        before.addUpload(early);
+        before.removeUpload(early);
+        clockPast(System.currentTimeMillis());
+        slave.setRemerging(true);
+        RemoteTransfer onOther = transfer(other, false);
+        elsewhere.addUpload(onOther);
+        elsewhere.removeUpload(onOther);
+
+        remerge("/RemergeUploadEnded", slave);
+
+        assertEquals(Set.of("endB"), slavesOf("/RemergeUploadEnded/before.rar"));
+        assertEquals(Set.of("endB"), slavesOf("/RemergeUploadEnded/elsewhere.rar"));
+    }
+
+    /** Times that can come from the slave's clock, or lie in the future, must not keep the slave forever. */
+    @Test
+    public void testFutureTimesDoNotKeepTheSlave() throws Exception {
+        RemoteSlave slave = new RemoteSlave("futA");
+        VirtualFileSystemDirectory dir = createDir(vfs.getRoot(), "RemergeFuture");
+        VirtualFileSystemFile modified = createFile(dir, "modified.rar", 100L, "futA", "futB");
+        VirtualFileSystemFile created = createFile(dir, "created.rar", 100L, "futA", "futB");
+        makeOld(modified);
+        makeOld(created);
+        makeOld(dir);
+        long future = System.currentTimeMillis() + 10L * 365 * 24 * 3600 * 1000; // ten years ahead
+        modified.setLastModified(future);
+        created.setCreationTime(future);
+        slave.setRemerging(true);
+
+        remerge("/RemergeFuture", slave);
+
+        assertEquals(Set.of("futB"), slavesOf("/RemergeFuture/modified.rar"));
+        assertEquals(Set.of("futB"), slavesOf("/RemergeFuture/created.rar"));
+    }
+
+    /** A file the slave lost keeps losing it while it is transferred from or to another slave, or downloaded. */
+    @Test
+    public void testOnlyAnUploadToTheSlaveKeepsIt() throws Exception {
+        RemoteSlave slave = new RemoteSlave("otherA");
+        OnlineSlave other = new OnlineSlave("otherB");
+        OnlineSlave self = new OnlineSlave("otherA");
+        VirtualFileSystemDirectory dir = createDir(vfs.getRoot(), "RemergeOtherTransfer");
+        VirtualFileSystemFile downloaded = createFile(dir, "downloaded.rar", 100L, "otherA", "otherB");
+        VirtualFileSystemFile uploaded = createFile(dir, "uploaded.rar", 100L, "otherA", "otherB");
+        VirtualFileSystemFile served = createFile(dir, "served.rar", 100L, "otherA", "otherB");
+        makeOld(downloaded);
+        makeOld(uploaded);
+        makeOld(served);
+        makeOld(dir);
+        downloaded.addDownload(transfer(other, false));
+        uploaded.addUpload(transfer(other, false));
+        served.addDownload(transfer(self, false));
+        slave.setRemerging(true);
+
+        remerge("/RemergeOtherTransfer", slave);
+
+        assertEquals(Set.of("otherB"), slavesOf("/RemergeOtherTransfer/downloaded.rar"));
+        assertEquals(Set.of("otherB"), slavesOf("/RemergeOtherTransfer/uploaded.rar"));
+        assertEquals(Set.of("otherB"), slavesOf("/RemergeOtherTransfer/served.rar"));
+    }
+
+    /** Characterization: another size with a download running on another slave is still a collision. */
+    @Test
+    public void testSizeMismatchWithDownloadOnAnotherSlaveIsACollision() throws Exception {
+        RemoteSlave slave = new RemoteSlave("sizeDlA");
+        OnlineSlave other = new OnlineSlave("sizeDlB");
+        VirtualFileSystemDirectory dir = createDir(vfs.getRoot(), "RemergeSizeDownload");
+        VirtualFileSystemFile file = createFile(dir, "x.rar", 100L, "sizeDlA", "sizeDlB");
+        makeOld(file);
+        makeOld(dir);
+        file.addDownload(transfer(other, false));
+        slave.setRemerging(true);
+
+        List<String> collisions = remergeCollisions("/RemergeSizeDownload", slave,
+                new LightRemoteInode("x.rar", LONG_AGO, 40L));
+
+        assertEquals(Set.of("sizeDlB"), slavesOf("/RemergeSizeDownload/x.rar"));
+        assertEquals(List.of("x.rar@sizeDlA"), collisions);
+    }
+
+    /**
+     * Characterization: a file uploaded to another slave during the remerge, of which this slave has an older copy
+     * of another size, is a real collision.
+     */
+    @Test
+    public void testSizeMismatchOnFileNotOnTheSlaveIsACollision() throws Exception {
+        RemoteSlave slave = new RemoteSlave("collA");
+        VirtualFileSystemDirectory dir = createDir(vfs.getRoot(), "RemergeCollision");
+        makeOld(dir);
+        slave.setRemerging(true);
+        createFile(dir, "x.rar", 100L, "collB"); // uploaded to the other slave after the remerge started
+
+        List<String> collisions = remergeCollisions("/RemergeCollision", slave,
+                new LightRemoteInode("x.rar", LONG_AGO, 40L));
+
+        assertEquals(Set.of("collB"), slavesOf("/RemergeCollision/x.rar"));
+        assertEquals(List.of("x.rar@collA"), collisions);
+    }
+
+    /**
+     * A directory created after the remerge started keeps the slave on its whole subtree: a directory pre'd during
+     * the remerge gets a new creation time while its files keep theirs, and the slave's listing of its new parent
+     * may predate the move.
+     */
+    @Test
+    public void testDirectoryCreatedDuringRemergeKeepsItsSubtree() throws Exception {
+        RemoteSlave slave = new RemoteSlave("preA");
+        VirtualFileSystemDirectory dir = createDir(vfs.getRoot(), "RemergePre");
+        VirtualFileSystemDirectory release = createDir(dir, "Release");
+        makeOld(createFile(release, "a.rar", 100L, "preA"));
+        makeOld(release);
+        makeOld(dir);
+        slave.setRemerging(true);
+        release.setCreationTime(System.currentTimeMillis()); // what a pre does to the release directory
+
+        remerge("/RemergePre", slave);
+
+        assertEquals(Set.of("preA"), slavesOf("/RemergePre/Release/a.rar"));
     }
 
     /** Characterization: what the old code did for files untouched since before the remerge. */

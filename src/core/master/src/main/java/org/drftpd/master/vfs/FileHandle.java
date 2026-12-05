@@ -259,6 +259,20 @@ public class FileHandle extends InodeHandle implements FileHandleInterface {
         return getInode().isTransferring();
     }
 
+    /**
+     * @return true if an upload of this file to the given slave has not finished yet
+     */
+    public boolean isUploadingTo(RemoteSlave rslave) throws FileNotFoundException {
+        return getInode().isUploadingTo(rslave.getName());
+    }
+
+    /**
+     * @return when (master clock) the latest upload of this file to the given slave ended, 0 if unknown
+     */
+    public long getUploadEndedAt(RemoteSlave rslave) throws FileNotFoundException {
+        return getInode().getUploadEndedAt(rslave.getName());
+    }
+
     public void abortTransfers(String reason) throws FileNotFoundException {
         getInode().abortTransfers(reason);
     }

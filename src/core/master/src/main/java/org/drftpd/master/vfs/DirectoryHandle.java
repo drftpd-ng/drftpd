@@ -496,29 +496,38 @@ public class DirectoryHandle extends InodeHandle implements DirectoryHandleInter
 
     /**
      * True if the remerge must leave the slave on this inode although the slave's listing does not match it: the
-     * listing may have been taken before the inode was created or modified on the slave. That is the case when it
-     * was created or modified after the remerge started (an upload during an instant remerge, or during a manual
-     * remerge), or for a file with a transfer still running. The next remerge reconciles it.
+     * listing may have been taken before the inode was created or uploaded on the slave. That is the case when it
+     * was created after the remerge started, for a file whose upload to this slave ended after the remerge started
+     * (an upload during an instant remerge, or during a manual remerge), or whose upload to this slave is still
+     * running. The next remerge reconciles it. Only times of the master clock are used: the modification time of a
+     * file can come from the slave's clock (remerged files), and transfers on other slaves say nothing about this
+     * slave's copy.
      */
     private boolean keepSlaveDuringRemerge(InodeHandle inode, RemoteSlave remoteSlave, long remergeStartedAt)
             throws FileNotFoundException {
-        if (remergeStartedAt > 0L && inode.creationTime() >= remergeStartedAt) {
-            logger.debug("[{}][{}] Keeping the slave on {}: created after the remerge started", getPath(),
-                    remoteSlave.getName(), inode.getPath());
-            return true;
+        if (remergeStartedAt > 0L) {
+            long created = inode.creationTime();
+            // the creation time is set by the master, at most lowered to the slave's time for remerged files; a
+            // time in the future (clock step) is not trusted
+            if (created >= remergeStartedAt && created <= System.currentTimeMillis()) {
+                logger.debug("[{}][{}] Keeping the slave on {}: created after the remerge started", getPath(),
+                        remoteSlave.getName(), inode.getPath());
+                return true;
+            }
         }
         if (!inode.isFile()) {
             // the modification time of a directory follows its content and the slaves' listings, its files are
             // checked one by one instead
             return false;
         }
-        if (remergeStartedAt > 0L && inode.lastModified() >= remergeStartedAt) {
-            logger.debug("[{}][{}] Keeping the slave on {}: modified after the remerge started", getPath(),
+        FileHandle file = (FileHandle) inode;
+        if (remergeStartedAt > 0L && file.getUploadEndedAt(remoteSlave) >= remergeStartedAt) {
+            logger.debug("[{}][{}] Keeping the slave on {}: uploaded to it after the remerge started", getPath(),
                     remoteSlave.getName(), inode.getPath());
             return true;
         }
-        if (((FileHandle) inode).isTransferring()) {
-            logger.debug("[{}][{}] Keeping the slave on {}: a transfer is running", getPath(),
+        if (file.isUploadingTo(remoteSlave)) {
+            logger.debug("[{}][{}] Keeping the slave on {}: an upload to it is running", getPath(),
                     remoteSlave.getName(), inode.getPath());
             return true;
         }
@@ -753,9 +762,11 @@ public class DirectoryHandle extends InodeHandle implements DirectoryHandleInter
                         if (rslaves.contains(remoteSlave) && rslaves.size() == 1) {
                             // size of the file has changed, but since this is the only slave with the file, just change the size
                             destinationFile.setSize(source.length());
-                        } else if (keepSlaveDuringRemerge(destinationFile, remoteSlave, remergeStartedAt)) {
-                            // the slave listed the file before it changed (an upload still running, or done after
-                            // the remerge started): the other size is not a collision, leave the file alone
+                        } else if (rslaves.contains(remoteSlave)
+                                && keepSlaveDuringRemerge(destinationFile, remoteSlave, remergeStartedAt)) {
+                            // the slave listed its copy before it changed (an upload to it still running, or done
+                            // after the remerge started): the other size is not a collision, leave the file alone.
+                            // A file the master does not have on this slave is a real collision, handled below
                         } else {
                             if (rslaves.contains(remoteSlave)) {
                                 // the master thought the slave had the file, it's not the same size anymore, remove it
