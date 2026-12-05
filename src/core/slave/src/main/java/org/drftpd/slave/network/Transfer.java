@@ -63,6 +63,7 @@ public class Transfer {
     // set once receiveFile()/sendFile() has been called, i.e. the PASV listener is in use
     private boolean _transferStarted = false;
     private boolean _removedFromSlave = false;
+    private volatile boolean _transferEntered = false;
     private ScheduledFuture<?> _listenerExpiry;
     // created on first use, so a slave that does not enable the expiry never starts the thread
     private static ScheduledThreadPoolExecutor listenerExpiry;
@@ -124,11 +125,6 @@ public class Transfer {
         executor.setRemoveOnCancelPolicy(true);
         listenerExpiry = executor;
         return executor;
-    }
-
-    /** @return true once the expiry executor was created (test hook) */
-    static synchronized boolean isListenerExpiryExecutorCreated() {
-        return listenerExpiry != null;
     }
 
     /**
@@ -322,13 +318,13 @@ public class Transfer {
         _pathForUpload = dirname + separator + filename;
         boolean success = false;
         try {
-            _slave.getRoots().getFile(_pathForUpload);
-            throw new FileExistsException("File " + dirname + separator + filename + " exists");
-        } catch (FileNotFoundException ignored) {} // This is expected
+            try {
+                _slave.getRoots().getFile(_pathForUpload);
+                throw new FileExistsException("File " + dirname + separator + filename + " exists");
+            } catch (FileNotFoundException ignored) {} // This is expected
 
-        String root = _slave.getRoots().getARootFileDir(dirname).getPath();
+            String root = _slave.getRoots().getARootFileDir(dirname).getPath();
 
-        try {
             _out = new FileOutputStream(new File(root + separator + filename));
 
             if (_slave.getUploadChecksums()) {
@@ -352,6 +348,7 @@ public class Transfer {
             _slave.sendResponse(new AsyncResponseDiskStatus(_slave.getDiskStatus()));
             return getTransferStatus();
         } finally {
+            releaseUnusedConnection();
             closeDataSocket(success);
             if (_out != null) {
                 try {
@@ -415,6 +412,7 @@ public class Transfer {
             success = true;
             return getTransferStatus();
         } finally {
+            releaseUnusedConnection();
             closeDataSocket(success);
             if (_out != null) {
                 try {
@@ -426,6 +424,30 @@ public class Transfer {
                     _in.close();
                 } catch (IOException ignored) {}
             }
+        }
+    }
+
+    /**
+     * Called when receiveFile()/sendFile() ends. If it failed before the passive listener was accepted
+     * (file exists, file not found, ...) the listener is closed and the transfer, which transfer() would
+     * have removed, is forgotten here. After accept() the connection is already gone and transfer() has run,
+     * so a normal transfer is unaffected.
+     */
+    private void releaseUnusedConnection() {
+        Connection conn = _conn;
+        if (conn != null) {
+            conn.abort();
+        }
+        synchronized (this) {
+            if (_transferEntered || _removedFromSlave) {
+                return;
+            }
+            _removedFromSlave = true;
+        }
+        try {
+            _slave.removeTransfer(this);
+        } catch (IllegalStateException alreadyRemoved) {
+            logger.debug("Transfer {} was not registered with the slave", _transferIndex);
         }
     }
 
@@ -501,6 +523,7 @@ public class Transfer {
      * @throws IOException If anything happens during the transfer on the socket
      */
     private void transfer(Transfer associatedUpload) throws IOException {
+        _transferEntered = true;
         try {
             // Register when we started this transfer
             _started = System.currentTimeMillis();
