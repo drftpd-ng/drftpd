@@ -110,8 +110,9 @@ public class MediaInfoVFSData {
                 logger.warn("Slave unavailable while fetching MediaInfo for file {}: {}", _file, e.getMessage());
                 logger.debug("Slave unavailable while fetching MediaInfo for file {}", _file, e);
             } catch (RemoteIOException e) {
-                logger.error("RemoteIOException while fetching MediaInfo for file {}: {}", _file, e.getMessage(), e);
-                throw new IOException(e.getMessage());
+                logger.error("RemoteIOException while fetching MediaInfo for file {}: {}", _file, e.getMessage());
+                logger.debug("RemoteIOException while fetching MediaInfo for file {}", _file, e);
+                throw new IOException(e.getMessage(), e);
             } catch (Exception e) {
                 logger.error("Unexpected exception while fetching MediaInfo for file {}: {}", _file, e.getMessage(), e);
             }
