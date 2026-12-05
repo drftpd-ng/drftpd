@@ -29,15 +29,19 @@ import org.drftpd.master.event.ReloadEvent;
 import org.drftpd.master.vfs.FileHandle;
 
 import java.util.Properties;
+import java.util.function.Supplier;
 
 /**
  * Refuses STOR of files whose name matches {@code banned.filenames} in zipscript.conf (off when empty).
  */
 public class ZipscriptBannedFilenamesPreHook {
 
-    // parsed once and again on SITE RELOAD, so STOR does not read zipscript.conf every time
-    // static so the sfv pre check applies the same list as this hook
-    private static volatile BannedFilenames _banned = BannedFilenames.fromProperties(new Properties());
+    // parsed once and again on SITE RELOAD, so STOR does not read zipscript.conf every time.
+    // static so the sfv pre check applies the same list as this hook; null until first use or plugin start
+    private static volatile BannedFilenames _banned;
+
+    // where the list is read from, replaced in tests
+    static Supplier<Properties> _confSource = () -> ConfigLoader.loadPluginConfig("zipscript.conf");
 
     public ZipscriptBannedFilenamesPreHook() {
         AnnotationProcessor.process(this);
@@ -53,7 +57,22 @@ public class ZipscriptBannedFilenamesPreHook {
      * @return true if the currently loaded banned.filenames list refuses this file name in this directory
      */
     public static boolean isBanned(String dirPath, String name) {
-        return _banned.isBanned(dirPath, name);
+        return current().isBanned(dirPath, name);
+    }
+
+    private static BannedFilenames current() {
+        BannedFilenames banned = _banned;
+        if (banned == null) {
+            // the sfv pre check can run before this hook was created: never see an uninitialised list
+            synchronized (ZipscriptBannedFilenamesPreHook.class) {
+                banned = _banned;
+                if (banned == null) {
+                    banned = BannedFilenames.fromProperties(_confSource.get());
+                    _banned = banned;
+                }
+            }
+        }
+        return banned;
     }
 
     static void setBanned(BannedFilenames banned) {
@@ -61,7 +80,7 @@ public class ZipscriptBannedFilenamesPreHook {
     }
 
     private void loadConf() {
-        _banned = BannedFilenames.fromProperties(ConfigLoader.loadPluginConfig("zipscript.conf"));
+        _banned = BannedFilenames.fromProperties(_confSource.get());
     }
 
     // runs after the sfv pre check (priority 10): pre hooks all run and the last denial sets the reply,
@@ -71,7 +90,7 @@ public class ZipscriptBannedFilenamesPreHook {
         if (!request.hasArgument()) {
             return request;
         }
-        BannedFilenames banned = _banned;
+        BannedFilenames banned = current();
         if (banned.isEmpty()) {
             return request;
         }

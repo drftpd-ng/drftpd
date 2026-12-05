@@ -29,12 +29,38 @@ class ZipscriptBannedFilenamesPreHookTest {
 
     @AfterEach
     void reset() {
-        ZipscriptBannedFilenamesPreHook.setBanned(BannedFilenames.fromProperties(new Properties()));
+        ZipscriptBannedFilenamesPreHook.setBanned(null);
+    }
+
+    @Test
+    void listIsLoadedOnFirstUseNotEmpty() {
+        Properties cfg = new Properties();
+        cfg.setProperty("banned.filenames", "thumbs.db");
+        ZipscriptBannedFilenamesPreHook.setBanned(null);
+        java.util.function.Supplier<Properties> saved = ZipscriptBannedFilenamesPreHook._confSource;
+        ZipscriptBannedFilenamesPreHook._confSource = () -> cfg;
+        try {
+            assertTrue(ZipscriptBannedFilenamesPreHook.isBanned("/TV/Rel-GRP", "Thumbs.db"));
+        } finally {
+            ZipscriptBannedFilenamesPreHook._confSource = saved;
+        }
+    }
+
+    @Test
+    void emptyConfigBansNothing() {
+        // characterization: banned.filenames unset means no name is refused
+        ZipscriptBannedFilenamesPreHook.setBanned(null);
+        java.util.function.Supplier<Properties> saved = ZipscriptBannedFilenamesPreHook._confSource;
+        ZipscriptBannedFilenamesPreHook._confSource = Properties::new;
+        try {
+            assertFalse(ZipscriptBannedFilenamesPreHook.isBanned("/TV/Rel-GRP", "Thumbs.db"));
+        } finally {
+            ZipscriptBannedFilenamesPreHook._confSource = saved;
+        }
     }
 
     @Test
     void sharedListDecidesIsBanned() {
-        assertFalse(ZipscriptBannedFilenamesPreHook.isBanned("/TV/Rel-GRP", "Thumbs.db"));
         Properties cfg = new Properties();
         cfg.setProperty("banned.filenames", "thumbs.db,*.url");
         ZipscriptBannedFilenamesPreHook.setBanned(BannedFilenames.fromProperties(cfg));
