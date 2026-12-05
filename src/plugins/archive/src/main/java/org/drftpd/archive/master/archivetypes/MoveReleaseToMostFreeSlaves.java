@@ -61,11 +61,13 @@ public class MoveReleaseToMostFreeSlaves extends ArchiveType {
     }
 
     /*
-     * Checks if the dir is already archived
+     * Checks if the dir is already archived: every file is on at least numofslaves slaves of the pool.
+     * Not necessarily on the slaves that are the most free right now, or a release would be moved
+     * again every time the free space ranking changes.
      */
     @Override
     protected boolean isArchivedDir(DirectoryHandle lrf) throws IncompleteDirectoryException, OfflineSlaveException, FileNotFoundException {
-        return isArchivedToSpecificSlaves(lrf, _numOfSlaves, findDestinationSlaves());
+        return isArchivedToSpecificSlaves(lrf, _numOfSlaves, _slaveList);
     }
 
     /*

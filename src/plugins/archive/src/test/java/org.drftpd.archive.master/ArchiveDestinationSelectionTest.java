@@ -24,7 +24,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * Destination choice of the "most free" archive types: it must stay within the configured pool.
  */
 class ArchiveDestinationSelectionTest {
-    private final Map<String, TestSlave> slaves = new HashMap<>();
+    final Map<String, TestSlave> slaves = new HashMap<>();
     private Properties config;
 
     @BeforeEach
@@ -103,7 +103,7 @@ class ArchiveDestinationSelectionTest {
         assertTrue(archive.findDestinationSlaves().isEmpty());
     }
 
-    private static class Manager extends SlaveManager {
+    static class Manager extends SlaveManager {
         private final Map<String, TestSlave> slaves;
 
         Manager(Map<String, TestSlave> slaves) {
@@ -122,7 +122,7 @@ class ArchiveDestinationSelectionTest {
         }
     }
 
-    private static class TestSlave extends RemoteSlave {
+    static class TestSlave extends RemoteSlave {
         long free;
         boolean online = true;
 
