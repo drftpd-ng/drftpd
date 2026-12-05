@@ -128,6 +128,17 @@ public class MirrorSettings {
                 paths.add(path);
                 j++;
             }
+            if (paths.isEmpty()) {
+                // The entry is still kept (as before), but it can never match a file
+                String oldPrefix = id + ".path.";
+                if (cfg.stringPropertyNames().stream().anyMatch(k -> k.startsWith(oldPrefix))) {
+                    logger.warn("Entry {} has no {}.path1 key, so it applies to no files: found old style {}.path.N keys, "
+                            + "which are not read, rename them to {}.path1, {}.path2, ...", id, id, id, id, id);
+                } else {
+                    logger.warn("Entry {} has no {}.path1 key, so it applies to no files (paths are numbered "
+                            + "without gaps: {}.path1, {}.path2, ...)", id, id, id, id);
+                }
+            }
 
             List<String> excludedPaths = new ArrayList<>();
             j = 1;
