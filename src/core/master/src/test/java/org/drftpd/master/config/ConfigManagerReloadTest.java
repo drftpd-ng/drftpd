@@ -27,7 +27,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Properties;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * SITE RELOAD must choose again between perms.conf and perms.conf.dist, and must never expose a half loaded
@@ -39,6 +39,7 @@ class ConfigManagerReloadTest {
 
     /** A ConfigManager that resolves perms.conf / perms.conf.dist in the temp directory, like ConfigLoader does. */
     private class TestManager extends ConfigManager {
+        Properties main = new Properties();
         Runnable duringBuild = () -> {
         };
 
@@ -59,7 +60,7 @@ class ConfigManagerReloadTest {
 
         @Override
         Properties readMainProperties() {
-            return new Properties();
+            return main;
         }
     }
 
@@ -145,26 +146,110 @@ class ConfigManagerReloadTest {
     }
 
     @Test
-    void unreadablePermsFileKeepsPreviousConfiguration() throws IOException {
+    void missingPermsFilesKeepThePreviousConfigurationAndReportFailure() throws IOException {
         write("perms.conf", "login_prompt kept\n");
         TestManager cm = new TestManager();
         cm.reload();
-        assertEquals("kept", cm.getLoginPrompt());
 
         Files.delete(dir.resolve("perms.conf"));   // and there is no .dist either
-        cm.reload();
+        ConfigManager.ReloadFailedException e = assertThrows(ConfigManager.ReloadFailedException.class, cm::reload);
+        assertTrue(e.getMessage().contains("NOT reloaded"), e.getMessage());
         assertEquals("kept", cm.getLoginPrompt());
     }
 
     @Test
-    void invalidLinesAreSkippedAndTheRestIsLoaded() throws IOException {
-        write("perms.conf", "max_users x y\npasv_ports 5000\nmax_users\nlogin_prompt good\n"
-                + "bouncer_ips no-such-host.invalid 127.0.0.1\nmax_users 8 2\n");
+    void missingPermsFilesAtStartupStillFail() {
+        assertThrows(RuntimeException.class, () -> new TestManager().reload());
+    }
+
+    @Test
+    void invalidLineOnReloadKeepsThePreviousConfigurationEntirely() throws IOException {
+        write("perms.conf", "login_prompt old\nmax_users 5 1\n");
         TestManager cm = new TestManager();
         cm.reload();
-        assertEquals("good", cm.getLoginPrompt());
-        assertEquals(8, cm.getMaxUsersTotal());
-        assertEquals(2, cm.getMaxUsersExempt());
+
+        write("perms.conf", "login_prompt new\nmax_users x y\npasv_ports 5000\nhide_ips false\n");
+        ConfigManager.ReloadFailedException e = assertThrows(ConfigManager.ReloadFailedException.class, cm::reload);
+        assertTrue(e.getMessage().contains("NOT reloaded"), e.getMessage());
+        // the first bad line is named, with its line number and content
+        assertTrue(e.getMessage().contains("perms.conf line 2 'max_users x y'"), e.getMessage());
+        assertEquals("old", cm.getLoginPrompt());
+        assertEquals(5, cm.getMaxUsersTotal());
+        assertTrue(cm.getHideIps());
+    }
+
+    @Test
+    void missingTokenAndBadPortRangeAreInvalidLines() throws IOException {
+        for (String bad : new String[]{"max_users", "max_users 5", "pasv_ports 5000", "pasv_ports a-b", "pasv_addr"}) {
+            write("perms.conf", "login_prompt ok\n");
+            TestManager cm = new TestManager();
+            cm.reload();
+            write("perms.conf", "login_prompt changed\n" + bad + "\n");
+            assertThrows(ConfigManager.ReloadFailedException.class, cm::reload, bad);
+            assertEquals("ok", cm.getLoginPrompt(), bad);
+        }
+    }
+
+    @Test
+    void invalidLineAtStartupRefusesToStartNamingTheLine() throws IOException {
+        write("perms.conf", "login_prompt x\nmax_users x y\n");
+        IllegalStateException e = assertThrows(IllegalStateException.class, () -> new TestManager().reload());
+        assertTrue(e.getMessage().contains("perms.conf line 2 'max_users x y'"), e.getMessage());
+    }
+
+    @Test
+    void unknownBouncerHostFailsAReloadButNotStartup() throws IOException {
+        write("perms.conf", "bouncer_ips 127.0.0.1 no-such-host.invalid\nlogin_prompt new\n");
+        TestManager cm = new TestManager();
+        cm.reload();   // startup: the host is skipped, the rest is loaded
+        assertEquals("new", cm.getLoginPrompt());
         assertEquals(1, cm.getBouncerIps().size());
+
+        write("perms.conf", "bouncer_ips no-such-host.invalid\nlogin_prompt newer\n");
+        assertThrows(ConfigManager.ReloadFailedException.class, cm::reload);
+        assertEquals("new", cm.getLoginPrompt());
+    }
+
+    @Test
+    void unknownDirectivesStayIgnoredButAreReported() throws IOException {
+        write("perms.conf", "login_prompt a\n");
+        TestManager cm = new TestManager();
+        cm.reload();
+
+        write("perms.conf", "login_prompt b\nno_such_directive x\n");
+        String note = cm.reload();
+        assertEquals("b", cm.getLoginPrompt());
+        assertTrue(note.contains("1 unknown directive"), note);
+    }
+
+    @Test
+    void switchingBetweenPermsConfAndDistIsReported() throws IOException {
+        write("perms.conf.dist", "login_prompt d\n");
+        TestManager cm = new TestManager();
+        assertNull(cm.reload());
+        assertNull(cm.reload());   // same file again: nothing to say
+
+        write("perms.conf", "login_prompt c\n");
+        String toConf = cm.reload();
+        assertTrue(toConf.contains("perms.conf instead of perms.conf.dist"), toConf);
+
+        Files.delete(dir.resolve("perms.conf"));
+        String toDist = cm.reload();
+        assertTrue(toDist.contains("perms.conf.dist instead of perms.conf"), toDist);
+        assertEquals("d", cm.getLoginPrompt());
+    }
+
+    @Test
+    void masterConfIsAppliedEvenWhenPermsAreRejected() throws IOException {
+        write("perms.conf", "login_prompt ok\n");
+        TestManager cm = new TestManager();
+        cm.reload();
+
+        cm.main = new Properties();
+        cm.main.setProperty("default.pre.user", "changed");
+        write("perms.conf", "max_users x y\n");
+        assertThrows(ConfigManager.ReloadFailedException.class, cm::reload);
+        assertEquals("changed", cm.getDefaultPreUser());
+        assertEquals("ok", cm.getLoginPrompt());
     }
 }

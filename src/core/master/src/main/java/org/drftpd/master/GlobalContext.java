@@ -238,8 +238,8 @@ public class GlobalContext {
         return eventService;
     }
 
-    public void reloadFtpConfig() {
-        _config.reload();
+    public String reloadFtpConfig() {
+        return _config.reload();
     }
 
     private void loadSlaveSelectionManager(Properties cfg) {
