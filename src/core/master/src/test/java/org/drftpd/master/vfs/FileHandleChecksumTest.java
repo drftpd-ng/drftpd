@@ -440,6 +440,43 @@ public class FileHandleChecksumTest {
     }
 
     @Test
+    public void testJoinWaitHasNoLimitWhenASlaveTimeoutIsZero() throws Exception {
+        String path = createFile("crcJoinWaitZero");
+        StubSlave unlimited = new StubSlave("slave1", 1L);
+        unlimited.responseTimeout = 0;
+        StubSlave other = new StubSlave("slave2", 1L);
+
+        // a timeout of 0 means "wait forever" for the reply itself
+        assertEquals(FileHandle.NO_JOIN_LIMIT, new StubFileHandle(path, other, unlimited).joinWaitMillis());
+    }
+
+    @Test
+    public void testJoinedRequestWaitsForTheScanWhenTheTimeoutIsZero() throws Exception {
+        String path = createFile("crcCoalesceNoTimeout");
+        StubSlave slave = new StubSlave("slave1", 0x99L);
+        slave.responseTimeout = 0;
+        slave.release = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            Future<Long> first = pool.submit(() -> new StubFileHandle(path, slave).getCheckSumFromSlave());
+            awaitFirstCall(slave);
+            CountDownLatch joined = countJoins(1);
+            Future<Long> second = pool.submit(() -> new StubFileHandle(path, slave).getCheckSumFromSlave());
+            assertTrue(joined.await(10, TimeUnit.SECONDS), "The second request must join the running scan");
+            // still waiting, not failed at once
+            Thread.sleep(200);
+            assertFalse(second.isDone(), "A joined request must not give up at once when the timeout is 0");
+            slave.release.countDown();
+            assertEquals(0x99L, first.get(10, TimeUnit.SECONDS));
+            assertEquals(0x99L, second.get(10, TimeUnit.SECONDS));
+        } finally {
+            slave.release.countDown();
+            pool.shutdownNow();
+        }
+        assertEquals(1, slave.calls.get());
+    }
+
+    @Test
     public void testSocketTimeoutReportedByTheSlaveStillSetsItOffline() throws Exception {
         String path = createFile("crcSlaveSocketTimeout");
         // a timeout inside the slave (its own I/O) is a plain SocketTimeoutException, not the master giving up

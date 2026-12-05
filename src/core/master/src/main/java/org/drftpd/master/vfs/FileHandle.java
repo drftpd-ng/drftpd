@@ -281,19 +281,29 @@ public class FileHandle extends InodeHandle implements FileHandleInterface {
      * How long a request that joined a running scan waits for it: the scan asks each slave once, and each attempt
      * takes at most an index wait and a reply wait, each bounded by the slave timeout. A safety net: the scan
      * normally ends well before, and it always completes the requests that joined it when it ends.
+     * A slave timeout of 0 means no limit, as for the reply wait itself: then so is this one.
+     *
+     * @return the wait in milliseconds, or {@link #NO_JOIN_LIMIT}
      */
     long joinWaitMillis() throws NoAvailableSlaveException, FileNotFoundException {
         long total = 0L;
         for (RemoteSlave rslave : getAvailableSlaves()) {
-            total += 2L * rslave.getResponseTimeout();
+            int timeout = rslave.getResponseTimeout();
+            if (timeout == 0) {
+                return NO_JOIN_LIMIT;
+            }
+            total += 2L * Math.max(0, timeout);
         }
         return total;
     }
 
+    /** {@link #joinWaitMillis()} when a slave waits for its replies without limit. */
+    static final long NO_JOIN_LIMIT = Long.MAX_VALUE;
+
     private static long awaitChecksum(ChecksumRequest request, CompletableFuture<Long> running, long waitMillis)
             throws NoAvailableSlaveException, FileNotFoundException {
         try {
-            return running.get(waitMillis, TimeUnit.MILLISECONDS);
+            return waitMillis == NO_JOIN_LIMIT ? running.get() : running.get(waitMillis, TimeUnit.MILLISECONDS);
         } catch (TimeoutException e) {
             throw new NoAvailableSlaveException("Timed out after " + waitMillis
                     + " ms waiting for the checksum scan of " + request.path());
