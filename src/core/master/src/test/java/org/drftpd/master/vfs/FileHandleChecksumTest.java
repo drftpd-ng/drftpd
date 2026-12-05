@@ -24,12 +24,14 @@ import org.drftpd.master.exceptions.SlaveUnavailableException;
 import org.drftpd.master.slavemanagement.RemoteSlave;
 import org.drftpd.slave.exceptions.FileExistsException;
 import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.IOException;
+import java.net.SocketTimeoutException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -84,6 +86,9 @@ public class FileHandleChecksumTest {
         int checksumCalls = 0;
         // when set, the checksum call waits for it (to keep a scan running)
         volatile CountDownLatch release;
+        // counted down when the checksum call starts
+        final CountDownLatch entered = new CountDownLatch(1);
+        volatile int responseTimeout = 60000;
 
         StubSlave(String name, long checksum) {
             super(name);
@@ -101,6 +106,7 @@ public class FileHandleChecksumTest {
         public long getCheckSumForPath(String path) throws IOException, SlaveUnavailableException {
             checksumCalls++;
             calls.incrementAndGet();
+            entered.countDown();
             CountDownLatch latch = release;
             if (latch != null) {
                 try {
@@ -116,6 +122,11 @@ public class FileHandleChecksumTest {
                 throw sue;
             }
             return _checksum;
+        }
+
+        @Override
+        public int getResponseTimeout() {
+            return responseTimeout;
         }
 
         @Override
@@ -286,10 +297,19 @@ public class FileHandleChecksumTest {
     // --- coalescing of concurrent scans ---
 
     private static void awaitFirstCall(StubSlave slave) throws InterruptedException {
-        long deadline = System.currentTimeMillis() + 5000;
-        while (slave.calls.get() == 0 && System.currentTimeMillis() < deadline) {
-            Thread.sleep(10);
-        }
+        assertTrue(slave.entered.await(10, TimeUnit.SECONDS), "The first request never reached the slave");
+    }
+
+    /** Counts down once per request that joins a running scan, just before it starts waiting. */
+    private static CountDownLatch countJoins(int expected) {
+        CountDownLatch joined = new CountDownLatch(expected);
+        FileHandle.joinHook = joined::countDown;
+        return joined;
+    }
+
+    @AfterEach
+    void clearJoinHook() {
+        FileHandle.joinHook = null;
     }
 
     @Test
@@ -303,10 +323,11 @@ public class FileHandleChecksumTest {
             results.add(pool.submit(() -> new StubFileHandle(path, slave).getCheckSumFromSlave()));
             // the first request is inside the slave call: the others join it
             awaitFirstCall(slave);
+            CountDownLatch joined = countJoins(3);
             for (int i = 0; i < 3; i++) {
                 results.add(pool.submit(() -> new StubFileHandle(path, slave).getCheckSumFromSlave()));
             }
-            Thread.sleep(200);
+            assertTrue(joined.await(10, TimeUnit.SECONDS), "The other requests must join the running scan");
             slave.release.countDown();
             for (Future<Long> result : results) {
                 assertEquals(0xABCDL, result.get(10, TimeUnit.SECONDS));
@@ -332,8 +353,9 @@ public class FileHandleChecksumTest {
         try {
             Future<Long> first = pool.submit(() -> new StubFileHandle(path, missing).getCheckSumFromSlave());
             awaitFirstCall(missing);
+            CountDownLatch joined = countJoins(1);
             Future<Long> second = pool.submit(() -> new StubFileHandle(path, missing).getCheckSumFromSlave());
-            Thread.sleep(200);
+            assertTrue(joined.await(10, TimeUnit.SECONDS), "The second request must join the running scan");
             missing.release.countDown();
             for (Future<Long> result : List.of(first, second)) {
                 ExecutionException e = assertThrows(ExecutionException.class, () -> result.get(10, TimeUnit.SECONDS));
@@ -344,5 +366,43 @@ public class FileHandleChecksumTest {
         }
         assertEquals(1, missing.calls.get());
         assertEquals(0, FileHandle.activeChecksumScans());
+    }
+
+    @Test
+    public void testJoinedRequestDoesNotWaitForeverForAStuckScan() throws Exception {
+        String path = createFile("crcCoalesceStuck");
+        StubSlave stuck = new StubSlave("slave1", 0x55L);
+        stuck.responseTimeout = 100;
+        stuck.release = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(1);
+        try {
+            Future<Long> first = pool.submit(() -> new StubFileHandle(path, stuck).getCheckSumFromSlave());
+            awaitFirstCall(stuck);
+            // the scan hangs (e.g. no free index on that slave): a request that joins it gives up after the
+            // bounded wait instead of hanging with it
+            assertTimeoutPreemptively(Duration.ofSeconds(5), () ->
+                    assertThrows(NoAvailableSlaveException.class,
+                            () -> new StubFileHandle(path, stuck).getCheckSumFromSlave()));
+            stuck.release.countDown();
+            assertEquals(0x55L, first.get(10, TimeUnit.SECONDS));
+        } finally {
+            stuck.release.countDown();
+            pool.shutdownNow();
+        }
+        assertEquals(1, stuck.calls.get(), "The request that gave up did not start a scan of its own");
+        assertEquals(0, FileHandle.activeChecksumScans());
+    }
+
+    @Test
+    public void testSocketTimeoutReportedByTheSlaveStillSetsItOffline() throws Exception {
+        String path = createFile("crcSlaveSocketTimeout");
+        // a timeout inside the slave (its own I/O) is a plain SocketTimeoutException, not the master giving up
+        StubSlave broken = new StubSlave("slave1", new SocketTimeoutException("Read timed out"));
+        StubSlave good = new StubSlave("slave2", 0x77L);
+
+        assertEquals(0x77L, new StubFileHandle(path, broken, good).getCheckSumFromSlave());
+
+        assertTrue(broken.wentOffline, "Unchanged: an I/O error reported by the slave sets it offline");
+        assertFalse(good.wentOffline);
     }
 }

@@ -17,6 +17,7 @@
  */
 package org.drftpd.master.slavemanagement;
 
+import org.drftpd.common.exceptions.AsyncResponseException;
 import org.drftpd.common.exceptions.RemoteIOException;
 import org.drftpd.common.network.AsyncCommandArgument;
 import org.drftpd.common.network.AsyncResponse;
@@ -32,6 +33,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.ObjectOutputStream;
 import java.lang.reflect.Field;
 import java.net.Socket;
+import java.net.SocketTimeoutException;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -180,5 +182,70 @@ public class RemoteSlaveChecksumTimeoutTest {
 
         assertFalse(_slave.isOnline(), "Unchanged: other commands still drop a slave that does not answer");
         assertTrue(_socket._closed);
+    }
+
+    /** Times out MAX_TIMED_OUT_INDEXES checksums and returns their indexes; the slave stays online. */
+    private List<String> timeOutChecksums() {
+        _slave._replies = c -> null;
+        List<String> indexes = new ArrayList<>();
+        for (int i = 0; i < RemoteSlave.MAX_TIMED_OUT_INDEXES; i++) {
+            int sent = _slave._sent.size();
+            assertThrows(SlaveResponseTimeoutException.class, () -> _slave.getCheckSumForPath("/dir/stuck"));
+            assertTrue(_slave.isOnline());
+            indexes.add(_slave._sent.get(sent).getIndex());
+        }
+        assertEquals(RemoteSlave.MAX_TIMED_OUT_INDEXES, _slave.timedOutIndexCount());
+        return indexes;
+    }
+
+    @Test
+    public void testTooManyMissingLateRepliesSetSlaveOffline() throws Exception {
+        timeOutChecksums();
+
+        // one more: the slave answers pings but not checksums (stuck disk), drop it as before so the
+        // reconnect rebuilds the pool instead of leaking one index per timeout until none is left
+        assertThrows(SlaveUnavailableException.class, () -> _slave.getCheckSumForPath("/dir/stuck"));
+
+        assertFalse(_slave.isOnline(), "A slave that owes too many late checksum replies must be set offline");
+        assertTrue(_socket._closed);
+    }
+
+    @Test
+    public void testLateRepliesReturnTheirIndexes() throws Exception {
+        for (String index : timeOutChecksums()) {
+            assertFalse(_slave.storeResponse(new AsyncResponseChecksum(index, 1L)));
+        }
+        assertEquals(0, _slave.timedOutIndexCount(), "Each late reply gives its index back");
+
+        // the cap counts the replies still missing, not every timeout ever
+        for (String index : timeOutChecksums()) {
+            assertFalse(_slave.storeResponse(new AsyncResponseChecksum(index, 1L)));
+        }
+        assertTrue(_slave.isOnline());
+        assertPoolComplete();
+    }
+
+    @Test
+    public void testReconnectDropsTimedOutIndexes() throws Exception {
+        timeOutChecksums();
+
+        _slave.resetIndexes();
+
+        assertEquals(0, _slave.timedOutIndexCount());
+        assertPoolComplete();
+    }
+
+    @Test
+    public void testSocketTimeoutSentByTheSlaveIsNotAMasterTimeout() throws Exception {
+        // the slave's own I/O timed out: an ordinary I/O error, which getCheckSumFromSlave() still answers by
+        // setting the slave offline (see FileHandleChecksumTest)
+        _slave._replies = c -> new AsyncResponseException(c.getIndex(), new SocketTimeoutException("Read timed out"));
+
+        SocketTimeoutException e = assertThrows(SocketTimeoutException.class,
+                () -> _slave.getCheckSumForPath("/dir/file"));
+
+        assertFalse(e instanceof SlaveResponseTimeoutException);
+        assertEquals(0, _slave.timedOutIndexCount());
+        assertPoolComplete();
     }
 }

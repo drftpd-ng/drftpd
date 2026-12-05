@@ -33,6 +33,8 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 /**
  * @author zubov
@@ -203,7 +205,11 @@ public class FileHandle extends InodeHandle implements FileHandleInterface {
         CompletableFuture<Long> running = ACTIVE_CHECKSUMS.putIfAbsent(request, mine);
         if (running != null) {
             logger.debug("Joining the checksum scan already running for {}", request.path());
-            return awaitChecksum(request, running);
+            Runnable hook = joinHook;
+            if (hook != null) {
+                hook.run();
+            }
+            return awaitChecksum(request, running, joinWaitMillis());
         }
         try {
             long checksum = fetchChecksumFromSlaves();
@@ -215,18 +221,23 @@ public class FileHandle extends InodeHandle implements FileHandleInterface {
         } finally {
             // removed as soon as the scan ends: the map only ever holds the scans in progress
             ACTIVE_CHECKSUMS.remove(request, mine);
+            // never leave the requests that joined waiting
+            mine.completeExceptionally(new NoAvailableSlaveException("Unable to get the checksum of "
+                    + request.path()));
         }
     }
 
     /**
-     * Asks the available slaves holding the file for its checksum, each at most once, until one answers.
+     * Asks the available slaves holding the file for its checksum, each at most once, until one answers. The inode
+     * is locked for each attempt, as before, not for the whole walk: a delete, nuke or size change of the file waits
+     * for one slave at most, not for every slave in turn.
      */
     private long fetchChecksumFromSlaves() throws NoAvailableSlaveException, FileNotFoundException {
-        synchronized (getInode()) {
-            // Slaves that reported the file as missing
-            Set<RemoteSlave> missingOn = new HashSet<>();
-            Exception lastFailure = null;
-            for (RemoteSlave rslave : getAvailableSlaves()) {
+        // Slaves that reported the file as missing
+        Set<RemoteSlave> missingOn = new HashSet<>();
+        Exception lastFailure = null;
+        for (RemoteSlave rslave : getAvailableSlaves()) {
+            synchronized (getInode()) {
                 // an error from a connection that is gone by now must not drop the slave's new connection
                 long generation = rslave.getConnectionGeneration();
                 try {
@@ -254,19 +265,36 @@ public class FileHandle extends InodeHandle implements FileHandleInterface {
                     lastFailure = e;
                 }
             }
-            if (!missingOn.isEmpty()) {
-                throw new FileNotFoundException(getPath() + " was not found on any available slave");
-            }
-            throw new NoAvailableSlaveException("Unable to get the checksum of " + getPath()
-                    + (lastFailure == null || lastFailure.getMessage() == null ? "" : ": " + lastFailure.getMessage()));
         }
+        // the file may have been deleted meanwhile: then this throws FileNotFoundException, as before
+        getInode();
+        if (!missingOn.isEmpty()) {
+            throw new FileNotFoundException(getPath() + " was not found on any available slave");
+        }
+        throw new NoAvailableSlaveException("Unable to get the checksum of " + getPath()
+                + (lastFailure == null || lastFailure.getMessage() == null ? "" : ": " + lastFailure.getMessage()));
     }
 
-    private static long awaitChecksum(ChecksumRequest request, CompletableFuture<Long> running)
+    /**
+     * How long a request that joined a running scan waits for it: the scan asks each slave once, and each attempt
+     * takes at most an index wait and a reply wait, each bounded by the slave timeout. A safety net: the scan
+     * normally ends well before, and it always completes the requests that joined it when it ends.
+     */
+    long joinWaitMillis() throws NoAvailableSlaveException, FileNotFoundException {
+        long total = 0L;
+        for (RemoteSlave rslave : getAvailableSlaves()) {
+            total += 2L * rslave.getResponseTimeout();
+        }
+        return total;
+    }
+
+    private static long awaitChecksum(ChecksumRequest request, CompletableFuture<Long> running, long waitMillis)
             throws NoAvailableSlaveException, FileNotFoundException {
         try {
-            // no timeout needed: the scan we wait for asks each slave at most once, each within the slave timeout
-            return running.get();
+            return running.get(waitMillis, TimeUnit.MILLISECONDS);
+        } catch (TimeoutException e) {
+            throw new NoAvailableSlaveException("Timed out after " + waitMillis
+                    + " ms waiting for the checksum scan of " + request.path());
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new NoAvailableSlaveException("Interrupted while waiting for the checksum of " + request.path());
@@ -290,6 +318,9 @@ public class FileHandle extends InodeHandle implements FileHandleInterface {
 
     private record ChecksumRequest(String path, long size, long lastModified) {
     }
+
+    // Run by a request that joins a running scan, just before it starts waiting. For tests.
+    static volatile Runnable joinHook;
 
     /** Number of checksum scans in progress. For tests. */
     static int activeChecksumScans() {
