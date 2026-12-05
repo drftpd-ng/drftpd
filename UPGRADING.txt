@@ -150,3 +150,12 @@ The sitebot now handles blowfish lines the way FiSH 10 does:
 The makesfv option of SITE RESCAN uses a new writeSfv command in the zipscript protocol. A slave
 that was not updated answers it with an error, and the master reports "Unable to create". Update
 the slaves together with the master if you want to use makesfv. The other options do not need it.
+
+### Archive: most-free types and destination slaves
+
+MoveReleaseToMostFreeSlaves and MoveReleaseOffSlavesToMostFreeSlaves now choose the destinations
+from the slavename.N pool only. If fewer than numofslaves of them are usable (the pool is smaller
+than numofslaves, or slaves of the pool are offline), the rule logs a WARN each cycle and does not
+archive, where it used to archive to the slaves it found. Check that each rule lists at least
+numofslaves slaves. The destinations are picked once per release, and a release that is on
+numofslaves slaves of the pool counts as archived even if they are no longer the most free.
