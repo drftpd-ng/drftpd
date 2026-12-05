@@ -143,7 +143,7 @@ public class ArchiveHandler implements Runnable {
                         break; // no available slaves to use
                     }
 
-                    _jobs = _archiveType.send();
+                    _jobs = _archiveType.send(destSlaves);
                 }
 
                 GlobalContext.getEventService().publish(new ArchiveStartEvent(_archiveType, _jobs));

@@ -55,6 +55,9 @@ class ArchiveReleaseDestinationsTest {
             return isArchivedDir(dir);
         }
 
+        List<org.drftpd.jobs.master.Job> send(DirectoryHandle dir, Set<RemoteSlave> dest) throws FileNotFoundException {
+            return recursiveSend(dir, dest);
+        }
     }
 
     private class OffProbe extends MoveReleaseOffSlavesToMostFreeSlaves {
@@ -62,6 +65,9 @@ class ArchiveReleaseDestinationsTest {
             super(archive(), section(), config, 1);
         }
 
+        List<org.drftpd.jobs.master.Job> send(DirectoryHandle dir, Set<RemoteSlave> dest) throws FileNotFoundException {
+            return recursiveSend(dir, dest);
+        }
     }
 
     private static class FakeFile extends FileHandle {
@@ -142,5 +148,29 @@ class ArchiveReleaseDestinationsTest {
         Probe two = new Probe();
         assertTrue(two.archived(new FakeDir(new FakeFile("/a", on("SlaveA", "SlaveB")))));
         assertFalse(two.archived(new FakeDir(new FakeFile("/a", on("SlaveB", "Src")))));
+    }
+
+    @Test
+    void oneDestinationSetIsUsedForEveryFile() throws Exception {
+        FakeDir dir = new FakeDir(new FakeFile("/a", on("Src")), new FakeFile("/b", on("Src")));
+        OffProbe off = new OffProbe();
+        Set<RemoteSlave> picked = off.findDestinationSlaves();
+        slaves.get("SlaveA").free = 10000; // ranking changes mid-run
+        for (var job : off.send(dir, picked)) {
+            assertEquals(Set.of("Slave0"), job.getDestinationSlaves());
+        }
+        Probe plain = new Probe();
+        for (var job : plain.send(dir, on("SlaveB"))) {
+            assertEquals(Set.of("SlaveB"), job.getDestinationSlaves());
+        }
+        assertEquals(2, plain.send(dir, on("SlaveB")).size());
+    }
+
+    @Test
+    void sendRefusesShortDestinationSets() {
+        config.setProperty("1.numofslaves", "2");
+        Probe type = new Probe();
+        assertThrows(IllegalStateException.class, () -> type.send(Set.of()));
+        assertThrows(IllegalStateException.class, () -> type.send(on("Slave0")));
     }
 }

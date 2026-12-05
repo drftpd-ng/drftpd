@@ -505,7 +505,21 @@ public abstract class ArchiveType {
      * @throws FileNotFoundException If the requested directory is not found
      */
     public ArrayList<Job> send() throws FileNotFoundException {
-        ArrayList<Job> jobs = recursiveSend(getDirectory());
+        return send(findDestinationSlaves());
+    }
+
+    /**
+     * Same as {@link #send()} but with the destinations picked by the caller: they are chosen once
+     * per release and used for every file of it, so a change of free space or a slave going offline
+     * halfway cannot split a release.
+     *
+     * @throws IllegalStateException if the destinations are not enough for this archive type
+     */
+    public ArrayList<Job> send(Set<RemoteSlave> destinations) throws FileNotFoundException {
+        if (!hasEnoughDestinations(destinations)) {
+            throw new IllegalStateException("Not enough destination slaves for archive rule " + _confNum);
+        }
+        ArrayList<Job> jobs = recursiveSend(getDirectory(), destinations);
         JobManager jm = getJobManager();
         jm.addJobsToQueue(jobs);
         return jobs;
@@ -513,28 +527,29 @@ public abstract class ArchiveType {
 
     /**
      * Creates the Job used to archive a single file. The default is one Job per file that sends it to
-     * {@link #findDestinationSlaves()}; note that a finished Job removes the file from every slave that is
+     * the given destinations; note that a finished Job removes the file from every slave that is
      * not in its destination set. Archive types that must leave some copies alone override this.
      *
      * @param file the file to archive
+     * @param destinations the destinations picked once for the whole release
      * @return the Job to queue, or null if nothing has to be done for this file
      * @throws FileNotFoundException if the file no longer exists
      */
-    protected Job createJob(FileHandle file) throws FileNotFoundException {
-        return new Job(file, _priority, _numOfSlaves, findDestinationSlaves());
+    protected Job createJob(FileHandle file, Set<RemoteSlave> destinations) throws FileNotFoundException {
+        return new Job(file, _priority, _numOfSlaves, new HashSet<>(destinations));
     }
 
     /*
      * Adds the files in the directory (and subdirs) to the job manager to be archived
      */
-    protected ArrayList<Job> recursiveSend(DirectoryHandle lrf) throws FileNotFoundException {
+    protected ArrayList<Job> recursiveSend(DirectoryHandle lrf, Set<RemoteSlave> destinations) throws FileNotFoundException {
         ArrayList<Job> jobQueue = new ArrayList<>();
 
         for (DirectoryHandle directoryHandle : lrf.getDirectoriesUnchecked()) {
-            jobQueue.addAll(recursiveSend(directoryHandle));
+            jobQueue.addAll(recursiveSend(directoryHandle, destinations));
         }
         for (FileHandle file : lrf.getFilesUnchecked()) {
-            Job job = createJob(file);
+            Job job = createJob(file, destinations);
             if (job == null) {
                 logger.debug("No job needed for {}", file.getPath());
                 continue;

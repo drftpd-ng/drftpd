@@ -144,9 +144,9 @@ public class MoveReleaseOffSlavesToMostFreeSlaves extends ArchiveType {
      * that are not in it. Files that are not on an offofslave are left untouched.
      */
     @Override
-    protected Job createJob(FileHandle file) throws FileNotFoundException {
+    protected Job createJob(FileHandle file, Set<RemoteSlave> destinations) throws FileNotFoundException {
         Set<String> free = new HashSet<>();
-        for (RemoteSlave rslave : findDestinationSlaves()) {
+        for (RemoteSlave rslave : destinations) {
             free.add(rslave.getName());
         }
         Set<String> off = new HashSet<>();
