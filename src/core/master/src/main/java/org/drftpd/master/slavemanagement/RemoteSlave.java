@@ -1468,7 +1468,7 @@ public class RemoteSlave extends ExtendedTimedStats implements Runnable, Compara
     /**
      * Hands a transfer status read from the slave to its transfer, and forgets the transfer once it is finished.
      * A status for a transfer the master no longer knows (a late or second final status, for instance after a
-     * stale send or receive) is logged and dropped: it used to throw in the reader thread and drop the slave.
+     * stale send or receive) is dropped (logged at WARN if final, DEBUG if progress): it used to throw in the reader thread and drop the slave.
      *
      * @return false if the slave is offline: the reader stops
      */
@@ -1478,8 +1478,14 @@ public class RemoteSlave extends ExtendedTimedStats implements Runnable, Compara
         }
         RemoteTransfer rt = _transfers.get(ats.getTransferIndex());
         if (rt == null) {
-            logger.warn("Ignoring status for transfer {} on slave {}: the transfer is no longer known",
-                    ats.getTransferIndex(), getName());
+            // Running transfers report every second: only the final status is worth a WARN
+            if (ats.isFinished()) {
+                logger.warn("Ignoring final status for transfer {} on slave {}: the transfer is no longer known",
+                        ats.getTransferIndex(), getName());
+            } else {
+                logger.debug("Ignoring progress status for transfer {} on slave {}: the transfer is no longer known",
+                        ats.getTransferIndex(), getName());
+            }
             return true;
         }
         rt.updateTransferStatus(ats);

@@ -133,4 +133,14 @@ public class RemoteSlaveTransferStatusTest {
         assertNull(_slave._offlineReason);
         assertSame(other, _slave.getTransfer(new TransferIndex(4)), "Other transfers are untouched");
     }
+
+    @Test
+    public void testProgressStatusForUnknownTransferIsIgnored() throws Exception {
+        // after a reconnect the slave keeps sending a progress status every second
+        for (int i = 0; i < 3; i++) {
+            assertTrue(_slave.handleTransferStatus(new TransferStatus(10, 500, 0, false, new TransferIndex(98))));
+        }
+        assertTrue(_slave.isOnline());
+        assertTrue(_slave.getTransfers().isEmpty());
+    }
 }
