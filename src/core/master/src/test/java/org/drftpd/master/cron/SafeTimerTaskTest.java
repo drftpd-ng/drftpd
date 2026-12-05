@@ -24,6 +24,7 @@ import java.util.TimerTask;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 public class SafeTimerTaskTest {
@@ -70,5 +71,37 @@ public class SafeTimerTaskTest {
         } finally {
             timer.cancel();
         }
+    }
+
+    @Test
+    public void virtualMachineErrorIsRethrownAndOtherErrorsAreContained() {
+        SafeTimerTask oom = new SafeTimerTask() {
+            @Override
+            protected void safeRun() {
+                throw new OutOfMemoryError("test");
+            }
+        };
+        assertThrows(OutOfMemoryError.class, oom::run);
+        SafeTimerTask so = new SafeTimerTask() {
+            @Override
+            protected void safeRun() {
+                throw new StackOverflowError();
+            }
+        };
+        assertThrows(StackOverflowError.class, so::run);
+        SafeTimerTask linkage = new SafeTimerTask() {
+            @Override
+            protected void safeRun() {
+                throw new NoClassDefFoundError("test");
+            }
+        };
+        linkage.run();
+        SafeTimerTask rte = new SafeTimerTask() {
+            @Override
+            protected void safeRun() {
+                throw new IllegalStateException("test");
+            }
+        };
+        rte.run();
     }
 }
