@@ -496,10 +496,10 @@ public class DirectoryHandle extends InodeHandle implements DirectoryHandleInter
 
     /**
      * True if the remerge must leave the slave on this inode although the slave's listing does not match it: the
-     * listing may have been taken before the inode was created or uploaded on the slave. That is the case when it
-     * was created after the remerge started, for a file whose upload to this slave ended after the remerge started
-     * (an upload during an instant remerge, or during a manual remerge), or whose upload to this slave is still
-     * running. The next remerge reconciles it. Only times of the master clock are used: the modification time of a
+     * listing may have been taken before the inode was created, renamed or uploaded on the slave. That is the case
+     * when it was created or renamed/moved after the remerge started, for a file whose upload to this slave ended,
+     * or which was copied to this slave from another one, after the remerge started (during an instant remerge, or
+     * during a manual remerge), or whose upload to this slave is still running. The next remerge reconciles it. Only times of the master clock are used: the modification time of a
      * file can come from the slave's clock (remerged files), and transfers on other slaves say nothing about this
      * slave's copy.
      */
@@ -528,9 +528,10 @@ public class DirectoryHandle extends InodeHandle implements DirectoryHandleInter
             return false;
         }
         FileHandle file = (FileHandle) inode;
-        if (remergeStartedAt > 0L && file.getUploadEndedAt(remoteSlave) >= remergeStartedAt) {
-            logger.debug("[{}][{}] Keeping the slave on {}: uploaded to it after the remerge started", getPath(),
-                    remoteSlave.getName(), inode.getPath());
+        if (remergeStartedAt > 0L && file.getReceivedAt(remoteSlave) >= remergeStartedAt) {
+            // an upload to it ended, or a copy from another slave (job manager, archive) added it
+            logger.debug("[{}][{}] Keeping the slave on {}: uploaded or copied to it after the remerge started",
+                    getPath(), remoteSlave.getName(), inode.getPath());
             return true;
         }
         if (file.isUploadingTo(remoteSlave)) {

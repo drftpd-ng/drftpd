@@ -642,6 +642,60 @@ public class DirectoryHandleRemergeTest {
         assertEquals(0L, dir.getMovedAwayAt("X.RAR"));
     }
 
+    /**
+     * A copy from another slave (job manager, archive) adds the slave to the file without an upload: a listing taken
+     * before the copy must not remove it, also when the archive then removed the source slave (the file would be
+     * left without a slave and deleted from the VFS), and a listing taken during the copy is not a collision.
+     */
+    @Test
+    public void testFileCopiedToTheSlaveDuringRemergeKeepsItsSlave() throws Exception {
+        RemoteSlave slave = new RemoteSlave("cpA");
+        VirtualFileSystemDirectory dir = createDir(vfs.getRoot(), "RemergeCopy");
+        VirtualFileSystemFile mirrored = createFile(dir, "mirrored.rar", 100L, "cpB");
+        VirtualFileSystemFile moved = createFile(dir, "moved.rar", 100L, "cpB");
+        VirtualFileSystemFile partial = createFile(dir, "partial.rar", 100L, "cpB");
+        makeOld(mirrored);
+        makeOld(moved);
+        makeOld(partial);
+        makeOld(dir);
+        slave.setRemerging(true);
+        // what Job.logSuccess does after the copy, then Job.cleanup for an archive move
+        mirrored.addSlave("cpA");
+        moved.addSlave("cpA");
+        moved.removeSlave("cpB");
+        partial.addSlave("cpA");
+
+        List<String> collisions = remergeCollisions("/RemergeCopy", slave,
+                new LightRemoteInode("partial.rar", LONG_AGO, 40L));
+
+        assertEquals(Set.of("cpA", "cpB"), slavesOf("/RemergeCopy/mirrored.rar"));
+        assertEquals(Set.of("cpA"), slavesOf("/RemergeCopy/moved.rar"));
+        assertEquals(Set.of("cpA", "cpB"), slavesOf("/RemergeCopy/partial.rar"));
+        assertEquals(100L, new FileHandle("/RemergeCopy/partial.rar").getSize());
+        assertEquals(List.of(), collisions);
+    }
+
+    /** Characterization: a slave added before the remerge started, or another slave added, protects nothing. */
+    @Test
+    public void testSlaveAddedBeforeRemergeOrOtherSlaveAddedDoesNotKeepIt() throws Exception {
+        RemoteSlave slave = new RemoteSlave("cpOldA");
+        VirtualFileSystemDirectory dir = createDir(vfs.getRoot(), "RemergeCopyOld");
+        VirtualFileSystemFile before = createFile(dir, "before.rar", 100L, "cpOldB");
+        VirtualFileSystemFile other = createFile(dir, "other.rar", 100L, "cpOldA");
+        makeOld(before);
+        makeOld(other);
+        makeOld(dir);
+        before.addSlave("cpOldA");
+        clockPast(System.currentTimeMillis());
+        slave.setRemerging(true);
+        other.addSlave("cpOldC");
+
+        remerge("/RemergeCopyOld", slave);
+
+        assertEquals(Set.of("cpOldB"), slavesOf("/RemergeCopyOld/before.rar"));
+        assertEquals(Set.of("cpOldC"), slavesOf("/RemergeCopyOld/other.rar"));
+    }
+
     private static RemoteTransfer transfer(RemoteSlave slave, boolean finished) throws Exception {
         TransferIndex index = new TransferIndex(1);
         return new RemoteTransfer(new ConnectInfo(1, index, new TransferStatus(0L, 0L, 0L, finished, index)), slave);

@@ -267,10 +267,11 @@ public class FileHandle extends InodeHandle implements FileHandleInterface {
     }
 
     /**
-     * @return when (master clock) the latest upload of this file to the given slave ended, 0 if unknown
+     * @return when (master clock) the given slave last received this file (end of an upload to it, or added to the
+     * file after a copy from another slave), 0 if unknown
      */
-    public long getUploadEndedAt(RemoteSlave rslave) throws FileNotFoundException {
-        return getInode().getUploadEndedAt(rslave.getName());
+    public long getReceivedAt(RemoteSlave rslave) throws FileNotFoundException {
+        return getInode().getReceivedAt(rslave.getName());
     }
 
     public void abortTransfers(String reason) throws FileNotFoundException {

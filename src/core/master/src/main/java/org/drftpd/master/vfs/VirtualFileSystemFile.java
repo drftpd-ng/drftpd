@@ -42,11 +42,10 @@ public class VirtualFileSystemFile extends VirtualFileSystemInode implements Sta
 
     private final transient Queue<RemoteTransfer> _downloads = new ConcurrentLinkedQueue<>();
 
-    /** The slave and the time (master clock) of the latest upload of this file that ended, not saved. */
-    private record UploadEnd(String slave, long endedAt) {
-    }
-
-    private transient volatile UploadEnd _lastUploadEnd = null;
+    // Per slave name, when (master clock) the slave last received this file: the end of an upload to it, or the
+    // slave added to the file (a copy from another slave by the job manager or the archive). Not saved, replaced
+    // as a whole on change, null until the first one
+    private transient volatile Map<String, Long> _receivedAt = null;
 
     private long _size;
 
@@ -101,6 +100,7 @@ public class VirtualFileSystemFile extends VirtualFileSystemInode implements Sta
             added = _slaves.add(rslave);
         }
         if (added) {
+            recordReceived(rslave);
             getParent().incrementSlaveRefCount(rslave);
             commit();
 
@@ -190,7 +190,16 @@ public class VirtualFileSystemFile extends VirtualFileSystemInode implements Sta
 
     public void removeUpload(RemoteTransfer transfer) {
         if (_uploads.remove(transfer)) {
-            _lastUploadEnd = new UploadEnd(transfer.getTransferSlave().getName(), System.currentTimeMillis());
+            recordReceived(transfer.getTransferSlave().getName());
+        }
+    }
+
+    private void recordReceived(String slave) {
+        long now = System.currentTimeMillis();
+        synchronized (this) {
+            Map<String, Long> receivedAt = _receivedAt == null ? new HashMap<>() : new HashMap<>(_receivedAt);
+            receivedAt.put(slave, now);
+            _receivedAt = Map.copyOf(receivedAt);
         }
     }
 
@@ -214,12 +223,13 @@ public class VirtualFileSystemFile extends VirtualFileSystemInode implements Sta
     }
 
     /**
-     * @return when (master clock) the latest upload of this file ended, if it was to the given slave, else 0. Only
-     * kept in memory: 0 for uploads that ended before the master started.
+     * @return when (master clock) the given slave last received this file: the end of the latest upload to it, or
+     * when it was added to the file (a copy from another slave), else 0. Only kept in memory: 0 for what happened
+     * before the master started.
      */
-    public long getUploadEndedAt(String slave) {
-        UploadEnd end = _lastUploadEnd;
-        return end != null && end.slave().equals(slave) ? end.endedAt() : 0L;
+    public long getReceivedAt(String slave) {
+        Map<String, Long> receivedAt = _receivedAt;
+        return receivedAt == null ? 0L : receivedAt.getOrDefault(slave, 0L);
     }
 
     public void removeDownload(RemoteTransfer transfer) {
