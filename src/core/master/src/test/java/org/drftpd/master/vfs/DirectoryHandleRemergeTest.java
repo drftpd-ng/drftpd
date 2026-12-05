@@ -61,6 +61,8 @@ public class DirectoryHandleRemergeTest {
     @BeforeEach
     void setUpSlaveManager() {
         new DummyGlobalContext().setSlaveManager(new NamedSlaveManager());
+        // the remerges opened by other tests are over
+        RemergeWindows.closeAll();
     }
 
     @AfterAll
@@ -660,10 +662,10 @@ public class DirectoryHandleRemergeTest {
         makeOld(dir);
         slave.setRemerging(true);
         // what Job.logSuccess does after the copy, then Job.cleanup for an archive move
-        mirrored.addSlave("cpA");
-        moved.addSlave("cpA");
+        mirrored.addSlaveAfterCopy("cpA");
+        moved.addSlaveAfterCopy("cpA");
         moved.removeSlave("cpB");
-        partial.addSlave("cpA");
+        partial.addSlaveAfterCopy("cpA");
 
         List<String> collisions = remergeCollisions("/RemergeCopy", slave,
                 new LightRemoteInode("partial.rar", LONG_AGO, 40L));
@@ -694,6 +696,103 @@ public class DirectoryHandleRemergeTest {
 
         assertEquals(Set.of("cpOldB"), slavesOf("/RemergeCopyOld/before.rar"));
         assertEquals(Set.of("cpOldC"), slavesOf("/RemergeCopyOld/other.rar"));
+    }
+
+    /**
+     * The remerge's own additions of the slave are not recorded as received: they keep nothing in memory and protect
+     * nothing in a later remerge.
+     */
+    @Test
+    public void testRemergeAddingTheSlaveRecordsNothing() throws Exception {
+        RemoteSlave slave = new RemoteSlave("rmAddA");
+        VirtualFileSystemDirectory dir = createDir(vfs.getRoot(), "RemergeOwnAdd");
+        VirtualFileSystemFile file = createFile(dir, "x.rar", 100L, "rmAddB");
+        makeOld(file);
+        makeOld(dir);
+        slave.setRemerging(true);
+
+        remerge("/RemergeOwnAdd", slave, new LightRemoteInode("x.rar", LONG_AGO, 100L));
+
+        assertEquals(Set.of("rmAddA", "rmAddB"), slavesOf("/RemergeOwnAdd/x.rar"));
+        assertEquals(0L, file.getReceivedAt("rmAddA"));
+
+        // a later remerge whose listing does not have it any more
+        RemergeWindows.close("rmAddA");
+        clockPast(System.currentTimeMillis());
+        slave.setRemerging(true);
+        remerge("/RemergeOwnAdd", slave);
+
+        assertEquals(Set.of("rmAddB"), slavesOf("/RemergeOwnAdd/x.rar"));
+    }
+
+    /** Outside a remerge, renames, uploads and copies keep nothing in memory. */
+    @Test
+    public void testNothingRecordedWithoutARemerge() throws Exception {
+        OnlineSlave slave = new OnlineSlave("noWinA");
+        VirtualFileSystemDirectory dir = createDir(vfs.getRoot(), "RemergeNoWindow");
+        VirtualFileSystemFile file = createFile(dir, "x.rar", 100L, "noWinB");
+        RemoteTransfer upload = transfer(slave, false);
+        file.addUpload(upload);
+        file.removeUpload(upload);
+        file.addSlaveAfterCopy("noWinC");
+        file.rename("/RemergeNoWindow/y.rar");
+
+        assertFalse(dir.hasMovedAwayRecords());
+        assertEquals(0L, dir.getMovedAwayAt("x.rar"));
+        assertEquals(0L, file.getReceivedAt("noWinA"));
+        assertEquals(0L, file.getReceivedAt("noWinC"));
+        assertTrue(file.getMovedAt() > 0L);
+    }
+
+    /** The moved-away records are dropped once no open remerge is older than them. */
+    @Test
+    public void testMovedAwayRecordsDroppedWhenNoRemergeNeedsThem() throws Exception {
+        RemoteSlave first = new RemoteSlave("winA");
+        RemoteSlave second = new RemoteSlave("winB");
+        VirtualFileSystemDirectory dir = createDir(vfs.getRoot(), "RemergeWindowsDrop");
+        VirtualFileSystemFile early = createFile(dir, "early.rar", 100L, "winA");
+        VirtualFileSystemFile late = createFile(dir, "late.rar", 100L, "winA");
+        first.setRemerging(true);
+        early.rename("/RemergeWindowsDrop/early2.rar");
+        clockPast(System.currentTimeMillis());
+        second.setRemerging(true);
+        late.rename("/RemergeWindowsDrop/late2.rar");
+        assertTrue(dir.getMovedAwayAt("early.rar") > 0L);
+        assertTrue(dir.getMovedAwayAt("late.rar") > 0L);
+
+        // the first remerge is over: only the second, newer one is left
+        RemergeWindows.close("winA");
+        assertEquals(0L, dir.getMovedAwayAt("early.rar"));
+        assertTrue(dir.getMovedAwayAt("late.rar") > 0L);
+
+        RemergeWindows.close("winB");
+        assertFalse(dir.hasMovedAwayRecords());
+    }
+
+    /** A name skipped because it was moved away is not lost: the next remerge of the slave indexes it again. */
+    @Test
+    public void testNameSkippedAfterRenameComesBackAtNextRemerge() throws Exception {
+        RemoteSlave slave = new RemoteSlave("backA");
+        VirtualFileSystemDirectory dir = createDir(vfs.getRoot(), "RemergeComesBack");
+        VirtualFileSystemFile file = createFile(dir, "a.rar", 100L, "backA");
+        makeOld(file);
+        makeOld(dir);
+        slave.setRemerging(true);
+        file.rename("/RemergeComesBack/b.rar");
+
+        remerge("/RemergeComesBack", slave, new LightRemoteInode("a.rar", LONG_AGO, 100L));
+        assertFalse(exists("/RemergeComesBack/a.rar"));
+        assertEquals(Set.of("backA"), slavesOf("/RemergeComesBack/b.rar"));
+
+        // the remerge queue is drained; say the slave's rename had failed and it still has both names
+        RemergeWindows.close("backA");
+        clockPast(System.currentTimeMillis());
+        slave.setRemerging(true);
+        remerge("/RemergeComesBack", slave, new LightRemoteInode("a.rar", LONG_AGO, 100L),
+                new LightRemoteInode("b.rar", LONG_AGO, 100L));
+
+        assertEquals(Set.of("backA"), slavesOf("/RemergeComesBack/a.rar"));
+        assertEquals(Set.of("backA"), slavesOf("/RemergeComesBack/b.rar"));
     }
 
     private static RemoteTransfer transfer(RemoteSlave slave, boolean finished) throws Exception {

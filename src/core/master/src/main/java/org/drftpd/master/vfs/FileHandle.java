@@ -231,6 +231,16 @@ public class FileHandle extends InodeHandle implements FileHandleInterface {
     }
 
     /**
+     * Adds a slave that just received this file by a copy from another slave (job manager, archive): a remerge of
+     * that slave whose listing predates the copy keeps it on the file.
+     *
+     * @throws FileNotFoundException if there's no such file.
+     */
+    public void addSlaveAfterCopy(RemoteSlave destinationSlave) throws FileNotFoundException {
+        getInode().addSlaveAfterCopy(destinationSlave.getName());
+    }
+
+    /**
      * @return the xfertime.
      * @throws FileNotFoundException if there's no such file.
      */
@@ -267,8 +277,8 @@ public class FileHandle extends InodeHandle implements FileHandleInterface {
     }
 
     /**
-     * @return when (master clock) the given slave last received this file (end of an upload to it, or added to the
-     * file after a copy from another slave), 0 if unknown
+     * @return when (master clock) the given slave last received this file while a remerge was open (end of an upload
+     * to it, or {@link #addSlaveAfterCopy}), 0 if unknown
      */
     public long getReceivedAt(RemoteSlave rslave) throws FileNotFoundException {
         return getInode().getReceivedAt(rslave.getName());
