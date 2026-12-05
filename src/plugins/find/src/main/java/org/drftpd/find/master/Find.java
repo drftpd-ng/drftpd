@@ -191,6 +191,9 @@ public class Find extends CommandInterface {
                 try {
                     OptionInterface option = _optionsMap.get(arg);
                     option.executeOption(arg, getArgs(args), params, settings);
+                } catch (ImproperUsageException e) {
+                    logger.debug("Option = {}", arg, e);
+                    return new CommandResponse(501, e.getMessage() != null ? e.getMessage() : "Invalid argument for " + arg);
                 } catch (Exception e) {
                     logger.debug("Option = {}", arg, e);
                     return new CommandResponse(500, e.getMessage());
@@ -206,6 +209,9 @@ public class Find extends CommandInterface {
                     ActionInterface action = _actionsMap.get(arg);
                     action.initialize(arg, getArgs(args));
                     actions.add(action);
+                } catch (ImproperUsageException e) {
+                    logger.debug("Action = {}", arg, e);
+                    return new CommandResponse(501, e.getMessage() != null ? e.getMessage() : "Invalid argument for " + arg);
                 } catch (Exception e) {
                     logger.debug("Action = {}", arg, e);
                     return new CommandResponse(500, e.getMessage());
@@ -251,7 +257,7 @@ public class Find extends CommandInterface {
         try {
             inodes = ie.advancedFind(settings.getDirectoryHandle(), params, "doFIND");
         } catch (IndexException e) {
-            logger.error(e.getMessage());
+            logger.error("Find failed: {}", e.getMessage(), e);
             return new CommandResponse(550, e.getMessage());
         } catch (IllegalArgumentException e) {
             logger.info(e.getMessage());
@@ -341,6 +347,7 @@ public class Find extends CommandInterface {
             minAge = DupeUtils.parseMinAge(settings.getDupeMinAge());
         } catch (IllegalArgumentException e) {
             logger.error("Invalid dupe.min.age in find.conf: {}", e.getMessage());
+            logger.debug("Invalid dupe.min.age in find.conf", e);
             return new CommandResponse(500, "Invalid find.conf: " + e.getMessage());
         }
         boolean observePrivPath = request.getProperties().getProperty("observe.privpath", "true").equalsIgnoreCase("true");
