@@ -22,10 +22,15 @@ request.weekdecrease=false
 # Deny if any non ASCII character in request name.
 request.deny.1=[^\\p{ASCII}]
 
-# Smallest total size of the files of a request directory before it can be
-# filled with SITE REQFILLED, for everybody (siteops included). Empty files do
-# not count. A plain number of bytes or a size such as 500KiB, 10MiB or 1GB.
-# An invalid value, or one below 1 byte, is logged as a warning and the default is used.
+# Smallest size a user must have uploaded into a request directory to fill it
+# with SITE REQFILLED (only the user's own files count). Users matching
+# request.fill.override need the files of the whole directory to reach it.
+# Empty files and files still being uploaded do not count.
+# Digits with an optional unit: K, M, G, T (1000-based) or KiB, MiB, GiB, TiB
+# (1024-based), such as 500KiB, 10MiB or 1GB; at least 1 byte, at most 1TiB.
+# Anything else (decimals, exponents, hex, signs) is logged as a warning naming
+# reqfilled.minsize and the default is used. Installs without this line also
+# get the 1MiB default.
 # Default: [1MiB]
 reqfilled.minsize=1MiB
 

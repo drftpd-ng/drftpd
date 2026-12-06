@@ -62,9 +62,29 @@ public class RequestFillSizeTest {
     public void atOrOverTheMinimumIsAccepted() {
         assertEquals(Request.FillCheck.ALLOWED, check("alice", false, MIN, List.of(Map.entry("alice", MIN))));
         assertEquals(Request.FillCheck.ALLOWED, check("alice", false, MIN, List.of(Map.entry("alice", MIN * 100))));
-        // the total of the directory counts, files of other uploaders included
+        // own files add up
         assertEquals(Request.FillCheck.ALLOWED,
+                check("alice", false, MIN, List.of(Map.entry("alice", MIN / 2), Map.entry("alice", MIN / 2), Map.entry("bob", 5L))));
+        // with the override, the files of the whole directory count
+        assertEquals(Request.FillCheck.ALLOWED,
+                check("siteop", true, MIN, List.of(Map.entry("alice", MIN / 2), Map.entry("bob", MIN / 2))));
+    }
+
+    @Test
+    public void ownFilesMustReachTheMinimum() {
+        // a 1-byte file next to somebody else's release does not let alice fill the request
+        List<Map.Entry<String, Long>> files = List.of(Map.entry("alice", 1L), Map.entry("bob", 700L * 1024L * 1024L));
+        assertEquals(Request.FillCheck.TOO_SMALL, check("alice", false, MIN, files));
+        assertEquals(Request.FillCheck.ALLOWED, check("bob", false, MIN, files));
+        assertEquals(Request.FillCheck.ALLOWED, check("siteop", true, MIN, files));
+        assertEquals(Request.FillCheck.TOO_SMALL,
                 check("alice", false, MIN, List.of(Map.entry("alice", MIN / 2), Map.entry("bob", MIN / 2))));
+    }
+
+    @Test
+    public void ownershipIsCheckedBeforeSize() {
+        assertEquals(Request.FillCheck.NOT_UPLOADER, check("carol", false, MIN, List.of(Map.entry("alice", 1L))));
+        assertEquals(Request.FillCheck.NOT_UPLOADER, check("carol", false, MIN, List.of(Map.entry("carol", 0L), Map.entry("alice", 1L))));
     }
 
     @Test
@@ -88,11 +108,19 @@ public class RequestFillSizeTest {
         assertEquals(10L * 1024L * 1024L, RequestSettings.parseFillMinSize("10MiB"));
         assertEquals(2_000_000L, RequestSettings.parseFillMinSize(" 2MB "));
         assertEquals(1L, RequestSettings.parseFillMinSize("1"));
+        assertEquals(500L * 1024L, RequestSettings.parseFillMinSize("500KiB"));
+        assertEquals(1_000_000_000L, RequestSettings.parseFillMinSize("1g"));
+        assertEquals(1000L, RequestSettings.parseFillMinSize("1000B"));
+        // the cap itself is accepted
+        assertEquals(RequestSettings.FILL_MIN_SIZE_MAX, RequestSettings.parseFillMinSize("1TiB"));
+        assertEquals(1024L * 1024L * 1024L * 1024L, RequestSettings.FILL_MIN_SIZE_MAX);
     }
 
     @Test
     public void invalidValuesWarnAndUseTheDefault() {
-        for (String bad : new String[]{"", "abc", "-1", "-5MiB", "0", "10Q", "1.5.5M"}) {
+        for (String bad : new String[]{"", "abc", "-1", "-5MiB", "0", "10Q", "1.5.5M",
+                "1e30", "Infinity", "0x10p0", "NaN", "1.5MiB", "+5", "1TiB1", "2TiB", "1025GiB", "1EiB",
+                "99999999999999999999", "5 MiB", "0x10"}) {
             List<String> warnings = new CopyOnWriteArrayList<>();
             AbstractAppender appender = new AbstractAppender("RequestFillSizeTest", null, null, true, Property.EMPTY_ARRAY) {
                 @Override

@@ -33,6 +33,9 @@ public class RequestSettings {
 
     static final String FILL_MIN_SIZE_KEY = "reqfilled.minsize";
     static final long DEFAULT_FILL_MIN_SIZE = 1024L * 1024L;
+    static final long FILL_MIN_SIZE_MAX = 1024L * 1024L * 1024L * 1024L;
+    // Digits (at most 16, so the value stays exact before the cap) and an optional unit
+    private static final Pattern FILL_MIN_SIZE_FORMAT = Pattern.compile("[0-9]{1,16}(?:[KMGTPE]I?)?B?", Pattern.CASE_INSENSITIVE);
 
     // Smallest total size a request directory must have to be filled
     private long _requestFillMinSize = DEFAULT_FILL_MIN_SIZE;
@@ -97,21 +100,27 @@ public class RequestSettings {
 
     /**
      * @param value the configured value of reqfilled.minsize, null if not set
-     * @return the size in bytes, or the default if value is not set; a value that is not a size
-     * of at least 1 byte is logged and replaced by the default, never by a smaller limit
+     * @return the size in bytes, or the default if value is not set. Only digits with an optional
+     * unit of {@link Bytes#parseBytes} (K, M, G, T, P, E, with optional i and B, or just B) are read;
+     * anything else (decimals, exponents, hex, Infinity, signs) or a size outside 1 byte to
+     * FILL_MIN_SIZE_MAX is logged and replaced by the default, never by a smaller limit
      */
     static long parseFillMinSize(String value) {
         if (value == null) {
             return DEFAULT_FILL_MIN_SIZE;
         }
-        long size;
-        try {
-            size = Bytes.parseBytes(value.trim());
-        } catch (RuntimeException e) {
-            size = -1;
+        long size = -1;
+        String v = value.trim();
+        if (FILL_MIN_SIZE_FORMAT.matcher(v).matches()) {
+            try {
+                size = Bytes.parseBytes(v);
+            } catch (RuntimeException e) {
+                size = -1;
+            }
         }
-        if (size < 1) {
-            logger.warn("Invalid value '{}' for {} in request.conf, it must be a size of at least 1 byte, using the default of {} bytes",
+        if (size < 1 || size > FILL_MIN_SIZE_MAX) {
+            logger.warn("Invalid value '{}' for {} in request.conf, it must be digits with an optional unit (such as 500KiB, 10MiB, 1GB), "
+                            + "from 1 byte to 1TiB, using the default of {} bytes",
                     value, FILL_MIN_SIZE_KEY, DEFAULT_FILL_MIN_SIZE);
             return DEFAULT_FILL_MIN_SIZE;
         }
