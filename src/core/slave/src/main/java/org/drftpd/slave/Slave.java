@@ -91,6 +91,11 @@ public class Slave extends SslConfigurationLoader {
 
     private int _bufferSize;
 
+    /** Default for passive.listener.timeout.seconds: 0 = disabled, listeners never expire */
+    public static final int DEFAULT_PASSIVE_LISTENER_TIMEOUT_SECONDS = 0;
+
+    private int _passiveListenerTimeoutSeconds = DEFAULT_PASSIVE_LISTENER_TIMEOUT_SECONDS;
+
     private int _maxPathLength;
 
     private String[] _cipherSuites;
@@ -196,6 +201,7 @@ public class Slave extends SslConfigurationLoader {
         loadDiskSelection(p);
 
         _transfers = new ConcurrentHashMap<TransferIndex, Transfer>();
+        _passiveListenerTimeoutSeconds = parsePassiveListenerTimeout(p.getProperty("passive.listener.timeout.seconds"));
 
         try {
             int minport = Integer.parseInt(p.getProperty("slave.portfrom"));
@@ -380,6 +386,36 @@ public class Slave extends SslConfigurationLoader {
     public void setOnline(boolean online) {
         logger.info("Setting slave status online to: "+online);
         _online = online;
+    }
+
+    /**
+     * @param value the raw passive.listener.timeout.seconds value, may be null
+     * @return the timeout in seconds (30..3600), or 0 (disabled) when the value is missing, blank, 0,
+     * not a number or outside 30..3600. An invalid value never enables expiry.
+     */
+    static int parsePassiveListenerTimeout(String value) {
+        if (value == null || value.trim().isEmpty()) {
+            return 0;
+        }
+        try {
+            int seconds = Integer.parseInt(value.trim());
+            if (seconds == 0) {
+                return 0;
+            }
+            if (seconds >= 30 && seconds <= 3600) {
+                return seconds;
+            }
+        } catch (NumberFormatException ignored) {
+            // reported below
+        }
+        logger.warn("Invalid passive.listener.timeout.seconds '{}' (0 or 30..3600), passive listener expiry disabled",
+                value);
+        return 0;
+    }
+
+    /** Seconds an unused passive listener (PASV without STOR/RETR) is kept before it is released, 0 = never. */
+    public int getPassiveListenerTimeoutSeconds() {
+        return _passiveListenerTimeoutSeconds;
     }
 
     public void addTransfer(Transfer transfer) {

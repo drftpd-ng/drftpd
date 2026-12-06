@@ -24,6 +24,17 @@ slave.masterSSL=true
 #slave.portfrom=30000
 #slave.portto=33000
 
+# Opt-in. Release a PASV listener when STOR/RETR has not started within this many
+# seconds of the PASV command, so abandoned PASV sockets do not pile up. A transfer
+# that has begun is never interrupted. When a listener expires, a client that waits
+# longer between PASV and STOR/RETR gets a failed transfer (the data connection is
+# refused/closed) and has to send PASV again.
+# 0 or unset disables it: listeners are kept until used (previous behaviour).
+# Allowed: 0 (disabled) or 30..3600. Any other value logs a warning and disables it.
+# Recommended for sites with many abandoned PASV: 180
+# Default: [0]
+#passive.listener.timeout.seconds=0
+
 # BIND IP - This will bind SLAVE ip to this address.
 #bind.ip=xxx.xxx.xxx.xxx
 
