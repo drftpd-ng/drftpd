@@ -36,7 +36,6 @@ import org.drftpd.master.event.ReloadEvent;
 import org.drftpd.master.exceptions.NoAvailableSlaveException;
 import org.drftpd.master.sections.SectionInterface;
 import org.drftpd.master.slavemanagement.RemoteSlave;
-import org.drftpd.master.usermanager.User;
 import org.drftpd.master.vfs.DirectoryHandle;
 import org.drftpd.master.vfs.FileHandle;
 import org.drftpd.master.vfs.VirtualFileSystem;
@@ -103,7 +102,6 @@ public class MirrorHooks {
                 String releaseName = st.nextToken();
                 SectionInterface section = GlobalContext.getGlobalContext().getSectionManager().getSection(sectionName);
                 if (!section.getName().equals("")) { // Handled correctly in doSITE_PRE
-                    User user = request.getSession().getUserNull(request.getUser());
                     String path = VirtualFileSystem.fixPath(releaseName);
                     if (!(path.startsWith(VirtualFileSystem.separator))) {
                         // Not a full path, let's make it one
@@ -115,7 +113,15 @@ public class MirrorHooks {
                     }
                     int stoppedJobs = 0;
                     int activeJobs = 0;
-                    for (Job job : getJobManager().getAllJobsFromQueue()) {
+                    JobManager jobManager;
+                    try {
+                        jobManager = getJobManager();
+                    } catch (RuntimeException e) {
+                        // No JobManager loaded, so there are no mirror jobs to stop
+                        logger.debug("JobManager is not loaded, no mirror jobs to stop for {}", releaseName);
+                        return request;
+                    }
+                    for (Job job : jobManager.getAllJobsFromQueue()) {
                         // Make sure length wise we are correct here
                         if (job.getFile().getPath().length() >= path.length()) {
                             if (job.getFile().getPath().substring(0, path.length()).equalsIgnoreCase(path)) {
@@ -123,8 +129,8 @@ public class MirrorHooks {
                                     logger.warn("Cannot stop Job [{}] as it is already transferring", job.toString());
                                     activeJobs++;
                                 } else {
-                                    logger.warn("Stopping Job [{}] as {} requested {} to be pre'd", job.toString(), user.getName(), releaseName);
-                                    getJobManager().stopJob(job);
+                                    logger.warn("Stopping Job [{}] as {} requested {} to be pre'd", job.toString(), request.getUser(), releaseName);
+                                    jobManager.stopJob(job);
                                     stoppedJobs++;
                                 }
                             }

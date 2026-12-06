@@ -22,6 +22,7 @@ import org.apache.logging.log4j.Logger;
 import org.bushe.swing.event.annotation.AnnotationProcessor;
 import org.drftpd.master.exceptions.FatalException;
 import org.drftpd.master.network.Session;
+import org.drftpd.master.util.LogMasker;
 import org.drftpd.master.util.ReplacerUtils;
 import org.drftpd.master.util.ThemeResourceBundle;
 import org.drftpd.master.vfs.DirectoryHandle;
@@ -242,7 +243,8 @@ public class StandardCommandManager implements CommandManagerInterface {
         } catch (Throwable t) {
             if (!(t instanceof Error)) {
                 CommandResponseInterface cmdFailed = new CommandResponse(540, "Command execution failed");
-                logger.error("Command {} failed: '{}'", request.getCommand(), request.getArgument());
+                logger.error("Command {} failed: '{}'", request.getCommand(),
+                        LogMasker.maskArgument(commandContainer.getMethod().getName(), request.getCommand(), request.getArgument()));
                 logger.error("Throwable:", t);
                 return cmdFailed;
             }
