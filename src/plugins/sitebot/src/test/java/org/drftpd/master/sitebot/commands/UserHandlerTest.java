@@ -265,14 +265,134 @@ public class UserHandlerTest {
         assertEquals("", _alice.getKeyedMap().getObjectString(UserManagement.IRCIDENT));
     }
 
+    private static final String OWNER = "Alice!alice@alice.example.org";
+
     @Test
-    public void targetUserRefusedAfterTooManyBadPasswordsFromAnywhere() throws Exception {
+    public void rightPasswordWorks() throws Exception {
+        _alice.getKeyedMap().setObject(UserManagement.IRCIDENT, "");
+        _handler.doIdent(ircRequestFrom(OWNER, "ident", "alice secret", null));
+        assertEquals("testbot|" + OWNER, _alice.getKeyedMap().getObjectString(UserManagement.IRCIDENT));
+    }
+
+    @Test
+    public void ownerIdentNotBlockedWhileAnotherRequesterKeepsFailing() throws Exception {
+        _alice.getKeyedMap().setObject(UserManagement.IRCIDENT, "");
+        for (int i = 0; i < PasswordFailureThrottle.FREE_FAILURES * 10; i++) {
+            _handler.doIdent(ircRequest("ident", "alice wrong" + i));
+        }
+        _handler.doIdent(ircRequestFrom(OWNER, "ident", "alice secret", null));
+        assertEquals("testbot|" + OWNER, _alice.getKeyedMap().getObjectString(UserManagement.IRCIDENT));
+    }
+
+    @Test
+    public void ownerInviteNotBlockedWhileManyHostsKeepFailing() throws Exception {
+        _alice.getKeyedMap().setObject(UserManagement.IRCIDENT, "");
+        for (int i = 0; i < PasswordFailureThrottle.FREE_FAILURES * 10; i++) {
+            _handler.doInvite(ircRequestFrom("N" + i + "!u" + i + "@host" + i + ".example.net", "invite", "alice wrong", null));
+        }
+        _handler.doInvite(ircRequestFrom(OWNER, "invite", "alice secret", null));
+        assertEquals("testbot|" + OWNER, _alice.getKeyedMap().getObjectString(UserManagement.IRCIDENT));
+    }
+
+    @Test
+    public void changingNickAndUserOnTheSameHostStaysThrottled() throws Exception {
         _alice.getKeyedMap().setObject(UserManagement.IRCIDENT, "");
         for (int i = 0; i < PasswordFailureThrottle.FREE_FAILURES; i++) {
-            _handler.doIdent(ircRequestFrom("N" + i + "!u" + i + "@host" + i + ".example.net", "ident", "alice wrong", null));
+            _handler.doIdent(ircRequestFrom("N" + i + "!u" + i + "@mallory.example.net", "ident", "alice wrong", null));
         }
-        _handler.doIdent(ircRequestFrom("Alice!alice@alice.example.org", "ident", "alice secret", null));
+        _handler.doIdent(ircRequestFrom("Fresh!fresh@mallory.example.net", "ident", "alice secret", null));
         assertEquals("", _alice.getKeyedMap().getObjectString(UserManagement.IRCIDENT));
+    }
+
+    @Test
+    public void rightPasswordForOwnAccountDoesNotClearFailures() throws Exception {
+        _um.add("mallory", "mine");
+        _alice.getKeyedMap().setObject(UserManagement.IRCIDENT, "");
+        for (int i = 0; i < PasswordFailureThrottle.FREE_FAILURES - 1; i++) {
+            _handler.doIdent(ircRequest("ident", "alice wrong" + i));
+        }
+        _handler.doIdent(ircRequest("ident", "mallory mine"));
+        _handler.doIdent(ircRequest("ident", "alice wrong"));
+        _handler.doIdent(ircRequest("ident", "alice secret"));
+        assertEquals("", _alice.getKeyedMap().getObjectString(UserManagement.IRCIDENT));
+    }
+
+    @Test
+    public void ircFailuresAreCountedPerHost() {
+        assertEquals("irchost:mallory.example.net",
+                UserHandler.senderKey(ircRequestFrom("A!a@Mallory.Example.NET", "ident", "x y", null)));
+        assertEquals(UserHandler.senderKey(ircRequestFrom("A!a@h.example.net", "ident", "x y", null)),
+                UserHandler.senderKey(ircRequestFrom("B!b@h.example.net", "ident", "x y", null)));
+    }
+
+    private String key(String ident) {
+        return UserHandler.senderKey(ircRequestFrom(ident, "ident", "x y", null));
+    }
+
+    @Test
+    public void ipv6HostsAreCountedPerSlash64() {
+        assertEquals(key("A!a@2001:db8:1:2::1"), key("B!b@2001:DB8:1:2:ffff:eeee:dddd:9"));
+        assertNotEquals(key("A!a@2001:db8:1:2::1"), key("A!a@2001:db8:1:3::1"));
+        // names and IPv4 are kept whole
+        assertNotEquals(key("A!a@a.example.net"), key("A!a@b.example.net"));
+        assertNotEquals(key("A!a@192.0.2.1"), key("A!a@192.0.2.2"));
+        // something that is not an IPv6 literal is never looked up, it stays a host name
+        assertEquals("irchost:cafe:babe:not:an:address:at:all:x", key("A!a@cafe:babe:not:an:address:at:all:x"));
+    }
+
+    @Test
+    public void changingAddressInsideTheSame64StaysThrottled() throws Exception {
+        _alice.getKeyedMap().setObject(UserManagement.IRCIDENT, "");
+        for (int i = 0; i < PasswordFailureThrottle.FREE_FAILURES; i++) {
+            _handler.doIdent(ircRequestFrom("N!u@2001:db8:0:7::" + (i + 1), "ident", "alice wrong", null));
+        }
+        _handler.doIdent(ircRequestFrom("N!u@2001:db8:0:7::abcd", "ident", "alice secret", null));
+        assertEquals("", _alice.getKeyedMap().getObjectString(UserManagement.IRCIDENT));
+    }
+
+    @Test
+    public void unknownHostsDoNotShareOneBucket() throws Exception {
+        assertNotEquals(key("A!a@"), key("B!b@"));
+        assertNotEquals(key("A!a@null"), key("B!b@null"));
+        assertNotEquals(key("A!a@NULL"), key("B!b@null"));
+        _alice.getKeyedMap().setObject(UserManagement.IRCIDENT, "");
+        for (int i = 0; i < PasswordFailureThrottle.FREE_FAILURES * 3; i++) {
+            _handler.doIdent(ircRequestFrom("Mallory!m@null", "ident", "alice wrong", null));
+        }
+        _handler.doIdent(ircRequestFrom("Alice!alice@null", "ident", "alice secret", null));
+        assertEquals("testbot|Alice!alice@null", _alice.getKeyedMap().getObjectString(UserManagement.IRCIDENT));
+    }
+
+    @Test
+    public void manyRequestersFailingForOneAccountAreReportedButNotBlocked() throws Exception {
+        _alice.getKeyedMap().setObject(UserManagement.IRCIDENT, "");
+        List<String> warnings = new CopyOnWriteArrayList<>();
+        AbstractAppender appender = new AbstractAppender("UserHandlerWarnTest", null, null, true, Property.EMPTY_ARRAY) {
+            @Override
+            public void append(LogEvent event) {
+                if (event.getLevel() == org.apache.logging.log4j.Level.WARN) {
+                    warnings.add(event.getMessage().getFormattedMessage());
+                }
+            }
+        };
+        appender.start();
+        Logger logger = (Logger) LogManager.getLogger(UserHandler.class);
+        logger.addAppender(appender);
+        try {
+            for (int i = 0; i < PasswordFailureThrottle.WARN_REQUESTERS * 2; i++) {
+                _handler.doIdent(ircRequestFrom("N" + i + "!u@host" + i + ".example.net", "ident", "alice hunter2guess", null));
+            }
+        } finally {
+            logger.removeAppender(appender);
+            appender.stop();
+        }
+        long reports = warnings.stream().filter(l -> l.contains("alice") && l.contains("different")).count();
+        assertEquals(1, reports, warnings.toString());
+        for (String line : warnings) {
+            assertFalse(line.contains("hunter2guess"), line);
+        }
+        _handler.doIdent(ircRequestFrom(OWNER, "ident", "alice secret", null));
+        assertEquals("testbot|" + OWNER, _alice.getKeyedMap().getObjectString(UserManagement.IRCIDENT));
     }
 
     @Test
