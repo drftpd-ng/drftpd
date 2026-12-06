@@ -9,7 +9,8 @@ rem                 (-p drftpd gives the old behaviour: password "drftpd").
 rem                 Use letters and digits only, cmd.exe mangles characters like & ^ % ! "
 rem   -n hostname   add DNS:hostname as Subject Alternative Name
 rem   -d days       validity in days (default 365)
-rem   -f            overwrite an existing drftpd.key
+rem   -f            replace an existing drftpd.key (the old one is kept if keytool fails)
+rem Unlike genkey.sh this script never passed extra keytool options on, use -d for the validity.
 setlocal
 
 set "PW="
@@ -65,18 +66,32 @@ echo Error: the keystore password must have at least 6 characters 1>&2
 exit /b 2
 :pwok
 
-if exist drftpd.key del /f /q drftpd.key
+rem The new key is created next to the old one and only moved over it when keytool succeeded,
+rem so a failure with -f leaves the existing drftpd.key alone.
+set "TMPKEY=drftpd.key.new.%RANDOM%%RANDOM%"
+if exist "%TMPKEY%" del /f /q "%TMPKEY%"
 
 rem The password is handed to keytool through the environment, not on the command line.
 set "DRFTPD_KEYPASS=%PW%"
 
 if "%SAN%"=="" (
-    keytool -genkeypair -keyalg EC -groupname secp384r1 -sigalg SHA384withECDSA -alias drftpd -dname CN=drftpd -keypass:env DRFTPD_KEYPASS -keystore "drftpd.key" -storetype pkcs12 -storepass:env DRFTPD_KEYPASS -validity %DAYS%
+    keytool -genkeypair -keyalg EC -groupname secp384r1 -sigalg SHA384withECDSA -alias drftpd -dname CN=drftpd -keypass:env DRFTPD_KEYPASS -keystore "%TMPKEY%" -storetype pkcs12 -storepass:env DRFTPD_KEYPASS -validity %DAYS%
 ) else (
-    keytool -genkeypair -keyalg EC -groupname secp384r1 -sigalg SHA384withECDSA -alias drftpd -dname CN=drftpd -ext "SAN=dns:%SAN%" -keypass:env DRFTPD_KEYPASS -keystore "drftpd.key" -storetype pkcs12 -storepass:env DRFTPD_KEYPASS -validity %DAYS%
+    keytool -genkeypair -keyalg EC -groupname secp384r1 -sigalg SHA384withECDSA -alias drftpd -dname CN=drftpd -ext "SAN=dns:%SAN%" -keypass:env DRFTPD_KEYPASS -keystore "%TMPKEY%" -storetype pkcs12 -storepass:env DRFTPD_KEYPASS -validity %DAYS%
 )
 if errorlevel 1 (
-    echo Error: keytool failed, drftpd.key was not created 1>&2
+    if exist "%TMPKEY%" del /f /q "%TMPKEY%"
+    echo Error: keytool failed, drftpd.key was not created or changed 1>&2
+    exit /b 1
+)
+if not exist "%TMPKEY%" (
+    echo Error: keytool failed, drftpd.key was not created or changed 1>&2
+    exit /b 1
+)
+move /y "%TMPKEY%" drftpd.key >nul
+if errorlevel 1 (
+    if exist "%TMPKEY%" del /f /q "%TMPKEY%"
+    echo Error: could not write drftpd.key 1>&2
     exit /b 1
 )
 
@@ -84,11 +99,16 @@ echo.
 echo Created %CD%\drftpd.key ^(copy it to the config folder of the master and the slaves^).
 if "%RANDOMPW%"=="1" echo The password was generated at random and is NOT stored anywhere else. Note it down now.
 echo.
-echo Add these lines to config\master.conf:
+echo In config\master.conf ADD:
 echo ssl.keystore.password=%PW%
+echo and SET ^(replace the existing value of^):
 echo slavemanager.ssl.keystore.password=%PW%
 echo.
-echo Add these lines to config\slave.conf:
+echo In config\slave.conf ADD:
 echo ssl.keystore.password=%PW%
+echo and SET ^(replace the existing value of^):
 echo master.ssl.keystore.password=%PW%
+echo.
+echo Running this on a slave to give it its own key ^(needed to pin slave certificates^)?
+echo Then only the slave.conf lines apply on that slave; the master keeps its own key.
 endlocal

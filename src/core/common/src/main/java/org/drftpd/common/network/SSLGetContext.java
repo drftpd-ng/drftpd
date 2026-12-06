@@ -26,6 +26,8 @@ import javax.net.ssl.TrustManager;
 import javax.net.ssl.X509TrustManager;
 import java.io.FileInputStream;
 import java.io.IOException;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.security.GeneralSecurityException;
 import java.security.KeyStore;
 import java.security.UnrecoverableKeyException;
@@ -64,7 +66,7 @@ public class SSLGetContext {
     public static synchronized SSLContext getSSLContext(Properties cfg) throws GeneralSecurityException, IOException {
         // Setup a new context if we do not have one already
         if (_context == null) {
-            _context = createSSLContext(cfg);
+            _context = createSSLContext(cfg, null);
         }
 
         return _context;
@@ -75,6 +77,7 @@ public class SSLGetContext {
         if (path == null || path.trim().isEmpty()) {
             return DEFAULT_KEYSTORE_PATH;
         }
+        // trailing spaces in a .conf line are almost never meant to be part of the file name
         return path.trim();
     }
 
@@ -85,8 +88,21 @@ public class SSLGetContext {
     }
 
     static SSLContext createSSLContext(Properties cfg) throws GeneralSecurityException, IOException {
+        return createSSLContext(cfg, null);
+    }
+
+    /**
+     * @param baseDir directory a relative keystore path is resolved against, null for the working directory
+     */
+    static SSLContext createSSLContext(Properties cfg, Path baseDir) throws GeneralSecurityException, IOException {
         String path = getKeystorePath(cfg);
-        char[] password = getKeystorePassword(cfg).toCharArray();
+        String configuredPassword = getKeystorePassword(cfg);
+        if (configuredPassword.isEmpty()) {
+            throw new IOException("Cannot open keystore '" + path + "': " + KEYSTORE_PASSWORD_KEY
+                    + " is empty, set it to the keystore password (or remove the key to use the default)");
+        }
+        char[] password = configuredPassword.toCharArray();
+        Path keystoreFile = baseDir == null ? Paths.get(path) : baseDir.resolve(path);
 
         // Create a trust manager that does not validate certificate chains
         // TODO: Maybe we should make this a configurable option so that if users want to load official keys it supports it OK?
@@ -107,10 +123,10 @@ public class SSLGetContext {
         KeyManagerFactory kmf = KeyManagerFactory.getInstance("PKIX");
 
         KeyStore ks = KeyStore.getInstance("PKCS12");
-        try (FileInputStream fis = new FileInputStream(path)) {
+        try (FileInputStream fis = new FileInputStream(keystoreFile.toFile())) {
             ks.load(fis, password);
         } catch (java.io.FileNotFoundException e) {
-            throw new IOException("Keystore '" + path + "' not found (" + KEYSTORE_PATH_KEY
+            throw new IOException("Keystore '" + path + "' cannot be opened (" + KEYSTORE_PATH_KEY
                     + "), run genkey.sh / genkey.bat or set " + KEYSTORE_PATH_KEY + ": " + e.getMessage(), e);
         } catch (IOException e) {
             // a wrong password is reported by the JDK as an IOException caused by an UnrecoverableKeyException

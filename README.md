@@ -79,7 +79,7 @@ The version comes from `<revision>` in the root `pom.xml` (or `-Drevision=...`) 
 ### Master
 
 - Copy .dist files to .conf only if you change the settings from config and plugins folders (at least `master.conf`)
-- Optional: Run `./genkey.sh` for Linux or `genkey.bat` for Windows (if you want to use SSL (Master & Slave)). It creates `drftpd.key` with a random password and prints the lines to add to `master.conf` and `slave.conf` (`ssl.keystore.password`, `slavemanager.ssl.keystore.password`, `master.ssl.keystore.password`). Move `drftpd.key` to `config/` first. Options: `-p <password>` (`-p drftpd` for the old default), `-n <hostname>`, `-d <days>`, `-f` to overwrite
+- Optional: Run `./genkey.sh` for Linux or `genkey.bat` for Windows (if you want to use SSL (Master & Slave)). It creates `drftpd.key` with a random password and prints the config lines: add `ssl.keystore.password` to `master.conf` and to `slave.conf`, and set the existing `slavemanager.ssl.keystore.password` (`master.conf`) and `master.ssl.keystore.password` (`slave.conf`) to the same password. Move `drftpd.key` to `config/` first. To give a slave its own key (needed to pin slave certificates) run the script on that slave and use only the `slave.conf` lines there. Options: `-p <password>` (`-p drftpd` for the old default), `-n <hostname>`, `-d <days>`, `-f` to replace an existing key, `-- <keytool options>` to pass options to keytool (`genkey.sh` only)
 - Run `./master.sh` for Linux or `master.bat` for Windows
 - Connect to `127.0.0.1:2121` with `drftpd:drftpd`
 - Execute remote commands: `SITE ADDSLAVE SLAVENAME` and `SITE SLAVE SLAVENAME ADDMASK *@IP.MASK`
@@ -113,7 +113,7 @@ Check generated runtime directory
 ### Master
 
 - Copy .dist files to .conf only if you change the settings from config and plugins folders (at least `master.conf`)
-- Optional: Run `./genkey.sh` for Linux or `genkey.bat` for Windows (if you want to use SSL (Master & Slave)). It creates `drftpd.key` with a random password and prints the lines to add to `master.conf` and `slave.conf` (`ssl.keystore.password`, `slavemanager.ssl.keystore.password`, `master.ssl.keystore.password`). Move `drftpd.key` to `config/` first. Options: `-p <password>` (`-p drftpd` for the old default), `-n <hostname>`, `-d <days>`, `-f` to overwrite
+- Optional: Run `./genkey.sh` for Linux or `genkey.bat` for Windows (if you want to use SSL (Master & Slave)). It creates `drftpd.key` with a random password and prints the config lines: add `ssl.keystore.password` to `master.conf` and to `slave.conf`, and set the existing `slavemanager.ssl.keystore.password` (`master.conf`) and `master.ssl.keystore.password` (`slave.conf`) to the same password. Move `drftpd.key` to `config/` first. To give a slave its own key (needed to pin slave certificates) run the script on that slave and use only the `slave.conf` lines there. Options: `-p <password>` (`-p drftpd` for the old default), `-n <hostname>`, `-d <days>`, `-f` to replace an existing key, `-- <keytool options>` to pass options to keytool (`genkey.sh` only)
 - Run `./master.sh` for Linux or `master.bat` for Windows
 - Connect to `127.0.0.1:2121` with `drftpd:drftpd`
 - Execute remote commands: `SITE ADDSLAVE SLAVENAME` and `SITE SLAVE SLAVENAME ADDMASK *@IP.MASK`

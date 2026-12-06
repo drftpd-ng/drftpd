@@ -23,6 +23,7 @@ import org.junit.jupiter.api.io.TempDir;
 import javax.net.ssl.SSLContext;
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.GeneralSecurityException;
 import java.util.Properties;
@@ -109,6 +110,29 @@ public class SSLGetContextTest {
         assertTrue(e2.getMessage().contains("ssl.keystore.password"), e2.getMessage());
         // the configured password must never end up in the message
         assertFalse(e2.getMessage().contains("wrong-password-value"), e2.getMessage());
+    }
+
+    @Test
+    public void testEmptyPasswordIsAnError(@TempDir Path dir) throws Exception {
+        Path ks = generateKeystore(dir, "c.key", "drftpd");
+        IOException e = assertThrows(IOException.class, () -> SSLGetContext.createSSLContext(
+                props("ssl.keystore.path", ks.toString(), "ssl.keystore.password", "")));
+        assertTrue(e.getMessage().contains("ssl.keystore.password"), e.getMessage());
+        assertTrue(e.getMessage().contains("empty"), e.getMessage());
+    }
+
+    @Test
+    public void testNoKeysUsesConfigDrftpdKeyRelativeToWorkingDirectory(@TempDir Path dir) throws Exception {
+        // Characterization: with nothing configured the old code read config/drftpd.key with password drftpd
+        Files.createDirectories(dir.resolve("config"));
+        generateKeystore(dir.resolve("config"), "drftpd.key", "drftpd");
+        SSLContext ctx = SSLGetContext.createSSLContext(new Properties(), dir);
+        assertNotNull(ctx);
+        assertEquals("TLSv1.3", ctx.getProtocol());
+        // and nothing else is tried when the default file is not there
+        Path empty = Files.createDirectory(dir.resolve("empty"));
+        IOException e = assertThrows(IOException.class, () -> SSLGetContext.createSSLContext(new Properties(), empty));
+        assertTrue(e.getMessage().contains("config/drftpd.key"), e.getMessage());
     }
 
     @Test

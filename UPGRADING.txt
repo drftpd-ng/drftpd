@@ -35,20 +35,29 @@ two optional keys, in master.conf and in slave.conf:
     ssl.keystore.password=drftpd
 
 When the keys are missing these defaults apply, so an existing installation keeps working with no change.
-A wrong password is reported at startup (the log line names ssl.keystore.password) and TLS stays
-disabled. Nothing is retried with another password.
+A wrong or empty password is reported at startup (the log line names ssl.keystore.password) and TLS
+stays disabled. Nothing is retried with another password. A trailing space on the password line is part
+of the password. On a slave the failure is now logged once (it used to disable TLS silently).
 
 - genkey.sh / genkey.bat now generate a random password (24 characters) instead of "drftpd" and print the
-  lines to add to the config files: ssl.keystore.password and slavemanager.ssl.keystore.password in
-  master.conf, ssl.keystore.password and master.ssl.keystore.password in slave.conf. The password is not
-  stored anywhere else. If you run the script and forget these lines, TLS fails to start because the
+  lines to use: ADD ssl.keystore.password to master.conf and to slave.conf, and SET (replace the existing
+  value of) slavemanager.ssl.keystore.password in master.conf and master.ssl.keystore.password in
+  slave.conf, which are already in the shipped files with the value drftpd. The password is not stored
+  anywhere else. To give a slave its own key (needed to pin slave certificates) run the script on that
+  slave: only the slave.conf lines apply there. If you run the script and forget these lines, TLS fails to start because the
   keystore password no longer matches the default.
 - To get the old behaviour run ./genkey.sh -p drftpd (genkey.bat -p drftpd).
 - New genkey options: -p <password>, -n <hostname> (adds a DNS subject alternative name), -d <days>
-  (default 365) and -f. The script now refuses to overwrite an existing drftpd.key unless -f is given.
-  The key is still EC secp384r1, now signed explicitly with SHA384withECDSA.
+  (default 365) and -f. The script now refuses to overwrite an existing drftpd.key unless -f is given;
+  with -f the old key is replaced only once the new one was created. The key is still EC secp384r1, now
+  signed explicitly with SHA384withECDSA.
+- genkey.sh used to pass its arguments to keytool, so ./genkey.sh -validity 730 worked. It now reads
+  options itself and rejects keytool options with exit code 2. Put them after --:
+  ./genkey.sh -- -validity 730 (or use -d 730). genkey.bat never passed arguments on.
 - To change the password of an existing keystore:
-  keytool -storepasswd -keystore config/drftpd.key, then set the new value in the four keys above.
+  keytool -storepasswd -keystore config/drftpd.key, then set the new value in ssl.keystore.password and
+  slavemanager.ssl.keystore.password (master.conf), ssl.keystore.password and
+  master.ssl.keystore.password (slave.conf).
   (A PKCS12 keystore uses the same password for the store and the key.)
 
 ### Command configuration files (4.0.12 and later)

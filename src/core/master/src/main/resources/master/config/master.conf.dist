@@ -148,6 +148,7 @@ disk.commit.delay=10000
 # Default: [config/drftpd.key] and [drftpd] (the password genkey used before it picked a random one)
 #ssl.keystore.path=config/drftpd.key
 #ssl.keystore.password=drftpd
+# The password is used exactly as written, a trailing space on the line is part of it.
 
 # This next section defines how the slave manager allows ssl/tls connections.
 slavemanager.ssl.supported_protocols.1=TLSv1.3

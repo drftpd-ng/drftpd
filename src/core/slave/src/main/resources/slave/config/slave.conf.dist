@@ -26,6 +26,7 @@ slave.masterSSL=true
 # Default: [config/drftpd.key] and [drftpd] (the password genkey used before it picked a random one)
 #ssl.keystore.path=config/drftpd.key
 #ssl.keystore.password=drftpd
+# The password is used exactly as written, a trailing space on the line is part of it.
 
 # PASV port range.
 #slave.portfrom=30000
