@@ -6,6 +6,7 @@ reqfilled.exists=${color}15${bold}REQFILLED${bold}${coloroff} -> ${bold}${reques
 reqfilled.notfound=${color}15${bold}REQUEST${bold}${coloroff} -> Can't fill an unexisting request - ${bold}${request.name}${bold}
 reqfilled.root.notfound=${color}15${bold}REQUEST${bold}${coloroff} -> ${bold}${request.root}${bold} doesn't exist, unable to fill request
 reqfilled.empty=${color}15${bold}REQFILLED${bold}${coloroff} -> ${bold}${request.name}${bold} is empty, upload the release into it before filling the request
+reqfilled.toosmall=${color}15${bold}REQFILLED${bold}${coloroff} -> ${bold}${request.name}${bold} holds less than ${bold}${request.minsize}${bold}, upload the release into it before filling the request
 reqfilled.notuploader=${color}15${bold}REQFILLED${bold}${coloroff} -> You did not upload anything into ${bold}${request.name}${bold}, you can't fill it
 
 requests.header=${color}15${bold}REQUESTS${bold}${coloroff}:

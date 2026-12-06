@@ -8,6 +8,7 @@ reqfilled.exists=${request.name} is already filled for ${user}, duplicate reques
 reqfilled.notfound=Can't fill an unexisting request - ${request.name}
 reqfilled.root.notfound=${request.root} doesn't exist, unable to fill request
 reqfilled.empty=${request.name} is empty, upload the release into it before filling the request
+reqfilled.toosmall=${request.name} holds less than ${request.minsize}, upload the release into it before filling the request
 reqfilled.notuploader=You did not upload anything into ${request.name}, you can't fill it
 
 requests.header=REQUESTS:

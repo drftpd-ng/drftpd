@@ -1,0 +1,118 @@
+/*
+ * This file is part of DrFTPD, Distributed FTP Daemon.
+ *
+ * DrFTPD is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU General Public License
+ * as published by the Free Software Foundation; either version 2
+ * of the License, or (at your option) any later version.
+ *
+ * DrFTPD is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with DrFTPD; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
+ */
+package org.drftpd.request.master;
+
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.core.LogEvent;
+import org.apache.logging.log4j.core.Logger;
+import org.apache.logging.log4j.core.appender.AbstractAppender;
+import org.apache.logging.log4j.core.config.Property;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+public class RequestFillSizeTest {
+
+    private static final long MIN = RequestSettings.DEFAULT_FILL_MIN_SIZE;
+
+    private static Request.FillCheck check(String user, boolean override, long minSize, List<Map.Entry<String, Long>> files) {
+        return Request.checkFill(user, override, files, minSize);
+    }
+
+    @Test
+    public void oneByteFillIsRefused() {
+        assertEquals(Request.FillCheck.TOO_SMALL, check("alice", false, MIN, List.of(Map.entry("alice", 1L))));
+        // the override permission does not lift the size rule
+        assertEquals(Request.FillCheck.TOO_SMALL, check("siteop", true, MIN, List.of(Map.entry("alice", 1L))));
+    }
+
+    @Test
+    public void emptyFillIsRefused() {
+        assertEquals(Request.FillCheck.EMPTY, check("alice", false, MIN, List.of()));
+        assertEquals(Request.FillCheck.EMPTY, check("alice", false, MIN, List.of(Map.entry("alice", 0L))));
+        assertEquals(Request.FillCheck.EMPTY, check("siteop", true, MIN, List.of(Map.entry("alice", 0L))));
+    }
+
+    @Test
+    public void justBelowTheMinimumIsRefused() {
+        assertEquals(Request.FillCheck.TOO_SMALL,
+                check("alice", false, MIN, List.of(Map.entry("alice", MIN / 2), Map.entry("bob", MIN / 2 - 1))));
+    }
+
+    @Test
+    public void atOrOverTheMinimumIsAccepted() {
+        assertEquals(Request.FillCheck.ALLOWED, check("alice", false, MIN, List.of(Map.entry("alice", MIN))));
+        assertEquals(Request.FillCheck.ALLOWED, check("alice", false, MIN, List.of(Map.entry("alice", MIN * 100))));
+        // the total of the directory counts, files of other uploaders included
+        assertEquals(Request.FillCheck.ALLOWED,
+                check("alice", false, MIN, List.of(Map.entry("alice", MIN / 2), Map.entry("bob", MIN / 2))));
+    }
+
+    @Test
+    public void ownershipIsStillChecked() {
+        assertEquals(Request.FillCheck.NOT_UPLOADER, check("alice", false, MIN, List.of(Map.entry("bob", MIN))));
+        assertEquals(Request.FillCheck.ALLOWED, check("siteop", true, MIN, List.of(Map.entry("bob", MIN))));
+        // an empty file of the filler next to the real content does not make him an uploader
+        assertEquals(Request.FillCheck.NOT_UPLOADER,
+                check("alice", false, MIN, List.of(Map.entry("alice", 0L), Map.entry("bob", MIN))));
+    }
+
+    @Test
+    public void defaultIsOneMebibyte() {
+        assertEquals(1024L * 1024L, RequestSettings.DEFAULT_FILL_MIN_SIZE);
+        assertEquals(RequestSettings.DEFAULT_FILL_MIN_SIZE, RequestSettings.parseFillMinSize(null));
+    }
+
+    @Test
+    public void validValuesAreRead() {
+        assertEquals(5_000_000L, RequestSettings.parseFillMinSize("5000000"));
+        assertEquals(10L * 1024L * 1024L, RequestSettings.parseFillMinSize("10MiB"));
+        assertEquals(2_000_000L, RequestSettings.parseFillMinSize(" 2MB "));
+        assertEquals(1L, RequestSettings.parseFillMinSize("1"));
+    }
+
+    @Test
+    public void invalidValuesWarnAndUseTheDefault() {
+        for (String bad : new String[]{"", "abc", "-1", "-5MiB", "0", "10Q", "1.5.5M"}) {
+            List<String> warnings = new CopyOnWriteArrayList<>();
+            AbstractAppender appender = new AbstractAppender("RequestFillSizeTest", null, null, true, Property.EMPTY_ARRAY) {
+                @Override
+                public void append(LogEvent event) {
+                    if (event.getLevel().isMoreSpecificThan(org.apache.logging.log4j.Level.WARN)) {
+                        warnings.add(event.getMessage().getFormattedMessage());
+                    }
+                }
+            };
+            appender.start();
+            Logger logger = (Logger) LogManager.getLogger(RequestSettings.class);
+            logger.addAppender(appender);
+            try {
+                assertEquals(RequestSettings.DEFAULT_FILL_MIN_SIZE, RequestSettings.parseFillMinSize(bad), bad);
+            } finally {
+                logger.removeAppender(appender);
+                appender.stop();
+            }
+            assertEquals(1, warnings.size(), bad);
+            assertTrue(warnings.get(0).contains(RequestSettings.FILL_MIN_SIZE_KEY), warnings.get(0));
+        }
+    }
+}

@@ -2,6 +2,7 @@ package org.drftpd.request.master;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.drftpd.common.util.Bytes;
 import org.drftpd.common.util.ConfigLoader;
 import org.drftpd.master.permissions.Permission;
 
@@ -29,6 +30,12 @@ public class RequestSettings {
     private boolean _RequestDecreaseWeekReqs;
 
     private List<Pattern> _requestDenyRegex;
+
+    static final String FILL_MIN_SIZE_KEY = "reqfilled.minsize";
+    static final long DEFAULT_FILL_MIN_SIZE = 1024L * 1024L;
+
+    // Smallest total size a request directory must have to be filled
+    private long _requestFillMinSize = DEFAULT_FILL_MIN_SIZE;
 
     private RequestSettings() {
         // Set defaults (just in case)
@@ -74,6 +81,9 @@ public class RequestSettings {
 
         _RequestDecreaseWeekReqs = Boolean.parseBoolean(p.getProperty("request.weekdecrease", "false"));
 
+        _requestFillMinSize = parseFillMinSize(p.getProperty(FILL_MIN_SIZE_KEY));
+        logger.debug("Minimum size of a filled request: {} bytes", _requestFillMinSize);
+
         int i = 1;
         String regex;
         List<Pattern> requestDenyRegex = new ArrayList<>();
@@ -83,6 +93,33 @@ public class RequestSettings {
         }
         _requestDenyRegex = requestDenyRegex;
         logger.debug("Denied regular expressions in requests has been set to: {}", Arrays.toString(_requestDenyRegex.toArray()));
+    }
+
+    /**
+     * @param value the configured value of reqfilled.minsize, null if not set
+     * @return the size in bytes, or the default if value is not set; a value that is not a size
+     * of at least 1 byte is logged and replaced by the default, never by a smaller limit
+     */
+    static long parseFillMinSize(String value) {
+        if (value == null) {
+            return DEFAULT_FILL_MIN_SIZE;
+        }
+        long size;
+        try {
+            size = Bytes.parseBytes(value.trim());
+        } catch (RuntimeException e) {
+            size = -1;
+        }
+        if (size < 1) {
+            logger.warn("Invalid value '{}' for {} in request.conf, it must be a size of at least 1 byte, using the default of {} bytes",
+                    value, FILL_MIN_SIZE_KEY, DEFAULT_FILL_MIN_SIZE);
+            return DEFAULT_FILL_MIN_SIZE;
+        }
+        return size;
+    }
+
+    public long getRequestFillMinSize() {
+        return _requestFillMinSize;
     }
 
     public String getRequestPath() {

@@ -22,6 +22,13 @@ request.weekdecrease=false
 # Deny if any non ASCII character in request name.
 request.deny.1=[^\\p{ASCII}]
 
+# Smallest total size of the files of a request directory before it can be
+# filled with SITE REQFILLED, for everybody (siteops included). Empty files do
+# not count. A plain number of bytes or a size such as 500KiB, 10MiB or 1GB.
+# An invalid value, or one below 1 byte, is logged as a warning and the default is used.
+# Default: [1MiB]
+reqfilled.minsize=1MiB
+
 # Customize the directories prefix.
 reqfilled.prefix=FILLED-for.
 request.prefix=REQUEST-by.
