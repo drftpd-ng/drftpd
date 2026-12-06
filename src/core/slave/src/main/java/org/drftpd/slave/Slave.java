@@ -154,6 +154,10 @@ public class Slave extends SslConfigurationLoader {
             throw new RuntimeException(e);
         }
         logger.info("Master connection SSL/TLS initialized as: {}", _sslConfig.toString());
+        if (SSLService.isCertificateVerificationDisabled(_sslConfig)) {
+            logger.warn("master.ssl.verification_mode is none: the slave does not check the TLS certificate of the "
+                    + "master. See master.ssl.verification_mode in slave.conf.dist to check it");
+        }
         String masterHost = PropertyHelper.getProperty(p, "master.host");
         int masterPort;
         try {

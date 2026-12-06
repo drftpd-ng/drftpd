@@ -124,6 +124,15 @@ master.ssl.supported_protocols.1=TLSv1.3
 master.ssl.cipher_suites.1=TLS_AES_128_GCM_SHA256
 master.ssl.cipher_suites.2=TLS_AES_256_GCM_SHA384
 master.ssl.cipher_suites.3=TLS_CHACHA20_POLY1305_SHA256
+# With verification_mode=none (the default) the slave does not check the certificate of the master and
+# logs a warning at startup. To check it, export the certificate of the master's keystore
+# (slavemanager.ssl.keystore.* in master.conf), on the master:
+#   keytool -exportcert -rfc -alias drftpd -keystore config/drftpd.key -file master.pem
+# copy master.pem to the config directory of the slave and set:
+#   master.ssl.verification_mode=certificate
+#   master.ssl.certificate_authorities.1=config/master.pem
+# The slave then refuses a master that presents another certificate. Export the file again whenever the
+# master's key is replaced.
 master.ssl.verification_mode=none
 master.ssl.client_authentication=optional
 # Keystore holding the certificate this slave presents to the master. Use a key unique to this slave
