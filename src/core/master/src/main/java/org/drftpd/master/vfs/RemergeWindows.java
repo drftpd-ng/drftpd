@@ -78,6 +78,15 @@ public final class RemergeWindows {
     }
 
     /**
+     * @return true if a remerge of the slave is open
+     */
+    public static boolean isOpen(String slave) {
+        synchronized (LOCK) {
+            return OPEN.containsKey(slave);
+        }
+    }
+
+    /**
      * @return the start (master clock) of the oldest open remerge, {@link Long#MAX_VALUE} if none is open
      */
     static long oldestStart() {

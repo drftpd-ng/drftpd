@@ -1966,7 +1966,7 @@ public class RemoteSlave extends ExtendedTimedStats implements Runnable, Compara
                 if (msg.isCompleted()) {
                     logger.info("REMERGE: queue finished");
                     // every listing of the remerge was processed
-                    RemergeWindows.close(getName());
+                    RemergeWindows.close(RemoteSlave.this.getName());
                     // Wait for crc queue to finish
                     while (!_crcQueue.isEmpty()) {
                         try {
@@ -2024,7 +2024,7 @@ public class RemoteSlave extends ExtendedTimedStats implements Runnable, Compara
                 try {
                     checksum = getCheckSumForPath(file.getPath());
                 } catch (IOException e) {
-                    logger.error("IOException on remerge getting CRC from slave [{}, {}]", getName(), file.getPath());
+                    logger.error("IOException on remerge getting CRC from slave [{}, {}]", RemoteSlave.this.getName(), file.getPath());
                     continue;
                 } catch (SlaveUnavailableException e) {
                     logger.warn("Slave went offline while processing remerge crc queue.");
