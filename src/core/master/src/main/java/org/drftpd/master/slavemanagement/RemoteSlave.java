@@ -49,6 +49,7 @@ import org.drftpd.master.vfs.CommitManager;
 import org.drftpd.master.vfs.Commitable;
 import org.drftpd.master.vfs.DirectoryHandle;
 import org.drftpd.master.vfs.FileHandle;
+import org.drftpd.master.vfs.RemergeWindows;
 import org.drftpd.slave.network.*;
 import org.drftpd.slave.protocol.QueuedOperation;
 
@@ -76,7 +77,11 @@ public class RemoteSlave extends ExtendedTimedStats implements Runnable, Compara
     protected transient int _errors;
     protected transient long _lastNetworkError;
     private transient boolean _isAvailable;
-    private transient boolean _isRemerging;
+    // read by other threads (job manager, transfers)
+    private transient volatile boolean _isRemerging;
+    // When the latest remerge of this slave started (master clock), 0 before the first one. Kept after the remerge
+    // ends: directory listings of that remerge may still be in the remerge queue.
+    private transient volatile long _remergeStartedAt = 0L;
     private transient boolean _remergeChecksums;
     private transient int _prevSocketTimeout;
     private transient volatile long _lastDownloadSending = 0L;
@@ -578,7 +583,20 @@ public class RemoteSlave extends ExtendedTimedStats implements Runnable, Compara
     }
 
     public void setRemerging(boolean remerging) {
+        if (remerging) {
+            _remergeStartedAt = System.currentTimeMillis();
+            RemergeWindows.open(getName(), _remergeStartedAt);
+        }
         _isRemerging = remerging;
+    }
+
+    /**
+     * @return when the latest remerge of this slave started (master clock), 0 if it never remerged. A directory
+     * listing of the slave can be older than files created on the slave after this time, so the remerge must not
+     * remove the slave from them.
+     */
+    public long getRemergeStartedAt() {
+        return _remergeStartedAt;
     }
 
     /**
@@ -1718,6 +1736,8 @@ public class RemoteSlave extends ExtendedTimedStats implements Runnable, Compara
             // outstanding entries
             _lastRemergeCommandReceived = 0L;
             _remergeQueue.clear();
+            // no listing of the remerge is left to process
+            RemergeWindows.close(getName());
             _crcQueue.clear();
             sin = _sin;
             _sin = null;
@@ -2072,6 +2092,8 @@ public class RemoteSlave extends ExtendedTimedStats implements Runnable, Compara
 
                 if (msg.isCompleted()) {
                     logger.info("REMERGE: queue finished");
+                    // every listing of the remerge was processed
+                    RemergeWindows.close(RemoteSlave.this.getName());
                     // Wait for crc queue to finish
                     while (!_crcQueue.isEmpty()) {
                         try {
@@ -2129,7 +2151,7 @@ public class RemoteSlave extends ExtendedTimedStats implements Runnable, Compara
                 try {
                     checksum = getCheckSumForPath(file.getPath());
                 } catch (IOException e) {
-                    logger.error("IOException on remerge getting CRC from slave [{}, {}]", getName(), file.getPath());
+                    logger.error("IOException on remerge getting CRC from slave [{}, {}]", RemoteSlave.this.getName(), file.getPath());
                     continue;
                 } catch (SlaveUnavailableException e) {
                     logger.warn("Slave went offline while processing remerge crc queue.");

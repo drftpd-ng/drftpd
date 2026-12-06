@@ -43,6 +43,9 @@ public class VirtualFileSystemDirectory extends VirtualFileSystemInode {
             new CaseInsensitiveTreeMap<String, SoftReference<VirtualFileSystemInode>>();
     private boolean _placeHolderLastModified;
     private Map<String, AtomicInteger> _slaveRefCounts = new TreeMap<>();
+    // Names renamed or moved out of this directory while a remerge was open, and when (master clock). Not saved,
+    // null when empty, see RemergeWindows
+    private transient TreeMap<String, Long> _movedAway;
 
     public VirtualFileSystemDirectory(String user, String group) {
         super(user, group);
@@ -61,6 +64,13 @@ public class VirtualFileSystemDirectory extends VirtualFileSystemInode {
     protected synchronized void addChild(VirtualFileSystemInode inode, boolean updateLastModified) {
         _files.put(inode.getName(), new SoftReference<>(
                 inode));
+        if (_movedAway != null) {
+            // the name is in use again, a listing that has it is not about the inode that moved away
+            _movedAway.remove(inode.getName());
+            if (_movedAway.isEmpty()) {
+                _movedAway = null;
+            }
+        }
         if (updateLastModified &&
                 (getLastModified() < inode.getLastModified() || _placeHolderLastModified)) {
             setLastModified(inode.getLastModified());
@@ -340,6 +350,63 @@ public class VirtualFileSystemDirectory extends VirtualFileSystemInode {
             }
         }
         return inode;
+    }
+
+    /**
+     * Records that the inode with this name was renamed or moved out of this directory at the given time (master
+     * clock), until a new inode takes the name. A slave's listing of this directory taken before the move still has
+     * the name: the remerge uses this record not to create it again.
+     */
+    protected void recordMovedAway(String name, long movedAt) {
+        // only while a remerge is open: a listing older than the move can only come from one
+        if (!RemergeWindows.track(this)) {
+            return;
+        }
+        synchronized (this) {
+            if (_movedAway == null) {
+                _movedAway = new CaseInsensitiveTreeMap<>();
+            }
+            _movedAway.put(name, movedAt);
+        }
+        if (!RemergeWindows.track(this)) {
+            // the last open remerge ended meanwhile
+            dropMovedAwayBefore(Long.MAX_VALUE);
+        }
+    }
+
+    /**
+     * Drops the moved-away records older than the given time (master clock).
+     *
+     * @return true if records are left
+     */
+    synchronized boolean dropMovedAwayBefore(long time) {
+        if (_movedAway == null) {
+            return false;
+        }
+        _movedAway.values().removeIf(movedAt -> movedAt < time);
+        if (_movedAway.isEmpty()) {
+            _movedAway = null;
+        }
+        return _movedAway != null;
+    }
+
+    /**
+     * @return true if this directory holds moved-away records (tests)
+     */
+    synchronized boolean hasMovedAwayRecords() {
+        return _movedAway != null;
+    }
+
+    /**
+     * @return when (master clock) the inode with this name was renamed or moved out of this directory, 0 if not since
+     * the master started or if a new inode took the name since
+     */
+    public synchronized long getMovedAwayAt(String name) {
+        if (_movedAway == null) {
+            return 0L;
+        }
+        Long movedAt = _movedAway.get(name);
+        return movedAt == null ? 0L : movedAt;
     }
 
     /**

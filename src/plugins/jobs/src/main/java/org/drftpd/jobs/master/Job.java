@@ -455,7 +455,8 @@ public class Job {
 
     private void logSuccess() {
         try {
-            getFile().addSlave(getDestinationSlave());
+            // recorded as received by that slave: its remerge must not remove it on a listing older than the copy
+            getFile().addSlaveAfterCopy(getDestinationSlave());
         } catch (FileNotFoundException e) {
             logger.error("File was sent with the JobManager but the file was deleted or moved during the send", e);
         }

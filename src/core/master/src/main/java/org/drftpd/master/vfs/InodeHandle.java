@@ -438,6 +438,10 @@ public abstract class InodeHandle implements InodeHandleInterface, Comparable<In
             }
 
             if (exists()) {
+                // its content was moved into the existing directory: a remerge must not bring the old name back
+                // from a listing older than this merge
+                VirtualFileSystemInode merged = getInode();
+                merged.getParent().recordMovedAway(merged.getName(), System.currentTimeMillis());
                 deleteUnchecked();
             }
 

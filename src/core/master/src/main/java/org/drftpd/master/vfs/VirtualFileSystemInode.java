@@ -51,6 +51,8 @@ public abstract class VirtualFileSystemInode implements Commitable {
     private transient boolean _inodeLoaded;
     // Set once this inode has been deleted, see isDeleted()
     private transient volatile boolean _deleted;
+    // When this inode was last renamed or moved (master clock), 0 if not since the master started. Not saved
+    private transient volatile long _movedAt = 0L;
 
     public VirtualFileSystemInode(String user, String group) {
         _username = user;
@@ -179,6 +181,15 @@ public abstract class VirtualFileSystemInode implements Commitable {
      */
     public long getCreationTime() {
         return _creationTime;
+    }
+
+    /**
+     * @return when (master clock) this inode was last renamed or moved, 0 if it was not since the master started.
+     * The creation time is kept by a rename, so a remerge uses this to tell that a slave's listing of the new
+     * parent can predate the move.
+     */
+    public long getMovedAt() {
+        return _movedAt;
     }
 
     /**
@@ -316,6 +327,10 @@ public abstract class VirtualFileSystemInode implements Commitable {
         CommitManager.getCommitManager().flushImmediate(this);
         String fileString = "rename(" + this + ")";
         String sourcePath = getPath();
+        // recorded before the inode leaves its old name, so a remerge never sees it gone without the record
+        long movedAt = System.currentTimeMillis();
+        _movedAt = movedAt;
+        _parent.recordMovedAway(_name, movedAt);
         _parent.removeChild(this);
         try {
             VirtualFileSystem.getVirtualFileSystem().renameInode(
