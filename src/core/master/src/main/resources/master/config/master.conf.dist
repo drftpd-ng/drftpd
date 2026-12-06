@@ -142,6 +142,14 @@ disk.commit.delay=10000
 # Default: [false]
 #homedir.create=false
 
+# Keystore holding the certificate for TLS on FTP control and data connections with clients.
+# Create it with ./genkey.sh (genkey.bat on Windows): it prints the password to put here.
+# The master <-> slave connection has its own pair of keys (slavemanager.ssl.keystore.* below).
+# Default: [config/drftpd.key] and [drftpd] (the password genkey used before it picked a random one)
+#ssl.keystore.path=config/drftpd.key
+#ssl.keystore.password=drftpd
+# The password is used exactly as written, a trailing space on the line is part of it.
+
 # This next section defines how the slave manager allows ssl/tls connections.
 slavemanager.ssl.supported_protocols.1=TLSv1.3
 slavemanager.ssl.cipher_suites.1=TLS_AES_128_GCM_SHA256
