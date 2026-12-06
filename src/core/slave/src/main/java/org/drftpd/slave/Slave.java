@@ -137,6 +137,8 @@ public class Slave extends SslConfigurationLoader {
 
     private Properties _cfg;
 
+    private volatile boolean _sslContextFailureLogged;
+
     public Slave(Properties p) throws IOException, SSLUnavailableException {
         super(SETTING_PREFIX);
         _cfg = p;
@@ -831,8 +833,13 @@ public class Slave extends SslConfigurationLoader {
 
     public SSLContext getSSLContext() {
         try {
-            return SSLGetContext.getSSLContext();
+            return SSLGetContext.getSSLContext(_cfg);
         } catch(GeneralSecurityException | IOException e) {
+            if (!_sslContextFailureLogged) {
+                _sslContextFailureLogged = true;
+                logger.warn("Couldn't load SSLContext, SSL/TLS data transfers disabled - {}", e.getMessage());
+                logger.debug("Couldn't load SSLContext", e);
+            }
             return null;
         }
     }

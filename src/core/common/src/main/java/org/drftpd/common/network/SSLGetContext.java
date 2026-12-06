@@ -28,52 +28,109 @@ import java.io.FileInputStream;
 import java.io.IOException;
 import java.security.GeneralSecurityException;
 import java.security.KeyStore;
+import java.security.UnrecoverableKeyException;
 import java.util.Arrays;
+import java.util.Properties;
 
 /**
+ * Builds the SSLContext used for the FTP-facing TLS connections (control and data) on the master
+ * and for the data transfers on a slave.
+ * <p>
+ * The keystore is read from <tt>ssl.keystore.path</tt> and <tt>ssl.keystore.password</tt> in
+ * master.conf / slave.conf. When a key is missing the historical default is used
+ * ({@value #DEFAULT_KEYSTORE_PATH} and {@value #DEFAULT_KEYSTORE_PASSWORD}), so installations that
+ * did not configure anything keep working unchanged.
+ *
  * @author mog
  * @version $Id$
  */
 public class SSLGetContext {
 
+    public static final String KEYSTORE_PATH_KEY = "ssl.keystore.path";
+
+    public static final String KEYSTORE_PASSWORD_KEY = "ssl.keystore.password";
+
+    public static final String DEFAULT_KEYSTORE_PATH = "config/drftpd.key";
+
+    public static final String DEFAULT_KEYSTORE_PASSWORD = "drftpd";
+
     private static final Logger logger = LogManager.getLogger(SSLGetContext.class);
 
     static SSLContext _context = null;
 
-    public static SSLContext getSSLContext() throws GeneralSecurityException, IOException {
+    /**
+     * @param cfg the main configuration (master.conf or slave.conf), may be null to use the defaults
+     */
+    public static synchronized SSLContext getSSLContext(Properties cfg) throws GeneralSecurityException, IOException {
         // Setup a new context if we do not have one already
         if (_context == null) {
-            // Create a trust manager that does not validate certificate chains
-            // TODO: Maybe we should make this a configurable option so that if users want to load official keys it supports it OK?
-            TrustManager[] trustAllCerts = new TrustManager[]{new X509TrustManager() {
-                public java.security.cert.X509Certificate[] getAcceptedIssuers() {
-                    return null;
-                }
-
-                public void checkClientTrusted(
-                    java.security.cert.X509Certificate[] certs, String authType) {
-                }
-
-                public void checkServerTrusted(
-                    java.security.cert.X509Certificate[] certs, String authType) {
-                }
-            }};
-
-            KeyManagerFactory kmf = KeyManagerFactory.getInstance("PKIX");
-
-            KeyStore ks = KeyStore.getInstance("PKCS12");
-            try (FileInputStream fis = new FileInputStream("config/drftpd.key")) {
-                ks.load(fis, "drftpd".toCharArray());
-            }
-
-            kmf.init(ks, "drftpd".toCharArray());
-
-            _context = SSLContext.getInstance("TLSv1.3");
-            _context.init(kmf.getKeyManagers(), trustAllCerts, null);
-            logger.debug("Globally supported ciphers on this host are as follows: '{}'", Arrays.toString(_context.createSSLEngine().getSupportedCipherSuites()));
-            logger.debug("Globally supported protocols on this host are as follows: '{}'", Arrays.toString(_context.createSSLEngine().getSupportedProtocols()));
+            _context = createSSLContext(cfg);
         }
 
         return _context;
+    }
+
+    static String getKeystorePath(Properties cfg) {
+        String path = cfg == null ? null : cfg.getProperty(KEYSTORE_PATH_KEY);
+        if (path == null || path.trim().isEmpty()) {
+            return DEFAULT_KEYSTORE_PATH;
+        }
+        return path.trim();
+    }
+
+    static String getKeystorePassword(Properties cfg) {
+        String password = cfg == null ? null : cfg.getProperty(KEYSTORE_PASSWORD_KEY);
+        // an explicitly configured value is used as is, only a missing key selects the default
+        return password == null ? DEFAULT_KEYSTORE_PASSWORD : password;
+    }
+
+    static SSLContext createSSLContext(Properties cfg) throws GeneralSecurityException, IOException {
+        String path = getKeystorePath(cfg);
+        char[] password = getKeystorePassword(cfg).toCharArray();
+
+        // Create a trust manager that does not validate certificate chains
+        // TODO: Maybe we should make this a configurable option so that if users want to load official keys it supports it OK?
+        TrustManager[] trustAllCerts = new TrustManager[]{new X509TrustManager() {
+            public java.security.cert.X509Certificate[] getAcceptedIssuers() {
+                return null;
+            }
+
+            public void checkClientTrusted(
+                java.security.cert.X509Certificate[] certs, String authType) {
+            }
+
+            public void checkServerTrusted(
+                java.security.cert.X509Certificate[] certs, String authType) {
+            }
+        }};
+
+        KeyManagerFactory kmf = KeyManagerFactory.getInstance("PKIX");
+
+        KeyStore ks = KeyStore.getInstance("PKCS12");
+        try (FileInputStream fis = new FileInputStream(path)) {
+            ks.load(fis, password);
+        } catch (java.io.FileNotFoundException e) {
+            throw new IOException("Keystore '" + path + "' not found (" + KEYSTORE_PATH_KEY
+                    + "), run genkey.sh / genkey.bat or set " + KEYSTORE_PATH_KEY + ": " + e.getMessage(), e);
+        } catch (IOException e) {
+            // a wrong password is reported by the JDK as an IOException caused by an UnrecoverableKeyException
+            throw new IOException("Unable to open keystore '" + path + "', is " + KEYSTORE_PASSWORD_KEY
+                    + " correct? (" + e.getMessage() + ")", e);
+        }
+
+        try {
+            kmf.init(ks, password);
+        } catch (UnrecoverableKeyException e) {
+            UnrecoverableKeyException wrapped = new UnrecoverableKeyException("Unable to recover the key from keystore '"
+                    + path + "', is " + KEYSTORE_PASSWORD_KEY + " correct? (" + e.getMessage() + ")");
+            wrapped.initCause(e);
+            throw wrapped;
+        }
+
+        SSLContext context = SSLContext.getInstance("TLSv1.3");
+        context.init(kmf.getKeyManagers(), trustAllCerts, null);
+        logger.debug("Globally supported ciphers on this host are as follows: '{}'", Arrays.toString(context.createSSLEngine().getSupportedCipherSuites()));
+        logger.debug("Globally supported protocols on this host are as follows: '{}'", Arrays.toString(context.createSSLEngine().getSupportedProtocols()));
+        return context;
     }
 }

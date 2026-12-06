@@ -429,7 +429,7 @@ public class GlobalContext {
         addTimeEvent(getUserManager());
 
         try {
-            _sslContext = SSLGetContext.getSSLContext();
+            _sslContext = SSLGetContext.getSSLContext(getConfig().getMainProperties());
         } catch (IOException e) {
             logger.warn("Couldn't load SSLContext, SSL/TLS disabled - {}", e.getMessage());
             logger.debug("Couldn't load SSLContext, SSL/TLS disabled", e);

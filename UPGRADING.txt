@@ -25,6 +25,32 @@ Before performing a upgrade of DrFTPD, make sure to delete the following folders
 
 Regarding the configuration files, check that you are using the new ones once the build is done.
 
+### Keystore path and password (4.0.12 and later)
+
+The keystore for TLS with FTP clients (control and data connections on the master, data transfers on
+the slave) used to be config/drftpd.key with the fixed password "drftpd". Both are now configurable with
+two optional keys, in master.conf and in slave.conf:
+
+    ssl.keystore.path=config/drftpd.key
+    ssl.keystore.password=drftpd
+
+When the keys are missing these defaults apply, so an existing installation keeps working with no change.
+A wrong password is reported at startup (the log line names ssl.keystore.password) and TLS stays
+disabled. Nothing is retried with another password.
+
+- genkey.sh / genkey.bat now generate a random password (24 characters) instead of "drftpd" and print the
+  lines to add to the config files: ssl.keystore.password and slavemanager.ssl.keystore.password in
+  master.conf, ssl.keystore.password and master.ssl.keystore.password in slave.conf. The password is not
+  stored anywhere else. If you run the script and forget these lines, TLS fails to start because the
+  keystore password no longer matches the default.
+- To get the old behaviour run ./genkey.sh -p drftpd (genkey.bat -p drftpd).
+- New genkey options: -p <password>, -n <hostname> (adds a DNS subject alternative name), -d <days>
+  (default 365) and -f. The script now refuses to overwrite an existing drftpd.key unless -f is given.
+  The key is still EC secp384r1, now signed explicitly with SHA384withECDSA.
+- To change the password of an existing keystore:
+  keytool -storepasswd -keystore config/drftpd.key, then set the new value in the four keys above.
+  (A PKCS12 keystore uses the same password for the store and the key.)
+
 ### Command configuration files (4.0.12 and later)
 
 Command definitions in config/commands/ftp and config/commands/irc now ship as X.conf.dist.

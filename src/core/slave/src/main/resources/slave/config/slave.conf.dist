@@ -20,6 +20,13 @@ master.bindport=1099
 # Default: [true]
 slave.masterSSL=true
 
+# Keystore holding the certificate for TLS on data transfers with clients.
+# Create it with ./genkey.sh (genkey.bat on Windows): it prints the password to put here.
+# The connection to the master has its own pair of keys (master.ssl.keystore.* further down).
+# Default: [config/drftpd.key] and [drftpd] (the password genkey used before it picked a random one)
+#ssl.keystore.path=config/drftpd.key
+#ssl.keystore.password=drftpd
+
 # PASV port range.
 #slave.portfrom=30000
 #slave.portto=33000
