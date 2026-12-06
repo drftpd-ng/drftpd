@@ -16,12 +16,15 @@ plugin org.drftpd.request.master
 class Request
 method doSITE_REQFILLED
 perms *
-help Fill a request. You need at least one non-empty file you uploaded into it.
+help Fill a request. You need to have uploaded at least reqfilled.minsize bytes into it yourself.
 help.specific ${command} <nameofrequest>
-# Only a user who uploaded at least one file into the request directory can fill it,
-# (a file of size 0 does not count) and the request must not be empty.
-# Users matching request.fill.override can fill any request holding a non-empty file,
-# but nobody, siteops included, can fill an empty request.
+# Only a user who uploaded at least one file into the request directory can fill it
+# (a file of size 0 does not count), and the request must not be empty.
+# The user's own files there must also add up to at least reqfilled.minsize
+# (set in config/plugins/request.conf, default 1MiB). Files still being uploaded do not count.
+# Users matching request.fill.override can fill a request they did not upload to,
+# once all the files of the request directory add up to reqfilled.minsize;
+# nobody, siteops included, can fill an empty or smaller request.
 # Optional, default: =siteop
 request.fill.override =siteop
 input all

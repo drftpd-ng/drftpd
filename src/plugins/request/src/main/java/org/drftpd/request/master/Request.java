@@ -22,6 +22,7 @@ import org.apache.logging.log4j.Logger;
 import org.bushe.swing.event.annotation.AnnotationProcessor;
 import org.bushe.swing.event.annotation.EventSubscriber;
 import org.drftpd.common.dynamicdata.KeyNotFoundException;
+import org.drftpd.common.util.Bytes;
 import org.drftpd.master.GlobalContext;
 import org.drftpd.master.commands.*;
 import org.drftpd.master.event.ReloadEvent;
@@ -187,21 +188,20 @@ public class Request extends CommandInterface {
         }
         env.put("request.owner", reqEntry.getUser());
 
-        // Only someone who uploaded into the request dir (or the override perm, siteop by default) may fill it
+        // Only someone who uploaded at least reqfilled.minsize bytes into the request dir may fill it;
+        // the override perm (siteop by default) only needs the whole dir to hold that much
         Permission fillOverridePerm = new Permission(request.getProperties().getProperty("request.fill.override", "=siteop"));
-        List<Map.Entry<String, Long>> files = new ArrayList<>();
-        for (FileHandle file : reqEntryDirHandle.getAllFilesRecursiveUnchecked()) {
-            try {
-                files.add(new AbstractMap.SimpleEntry<>(file.getUsername(), file.getSize()));
-            } catch (FileNotFoundException e) {
-                // file vanished meanwhile, it does not count
-            }
-        }
-        List<String> uploaders = nonEmptyFileOwners(files);
-        FillCheck check = checkFiller(user.getName(), fillOverridePerm.check(user), uploaders);
+        List<Map.Entry<String, Long>> files = countedFiles(reqEntryDirHandle.getAllFilesRecursiveUnchecked());
+        long minSize = getSettings().getRequestFillMinSize();
+        FillCheck check = checkFill(user.getName(), fillOverridePerm.check(user), files, minSize);
         if (check != FillCheck.ALLOWED) {
             logger.debug("{} is not allowed to fill {}: {}", user.getName(), reqEntry.getName(), check);
-            String key = check == FillCheck.EMPTY ? "reqfilled.empty" : "reqfilled.notuploader";
+            env.put("request.minsize", Bytes.formatBytes(minSize));
+            String key = switch (check) {
+                case EMPTY -> "reqfilled.empty";
+                case TOO_SMALL -> "reqfilled.toosmall";
+                default -> "reqfilled.notuploader";
+            };
             return new CommandResponse(550, session.jprintf(_bundle, key, env, request.getUser()));
         }
 
@@ -231,7 +231,51 @@ public class Request extends CommandInterface {
     }
 
     enum FillCheck {
-        ALLOWED, EMPTY, NOT_UPLOADER
+        ALLOWED, EMPTY, TOO_SMALL, NOT_UPLOADER
+    }
+
+    /**
+     * @param handles the files of the request directory (recursively)
+     * @return (owner, size) of the files that count for filling: files still being uploaded and
+     * files that vanished meanwhile are left out
+     */
+    static List<Map.Entry<String, Long>> countedFiles(Collection<FileHandle> handles) {
+        List<Map.Entry<String, Long>> files = new ArrayList<>();
+        for (FileHandle file : handles) {
+            try {
+                if (file.isUploading()) {
+                    continue;
+                }
+                files.add(new AbstractMap.SimpleEntry<>(file.getUsername(), file.getSize()));
+            } catch (FileNotFoundException e) {
+                // file vanished meanwhile, it does not count
+            }
+        }
+        return files;
+    }
+
+    /**
+     * Decides whether a user may mark a request as filled, in this order: the directory must hold a
+     * non-empty file (EMPTY), {@link #checkFiller} decides on who uploaded (NOT_UPLOADER), then the
+     * size (TOO_SMALL): the filler's own non-empty files must add up to at least minSize bytes, or,
+     * with the override, all the files of the directory.
+     *
+     * @param files   (owner, size) of every file in the request directory (recursively)
+     * @param minSize smallest size in bytes, see above
+     */
+    static FillCheck checkFill(String userName, boolean override, Collection<Map.Entry<String, Long>> files, long minSize) {
+        FillCheck owner = checkFiller(userName, override, nonEmptyFileOwners(files));
+        if (owner != FillCheck.ALLOWED) {
+            return owner;
+        }
+        long total = 0;
+        for (Map.Entry<String, Long> f : files) {
+            if (f.getValue() != null && f.getValue() > 0 && (override || userName.equals(f.getKey()))) {
+                // saturate instead of overflowing
+                total = total > Long.MAX_VALUE - f.getValue() ? Long.MAX_VALUE : total + f.getValue();
+            }
+        }
+        return total < minSize ? FillCheck.TOO_SMALL : FillCheck.ALLOWED;
     }
 
     /**
