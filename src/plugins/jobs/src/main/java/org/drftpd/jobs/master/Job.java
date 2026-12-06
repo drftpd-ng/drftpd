@@ -27,6 +27,7 @@ import org.drftpd.common.exceptions.RemoteIOException;
 import org.drftpd.master.GlobalContext;
 
 import org.drftpd.master.exceptions.NoAvailableSlaveException;
+import org.drftpd.master.exceptions.SlaveResponseTimeoutException;
 import org.drftpd.master.exceptions.SlaveUnavailableException;
 
 import org.drftpd.master.slavemanagement.RemoteSlave;
@@ -377,21 +378,12 @@ public class Job {
         } catch (DestinationSlaveException e) {
             if (e.getCause() instanceof FileExistsException) {
                 logger.debug("Caught FileExistsException in sending {} from {} to {}", getFile().getName(), sourceSlave.getName(), destSlave.getName(), e);
-                long remoteChecksum;
-                long localChecksum;
-
-                try {
-                    String index = SlaveManager.getBasicIssuer().issueChecksumToSlave(destSlave, getFile().getPath());
-                    remoteChecksum = destSlave.fetchChecksumFromIndex(index);
-                } catch (SlaveUnavailableException e2) {
-                    logger.debug("SlaveUnavailableException from ", e2);
-                    destSlave.simpleDelete(getFile().getPath());
-                    return;
-                } catch (RemoteIOException e3) {
-                    logger.debug("RemoteIOException from ", e3);
-                    destSlave.simpleDelete(getFile().getPath());
+                Long destChecksum = fetchDestinationChecksum(destSlave);
+                if (destChecksum == null) {
                     return;
                 }
+                long remoteChecksum = destChecksum;
+                long localChecksum;
 
                 try {
                     localChecksum = getFile().getCheckSum();
@@ -428,6 +420,36 @@ public class Job {
         } finally {
             addTimeSpent(System.currentTimeMillis() - startTime);
             reset();
+        }
+    }
+
+    /**
+     * Gets the checksum of the copy the destination slave already has.
+     *
+     * @return the checksum, or null if it could not be read: the copy is then deleted, unless the slave only took too
+     * long to answer (large file, busy disk). Such a copy may be good, so it is left in place and the next attempt of
+     * this job checks it again.
+     */
+    Long fetchDestinationChecksum(RemoteSlave destSlave) {
+        String path = getFile().getPath();
+        // read before the command is issued, so a reply wait on a connection that is gone cannot touch the new one
+        long generation = destSlave.getConnectionGeneration();
+        try {
+            String index = SlaveManager.getBasicIssuer().issueChecksumToSlave(destSlave, path);
+            return destSlave.fetchChecksumFromIndex(index, generation);
+        } catch (SlaveUnavailableException e2) {
+            logger.debug("SlaveUnavailableException from ", e2);
+            destSlave.simpleDelete(path);
+            return null;
+        } catch (RemoteIOException e3) {
+            if (e3.getCause() instanceof SlaveResponseTimeoutException) {
+                logger.warn("Slave {} did not send the checksum of {} in time, keeping its copy until the next attempt",
+                        destSlave.getName(), path);
+                return null;
+            }
+            logger.debug("RemoteIOException from ", e3);
+            destSlave.simpleDelete(path);
+            return null;
         }
     }
 
