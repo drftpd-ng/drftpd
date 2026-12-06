@@ -265,14 +265,64 @@ public class UserHandlerTest {
         assertEquals("", _alice.getKeyedMap().getObjectString(UserManagement.IRCIDENT));
     }
 
+    private static final String OWNER = "Alice!alice@alice.example.org";
+
     @Test
-    public void targetUserRefusedAfterTooManyBadPasswordsFromAnywhere() throws Exception {
+    public void rightPasswordWorks() throws Exception {
+        _alice.getKeyedMap().setObject(UserManagement.IRCIDENT, "");
+        _handler.doIdent(ircRequestFrom(OWNER, "ident", "alice secret", null));
+        assertEquals("testbot|" + OWNER, _alice.getKeyedMap().getObjectString(UserManagement.IRCIDENT));
+    }
+
+    @Test
+    public void ownerIdentNotBlockedWhileAnotherRequesterKeepsFailing() throws Exception {
+        _alice.getKeyedMap().setObject(UserManagement.IRCIDENT, "");
+        for (int i = 0; i < PasswordFailureThrottle.FREE_FAILURES * 10; i++) {
+            _handler.doIdent(ircRequest("ident", "alice wrong" + i));
+        }
+        _handler.doIdent(ircRequestFrom(OWNER, "ident", "alice secret", null));
+        assertEquals("testbot|" + OWNER, _alice.getKeyedMap().getObjectString(UserManagement.IRCIDENT));
+    }
+
+    @Test
+    public void ownerInviteNotBlockedWhileManyHostsKeepFailing() throws Exception {
+        _alice.getKeyedMap().setObject(UserManagement.IRCIDENT, "");
+        for (int i = 0; i < PasswordFailureThrottle.FREE_FAILURES * 10; i++) {
+            _handler.doInvite(ircRequestFrom("N" + i + "!u" + i + "@host" + i + ".example.net", "invite", "alice wrong", null));
+        }
+        _handler.doInvite(ircRequestFrom(OWNER, "invite", "alice secret", null));
+        assertEquals("testbot|" + OWNER, _alice.getKeyedMap().getObjectString(UserManagement.IRCIDENT));
+    }
+
+    @Test
+    public void changingNickAndUserOnTheSameHostStaysThrottled() throws Exception {
         _alice.getKeyedMap().setObject(UserManagement.IRCIDENT, "");
         for (int i = 0; i < PasswordFailureThrottle.FREE_FAILURES; i++) {
-            _handler.doIdent(ircRequestFrom("N" + i + "!u" + i + "@host" + i + ".example.net", "ident", "alice wrong", null));
+            _handler.doIdent(ircRequestFrom("N" + i + "!u" + i + "@mallory.example.net", "ident", "alice wrong", null));
         }
-        _handler.doIdent(ircRequestFrom("Alice!alice@alice.example.org", "ident", "alice secret", null));
+        _handler.doIdent(ircRequestFrom("Fresh!fresh@mallory.example.net", "ident", "alice secret", null));
         assertEquals("", _alice.getKeyedMap().getObjectString(UserManagement.IRCIDENT));
+    }
+
+    @Test
+    public void rightPasswordForOwnAccountDoesNotClearFailures() throws Exception {
+        _um.add("mallory", "mine");
+        _alice.getKeyedMap().setObject(UserManagement.IRCIDENT, "");
+        for (int i = 0; i < PasswordFailureThrottle.FREE_FAILURES - 1; i++) {
+            _handler.doIdent(ircRequest("ident", "alice wrong" + i));
+        }
+        _handler.doIdent(ircRequest("ident", "mallory mine"));
+        _handler.doIdent(ircRequest("ident", "alice wrong"));
+        _handler.doIdent(ircRequest("ident", "alice secret"));
+        assertEquals("", _alice.getKeyedMap().getObjectString(UserManagement.IRCIDENT));
+    }
+
+    @Test
+    public void ircFailuresAreCountedPerHost() {
+        assertEquals("irchost:mallory.example.net",
+                UserHandler.senderKey(ircRequestFrom("A!a@Mallory.Example.NET", "ident", "x y", null)));
+        assertEquals(UserHandler.senderKey(ircRequestFrom("A!a@h.example.net", "ident", "x y", null)),
+                UserHandler.senderKey(ircRequestFrom("B!b@h.example.net", "ident", "x y", null)));
     }
 
     @Test

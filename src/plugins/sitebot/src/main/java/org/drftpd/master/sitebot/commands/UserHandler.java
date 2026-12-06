@@ -47,7 +47,8 @@ public class UserHandler extends CommandInterface {
 
     private static final Logger logger = LogManager.getLogger(UserHandler.class);
 
-    // Failed passwords of IDENT, INVITE and UNIDENT, per sender and per target user
+    // Failed passwords of IDENT, INVITE and UNIDENT, per requester only: failures for an account
+    // never stop its owner, who asks from another host, from giving the right password
     private static final PasswordFailureThrottle THROTTLE = new PasswordFailureThrottle();
 
     static PasswordFailureThrottle getThrottle() {
@@ -55,11 +56,16 @@ public class UserHandler extends CommandInterface {
     }
 
     /**
-     * @return the key the password failures of the sender of request are counted under
+     * @return the key the password failures of the sender of request are counted under: the host of
+     * an IRC sender (nick and user are free to change), or the ftp user for SITE UNIDENT
      */
-    private static String senderKey(CommandRequest request) {
+    static String senderKey(CommandRequest request) {
         if (request.getSession() instanceof ServiceCommand) {
-            return "irc:" + ((ServiceCommand) request.getSession()).getIdent();
+            String ident = ((ServiceCommand) request.getSession()).getIdent();
+            if (ident == null) {
+                return null;
+            }
+            return "irchost:" + ident.substring(ident.lastIndexOf('@') + 1).toLowerCase(java.util.Locale.ROOT);
         }
         return request.getUser() == null ? null : "ftp:" + request.getUser();
     }
@@ -143,22 +149,21 @@ public class UserHandler extends CommandInterface {
     /**
      * @return true if password is the user's password and the account has not expired, like an ftp login
      * (deleted users are already refused by getUserByName). After too many failures from the sender
-     * or for the user the password is not checked for a while and this fails the same way.
+     * the password is not checked for a while and this fails the same way. Failures are only counted
+     * per sender, so other senders, the owner of the account included, are not slowed down. A success
+     * does not clear the failures of the sender, else a sender with an account of its own could clear
+     * them between two guesses; they are forgotten after a while without failure.
      */
     private static boolean checkLogin(User user, String password, String sender) {
         long now = System.currentTimeMillis();
-        String userKey = "user:" + user.getName();
-        if (THROTTLE.isRefused(userKey, now) || THROTTLE.isRefused(sender, now)) {
+        if (THROTTLE.isRefused(sender, now)) {
             logger.info("Not checking the password for {} from {}: too many failures", user.getName(), sender);
             return false;
         }
         if (!user.checkPassword(password)) {
-            THROTTLE.failure(userKey, now);
             THROTTLE.failure(sender, now);
             return false;
         }
-        THROTTLE.success(userKey);
-        THROTTLE.success(sender);
         if (UserDetails.isExpired(user)) {
             logger.info("Refusing IRC ident/invite for expired user {}", user.getName());
             return false;

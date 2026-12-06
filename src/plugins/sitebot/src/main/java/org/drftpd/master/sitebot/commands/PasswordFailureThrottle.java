@@ -23,7 +23,8 @@ import java.util.Map;
 /**
  * Counts failed password checks per key (an IRC nick!user@host, an ftp user name) and refuses
  * further checks for a while once a key has failed too often. The delay doubles with every
- * further failure. Memory is bounded: the least recently used keys are forgotten first.
+ * further failure. Memory is bounded: keys without a failure for FORGET_AFTER_MILLIS are dropped
+ * when seen again, and past MAX_KEYS the least recently used keys are forgotten first.
  */
 final class PasswordFailureThrottle {
 
@@ -56,6 +57,10 @@ final class PasswordFailureThrottle {
             return false;
         }
         Failures f = _failures.get(key);
+        if (f != null && now - f._last > FORGET_AFTER_MILLIS) {
+            _failures.remove(key);
+            return false;
+        }
         return f != null && now < f._refusedUntil;
     }
 
@@ -73,12 +78,6 @@ final class PasswordFailureThrottle {
         if (f._count >= FREE_FAILURES) {
             int doublings = Math.min(f._count - FREE_FAILURES, 10);
             f._refusedUntil = now + Math.min(FIRST_DELAY_MILLIS << doublings, MAX_DELAY_MILLIS);
-        }
-    }
-
-    synchronized void success(String key) {
-        if (key != null) {
-            _failures.remove(key);
         }
     }
 

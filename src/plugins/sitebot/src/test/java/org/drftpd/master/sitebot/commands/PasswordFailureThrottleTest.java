@@ -56,18 +56,17 @@ public class PasswordFailureThrottleTest {
     }
 
     @Test
-    public void successAndTimeForget() {
+    public void timeForgets() {
         PasswordFailureThrottle t = new PasswordFailureThrottle();
-        for (int i = 0; i < PasswordFailureThrottle.FREE_FAILURES; i++) {
-            t.failure("k", T0);
-        }
-        t.success("k");
-        assertFalse(t.isRefused("k", T0));
         // two old failures are forgotten
         t.failure("j", T0);
         t.failure("j", T0);
         t.failure("j", T0 + PasswordFailureThrottle.FORGET_AFTER_MILLIS + 1);
         assertFalse(t.isRefused("j", T0 + PasswordFailureThrottle.FORGET_AFTER_MILLIS + 1));
+        // a stale key is dropped when looked at
+        t.failure("s", T0);
+        assertFalse(t.isRefused("s", T0 + PasswordFailureThrottle.FORGET_AFTER_MILLIS + 1));
+        assertFalse(t.isRefused("s", T0));
     }
 
     @Test
