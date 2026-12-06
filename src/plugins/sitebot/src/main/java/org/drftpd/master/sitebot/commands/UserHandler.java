@@ -37,6 +37,9 @@ import org.drftpd.master.usermanager.NoSuchUserException;
 import org.drftpd.master.usermanager.User;
 import org.drftpd.master.usermanager.UserFileException;
 
+import java.net.InetAddress;
+import java.net.UnknownHostException;
+import java.util.Locale;
 import java.util.StringTokenizer;
 
 /**
@@ -56,18 +59,59 @@ public class UserHandler extends CommandInterface {
     }
 
     /**
-     * @return the key the password failures of the sender of request are counted under: the host of
-     * an IRC sender (nick and user are free to change), or the ftp user for SITE UNIDENT
+     * @return the key the password failures of the sender of request are counted under, or the
+     * ftp user for SITE UNIDENT from ftp. For an IRC sender it is its host, because nick and user
+     * are free to change; for an IPv6 address the /64 prefix, the usual smallest allocation to one
+     * customer. When the host is unknown (empty, or "null") the key falls back to the full
+     * nick!user@host ident, then to the nick, so that such senders do not all share one bucket
+     * where one of them could slow down the others. Only a sender without any of these shares
+     * the last-resort "irc:unknown" key.
      */
     static String senderKey(CommandRequest request) {
         if (request.getSession() instanceof ServiceCommand) {
-            String ident = ((ServiceCommand) request.getSession()).getIdent();
-            if (ident == null) {
-                return null;
+            ServiceCommand session = (ServiceCommand) request.getSession();
+            String ident = session.getIdent();
+            if (ident != null && !ident.isEmpty()) {
+                String host = ident.substring(ident.lastIndexOf('@') + 1).trim().toLowerCase(Locale.ROOT);
+                if (ident.indexOf('@') >= 0 && !host.isEmpty() && !host.equals("null")) {
+                    String prefix = ipv6Prefix64(host);
+                    return prefix != null ? "irchost6:" + prefix : "irchost:" + host;
+                }
+                return "irc:" + ident;
             }
-            return "irchost:" + ident.substring(ident.lastIndexOf('@') + 1).toLowerCase(java.util.Locale.ROOT);
+            UserDetails ircUser = session.getIrcUser();
+            if (ircUser != null && ircUser.getNick() != null && !ircUser.getNick().isEmpty()) {
+                return "ircnick:" + ircUser.getNick();
+            }
+            return "irc:unknown";
         }
         return request.getUser() == null ? null : "ftp:" + request.getUser();
+    }
+
+    /**
+     * @return the first 64 bits of host as 16 hex digits if host is an IPv6 address literal,
+     * otherwise null. No name lookup is done: only literals made of hex digits, ':' and '.'
+     * (an embedded IPv4 tail) are parsed.
+     */
+    static String ipv6Prefix64(String host) {
+        if (host.indexOf(':') < 0 || !host.matches("[0-9a-fA-F:.]+")) {
+            return null;
+        }
+        byte[] address;
+        try {
+            // the brackets make it a literal only: an invalid one fails without any name lookup
+            address = InetAddress.getByName("[" + host + "]").getAddress();
+        } catch (UnknownHostException | RuntimeException e) {
+            return null;
+        }
+        if (address.length != 16) {
+            return null;
+        }
+        StringBuilder sb = new StringBuilder(16);
+        for (int i = 0; i < 8; i++) {
+            sb.append(String.format("%02x", address[i] & 0xff));
+        }
+        return sb.toString();
     }
 
     public CommandResponse doIdent(CommandRequest request) throws ImproperUsageException {
@@ -138,7 +182,7 @@ public class UserHandler extends CommandInterface {
             return GlobalContext.getGlobalContext().getUserManager().getUserByName(username);
         } catch (NoSuchUserException e) {
             logger.warn("{} {}", username, e.getMessage(), e);
-            THROTTLE.failure(sender, System.currentTimeMillis());
+            THROTTLE.reserve(sender, System.currentTimeMillis());
             return null;
         } catch (UserFileException e) {
             logger.warn("Error loading userfile for {}", username, e);
@@ -156,14 +200,22 @@ public class UserHandler extends CommandInterface {
      */
     private static boolean checkLogin(User user, String password, String sender) {
         long now = System.currentTimeMillis();
-        if (THROTTLE.isRefused(sender, now)) {
+        // Refusal check and reservation of this attempt in one step, before the password is checked
+        if (!THROTTLE.reserve(sender, now)) {
             logger.info("Not checking the password for {} from {}: too many failures", user.getName(), sender);
             return false;
         }
         if (!user.checkPassword(password)) {
-            THROTTLE.failure(sender, now);
+            // the reservation stays counted as the failure
+            if (THROTTLE.accountFailure(user.getName(), sender, now)) {
+                // Never log the password that was tried
+                logger.warn("Bad passwords for user {} from {} or more different IRC/ftp requesters within {} minutes",
+                        user.getName(), PasswordFailureThrottle.WARN_REQUESTERS,
+                        PasswordFailureThrottle.FORGET_AFTER_MILLIS / 60000L);
+            }
             return false;
         }
+        THROTTLE.succeeded(sender, now);
         if (UserDetails.isExpired(user)) {
             logger.info("Refusing IRC ident/invite for expired user {}", user.getName());
             return false;
