@@ -313,6 +313,40 @@ public class ControlLineReaderTest {
         assertEquals(8192, ControlLineReader.parseMaxLength(p));
         p.setProperty("control.line.max", " 1024 ");
         assertEquals(1024, ControlLineReader.parseMaxLength(p));
+        p.setProperty("control.line.max", "512");
+        assertEquals(512, ControlLineReader.parseMaxLength(p));
+        p.setProperty("control.line.max", "1048576");
+        assertEquals(1048576, ControlLineReader.parseMaxLength(p));
+    }
+
+    @Test
+    public void parseMaxLengthIsClamped() {
+        Properties p = new Properties();
+        p.setProperty("control.line.max", "1");
+        assertEquals(512, ControlLineReader.parseMaxLength(p));
+        p.setProperty("control.line.max", "511");
+        assertEquals(512, ControlLineReader.parseMaxLength(p));
+        p.setProperty("control.line.max", "1048577");
+        assertEquals(1048576, ControlLineReader.parseMaxLength(p));
+        p.setProperty("control.line.max", "2000000000");
+        assertEquals(1048576, ControlLineReader.parseMaxLength(p));
+    }
+
+    @Test
+    public void largeLineDoesNotKeepItsCapacity() throws IOException {
+        int len = 50000;
+        String big = "A".repeat(len);
+        ControlLineReader r = new ControlLineReader(new StringReader(big + "\nNOOP\n"), 65536);
+        assertEquals(big, r.readLine());
+        assertTrue(r.lineCapacity() < 8192, "capacity " + r.lineCapacity());
+        assertEquals("NOOP", r.readLine());
+    }
+
+    @Test
+    public void refusedLineDoesNotKeepItsCapacity() {
+        ControlLineReader r = new ControlLineReader(new StringReader("B".repeat(20000) + "\n"), 10000);
+        assertThrows(ControlLineReader.LineTooLongException.class, r::readLine);
+        assertTrue(r.lineCapacity() < 8192, "capacity " + r.lineCapacity());
     }
 
     @Test

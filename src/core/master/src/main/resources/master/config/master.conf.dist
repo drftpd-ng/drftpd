@@ -178,7 +178,8 @@ slavemanager.ssl.keystore.password=drftpd
 # Maximum length of one command line on the FTP control connection, in characters.
 # A client that sends a longer line gets "500 Command line too long." and is disconnected.
 # Keep it well above the longest path a command can carry (paths of several thousand characters exist).
-# An invalid value logs a warning and the default is used.
+# Allowed range: 512 to 1048576, a value outside it is set to the nearest bound with a warning.
+# A value that is not a number logs a warning and the default is used.
 # Default: [65536]
 #control.line.max=65536
 

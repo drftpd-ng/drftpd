@@ -91,8 +91,9 @@ public class BaseFtpConnection extends Session implements Runnable {
     protected Thread _thread;
     protected String _user;
     private CommandManagerInterface _commandManager;
-    private BufferedReader _in;
-    private ControlLineReader _lineReader;
+    private volatile BufferedReader _in;
+    private volatile ControlLineReader _lineReader;
+    private volatile boolean _lineTooLong = false;
     private int _maxLineLength = ControlLineReader.DEFAULT_MAX_LENGTH;
     private ThreadPoolExecutor _pool;
     private boolean _securityDataExchangeCompleted = false;
@@ -419,7 +420,9 @@ public class BaseFtpConnection extends Session implements Runnable {
                     } else {
                         logger.warn("Command line longer than {} chars from {}, closing the connection", _maxLineLength, getClientAddress().getHostAddress());
                     }
+                    _lineTooLong = true;
                     _out.print(new FtpReply(500, "Command line too long."));
+                    _out.flush();
                     stop("Command line too long");
                     break;
                 } catch (InterruptedIOException ex) {
@@ -612,6 +615,20 @@ public class BaseFtpConnection extends Session implements Runnable {
     }
 
     public void shutdownSocket() {
+        if (_lineTooLong) {
+            // The unread rest of the line would make close() send a TCP reset, which can
+            // discard the replies the client has not read yet. Send a FIN first.
+            try {
+                if (_out != null) {
+                    _out.flush();
+                }
+                if (_controlSocket != null && !(_controlSocket instanceof SSLSocket)) {
+                    _controlSocket.shutdownOutput();
+                }
+            } catch (IOException | UnsupportedOperationException ex) {
+                // Already closed or not supported
+            }
+        }
         try {
             if (_in != null) {
                 _in.close();

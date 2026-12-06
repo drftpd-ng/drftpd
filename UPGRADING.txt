@@ -91,6 +91,12 @@ If you kept your own perms.conf, its login_prompt still shows the old text (for 
 "DrFTPD 4.0.12-git"). Replace the version in that line with ${version} so it always shows the
 running version, for example "DrFTPD 4.0.12 (87d6ba0)".
 
+### Control connection command line length (4.0.12 and later)
+
+A command line longer than control.line.max (master.conf, default 65536 chars, allowed 512 to 1048576)
+now gets "500 Command line too long." and the connection is closed. A line that arrives in several
+pieces is no longer cut at the 1 second read timeout.
+
 ### Monthly allotment (monthly_allotment)
 
 Users can have a `monthly_allotment` (SITE CHANGE <user|=group|*> monthly_allotment <bytes>, 0 = off). At the

@@ -47,11 +47,18 @@ public class ControlLineReader {
 
     public static final int DEFAULT_MAX_LENGTH = 65536;
 
+    public static final int MIN_MAX_LENGTH = 512;
+
+    public static final int MAX_MAX_LENGTH = 1048576;
+
+    // a builder that grew past this many chars is replaced instead of reused
+    static final int KEEP_CAPACITY = 8192;
+
     private final Reader _in;
 
     private final int _maxLength;
 
-    private final StringBuilder _line = new StringBuilder();
+    private StringBuilder _line = new StringBuilder();
 
     // true when the previous line ended with \r, so a following \n belongs to it
     private boolean _skipLF = false;
@@ -98,7 +105,7 @@ public class ControlLineReader {
                 return takeLine();
             }
             if (_line.length() >= _maxLength) {
-                _line.setLength(0);
+                resetLine();
                 throw new LineTooLongException(_maxLength);
             }
             _line.append((char) c);
@@ -107,15 +114,29 @@ public class ControlLineReader {
 
     private String takeLine() {
         String line = _line.toString();
-        _line.setLength(0);
+        resetLine();
         return line;
+    }
+
+    private void resetLine() {
+        if (_line.length() > KEEP_CAPACITY) {
+            _line = new StringBuilder();
+        } else {
+            _line.setLength(0);
+        }
+    }
+
+    // package private for tests
+    int lineCapacity() {
+        return _line.capacity();
     }
 
     /**
      * Reads {@value #MAX_LENGTH_PROPERTY} from the given properties.
      *
-     * @return the configured value, or {@link #DEFAULT_MAX_LENGTH} when it is missing, empty or
-     * not a positive integer (the latter two log a warning)
+     * @return the configured value limited to {@link #MIN_MAX_LENGTH}..{@link #MAX_MAX_LENGTH}
+     * (a value outside that range logs a warning), or {@link #DEFAULT_MAX_LENGTH} when it is
+     * missing, or empty, not a number or not positive (the latter three log a warning)
      */
     public static int parseMaxLength(Properties props) {
         String value = props == null ? null : props.getProperty(MAX_LENGTH_PROPERTY);
@@ -126,6 +147,12 @@ public class ControlLineReader {
         try {
             int max = Integer.parseInt(value);
             if (max >= 1) {
+                if (max < MIN_MAX_LENGTH || max > MAX_MAX_LENGTH) {
+                    int clamped = max < MIN_MAX_LENGTH ? MIN_MAX_LENGTH : MAX_MAX_LENGTH;
+                    logger.warn("Value [{}] for '{}' is outside {}..{}, using [{}]",
+                            value, MAX_LENGTH_PROPERTY, MIN_MAX_LENGTH, MAX_MAX_LENGTH, clamped);
+                    return clamped;
+                }
                 return max;
             }
         } catch (NumberFormatException e) {
