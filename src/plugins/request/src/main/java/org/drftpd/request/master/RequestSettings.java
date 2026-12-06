@@ -2,6 +2,7 @@ package org.drftpd.request.master;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.drftpd.common.util.Bytes;
 import org.drftpd.common.util.ConfigLoader;
 import org.drftpd.master.permissions.Permission;
 
@@ -30,11 +31,32 @@ public class RequestSettings {
 
     private List<Pattern> _requestDenyRegex;
 
+    static final String FILL_MIN_SIZE_KEY = "reqfilled.minsize";
+    static final long DEFAULT_FILL_MIN_SIZE = 1024L * 1024L;
+    static final long FILL_MIN_SIZE_MAX = 1024L * 1024L * 1024L * 1024L;
+    // Digits (at most 16, so the value stays exact before the cap) and an optional unit
+    private static final Pattern FILL_MIN_SIZE_FORMAT = Pattern.compile("[0-9]{1,16}(?:[KMGTPE]I?)?B?", Pattern.CASE_INSENSITIVE);
+
+    // Smallest total size a request directory must have to be filled
+    private long _requestFillMinSize = DEFAULT_FILL_MIN_SIZE;
+    // Last invalid reqfilled.minsize that was warned about, null if the last value read was valid.
+    // reload() runs once per Request command instance on every reload event, this keeps that to
+    // one warning; a different invalid value warns again.
+    private String _warnedFillMinSize;
+
     private RequestSettings() {
         // Set defaults (just in case)
         _requestDenyRegex = new ArrayList<>();
 
         reload();
+    }
+
+    /**
+     * For tests: settings read from p instead of config/plugins/request.conf
+     */
+    RequestSettings(Properties p) {
+        _requestDenyRegex = new ArrayList<>();
+        reload(p);
     }
 
     public static synchronized RequestSettings getSettings() {
@@ -50,7 +72,10 @@ public class RequestSettings {
      */
     public void reload() {
         logger.debug("Loading configuration");
-        Properties p = ConfigLoader.loadPluginConfig("request.conf");
+        reload(ConfigLoader.loadPluginConfig("request.conf"));
+    }
+
+    synchronized void reload(Properties p) {
 
         _requestPath = p.getProperty("request.dirpath", "/REQUESTS/");
         _createRequestPath = Boolean.parseBoolean(p.getProperty("request.createpath", "false"));
@@ -74,6 +99,20 @@ public class RequestSettings {
 
         _RequestDecreaseWeekReqs = Boolean.parseBoolean(p.getProperty("request.weekdecrease", "false"));
 
+        String fillMinSize = p.getProperty(FILL_MIN_SIZE_KEY);
+        long minSize = readFillMinSize(fillMinSize);
+        if (minSize < 0) {
+            if (!fillMinSize.equals(_warnedFillMinSize)) {
+                warnFillMinSize(fillMinSize);
+                _warnedFillMinSize = fillMinSize;
+            }
+            minSize = DEFAULT_FILL_MIN_SIZE;
+        } else {
+            _warnedFillMinSize = null;
+        }
+        _requestFillMinSize = minSize;
+        logger.debug("Minimum size of a filled request: {} bytes", _requestFillMinSize);
+
         int i = 1;
         String regex;
         List<Pattern> requestDenyRegex = new ArrayList<>();
@@ -83,6 +122,52 @@ public class RequestSettings {
         }
         _requestDenyRegex = requestDenyRegex;
         logger.debug("Denied regular expressions in requests has been set to: {}", Arrays.toString(_requestDenyRegex.toArray()));
+    }
+
+    /**
+     * @param value the configured value of reqfilled.minsize, null if not set
+     * @return the size in bytes, or the default if value is not set. Only digits with an optional
+     * unit of {@link Bytes#parseBytes} (K, M, G, T, P, E, with optional i and B, or just B) are read;
+     * anything else (decimals, exponents, hex, Infinity, signs) or a size outside 1 byte to
+     * FILL_MIN_SIZE_MAX is logged and replaced by the default, never by a smaller limit
+     */
+    static long parseFillMinSize(String value) {
+        long size = readFillMinSize(value);
+        if (size < 0) {
+            warnFillMinSize(value);
+            return DEFAULT_FILL_MIN_SIZE;
+        }
+        return size;
+    }
+
+    /**
+     * @return the size in bytes, the default if value is null, or -1 if value is invalid (see
+     * {@link #parseFillMinSize}); nothing is logged
+     */
+    private static long readFillMinSize(String value) {
+        if (value == null) {
+            return DEFAULT_FILL_MIN_SIZE;
+        }
+        long size = -1;
+        String v = value.trim();
+        if (FILL_MIN_SIZE_FORMAT.matcher(v).matches()) {
+            try {
+                size = Bytes.parseBytes(v);
+            } catch (RuntimeException e) {
+                size = -1;
+            }
+        }
+        return size < 1 || size > FILL_MIN_SIZE_MAX ? -1 : size;
+    }
+
+    private static void warnFillMinSize(String value) {
+        logger.warn("Invalid value '{}' for {} in request.conf, it must be digits with an optional unit (such as 500KiB, 10MiB, 1GB), "
+                        + "from 1 byte to 1TiB, using the default of {} bytes",
+                value, FILL_MIN_SIZE_KEY, DEFAULT_FILL_MIN_SIZE);
+    }
+
+    public long getRequestFillMinSize() {
+        return _requestFillMinSize;
     }
 
     public String getRequestPath() {

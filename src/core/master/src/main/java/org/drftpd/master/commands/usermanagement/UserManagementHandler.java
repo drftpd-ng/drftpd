@@ -212,6 +212,12 @@ public class UserManagementHandler extends CommandInterface {
         try {
             String newUsername = st.nextToken();
             env.put("targetuser", newUsername);
+            // Refuse an invalid or taken name before anything else (an invalid name ends in the catch below)
+            try {
+                GlobalContext.getGlobalContext().getUserManager().checkNewUserName(newUsername, null);
+            } catch (UserExistsException e) {
+                return new CommandResponse(500, e.getMessage());
+            }
             String pass = st.nextToken();
 
             Properties cfg = ConfigLoader.loadConfig("defaultuser.conf");
@@ -287,18 +293,18 @@ public class UserManagementHandler extends CommandInterface {
             response.addComment(session.jprintf(_bundle, "adduser.success", env, request.getUser()));
 
         } catch (FileExistsException e) {
-            return new CommandResponse(500, "User already exists");
+            return new CommandResponse(500, e.getMessage());
         } catch (NoSuchElementException e) {
             return new CommandResponse(501, session.jprintf(_bundle, "adduser.missingpass", request.getUser()));
         } catch (UserFileException e) {
             logger.error(e, e);
-            return new CommandResponse(452, e.getMessage());
+            return new CommandResponse(550, e.getMessage());
         } catch (NumberFormatException e) {
             logger.error(e, e);
             return new CommandResponse(501, e.getMessage());
         } catch (IllegalArgumentException e) {
-            logger.error(e, e);
-            return new CommandResponse(500, e.getMessage());
+            logger.debug("'{}' ADDUSER refused: {}", request.getUser(), e.getMessage());
+            return new CommandResponse(501, e.getMessage());
         }
 
         while (st.hasMoreTokens()) {
@@ -1456,6 +1462,9 @@ public class UserManagementHandler extends CommandInterface {
             return new CommandResponse(452, "Target username is already taken");
         } catch (UserFileException e) {
             return new CommandResponse(452, e.getMessage());
+        } catch (IllegalArgumentException e) {
+            // invalid new name, refused before anything changed
+            return new CommandResponse(501, e.getMessage());
         }
 
         return StandardCommandManager.genericResponse("RESPONSE_200_COMMAND_OK");

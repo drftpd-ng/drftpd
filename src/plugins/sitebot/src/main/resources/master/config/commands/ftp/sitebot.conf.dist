@@ -89,6 +89,11 @@ plugin org.drftpd.master.sitebot
 class commands.UserHandler
 method doUNIdent
 perms *
+# Who may unset the IRC ident of another user without that user's password.
+# The password is never needed for the caller's own account.
+# Default: [=siteop]
+unident.others =siteop
 help Unassociates an irc nick with a ftp user.
 help.specific ${command} <username> <password>
+help.specific The password is not needed for your own account (or for any account, for siteops).
 }

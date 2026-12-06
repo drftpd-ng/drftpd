@@ -1,0 +1,65 @@
+/*
+ * This file is part of DrFTPD, Distributed FTP Daemon.
+ *
+ * DrFTPD is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU General Public License
+ * as published by the Free Software Foundation; either version 2
+ * of the License, or (at your option) any later version.
+ *
+ * DrFTPD is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with DrFTPD; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
+ */
+package org.drftpd.master.io;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.File;
+import java.nio.file.Files;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+public class SafeFileOutputStreamTest {
+
+    @TempDir
+    File _dir;
+
+    @Test
+    public void testWriteReplacesTarget() throws Exception {
+        File target = new File(_dir, "bob.json");
+        Files.writeString(target.toPath(), "old");
+        try (SafeFileOutputStream out = new SafeFileOutputStream(target)) {
+            out.write("new".getBytes());
+        }
+        assertEquals("new", Files.readString(target.toPath()));
+        assertEquals(List.of("bob.json"), List.of(_dir.list()));
+    }
+
+    @Test
+    public void testNothingWrittenLeavesNoTempFile() throws Exception {
+        File target = new File(_dir, "bob.json");
+        Files.writeString(target.toPath(), "old");
+        new SafeFileOutputStream(target).close();
+        assertEquals("old", Files.readString(target.toPath()));
+        assertEquals(List.of("bob.json"), List.of(_dir.list()));
+    }
+
+    @Test
+    public void testFailedRenameLeavesNoTempFile() throws Exception {
+        // the target is a non-empty directory: it can't be deleted, so the temp file can't take its place
+        File target = new File(_dir, "bob.json");
+        assertTrue(target.mkdir());
+        assertTrue(new File(target, "keep").createNewFile());
+        SafeFileOutputStream out = new SafeFileOutputStream(target);
+        out.write('x');
+        assertThrows(java.io.IOException.class, out::close);
+        assertEquals(List.of("bob.json"), List.of(_dir.list()));
+    }
+}

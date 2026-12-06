@@ -94,7 +94,7 @@ public class SlaveProtocolCentral {
 
             if (o instanceof AsyncCommandArgument) {
                 AsyncCommandArgument ac = (AsyncCommandArgument) o;
-                throw new RuntimeException("An error happened: " + ac.getArgs());
+                throw new RuntimeException("Master refused the connection (" + ac.getArgs() + "), check the master log for the reason");
             }
 
             List<String> protocols = (List<String>) o;

@@ -37,6 +37,7 @@ import org.drftpd.master.sitebot.config.ChannelConfig;
 import org.drftpd.master.sitebot.config.ServerConfig;
 import org.drftpd.master.sitebot.config.SiteBotConfig;
 import org.drftpd.master.sitebot.event.InviteEvent;
+import org.drftpd.master.util.LogMasker;
 import org.drftpd.master.vfs.DirectoryHandle;
 import org.reflections.Reflections;
 
@@ -96,8 +97,21 @@ public class SiteBot implements ReplyConstants, Runnable {
     // until we find out who set that topic.
     private final HashMap<String, String> _topics = new HashMap<>();
     // A HashMap of nicknames of which we know details about, such as the
-    // corresponding ftp user.
+    // corresponding ftp user. An entry only applies to the nick!user@host it was
+    // created for, see getUserDetails(). Synchronize on it when changing it.
     private final CaseInsensitiveHashMap<String, UserDetails> _users = new CaseInsensitiveHashMap<>();
+    // Entries of _users not looked up for this long are dropped and built again when needed
+    static final long USER_IDLE_TIMEOUT_MILLIS = 6L * 60L * 60L * 1000L;
+    // How often getUserDetails() looks for entries of _users to drop
+    static final long USER_SWEEP_INTERVAL_MILLIS = 10L * 60L * 1000L;
+    private long _lastUserSweep = System.currentTimeMillis();
+    // Nicks invited with SITE INVITE / !invite whose WHOIS reply we wait for, to store
+    // their ident for the ftp user that invited them
+    private final CaseInsensitiveHashMap<String, PendingInvite> _pendingInvites = new CaseInsensitiveHashMap<>();
+    static final long PENDING_INVITE_TIMEOUT_MILLIS = 5L * 60L * 1000L;
+
+    private record PendingInvite(String ftpUser, long time) {
+    }
     // A HashMap of BlowfishManager objects for channels we are aware of
     private final CaseInsensitiveHashMap<String, BlowfishManager> _ciphers = new CaseInsensitiveHashMap<>();
     /*
@@ -1025,7 +1039,9 @@ public class SiteBot implements ReplyConstants, Runnable {
         if (line.length() == 0) {
             return;
         }
-        logger.debug("[RAW INPUT]: {}", line);
+        if (logger.isDebugEnabled()) {
+            logger.debug("[RAW INPUT]: {}", maskCommandForLog(line));
+        }
 
         // Check for server pings.
         if (line.startsWith("PING ")) {
@@ -1433,8 +1449,18 @@ public class SiteBot implements ReplyConstants, Runnable {
             String[] reply = response.split(" ");
             String nick = reply[1];
             String ident = nick + "!" + reply[2] + "@" + reply[3];
-            if (_users.containsKey(nick)) {
-                _users.get(nick).setIdent(ident);
+            PendingInvite invite;
+            synchronized (_users) {
+                invite = _pendingInvites.get(nick);
+                if (invite == null) {
+                    return;
+                }
+                removeNick(_pendingInvites, nick);
+                // Built again from the user database on the next message from this nick
+                removeNick(_users, nick);
+            }
+            if (System.currentTimeMillis() - invite.time() <= PENDING_INVITE_TIMEOUT_MILLIS) {
+                UserDetails.storeIdent(this, invite.ftpUser(), ident);
             }
         }
     }
@@ -1492,9 +1518,12 @@ public class SiteBot implements ReplyConstants, Runnable {
                 if (decrypted == null) {
                     return;
                 }
-                message = decrypted.text();
+                // Drop CR/LF/NUL from the decrypted text, they would start a new IRC line
+                message = removeLineBreaks(decrypted.text());
                 cut = decrypted.cut();
-                logger.debug("Decrypted message: {}", message);
+                if (logger.isDebugEnabled()) {
+                    logger.debug("Decrypted message: {}", maskCommandForLog(message));
+                }
             } else {
                 // means we got an unencrypted line from a chan that should be encrypted
                 if (_config.getBlowfishPunish()) {
@@ -1546,10 +1575,11 @@ public class SiteBot implements ReplyConstants, Runnable {
                 if (decrypted == null) {
                     return;
                 }
-                message = decrypted.text();
+                // Drop CR/LF/NUL from the decrypted text, they would start a new IRC line
+                message = removeLineBreaks(decrypted.text());
                 cut = decrypted.cut();
             } else {
-                if (_users.containsKey(sender)) {
+                if (knowsNick(sender)) {
                     StringBuilder reply = new StringBuilder("Use site command ");
                     if (_config.getDH1080Enabled()) {
                         reply.append("or DH1080 key-exchange ");
@@ -1720,7 +1750,9 @@ public class SiteBot implements ReplyConstants, Runnable {
         // Check whether the parting user is still in another channel with us, if not
         // tidy up
         if (isUnknownNick(sender)) {
-            _users.remove(sender);
+            synchronized (_users) {
+                removeNick(_users, sender);
+            }
         }
     }
 
@@ -1739,10 +1771,15 @@ public class SiteBot implements ReplyConstants, Runnable {
     protected void onNickChange(String oldNick, String login, String hostname, String newNick) {
         logger.debug("onNickChange: oldNick: {}, login: {}, hostname: {}, newNick: {}", oldNick, login, hostname,
                 newNick);
-        UserDetails user = _users.remove(oldNick);
-        if (user != null) {
-            user.setNick(newNick);
-            _users.put(newNick, user);
+        synchronized (_users) {
+            removeNick(_pendingInvites, oldNick);
+            UserDetails user = removeNick(_users, oldNick);
+            // Only follow the nick change if the entry belongs to the user changing nick,
+            // a stale entry left by an earlier user of the old nick is dropped
+            if (user != null && user.isIdent(oldNick + "!" + login + "@" + hostname)) {
+                user.setNick(newNick, newNick + "!" + login + "@" + hostname);
+                _users.put(newNick, user);
+            }
         }
     }
 
@@ -1767,8 +1804,11 @@ public class SiteBot implements ReplyConstants, Runnable {
                 channel, kickerNick, kickerLogin, kickerHostname, recipientNick, reason);
         // Check whether the kicked user is still in another channel with us, if not
         // tidy up
-        if (isUnknownNick(recipientNick)) {
-            _users.remove(recipientNick);
+        synchronized (_users) {
+            removeNick(_pendingInvites, recipientNick);
+            if (isUnknownNick(recipientNick)) {
+                removeNick(_users, recipientNick);
+            }
         }
     }
 
@@ -1789,7 +1829,10 @@ public class SiteBot implements ReplyConstants, Runnable {
         logger.debug("onQuit: sourceNick: {}, sourceLogin: {}, sourceHostname: {}, reason: {}", sourceNick, sourceLogin,
                 sourceHostname, reason);
         // Remove userDetails if we have them
-        _users.remove(sourceNick);
+        synchronized (_users) {
+            removeNick(_pendingInvites, sourceNick);
+            removeNick(_users, sourceNick);
+        }
     }
 
     /**
@@ -3064,6 +3107,37 @@ public class SiteBot implements ReplyConstants, Runnable {
         return _cmds;
     }
 
+    private String maskCommandForLog(String text) {
+        SiteBotConfig config = _config;
+        return config == null ? text : maskCommandForLog(text, config.getCommandTrigger(), _cmds);
+    }
+
+    /**
+     * Masks the password or key of a bot command (e.g. "!invite user pass") found in a
+     * message or in the text of a raw PRIVMSG line, so the line can be logged. The command
+     * is looked up in {@code commands} to find its handler method, so renamed commands
+     * are masked too.
+     */
+    static String maskCommandForLog(String text, String trigger, Map<String, Properties> commands) {
+        if (text == null || trigger == null) {
+            return text;
+        }
+        int start = 0;
+        int privmsg = text.indexOf(" PRIVMSG ");
+        if (privmsg >= 0) {
+            int colon = text.indexOf(" :", privmsg + 9);
+            if (colon < 0) {
+                return text;
+            }
+            start = colon + 2;
+        }
+        if (!text.startsWith(trigger, start)) {
+            return text;
+        }
+        int commandStart = start + trigger.length();
+        return text.substring(0, commandStart) + LogMasker.maskCommandLine(text.substring(commandStart), commands);
+    }
+
     private void handleCommand(String channel, String sender, String ident, String message, boolean isPublic) {
         // Create a request object for accessing the command and arguments
         IrcRequest request = new IrcRequest(message.substring(_config.getCommandTrigger().length()));
@@ -3132,10 +3206,11 @@ public class SiteBot implements ReplyConstants, Runnable {
             return;
         }
 
-        ServiceCommand service = getUserDetails(sender, ident).getCommandSession(cmdOutputs, channel);
+        UserDetails userDetails = getUserDetails(sender, ident);
+        ServiceCommand service = userDetails.getCommandSession(cmdOutputs, channel);
         service.setCommands(_cmds);
         try {
-            _pool.execute(new CommandThread(request, service, sender, ident));
+            _pool.execute(new CommandThread(request, service, userDetails));
         } catch (RejectedExecutionException e) {
             OutputWriter rejectWriter;
             if (isPublic) {
@@ -3147,13 +3222,78 @@ public class SiteBot implements ReplyConstants, Runnable {
         }
     }
 
-    private UserDetails getUserDetails(String nick, String ident) {
-        UserDetails user = _users.get(nick);
-        if (user == null) {
-            user = new UserDetails(nick, ident, this);
-            _users.put(nick, user);
+    UserDetails getUserDetails(String nick, String ident) {
+        return getUserDetails(nick, ident, System.currentTimeMillis());
+    }
+
+    /**
+     * Returns the details (ftp user, blowfish key, output) for the IRC user nick!user@host,
+     * creating them if needed. A known entry is only reused for the same nick!user@host:
+     * when someone else uses the nick (or the same person from another host) a new entry
+     * is built from the user database, so the previous ftp user and key are not inherited.
+     * Entries not used for {@link #USER_IDLE_TIMEOUT_MILLIS} are dropped as well.
+     */
+    UserDetails getUserDetails(String nick, String ident, long now) {
+        synchronized (_users) {
+            if (now - _lastUserSweep >= USER_SWEEP_INTERVAL_MILLIS) {
+                _lastUserSweep = now;
+                _users.values().removeIf(u -> isIdle(u, now));
+            }
+            UserDetails user = _users.get(nick);
+            if (user != null && (!user.isIdent(ident) || isIdle(user, now))) {
+                logger.debug("Dropping the details known for nick {} ({}), now used by {}", nick, user.getIdent(), ident);
+                removeNick(_users, nick);
+                user = null;
+            }
+            if (user != null) {
+                user.setLastSeen(now);
+                return user;
+            }
         }
-        return user;
+        // Built without holding the lock: it reads the user database and may start a DH1080 exchange
+        UserDetails created = new UserDetails(nick, ident, this);
+        synchronized (_users) {
+            UserDetails user = _users.get(nick);
+            // Another thread may have built the same details meanwhile, use theirs
+            if (user == null || !user.isIdent(ident)) {
+                user = created;
+                _users.put(nick, user);
+            }
+            user.setLastSeen(now);
+            return user;
+        }
+    }
+
+    private boolean knowsNick(String nick) {
+        synchronized (_users) {
+            return _users.containsKey(nick);
+        }
+    }
+
+    private List<UserDetails> copyOfUsers() {
+        synchronized (_users) {
+            return new ArrayList<>(_users.values());
+        }
+    }
+
+    /**
+     * Forgets the IRC users known to be the ftp user ftpUser, for when their IRC ident was unset
+     */
+    public void forgetFtpUser(String ftpUser) {
+        synchronized (_users) {
+            _users.values().removeIf(u -> ftpUser.equals(u.getKnownFtpUser()));
+        }
+    }
+
+    private static boolean isIdle(UserDetails user, long now) {
+        return now - user.getLastSeen() > USER_IDLE_TIMEOUT_MILLIS && !user.hasCommandSessions();
+    }
+
+    /**
+     * Removes nick from map, CaseInsensitiveHashMap only lower cases the key in get/put/containsKey
+     */
+    private static <V> V removeNick(CaseInsensitiveHashMap<String, V> map, String nick) {
+        return map.remove(nick.toLowerCase());
     }
 
     protected void initiateDH1080(String nick) {
@@ -3205,6 +3345,17 @@ public class SiteBot implements ReplyConstants, Runnable {
                 }
             }
         }
+    }
+
+    /**
+     * Removes CR, LF and NUL from decrypted text (like FiSH does), they cannot be part of an
+     * IRC line and must not end up in a line the bot sends
+     */
+    static String removeLineBreaks(String text) {
+        if (text == null) {
+            return null;
+        }
+        return text.replace("\r", "").replace("\n", "").replace("\0", "");
     }
 
     /**
@@ -3318,24 +3469,42 @@ public class SiteBot implements ReplyConstants, Runnable {
 
         // Update OutputWriters for users, not required for channels as new ones have
         // been constructed in the joinChannels() call
-        for (UserDetails userDets : _users.values()) {
+        for (UserDetails userDets : copyOfUsers()) {
             userDets.getOutputWriter().reload();
         }
     }
 
     @EventSubscriber
     public void onInviteEvent(InviteEvent event) {
-        if (event.getTargetBot().equalsIgnoreCase(_name)) {
-            UserDetails userDetails = new UserDetails(event.getIrcNick(), "", this);
-            userDetails.setFtpUser(event.getUser().getName());
-            _users.put(event.getIrcNick(), userDetails);
-            sendRawLineViaQueue("WHOIS " + event.getIrcNick());
+        // BINVITE is a failed !invite (bad password), only announced
+        if (!event.getTargetBot().equalsIgnoreCase(_name) || !"INVITE".equals(event.getCommand())
+                || event.getUser() == null) {
+            return;
         }
+        if (event.getIrcIdent() != null) {
+            // From IRC: the command already stored the ident of its sender, the details
+            // of the nick are built again from the user database on its next message
+            synchronized (_users) {
+                removeNick(_users, event.getIrcNick());
+            }
+            return;
+        }
+        // From ftp: the ident of the invited nick is stored for the ftp user when the WHOIS reply arrives
+        synchronized (_users) {
+            long now = System.currentTimeMillis();
+            _pendingInvites.values().removeIf(i -> now - i.time() > PENDING_INVITE_TIMEOUT_MILLIS);
+            _pendingInvites.put(event.getIrcNick(), new PendingInvite(event.getUser().getName(), now));
+        }
+        sendRawLineViaQueue("WHOIS " + event.getIrcNick());
     }
 
     protected void terminate(String reason) {
-        for (UserDetails user : _users.values()) {
-            for (ServiceCommand command : user.getCommandSessions()) {
+        for (UserDetails user : copyOfUsers()) {
+            List<ServiceCommand> sessions;
+            synchronized (user) {
+                sessions = new ArrayList<>(user.getCommandSessions());
+            }
+            for (ServiceCommand command : sessions) {
                 command.abortCommand();
             }
         }
@@ -3355,19 +3524,16 @@ public class SiteBot implements ReplyConstants, Runnable {
 
         private final ServiceCommand _service;
 
-        private final String _nickname;
+        private final UserDetails _user;
 
-        private final String _ident;
-
-        private CommandThread(IrcRequest request, ServiceCommand service, String nick, String ident) {
+        private CommandThread(IrcRequest request, ServiceCommand service, UserDetails user) {
             _request = request;
             _service = service;
-            _nickname = nick;
-            _ident = ident;
+            _user = user;
         }
 
         public void run() {
-            UserDetails user = getUserDetails(_nickname, _ident);
+            UserDetails user = _user;
             CommandRequestInterface cmdRequest = _commandManager.newRequest(_request.getCommand(),
                     _request.getArgument(), new DirectoryHandle("/"), user.getFtpUser(), _service,
                     _cmds.get(_request.getCommand()));
