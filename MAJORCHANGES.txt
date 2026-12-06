@@ -1,3 +1,7 @@
+==== 5.0
+* Now compiles and runs on JDK25 (LTS). JDK 17 is no longer supported: install a Java 25 runtime
+  on the master and on every slave before upgrading. The Docker images use amazoncorretto:25.
+
 ==== 4.0.12
 * Command configuration files (config/commands/ftp/*.conf and config/commands/irc/*.conf) now ship as
   .conf.dist files, like the other configuration files. A .conf.dist is only loaded when the matching .conf
