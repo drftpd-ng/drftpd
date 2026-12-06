@@ -17,6 +17,8 @@
  */
 package org.drftpd.master.commands;
 
+import com.google.common.collect.MultimapBuilder;
+
 import org.apache.logging.log4j.Level;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.core.LogEvent;
@@ -114,6 +116,14 @@ public class StandardCommandManagerLogTest {
         StandardCommandManager manager = new StandardCommandManager();
         ThrowingCommand cmd = new ThrowingCommand();
         cmd.initialize(method, "test", manager);
+        // This test is about the "failed" log line of the handler, not about hooks: drop the hooks that
+        // initialize() attached (e.g. the "*" PermissionPreHook). Without a running master they throw,
+        // and since a failing pre hook denies the request (550) the handler would never run.
+        for (String hooks : new String[]{"_preHooks", "_postHooks"}) {
+            Field h = CommandInterface.class.getDeclaredField(hooks);
+            h.setAccessible(true);
+            h.set(cmd, MultimapBuilder.treeKeys().linkedListValues().build());
+        }
         // CommandRequest stores the command in lower case
         Map<String, CommandInstanceContainer> commands = new HashMap<>();
         commands.put(command.toLowerCase(), new CommandInstanceContainer(ThrowingCommand.class.getMethod(method, CommandRequest.class), cmd));
