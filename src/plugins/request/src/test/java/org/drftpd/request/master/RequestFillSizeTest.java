@@ -143,4 +143,59 @@ public class RequestFillSizeTest {
             assertTrue(warnings.get(0).contains(RequestSettings.FILL_MIN_SIZE_KEY), warnings.get(0));
         }
     }
+
+    private static java.util.Properties conf(String minSize) {
+        java.util.Properties p = new java.util.Properties();
+        if (minSize != null) {
+            p.setProperty(RequestSettings.FILL_MIN_SIZE_KEY, minSize);
+        }
+        return p;
+    }
+
+    @Test
+    public void repeatedReloadsWarnOncePerInvalidValue() {
+        List<String> warnings = new CopyOnWriteArrayList<>();
+        AbstractAppender appender = new AbstractAppender("RequestFillSizeReloadTest", null, null, true, Property.EMPTY_ARRAY) {
+            @Override
+            public void append(LogEvent event) {
+                if (event.getLevel().isMoreSpecificThan(org.apache.logging.log4j.Level.WARN)) {
+                    warnings.add(event.getMessage().getFormattedMessage());
+                }
+            }
+        };
+        appender.start();
+        Logger logger = (Logger) LogManager.getLogger(RequestSettings.class);
+        logger.addAppender(appender);
+        try {
+            // one reload event reaches reload() once per command instance
+            RequestSettings settings = new RequestSettings(conf("1e30"));
+            for (int i = 0; i < 9; i++) {
+                settings.reload(conf("1e30"));
+                assertEquals(RequestSettings.DEFAULT_FILL_MIN_SIZE, settings.getRequestFillMinSize());
+            }
+            assertEquals(1, warnings.size(), warnings.toString());
+            assertTrue(warnings.get(0).contains(RequestSettings.FILL_MIN_SIZE_KEY), warnings.get(0));
+
+            // a different invalid value warns again, once
+            settings.reload(conf("0x10p0"));
+            settings.reload(conf("0x10p0"));
+            assertEquals(2, warnings.size(), warnings.toString());
+            assertTrue(warnings.get(1).contains("0x10p0"), warnings.get(1));
+
+            // after a valid value, the same invalid value warns again
+            settings.reload(conf("5MiB"));
+            assertEquals(5L * 1024L * 1024L, settings.getRequestFillMinSize());
+            settings.reload(conf("1e30"));
+            settings.reload(conf("1e30"));
+            assertEquals(3, warnings.size(), warnings.toString());
+
+            // no line is not invalid
+            settings.reload(conf(null));
+            assertEquals(RequestSettings.DEFAULT_FILL_MIN_SIZE, settings.getRequestFillMinSize());
+            assertEquals(3, warnings.size(), warnings.toString());
+        } finally {
+            logger.removeAppender(appender);
+            appender.stop();
+        }
+    }
 }
