@@ -74,6 +74,7 @@ public class SlaveManager extends SslConfigurationLoader implements Runnable, Ti
     protected MasterProtocolCentral _central;
     private int _port;
     private boolean _listForSlaves = true;
+    private SlaveCertificateWarning _certificateWarning = new SlaveCertificateWarning(false);
 
     public SlaveManager() throws SlaveFileException {
         super(SETTING_PREFIX);
@@ -87,6 +88,8 @@ public class SlaveManager extends SslConfigurationLoader implements Runnable, Ti
         _port = Integer.parseInt(PropertyHelper.getProperty(GlobalContext.getConfig().getMainProperties(), "master.bindport"));
         _central = new MasterProtocolCentral();
         loadSlaves();
+        _certificateWarning = new SlaveCertificateWarning(SSLService.isCertificateVerificationDisabled(_sslConfig));
+        _certificateWarning.logStartup(getSlaves());
     }
 
     /**
@@ -469,6 +472,9 @@ public class SlaveManager extends SslConfigurationLoader implements Runnable, Ti
 
                     continue;
                 }
+
+                _certificateWarning.slaveConnected(rSlave.getName(), rSlave.getProperty(SlaveCertificatePin.PROPERTY),
+                        SlaveCertificatePin.peerCertificate(socket));
 
                 // Only now that the mask and the pinned certificate are checked may the slave send other objects
                 filter.authenticated();

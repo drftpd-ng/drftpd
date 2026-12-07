@@ -60,6 +60,25 @@ of the password. On a slave the failure is now logged once (it used to disable T
   master.ssl.keystore.password (slave.conf).
   (A PKCS12 keystore uses the same password for the store and the key.)
 
+### Master <-> slave TLS certificate warnings (4.0.12 and later)
+
+The default stays verification_mode=none on both sides (slavemanager.ssl.verification_mode in master.conf,
+master.ssl.verification_mode in slave.conf), so existing installations keep connecting as before. Both
+sides now log a WARN when certificates are not checked:
+
+- Master, at startup: slavemanager.ssl.verification_mode is none and at least one slave has no pinned
+  fingerprint (or no slave exists yet). When every slave is pinned an INFO line is logged instead.
+- Master, when a slave without a pinned fingerprint connects: one WARN per slave until the master
+  restarts (reconnects do not repeat it). It contains the command to pin the certificate the slave
+  presented: SITE SLAVE <slavename> SET fingerprint SHA256:<fingerprint>
+  Running that command for each slave silences the warnings. Pinning requires one key per slave, see
+  slave.conf.dist and "SITE SLAVE <name> SET fingerprint" in master.conf.dist.
+- Slave, at startup: master.ssl.verification_mode is none, the slave does not check the certificate of
+  the master. slave.conf.dist explains how to check it with master.ssl.verification_mode=certificate and
+  master.ssl.certificate_authorities.1 (the exported certificate of the master).
+
+The existing INFO line with the fingerprint of each connecting slave is unchanged.
+
 ### Command configuration files (4.0.12 and later)
 
 Command definitions in config/commands/ftp and config/commands/irc now ship as X.conf.dist.
@@ -90,6 +109,12 @@ login_prompt line in perms.conf.dist uses ${version} instead of a hard-coded ver
 If you kept your own perms.conf, its login_prompt still shows the old text (for example
 "DrFTPD 4.0.12-git"). Replace the version in that line with ${version} so it always shows the
 running version, for example "DrFTPD 4.0.12 (87d6ba0)".
+
+### Control connection command line length (4.0.12 and later)
+
+A command line longer than control.line.max (master.conf, default 65536 chars, allowed 512 to 1048576)
+now gets "500 Command line too long." and the connection is closed. A line that arrives in several
+pieces is no longer cut at the 1 second read timeout.
 
 ### Monthly allotment (monthly_allotment)
 
