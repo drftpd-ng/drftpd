@@ -95,7 +95,7 @@ public class RootCollection {
 
             String fullpath = rootFile.getAbsolutePath();
 
-            Hashtable<String, Object> usedMounts = new Hashtable<>();
+            Map<String, Object> usedMounts = new HashMap<>();
 
             for (File mount : mounts) {
 
@@ -245,12 +245,6 @@ public class RootCollection {
         for (Root r : _roots) {
             if (r.getFile(path).exists()) {
                 roots.add(r);
-            }
-        }
-        for (Root root : _roots) {
-
-            if (root.getFile(path).exists()) {
-                roots.add(root);
             }
         }
 

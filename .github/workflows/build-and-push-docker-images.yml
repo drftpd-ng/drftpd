@@ -4,8 +4,10 @@ on:
   push:
     tags:
       - 4.*
-#  github.ref_name is used for tagging the image, consider this if/when dispatching workflow manually
-#  workflow_dispatch:
+  # Run by hand (Actions > Build and push Docker images > Run workflow) to test that the images
+  # still build, for example after an update of the Docker actions. A manual run only builds:
+  # images are published only for a pushed 4.* tag, so -latest never points at a SNAPSHOT build.
+  workflow_dispatch:
   
 jobs:
 
@@ -23,8 +25,22 @@ jobs:
         with:
           path: 'drftpd-source'
 
+      # The images are tagged with the git tag, but the code reports <revision> from the root pom.
+      # Refuse to publish when they differ (tag pushed without the version bump, see docs/RELEASING.md).
+      - name: Check the tag matches the version in pom.xml
+        if: github.event_name == 'push'
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          revision=$(grep -m 1 -o '<revision>[^<]*</revision>' drftpd-source/pom.xml | sed -e 's/<[^>]*>//g')
+          if [ "$revision" != "$TAG" ]; then
+            echo "::error::Tag $TAG does not match <revision>$revision</revision> in pom.xml. Set <revision> to $TAG, commit, and tag that commit."
+            exit 1
+          fi
+          echo "Tag $TAG matches <revision> in pom.xml"
+
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@e468171a9de216ec08956ac3ada2f0791b6bd435 # v3.11.1
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
 #       For logging in to Docker Hub, configure secrets accordingly
 #      - name: Login to Docker Hub
@@ -36,7 +52,7 @@ jobs:
 #          password: ${{ secrets.DOCKERHUB_TOKEN }}
 
       - name: Login to GitHub Container Registry
-        if: github.event_name != 'pull_request'
+        if: github.event_name == 'push'
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
@@ -44,7 +60,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build
-        uses: docker/build-push-action@263435318d21b8e681c14492fe198d362a7d2c83 # v6.18.0
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: 'drftpd-source/Dockerfile'
@@ -54,8 +70,8 @@ jobs:
           cache-to: type=gha,mode=max
 
       - name: Push master
-        if: github.event_name != 'pull_request'
-        uses: docker/build-push-action@263435318d21b8e681c14492fe198d362a7d2c83 # v6.18.0
+        if: github.event_name == 'push'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: 'drftpd-source/Dockerfile'
@@ -65,15 +81,15 @@ jobs:
           cache-to: type=gha,mode=max
           target: drftpd-master
           tags: |
-            ghcr.io/${{ github.actor }}/drftpd:master-latest
-            ghcr.io/${{ github.actor }}/drftpd:master-${{ github.ref_name }}
+            ghcr.io/${{ github.repository_owner }}/drftpd:master-latest
+            ghcr.io/${{ github.repository_owner }}/drftpd:master-${{ github.ref_name }}
 #            tags for pushing to Docker Hub
 #            docker.io/${{ env.DOCKERHUB_USERNAME }}/drftpd:master-latest
 #            docker.io/${{ env.DOCKERHUB_USERNAME }}/drftpd:master-${{ github.ref_name }}
 
       - name: Push slave
-        if: github.event_name != 'pull_request'
-        uses: docker/build-push-action@263435318d21b8e681c14492fe198d362a7d2c83 # v6.18.0
+        if: github.event_name == 'push'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: 'drftpd-source/Dockerfile'
@@ -83,8 +99,8 @@ jobs:
           cache-to: type=gha,mode=max
           target: drftpd-slave
           tags: |
-            ghcr.io/${{ github.actor }}/drftpd:slave-latest
-            ghcr.io/${{ github.actor }}/drftpd:slave-${{ github.ref_name }}
+            ghcr.io/${{ github.repository_owner }}/drftpd:slave-latest
+            ghcr.io/${{ github.repository_owner }}/drftpd:slave-${{ github.ref_name }}
 #            tags for pushing to Docker Hub
 #            docker.io/${{ env.DOCKERHUB_USERNAME }}/drftpd:slave-latest
 #            docker.io/${{ env.DOCKERHUB_USERNAME }}/drftpd:slave-${{ github.ref_name }}

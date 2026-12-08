@@ -74,6 +74,14 @@ public class GroupManagementHandler extends CommandInterface {
         }
         String newGroupname = st.nextToken();
 
+        try {
+            GlobalContext.getGlobalContext().getUserManager().checkNewGroupName(newGroupname, null);
+        } catch (IllegalArgumentException e) {
+            return new CommandResponse(501, e.getMessage());
+        } catch (GroupExistsException e) {
+            return new CommandResponse(500, e.getMessage());
+        }
+
         CommandResponse response = StandardCommandManager.genericResponse("RESPONSE_200_COMMAND_OK");
         Map<String, Object> env = new HashMap<>();
         env.put("targetgroup", newGroupname);
@@ -99,12 +107,12 @@ public class GroupManagementHandler extends CommandInterface {
             response.addComment(session.jprintf(_bundle, "addgroup.success", env, request.getUser()));
 
         } catch (IllegalArgumentException e) {
-            return new CommandResponse(500, e.getMessage());
+            return new CommandResponse(501, e.getMessage());
         } catch (FileExistsException e) {
-            return new CommandResponse(500, "Group already exists");
+            return new CommandResponse(500, e.getMessage());
         } catch (GroupFileException e) {
             logger.error(e, e);
-            return new CommandResponse(452, e.getMessage());
+            return new CommandResponse(550, e.getMessage());
         }
 
         return response;
@@ -178,6 +186,9 @@ public class GroupManagementHandler extends CommandInterface {
      * "#,###" The first number is the section number (0=default section), the
      * second is the number of kilobytes to give. (user's credits are replaced,
      * not added to, with this value) Only one section at a time is supported,
+     * monthly_allotment Same as wkly_allotment, but refilled once a month at the
+     * monthly reset. Syntax: site change user monthly_allotment &lt;bytes&gt;
+     * (0 = off),
      * homedir This will change the user's homedir. NOTE: This command is
      * disabled by default. To enable it, add "min_homedir /site" to your config
      * file, where "/site" is the minimum directory that users can have, i.e.
@@ -642,6 +653,9 @@ public class GroupManagementHandler extends CommandInterface {
         }
 
         Group g = session.getGroupNull(st.nextToken());
+        if (g == null) {
+            return new CommandResponse(500, "Group does not exist");
+        }
         String oldGroup = g.getName();
         String newGroup = st.nextToken();
         Group g2 = session.getGroupNull(newGroup);
@@ -650,6 +664,15 @@ public class GroupManagementHandler extends CommandInterface {
 
         if (g2 != null) {
             return new CommandResponse(500, newGroup + " already exists");
+        }
+
+        // Check the new name before the memberships are changed below (the rename checks it again)
+        try {
+            GlobalContext.getGlobalContext().getUserManager().checkNewGroupName(newGroup, oldGroup);
+        } catch (IllegalArgumentException e) {
+            return new CommandResponse(501, e.getMessage());
+        } catch (GroupExistsException e) {
+            return new CommandResponse(500, e.getMessage());
         }
 
         CommandResponse response = new CommandResponse(200);
@@ -673,6 +696,8 @@ public class GroupManagementHandler extends CommandInterface {
 
         try {
             g.rename(newGroup);
+        } catch (IllegalArgumentException e) {
+            return new CommandResponse(501, e.getMessage());
         } catch (GroupFileException | GroupExistsException e) {
             logger.error("Unable to rename group from {} to {}", oldGroup, newGroup, e);
             return new CommandResponse(500, "Failed to rename group from " + oldGroup + " to " + newGroup);

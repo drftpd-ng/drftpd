@@ -34,6 +34,7 @@ import org.drftpd.master.usermanager.NoSuchUserException;
 import org.drftpd.master.usermanager.User;
 import org.drftpd.master.usermanager.UserFileException;
 import org.drftpd.master.util.FtpRequest;
+import org.drftpd.master.util.LogMasker;
 import org.drftpd.master.util.Time;
 import org.drftpd.master.vfs.DirectoryHandle;
 
@@ -90,7 +91,10 @@ public class BaseFtpConnection extends Session implements Runnable {
     protected Thread _thread;
     protected String _user;
     private CommandManagerInterface _commandManager;
-    private BufferedReader _in;
+    private volatile BufferedReader _in;
+    private volatile ControlLineReader _lineReader;
+    private volatile boolean _lineTooLong = false;
+    private int _maxLineLength = ControlLineReader.DEFAULT_MAX_LENGTH;
     private ThreadPoolExecutor _pool;
     private boolean _securityDataExchangeCompleted = false;
     private final AtomicInteger _commandCount = new AtomicInteger(0);
@@ -167,6 +171,7 @@ public class BaseFtpConnection extends Session implements Runnable {
             _controlSocket = socket;
             _in = new BufferedReader(new InputStreamReader(_controlSocket
                     .getInputStream(), StandardCharsets.ISO_8859_1));
+            _lineReader = new ControlLineReader(_in, _maxLineLength);
 
             _out = new PrintWriter(new OutputStreamWriter(
                     new AddAsciiOutputStream(new BufferedOutputStream(
@@ -344,6 +349,10 @@ public class BaseFtpConnection extends Session implements Runnable {
             }
             logger.debug("Ident Timeout has been set to [{}]", identTimeout);
 
+            _maxLineLength = ControlLineReader.parseMaxLength(GlobalContext.getConfig().getMainProperties());
+            _lineReader = new ControlLineReader(_in, _maxLineLength);
+            logger.debug("Maximum control command line length has been set to [{}]", _maxLineLength);
+
             String ident = null;
             // Only loop over the hostmasks if we are not expecting a bouncer to connect
             if (!getObject(BOUNCERALLOWED, false)) {
@@ -403,7 +412,19 @@ public class BaseFtpConnection extends Session implements Runnable {
 
                 try {
                     // will block for a maximum of _controlSocket.getSoTimeout() milliseconds
-                    commandLine = _in.readLine();
+                    // a partial line is kept by _lineReader and continued on the next call
+                    commandLine = _lineReader.readLine();
+                } catch (ControlLineReader.LineTooLongException ex) {
+                    if (GlobalContext.getConfig().getHideIps()) {
+                        logger.warn("Command line longer than {} chars from <iphidden>, closing the connection", _maxLineLength);
+                    } else {
+                        logger.warn("Command line longer than {} chars from {}, closing the connection", _maxLineLength, getClientAddress().getHostAddress());
+                    }
+                    _lineTooLong = true;
+                    _out.print(new FtpReply(500, "Command line too long."));
+                    _out.flush();
+                    stop("Command line too long");
+                    break;
                 } catch (InterruptedIOException ex) {
                     if (_controlSocket == null) {
                         logger.info("Control socket is 'null', stopping this session");
@@ -451,10 +472,8 @@ public class BaseFtpConnection extends Session implements Runnable {
 
                 _request = new FtpRequest(commandLine);
 
-                if (_request.getCommand().equals("PASS")) {
-                    logger.debug("<< PASS");
-                } else {
-                    logger.debug("<< {}", _request.getCommandLine());
+                if (logger.isDebugEnabled()) {
+                    logger.debug("<< {}", LogMasker.maskCommandLine(_request.getCommandLine(), getCommands()));
                 }
 
                 // execute command
@@ -596,6 +615,20 @@ public class BaseFtpConnection extends Session implements Runnable {
     }
 
     public void shutdownSocket() {
+        if (_lineTooLong) {
+            // The unread rest of the line would make close() send a TCP reset, which can
+            // discard the replies the client has not read yet. Send a FIN first.
+            try {
+                if (_out != null) {
+                    _out.flush();
+                }
+                if (_controlSocket != null && !(_controlSocket instanceof SSLSocket)) {
+                    _controlSocket.shutdownOutput();
+                }
+            } catch (IOException | UnsupportedOperationException ex) {
+                // Already closed or not supported
+            }
+        }
         try {
             if (_in != null) {
                 _in.close();

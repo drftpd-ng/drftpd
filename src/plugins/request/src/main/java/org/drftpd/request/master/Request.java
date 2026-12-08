@@ -22,6 +22,7 @@ import org.apache.logging.log4j.Logger;
 import org.bushe.swing.event.annotation.AnnotationProcessor;
 import org.bushe.swing.event.annotation.EventSubscriber;
 import org.drftpd.common.dynamicdata.KeyNotFoundException;
+import org.drftpd.common.util.Bytes;
 import org.drftpd.master.GlobalContext;
 import org.drftpd.master.commands.*;
 import org.drftpd.master.event.ReloadEvent;
@@ -30,6 +31,7 @@ import org.drftpd.master.network.Session;
 import org.drftpd.master.permissions.Permission;
 import org.drftpd.master.usermanager.User;
 import org.drftpd.master.vfs.DirectoryHandle;
+import org.drftpd.master.vfs.FileHandle;
 import org.drftpd.master.vfs.ListUtils;
 import org.drftpd.master.vfs.ObjectNotValidException;
 import org.drftpd.request.master.event.RequestEvent;
@@ -153,6 +155,9 @@ public class Request extends CommandInterface {
 
         Session session = request.getSession();
         User user = session.getUserNull(request.getUser());
+        if (user == null) {
+            return StandardCommandManager.genericResponse("RESPONSE_530_ACCESS_DENIED");
+        }
         DirectoryHandle requestDir = getRequestDirectory(request);
         RequestData requests = getRequestData(requestDir);
 
@@ -182,6 +187,24 @@ public class Request extends CommandInterface {
             return new CommandResponse(500, "Internal Server error occurred, stopping execution");
         }
         env.put("request.owner", reqEntry.getUser());
+
+        // Only someone who uploaded at least reqfilled.minsize bytes into the request dir may fill it;
+        // the override perm (siteop by default) only needs the whole dir to hold that much
+        Permission fillOverridePerm = new Permission(request.getProperties().getProperty("request.fill.override", "=siteop"));
+        List<Map.Entry<String, Long>> files = countedFiles(reqEntryDirHandle.getAllFilesRecursiveUnchecked());
+        long minSize = getSettings().getRequestFillMinSize();
+        FillCheck check = checkFill(user.getName(), fillOverridePerm.check(user), files, minSize);
+        if (check != FillCheck.ALLOWED) {
+            logger.debug("{} is not allowed to fill {}: {}", user.getName(), reqEntry.getName(), check);
+            env.put("request.minsize", Bytes.formatBytes(minSize));
+            String key = switch (check) {
+                case EMPTY -> "reqfilled.empty";
+                case TOO_SMALL -> "reqfilled.toosmall";
+                default -> "reqfilled.notuploader";
+            };
+            return new CommandResponse(550, session.jprintf(_bundle, key, env, request.getUser()));
+        }
+
         String filledDirectoryName = reqEntry.getFilledDirectoryName(getSettings().getRequestFilledPrefix());
         logger.debug("Request {} is being filled. Moving directory from {} to {}", reqEntry.getName(), reqEntryDirHandle.getName(), filledDirectoryName);
 
@@ -205,6 +228,85 @@ public class Request extends CommandInterface {
         // Return ok status to IRC so we know the command was successful
         return StandardCommandManager.genericResponse("RESPONSE_200_COMMAND_OK");
 
+    }
+
+    enum FillCheck {
+        ALLOWED, EMPTY, TOO_SMALL, NOT_UPLOADER
+    }
+
+    /**
+     * @param handles the files of the request directory (recursively)
+     * @return (owner, size) of the files that count for filling: files still being uploaded and
+     * files that vanished meanwhile are left out
+     */
+    static List<Map.Entry<String, Long>> countedFiles(Collection<FileHandle> handles) {
+        List<Map.Entry<String, Long>> files = new ArrayList<>();
+        for (FileHandle file : handles) {
+            try {
+                if (file.isUploading()) {
+                    continue;
+                }
+                files.add(new AbstractMap.SimpleEntry<>(file.getUsername(), file.getSize()));
+            } catch (FileNotFoundException e) {
+                // file vanished meanwhile, it does not count
+            }
+        }
+        return files;
+    }
+
+    /**
+     * Decides whether a user may mark a request as filled, in this order: the directory must hold a
+     * non-empty file (EMPTY), {@link #checkFiller} decides on who uploaded (NOT_UPLOADER), then the
+     * size (TOO_SMALL): the filler's own non-empty files must add up to at least minSize bytes, or,
+     * with the override, all the files of the directory.
+     *
+     * @param files   (owner, size) of every file in the request directory (recursively)
+     * @param minSize smallest size in bytes, see above
+     */
+    static FillCheck checkFill(String userName, boolean override, Collection<Map.Entry<String, Long>> files, long minSize) {
+        FillCheck owner = checkFiller(userName, override, nonEmptyFileOwners(files));
+        if (owner != FillCheck.ALLOWED) {
+            return owner;
+        }
+        long total = 0;
+        for (Map.Entry<String, Long> f : files) {
+            if (f.getValue() != null && f.getValue() > 0 && (override || userName.equals(f.getKey()))) {
+                // saturate instead of overflowing
+                total = total > Long.MAX_VALUE - f.getValue() ? Long.MAX_VALUE : total + f.getValue();
+            }
+        }
+        return total < minSize ? FillCheck.TOO_SMALL : FillCheck.ALLOWED;
+    }
+
+    /**
+     * @param files (owner, size) of every file in the request directory
+     * @return the owners of the files that are not empty; 0-byte files do not count as an upload
+     */
+    static List<String> nonEmptyFileOwners(Collection<Map.Entry<String, Long>> files) {
+        List<String> owners = new ArrayList<>();
+        for (Map.Entry<String, Long> f : files) {
+            if (f.getKey() != null && f.getValue() != null && f.getValue() > 0) {
+                owners.add(f.getKey());
+            }
+        }
+        return owners;
+    }
+
+    /**
+     * Decides whether a user may mark a request as filled.
+     *
+     * @param userName  the user filling the request
+     * @param override  true if the user holds the 'request.fill.override' permission
+     * @param fileOwners owners of all the files found in the request directory (recursively)
+     */
+    static FillCheck checkFiller(String userName, boolean override, Collection<String> fileOwners) {
+        if (fileOwners.isEmpty()) {
+            return FillCheck.EMPTY;
+        }
+        if (override || fileOwners.contains(userName)) {
+            return FillCheck.ALLOWED;
+        }
+        return FillCheck.NOT_UPLOADER;
     }
 
     public CommandResponse doSITE_REQUEST(CommandRequest request) throws ImproperUsageException {
@@ -355,8 +457,15 @@ public class Request extends CommandInterface {
                 requests.delRequest(reqEntry);
                 storeRequestData(requestDir, requests);
             } catch (FileNotFoundException e) {
-                logger.error("Request {} exists in metadata, but not in VFS", reqEntry.getDirectoryName(), e);
-                return new CommandResponse(500, "Internal Server error occurred, stopping execution");
+                // The directory is gone (wiped by hand): drop the stale entry so the request can be removed
+                logger.warn("Request {} exists in metadata, but not in VFS, removing the entry", reqEntry.getDirectoryName());
+                requests.delRequest(reqEntry);
+                try {
+                    storeRequestData(requestDir, requests);
+                } catch (FileNotFoundException e2) {
+                    logger.error("Unable to update plugin metadata for request directory {}", requestDir.getName(), e2);
+                    return new CommandResponse(500, "Internal Server error occurred, stopping execution");
+                }
             } catch (ObjectNotValidException e) {
                 logger.error("Request {} exists in metadata, but has an error in VFS", reqEntry.getDirectoryName(), e);
                 return new CommandResponse(500, "Internal Server error occurred, stopping execution");
@@ -394,7 +503,8 @@ public class Request extends CommandInterface {
         logger.debug("Trying to fix request dirs in {}", requestDir.getName());
         CommandResponse response = StandardCommandManager.genericResponse("RESPONSE_200_COMMAND_OK");
         List<String> dirNames = new ArrayList<>();
-        for (RequestEntry reqEntry : requests.getRequests()) {
+        // Iterate over a copy, requests of unknown users are removed from the list inside the loop
+        for (RequestEntry reqEntry : requests.getRequestsSnapshot()) {
             try {
                 requestDir.getDirectoryUnchecked(reqEntry.getDirectoryName());
             } catch (FileNotFoundException e) {

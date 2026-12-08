@@ -31,11 +31,28 @@ public class InviteEvent extends Event {
 
     private final String _targetBot;
 
+    private final String _ircIdent;
+
     public InviteEvent(String command, String ircUser, User user, String targetBot) {
+        this(command, ircUser, null, user, targetBot);
+    }
+
+    /**
+     * @param ircIdent nick!user@host of the IRC user that sent the command, null if it came from ftp
+     */
+    public InviteEvent(String command, String ircUser, String ircIdent, User user, String targetBot) {
         super(command, System.currentTimeMillis());
         _ircNick = ircUser;
+        _ircIdent = ircIdent;
         _user = user;
         _targetBot = targetBot;
+    }
+
+    /**
+     * @return nick!user@host of the IRC user that sent the command, null if it came from ftp
+     */
+    public String getIrcIdent() {
+        return _ircIdent;
     }
 
     public String getIrcNick() {

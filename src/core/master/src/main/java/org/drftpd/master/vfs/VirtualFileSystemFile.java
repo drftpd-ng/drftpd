@@ -42,6 +42,11 @@ public class VirtualFileSystemFile extends VirtualFileSystemInode implements Sta
 
     private final transient Queue<RemoteTransfer> _downloads = new ConcurrentLinkedQueue<>();
 
+    // Per slave name, when (master clock) the slave last received this file while a remerge was open: the end of
+    // an upload to it, or a copy from another slave (job manager, archive). Not saved, replaced as a whole on
+    // change, null until the first one
+    private transient volatile Map<String, Long> _receivedAt = null;
+
     private long _size;
 
     private static final Object _slavesLock = new Object();
@@ -151,7 +156,10 @@ public class VirtualFileSystemFile extends VirtualFileSystemInode implements Sta
         if (removed) {
             getParent().decrementSlaveRefCount(rslave);
         }
-        if (isEmpty) {
+        // Only the call that removed the last slave deletes the file. A call that removed nothing
+        // (for instance a second remover of the same slave, holding this instance after it was
+        // already deleted) must not delete it again, as that subtracts its size from the parent twice
+        if (removed && isEmpty) {
             delete();
         } else if (removed) {
             commit();
@@ -180,7 +188,61 @@ public class VirtualFileSystemFile extends VirtualFileSystemInode implements Sta
     }
 
     public void removeUpload(RemoteTransfer transfer) {
-        _uploads.remove(transfer);
+        if (_uploads.remove(transfer)) {
+            recordReceived(transfer.getTransferSlave().getName());
+        }
+    }
+
+    /**
+     * {@link #addSlave(String)} for a slave that just received this file by a copy from another slave (job manager,
+     * archive), recorded like the end of an upload to it. The remerge's own additions do not use this: they say
+     * nothing about a later change on the slave.
+     */
+    public void addSlaveAfterCopy(String rslave) {
+        addSlave(rslave);
+        recordReceived(rslave);
+    }
+
+    private void recordReceived(String slave) {
+        long now = System.currentTimeMillis();
+        if (now < RemergeWindows.oldestStart()) {
+            // no remerge is open (or only newer ones): no listing can predate this, nothing to keep in memory
+            return;
+        }
+        synchronized (this) {
+            Map<String, Long> receivedAt = _receivedAt == null ? new HashMap<>() : new HashMap<>(_receivedAt);
+            receivedAt.put(slave, now);
+            _receivedAt = Map.copyOf(receivedAt);
+        }
+    }
+
+    /**
+     * @return true if an upload of this file to the given slave has not finished yet
+     */
+    public boolean isUploadingTo(String slave) {
+        for (RemoteTransfer transfer : _uploads) {
+            if (!transfer.getTransferSlave().getName().equals(slave)) {
+                continue;
+            }
+            try {
+                if (!transfer.getTransferStatus().isFinished()) {
+                    return true;
+                }
+            } catch (TransferFailedException e) {
+                // this one failed but another might be transferring
+            }
+        }
+        return false;
+    }
+
+    /**
+     * @return when (master clock) the given slave last received this file while a remerge was open: the end of the
+     * latest upload to it, or a copy to it ({@link #addSlaveAfterCopy}), else 0. Only kept in memory: 0 for what
+     * happened before the master started or while no remerge was open.
+     */
+    public long getReceivedAt(String slave) {
+        Map<String, Long> receivedAt = _receivedAt;
+        return receivedAt == null ? 0L : receivedAt.getOrDefault(slave, 0L);
     }
 
     public void removeDownload(RemoteTransfer transfer) {

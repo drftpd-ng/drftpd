@@ -195,6 +195,8 @@ public class DataConnectionHandler extends CommandInterface {
         } else {
             RemoteSlave slave = null;
             ConnectInfo ci;
+            // connection generation of the selected slave, read before the listen is issued
+            long generation = 0L;
             if (ts.isPASVDownload()) {
                 logger.debug("PASV Download started");
                 while (slave == null) {
@@ -202,10 +204,11 @@ public class DataConnectionHandler extends CommandInterface {
                         slave = conn.getGlobalContext().getSlaveSelectionManager().getASlave(conn,
                                 Transfer.TRANSFER_SENDING_DOWNLOAD, ts.getTransferFile());
                         logger.debug("PASV Download slave selected {}", slave.getName());
+                        generation = slave.getConnectionGeneration();
                         String index = SlaveManager.getBasicIssuer().issueListenToSlave(slave,
                                 ts.getSendFilesEncrypted(), ts.getSSLHandshakeClientMode());
                         logger.debug("PASV Download index calculated {}", index);
-                        ci = slave.fetchTransferResponseFromIndex(index);
+                        ci = slave.fetchTransferResponseFromIndex(index, generation);
                         logger.debug("PASV Download fetch connection info {}", ci.toString());
                         ts.setTransfer(slave.getTransfer(ci.getTransferIndex()));
                         logger.debug("PASV Download transfer set to index");
@@ -220,7 +223,8 @@ public class DataConnectionHandler extends CommandInterface {
                         logger.error("Slave unavailable for download", e);
                         slave = null;
                     } catch (RemoteIOException e) {
-                        slave.setOffline("Slave could not listen for a connection");
+                        // the error came from the connection the listen was sent on, not from a newer one
+                        slave.setOffline("Slave could not listen for a connection", generation);
                         logger.error("Slave could not listen for a connection", e);
                         // make it loop until it finds a good one
                         slave = null;
@@ -236,10 +240,11 @@ public class DataConnectionHandler extends CommandInterface {
                         slave = conn.getGlobalContext().getSlaveSelectionManager().getASlave(
                                 conn, Transfer.TRANSFER_RECEIVING_UPLOAD, ts.getTransferFile());
                         logger.debug("PASV Upload slave selected {}", slave.getName());
+                        generation = slave.getConnectionGeneration();
                         String index = SlaveManager.getBasicIssuer().issueListenToSlave(slave,
                                 ts.getSendFilesEncrypted(), ts.getSSLHandshakeClientMode());
                         logger.debug("PASV Upload index calculated {}", index);
-                        ci = slave.fetchTransferResponseFromIndex(index);
+                        ci = slave.fetchTransferResponseFromIndex(index, generation);
                         logger.debug("PASV Upload fetch connection info {}", ci.toString());
                         ts.setTransfer(slave.getTransfer(ci.getTransferIndex()));
                         logger.debug("PASV Upload transfer set to index");
@@ -254,7 +259,8 @@ public class DataConnectionHandler extends CommandInterface {
                         logger.error("Slave unavailable for upload", e);
                         slave = null;
                     } catch (RemoteIOException e) {
-                        slave.setOffline("Slave could not listen for a connection");
+                        // the error came from the connection the listen was sent on, not from a newer one
+                        slave.setOffline("Slave could not listen for a connection", generation);
                         logger.error("Slave could not listen for a connection", e);
                         // make it loop until it finds a good one
                         slave = null;
@@ -723,6 +729,13 @@ public class DataConnectionHandler extends CommandInterface {
                 return StandardCommandManager.genericResponse("RESPONSE_503_BAD_SEQUENCE_OF_COMMANDS");
             }
 
+            // PASV after a PRET for something else (e.g. LIST) leaves no transfer file to work with
+            if (ts.isPasv() && ts.isPreTransfer()
+                    && ((isStor && !ts.isPASVUpload()) || (isRetr && !ts.isPASVDownload()))) {
+                // reset(); already done in finally block
+                return StandardCommandManager.genericResponse("RESPONSE_503_BAD_SEQUENCE_OF_COMMANDS");
+            }
+
             // argument check
             if (!request.hasArgument()) {
                 // reset(); already done in finally block
@@ -861,18 +874,19 @@ public class DataConnectionHandler extends CommandInterface {
 
             if (ts.isPort()) {
                 String index;
+                long generation = ts.getTransferSlave().getConnectionGeneration();
                 try {
                     index = SlaveManager.getBasicIssuer().issueConnectToSlave(ts.getTransferSlave(), ts.getPortAddress()
                             .getAddress().getHostAddress(), ts.getPortAddress()
                             .getPort(), ts.getSendFilesEncrypted(), ts.getSSLHandshakeClientMode());
-                    ConnectInfo ci = ts.getTransferSlave().fetchTransferResponseFromIndex(index);
+                    ConnectInfo ci = ts.getTransferSlave().fetchTransferResponseFromIndex(index, generation);
                     ts.setTransfer(ts.getTransferSlave().getTransfer(ci.getTransferIndex()));
                 } catch (SlaveUnavailableException e) {
                     return StandardCommandManager.genericResponse("RESPONSE_450_SLAVE_UNAVAILABLE");
                 } catch (RemoteIOException e) {
                     // couldn't talk to the slave, this is bad - TODO: Should we allow certain IO Exceptions?
                     // This is setting stuff up, so whatever action we want it is not possible by the slave
-                    ts.getTransferSlave().setOffline(e);
+                    ts.getTransferSlave().setOffline(e, generation);
                     return StandardCommandManager.genericResponse("RESPONSE_450_SLAVE_UNAVAILABLE");
                 } catch (SSLUnavailableException e) {
                     return new CommandResponse(421, e.getMessage());

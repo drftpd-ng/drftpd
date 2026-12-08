@@ -22,6 +22,7 @@ import org.apache.logging.log4j.Logger;
 import org.drftpd.common.exceptions.SSLServiceException;
 import org.drftpd.common.network.SSLGetContext;
 import org.drftpd.common.network.SSLService;
+import org.drftpd.common.slave.SystemInfo;
 import org.elasticsearch.common.ssl.SslConfiguration;
 import org.elasticsearch.common.ssl.SslConfigurationLoader;
 
@@ -34,6 +35,7 @@ import org.drftpd.common.network.AsyncResponse;
 import org.drftpd.common.slave.DiskStatus;
 import org.drftpd.common.slave.TransferIndex;
 import org.drftpd.common.util.ConfigLoader;
+import org.drftpd.common.util.Version;
 import org.drftpd.common.util.PortRange;
 import org.drftpd.common.util.PropertyHelper;
 import org.drftpd.common.util.SSLConfigParser;
@@ -77,7 +79,7 @@ public class Slave extends SslConfigurationLoader {
 
     public static final boolean isWindows = System.getProperty("os.name").startsWith("Windows");
 
-    public static final String VERSION = "DrFTPD 4.0.12-git";
+    public static final String VERSION = Version.getDisplay();
 
     private static final String SETTING_PREFIX = "master.ssl.";
 
@@ -88,6 +90,11 @@ public class Slave extends SslConfigurationLoader {
     private static final int actualTimeout = 60000; // one minute, evaluated on a SocketTimeout
 
     private int _bufferSize;
+
+    /** Default for passive.listener.timeout.seconds: 0 = disabled, listeners never expire */
+    public static final int DEFAULT_PASSIVE_LISTENER_TIMEOUT_SECONDS = 0;
+
+    private int _passiveListenerTimeoutSeconds = DEFAULT_PASSIVE_LISTENER_TIMEOUT_SECONDS;
 
     private int _maxPathLength;
 
@@ -135,6 +142,8 @@ public class Slave extends SslConfigurationLoader {
 
     private Properties _cfg;
 
+    private volatile boolean _sslContextFailureLogged;
+
     public Slave(Properties p) throws IOException, SSLUnavailableException {
         super(SETTING_PREFIX);
         _cfg = p;
@@ -145,6 +154,10 @@ public class Slave extends SslConfigurationLoader {
             throw new RuntimeException(e);
         }
         logger.info("Master connection SSL/TLS initialized as: {}", _sslConfig.toString());
+        if (SSLService.isCertificateVerificationDisabled(_sslConfig)) {
+            logger.warn("master.ssl.verification_mode is none: the slave does not check the TLS certificate of the "
+                    + "master. See master.ssl.verification_mode in slave.conf.dist to check it");
+        }
         String masterHost = PropertyHelper.getProperty(p, "master.host");
         int masterPort;
         try {
@@ -194,6 +207,7 @@ public class Slave extends SslConfigurationLoader {
         loadDiskSelection(p);
 
         _transfers = new ConcurrentHashMap<TransferIndex, Transfer>();
+        _passiveListenerTimeoutSeconds = parsePassiveListenerTimeout(p.getProperty("passive.listener.timeout.seconds"));
 
         try {
             int minport = Integer.parseInt(p.getProperty("slave.portfrom"));
@@ -240,6 +254,9 @@ public class Slave extends SslConfigurationLoader {
         }
 
         _socket.setSoTimeout(socketTimeout);
+        // Small commands and replies go both ways on this connection, often from several threads at once:
+        // don't let Nagle's algorithm hold a reply back until the previous message is acknowledged
+        _socket.setTcpNoDelay(true);
         _socket.connect(masterIsa);
         _socket.setUseClientMode(true);
 
@@ -281,6 +298,8 @@ public class Slave extends SslConfigurationLoader {
         System.out.println("https://github.com/drftpd-ng/drftpd");
         System.out.println("Further logging will be done using (mostly) log4j, check logs/");
         Thread.currentThread().setName("Slave Main Thread");
+        // the CPU load needs a first sample to report a meaningful value later on
+        SystemInfo.primeCpuLoad();
 
         Properties p = ConfigLoader.loadConfig("slave.conf");
         Slave s = new Slave(p);
@@ -373,6 +392,36 @@ public class Slave extends SslConfigurationLoader {
     public void setOnline(boolean online) {
         logger.info("Setting slave status online to: "+online);
         _online = online;
+    }
+
+    /**
+     * @param value the raw passive.listener.timeout.seconds value, may be null
+     * @return the timeout in seconds (30..3600), or 0 (disabled) when the value is missing, blank, 0,
+     * not a number or outside 30..3600. An invalid value never enables expiry.
+     */
+    static int parsePassiveListenerTimeout(String value) {
+        if (value == null || value.trim().isEmpty()) {
+            return 0;
+        }
+        try {
+            int seconds = Integer.parseInt(value.trim());
+            if (seconds == 0) {
+                return 0;
+            }
+            if (seconds >= 30 && seconds <= 3600) {
+                return seconds;
+            }
+        } catch (NumberFormatException ignored) {
+            // reported below
+        }
+        logger.warn("Invalid passive.listener.timeout.seconds '{}' (0 or 30..3600), passive listener expiry disabled",
+                value);
+        return 0;
+    }
+
+    /** Seconds an unused passive listener (PASV without STOR/RETR) is kept before it is released, 0 = never. */
+    public int getPassiveListenerTimeoutSeconds() {
+        return _passiveListenerTimeoutSeconds;
     }
 
     public void addTransfer(Transfer transfer) {
@@ -585,6 +634,16 @@ public class Slave extends SslConfigurationLoader {
      * @throws IOException if any I/O related issue has arisen throw it
      */
     public void rename(String from, String toDirPath, String toName) throws IOException {
+        // The master only tracks the source, so an entry at the destination in a root that holds no part of the
+        // source is an untracked leftover that would end up duplicated next to the renamed entry
+        List<File> rootDirs = new ArrayList<>();
+        for (Iterator<Root> it = _roots.iterator(); it.hasNext(); ) {
+            rootDirs.add(it.next().getFile());
+        }
+        if (!(isWindows && from.equalsIgnoreCase(toDirPath + "/" + toName))) {
+            moveLeftoversAside(rootDirs, from, toDirPath + "/" + toName);
+        }
+
         for (Iterator<Root> rootItems = _roots.iterator(); rootItems.hasNext(); ) {
             Root root = rootItems.next();
 
@@ -686,6 +745,51 @@ public class Slave extends SslConfigurationLoader {
         return 1;
     }
 
+    /**
+     * Moves untracked leftovers for the destination of a rename aside in the roots other than the source's.
+     * In every root that holds no part of the source, an entry at the destination path is renamed (within its
+     * own root, so nothing is copied or deleted) to {@code <name>.drftpd-conflict-<time>}. A root that does hold
+     * part of the source is skipped: its own {@link #mergeInto(File, File)} deals with the destination there.
+     * Nothing is done when no root holds the source, because then the rename has already been carried out.
+     *
+     * @param rootDirs the root directories of the slave
+     * @param fromPath the source path relative to a root
+     * @param toPath the destination path relative to a root
+     * @return the number of leftovers that were moved aside
+     * @throws IOException if a move fails
+     */
+    static int moveLeftoversAside(List<File> rootDirs, String fromPath, String toPath) throws IOException {
+        // If no root holds the source, the rename was already done (the master replays a rename when the
+        // reply got lost): what is at the destination is then the tracked data, not a leftover
+        boolean sourceFound = false;
+        for (File rootDir : rootDirs) {
+            if (Files.exists(new File(rootDir, fromPath).toPath(), LinkOption.NOFOLLOW_LINKS)) {
+                sourceFound = true;
+                break;
+            }
+        }
+        if (!sourceFound) {
+            return 0;
+        }
+        int setAside = 0;
+        for (File rootDir : rootDirs) {
+            File fromFile = new File(rootDir, fromPath);
+            if (Files.exists(fromFile.toPath(), LinkOption.NOFOLLOW_LINKS)) {
+                continue;
+            }
+            File toFile = new File(rootDir, toPath);
+            if (!Files.exists(toFile.toPath(), LinkOption.NOFOLLOW_LINKS)) {
+                continue;
+            }
+            File aside = conflictName(toFile);
+            logger.warn("rename(), untracked [{}] in root [{}] is also a destination of [{}], moving it aside to [{}]",
+                    toFile.getPath(), rootDir.getPath(), fromPath, aside.getPath());
+            move(toFile, aside, false);
+            setAside++;
+        }
+        return setAside;
+    }
+
     private static File conflictName(File to) {
         String base = to.getName() + ".drftpd-conflict-" + System.currentTimeMillis();
         File aside = new File(to.getParentFile(), base);
@@ -769,8 +873,13 @@ public class Slave extends SslConfigurationLoader {
 
     public SSLContext getSSLContext() {
         try {
-            return SSLGetContext.getSSLContext();
+            return SSLGetContext.getSSLContext(_cfg);
         } catch(GeneralSecurityException | IOException e) {
+            if (!_sslContextFailureLogged) {
+                _sslContextFailureLogged = true;
+                logger.warn("Couldn't load SSLContext, SSL/TLS data transfers disabled - {}", e.getMessage());
+                logger.debug("Couldn't load SSLContext", e);
+            }
             return null;
         }
     }

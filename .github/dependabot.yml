@@ -22,3 +22,8 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    groups:
+      # init, autobuild and analyze must stay on the same CodeQL version, so update them together
+      codeql-action:
+        patterns:
+          - "github/codeql-action*"

@@ -30,6 +30,8 @@ public class UserManagement {
 
     public static final Key<String> TAGLINE = new Key<>(UserManagement.class, "tagline");
 
+    public static final Key<String> HOMEDIR = new Key<>(UserManagement.class, "homedir");
+
     public static final Key<Boolean> DEBUG = new Key<>(UserManagement.class, "debug");
 
     public static final Key<Float> RATIO = new Key<>(UserManagement.class, "ratio");
@@ -53,6 +55,8 @@ public class UserManagement {
     public static final Key<Date> LASTSEEN = new Key<>(UserManagement.class, "lastseen");
 
     public static final Key<Long> WKLYALLOTMENT = new Key<>(UserManagement.class, "wkly_allotment");
+
+    public static final Key<Long> MONTHLYALLOTMENT = new Key<>(UserManagement.class, "monthly_allotment");
 
     public static final Key<Date> BANTIME = new Key<>(UserManagement.class, "ban_time");
 

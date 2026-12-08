@@ -33,6 +33,7 @@ import org.drftpd.zipscript.common.sfv.SFVInfo;
 import org.drftpd.zipscript.common.sfv.SFVStatus;
 import org.drftpd.zipscript.common.zip.DizInfo;
 import org.drftpd.zipscript.common.zip.DizStatus;
+import org.drftpd.zipscript.master.Percent;
 
 import java.io.FileNotFoundException;
 import java.io.IOException;
@@ -79,11 +80,11 @@ public class ZipscriptDataExtension implements IndexDataExtensionInterface {
         } else if (sfvStatus != null) {
             LuceneUtils.addIntField(doc, "present", sfvStatus.getPresent());
             LuceneUtils.addIntField(doc, "missing", sfvStatus.getMissing());
-            LuceneUtils.addIntField(doc, "percent", (sfvStatus.getPresent() * 100) / sfvInfo.getSize());
+            LuceneUtils.addIntField(doc, "percent", Percent.of(sfvStatus.getPresent(), sfvInfo.getSize()));
         } else {
             LuceneUtils.addIntField(doc, "present", dizStatus.getPresent());
             LuceneUtils.addIntField(doc, "missing", dizStatus.getMissing());
-            LuceneUtils.addIntField(doc, "percent", (dizStatus.getPresent() * 100) / dizInfo.getTotal());
+            LuceneUtils.addIntField(doc, "percent", Percent.of(dizStatus.getPresent(), dizInfo.getTotal()));
         }
     }
 

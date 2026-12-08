@@ -26,8 +26,10 @@ import org.drftpd.common.extensibility.CommandHook;
 import org.drftpd.common.extensibility.PluginDependencies;
 import org.drftpd.common.extensibility.PluginInterface;
 import org.drftpd.common.network.SSLGetContext;
+import org.drftpd.common.slave.SystemInfo;
 import org.drftpd.common.util.PortRange;
 import org.drftpd.common.util.PropertyHelper;
+import org.drftpd.common.util.Version;
 import org.drftpd.master.commands.CommandManagerInterface;
 import org.drftpd.master.config.ConfigInterface;
 import org.drftpd.master.config.ConfigManager;
@@ -73,7 +75,7 @@ import static org.drftpd.common.util.ConfigLoader.configPath;
 
 public class GlobalContext {
 
-    public static final String VERSION = "DrFTPD 4.0.12-git";
+    public static final String VERSION = Version.getDisplay();
     private static final Logger logger = LogManager.getLogger(GlobalContext.class);
     protected static GlobalContext _gctx;
     private static final DirectoryHandle root = new DirectoryHandle(VirtualFileSystem.separator);
@@ -134,9 +136,24 @@ public class GlobalContext {
         LineNumberReader reader = null;
         try {
             Path targetPath = new File(configurationPath).toPath();
-            Stream<Path> pathStream = Files.walk(targetPath);
-            List<Path> confFiles = pathStream.filter(f -> f.getFileName().toString().endsWith(".conf")).collect(Collectors.toList());
+            List<Path> confFiles;
+            try (Stream<Path> pathStream = Files.walk(targetPath)) {
+                confFiles = pathStream.filter(f -> {
+                    String name = f.getFileName().toString();
+                    return name.endsWith(".conf") || name.endsWith(".conf.dist");
+                }).collect(Collectors.toList());
+            }
+
             for (Path confFile : confFiles) {
+                // If it is a dist file check if the real config exists, if so skip the dist
+                // file
+                if (confFile.toString().endsWith(".dist")) {
+                    String realConfigPath = confFile.toString().substring(0, confFile.toString().length() - 5);
+                    if (new File(realConfigPath).exists()) {
+                        continue;
+                    }
+                }
+
                 reader = new LineNumberReader(new FileReader(confFile.toFile()));
                 String curLine;
 
@@ -152,7 +169,7 @@ public class GlobalContext {
                             // internal loop
                             String cmdName = curLine.substring(0, curLine.lastIndexOf("{") - 1).toLowerCase();
                             if (commandsConfig.containsKey(cmdName)) {
-                                throw new FatalException(cmdName + " is already mapped on line " + reader.getLineNumber());
+                                throw new FatalException(cmdName + " is already mapped on line " + reader.getLineNumber() + " of " + confFile);
                             }
                             Properties p = getPropertiesUntilClosed(reader);
                             logger.trace("Adding command {}", cmdName);
@@ -163,6 +180,7 @@ public class GlobalContext {
                         }
                     }
                 }
+                reader.close();
             }
             // done reading for new commands, must be finished
         } catch (IOException e) {
@@ -220,8 +238,8 @@ public class GlobalContext {
         return eventService;
     }
 
-    public void reloadFtpConfig() {
-        _config.reload();
+    public String reloadFtpConfig() {
+        return _config.reload();
     }
 
     private void loadSlaveSelectionManager(Properties cfg) {
@@ -399,6 +417,9 @@ public class GlobalContext {
     }
 
     public void init() {
+        // the CPU load needs a first sample to report a meaningful value later on
+        SystemInfo.primeCpuLoad();
+
         _config = new ConfigManager();
         _config.reload();
 
@@ -408,9 +429,10 @@ public class GlobalContext {
         addTimeEvent(getUserManager());
 
         try {
-            _sslContext = SSLGetContext.getSSLContext();
+            _sslContext = SSLGetContext.getSSLContext(getConfig().getMainProperties());
         } catch (IOException e) {
             logger.warn("Couldn't load SSLContext, SSL/TLS disabled - {}", e.getMessage());
+            logger.debug("Couldn't load SSLContext, SSL/TLS disabled", e);
         } catch (Exception e) {
             logger.warn("Couldn't load SSLContext, SSL/TLS disabled", e);
         }

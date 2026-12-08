@@ -36,6 +36,10 @@ public class XDupePreHook {
     public CommandRequestInterface doXDupeCheck(CommandRequest request) {
         DirectoryHandle dir = request.getCurrentDirectory();
 
+        if (!request.hasArgument()) {
+            // Syntax error, let the command handle it
+            return request;
+        }
         StringTokenizer st = new StringTokenizer(request.getArgument());
         if (!st.hasMoreTokens()) {
             return request;

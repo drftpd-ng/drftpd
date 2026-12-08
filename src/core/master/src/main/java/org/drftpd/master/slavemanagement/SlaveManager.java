@@ -74,6 +74,7 @@ public class SlaveManager extends SslConfigurationLoader implements Runnable, Ti
     protected MasterProtocolCentral _central;
     private int _port;
     private boolean _listForSlaves = true;
+    private SlaveCertificateWarning _certificateWarning = new SlaveCertificateWarning(false);
 
     public SlaveManager() throws SlaveFileException {
         super(SETTING_PREFIX);
@@ -87,6 +88,8 @@ public class SlaveManager extends SslConfigurationLoader implements Runnable, Ti
         _port = Integer.parseInt(PropertyHelper.getProperty(GlobalContext.getConfig().getMainProperties(), "master.bindport"));
         _central = new MasterProtocolCentral();
         loadSlaves();
+        _certificateWarning = new SlaveCertificateWarning(SSLService.isCertificateVerificationDisabled(_sslConfig));
+        _certificateWarning.logStartup(getSlaves());
     }
 
     /**
@@ -398,11 +401,15 @@ public class SlaveManager extends SslConfigurationLoader implements Runnable, Ti
             RemoteSlave rSlave;
             ObjectInputStream in;
             ObjectOutputStream out;
+            SlaveHandshakeFilter filter;
 
             try {
                 socket = (SSLSocket) _serverSocket.accept();
                 logger.debug("[{}] Accepted new connection", socket.getRemoteSocketAddress());
                 socket.setSoTimeout(socketTimeout);
+                // Small commands and replies go both ways on this connection, often from several threads at
+                // once: don't let Nagle's algorithm hold a reply back until the previous message is acknowledged
+                socket.setTcpNoDelay(true);
                 logger.debug("[{}] Enabled ciphers for this new connection are as follows: '{}'",
                         socket.getRemoteSocketAddress(), Arrays.toString(socket.getEnabledCipherSuites()));
                 logger.debug("[{}] Enabled protocols for this new connection are as follows: '{}'",
@@ -412,21 +419,24 @@ public class SlaveManager extends SslConfigurationLoader implements Runnable, Ti
 
                 out = new ObjectOutputStream(new BufferedOutputStream(socket.getOutputStream()));
                 out.flush();
-                in = new ObjectInputStream(new BufferedInputStream(socket.getInputStream()));
+                filter = new SlaveHandshakeFilter();
+                in = new ObjectInputStream(filter.limit(new BufferedInputStream(socket.getInputStream())));
+                in.setObjectInputFilter(filter);
 
                 String slaveName = RemoteSlave.getSlaveNameFromObjectInput(in);
 
                 try {
                     rSlave = getRemoteSlave(slaveName);
                 } catch (ObjectNotFoundException e) {
-                    out.writeObject(new AsyncCommandArgument("error", "error", slaveName + " does not exist, use \"site addslave\""));
+                    out.writeObject(new AsyncCommandArgument("", "error", "Connection refused"));
+                    out.flush();
                     logger.error("Slave {} does not exist, use \"site addslave\"", slaveName);
                     socket.close();
                     continue;
                 }
 
                 if (rSlave.isOnline()) {
-                    out.writeObject(new AsyncCommandArgument("", "error", "Already online"));
+                    out.writeObject(new AsyncCommandArgument("", "error", "Connection refused"));
                     out.flush();
                     socket.close();
                     throw new IOException("Already online: " + slaveName);
@@ -446,7 +456,8 @@ public class SlaveManager extends SslConfigurationLoader implements Runnable, Ti
 
             try {
                 if (!rSlave.checkConnect(socket)) {
-                    out.writeObject(new AsyncCommandArgument("", "error", socket.getInetAddress() + " is not a valid mask for " + rSlave.getName()));
+                    out.writeObject(new AsyncCommandArgument("", "error", "Connection refused"));
+                    out.flush();
                     logger.error("{} is not a valid ip for {}", socket.getInetAddress(), rSlave.getName());
                     socket.close();
 
@@ -454,7 +465,7 @@ public class SlaveManager extends SslConfigurationLoader implements Runnable, Ti
                 }
 
                 if (!rSlave.checkCertificate(socket)) {
-                    out.writeObject(new AsyncCommandArgument("", "error", "TLS client certificate does not match the fingerprint pinned for " + rSlave.getName()));
+                    out.writeObject(new AsyncCommandArgument("", "error", "Connection refused"));
                     out.flush();
                     logger.error("Refused connection from {} for {}: TLS client certificate does not match the pinned fingerprint", socket.getInetAddress(), rSlave.getName());
                     socket.close();
@@ -462,6 +473,11 @@ public class SlaveManager extends SslConfigurationLoader implements Runnable, Ti
                     continue;
                 }
 
+                _certificateWarning.slaveConnected(rSlave.getName(), rSlave.getProperty(SlaveCertificatePin.PROPERTY),
+                        SlaveCertificatePin.peerCertificate(socket));
+
+                // Only now that the mask and the pinned certificate are checked may the slave send other objects
+                filter.authenticated();
                 rSlave.connect(socket, in, out);
             } catch (Exception e) {
                 rSlave.setOffline(e);

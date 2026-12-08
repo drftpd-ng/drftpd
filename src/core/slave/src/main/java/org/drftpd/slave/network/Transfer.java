@@ -25,6 +25,7 @@ import org.drftpd.common.exceptions.TransferSlowException;
 import org.drftpd.common.io.AddAsciiOutputStream;
 import org.drftpd.common.io.PhysicalFile;
 import org.drftpd.common.network.PassiveConnection;
+import org.drftpd.common.network.SocketCloser;
 import org.drftpd.common.slave.Connection;
 import org.drftpd.common.slave.TransferIndex;
 import org.drftpd.common.slave.TransferStatus;
@@ -39,6 +40,9 @@ import java.net.InetAddress;
 import java.net.Socket;
 import java.net.SocketException;
 import java.net.SocketTimeoutException;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.PatternSyntaxException;
 import java.util.zip.CRC32;
 import java.util.zip.CheckedInputStream;
@@ -56,6 +60,13 @@ public class Transfer {
     private static final String separator = "/";
     private static final long _transferProgressAnnounce = 524288L; // Report every 512KB
     private String _abortReason = null;
+    // set once receiveFile()/sendFile() has been called, i.e. the PASV listener is in use
+    private boolean _transferStarted = false;
+    private boolean _removedFromSlave = false;
+    private volatile boolean _transferEntered = false;
+    private ScheduledFuture<?> _listenerExpiry;
+    // created on first use, so a slave that does not enable the expiry never starts the thread
+    private static ScheduledThreadPoolExecutor listenerExpiry;
     private CRC32 _checksum = null;
     private Connection _conn;
     private char _direction;
@@ -102,7 +113,59 @@ public class Transfer {
         return _transferIndex.hashCode();
     }
 
+    private static synchronized ScheduledThreadPoolExecutor listenerExpiryExecutor() {
+        if (listenerExpiry != null) {
+            return listenerExpiry;
+        }
+        ScheduledThreadPoolExecutor executor = new ScheduledThreadPoolExecutor(1, runnable -> {
+            Thread thread = new Thread(runnable, "Slave Passive Listener Expiry");
+            thread.setDaemon(true);
+            return thread;
+        });
+        executor.setRemoveOnCancelPolicy(true);
+        listenerExpiry = executor;
+        return executor;
+    }
+
+    /**
+     * Releases the passive listener of this transfer if receiveFile()/sendFile() has not been
+     * called within the given time. A transfer that has begun is never touched.
+     * A timeout of 0 or less means disabled: nothing is scheduled.
+     */
+    public synchronized void expireUnusedListenerAfter(long timeout, TimeUnit unit) {
+        if (timeout <= 0) {
+            return;
+        }
+        if (_transferStarted || _abortReason != null) {
+            return;
+        }
+        cancelListenerExpiry();
+        _listenerExpiry = listenerExpiryExecutor().schedule(this::expireUnusedListener, timeout, unit);
+    }
+
+    synchronized void expireUnusedListener() {
+        if (!_transferStarted && _abortReason == null) {
+            abort("Unused passive listener expired before STOR/RETR");
+        }
+    }
+
+    private synchronized void cancelListenerExpiry() {
+        if (_listenerExpiry != null) {
+            _listenerExpiry.cancel(false);
+            _listenerExpiry = null;
+        }
+    }
+
+    private synchronized void beginTransfer() throws IOException {
+        if (_abortReason != null) {
+            throw new IOException("Transfer was aborted before starting: " + _abortReason);
+        }
+        _transferStarted = true;
+        cancelListenerExpiry();
+    }
+
     public synchronized void abort(String reason) {
+        cancelListenerExpiry();
         logger.warn("Abort was requested, starting to abort transfer. Reason: " + reason);
         try {
             _abortReason = reason;
@@ -128,6 +191,15 @@ public class Transfer {
                 try {
                     _in.close();
                 } catch (IOException ignored) {}
+            }
+            if (!_transferStarted && !_removedFromSlave) {
+                // a passive listener that was never used would otherwise stay in the slave's list forever
+                _removedFromSlave = true;
+                try {
+                    _slave.removeTransfer(this);
+                } catch (IllegalStateException alreadyRemoved) {
+                    logger.debug("Transfer {} was not registered with the slave", _transferIndex);
+                }
             }
         }
     }
@@ -242,15 +314,17 @@ public class Transfer {
      */
     public TransferStatus receiveFile(String dirname, char mode, String filename, long offset, String inetAddress)
             throws IOException, TransferDeniedException {
+        beginTransfer();
         _pathForUpload = dirname + separator + filename;
+        boolean success = false;
         try {
-            _slave.getRoots().getFile(_pathForUpload);
-            throw new FileExistsException("File " + dirname + separator + filename + " exists");
-        } catch (FileNotFoundException ignored) {} // This is expected
+            try {
+                _slave.getRoots().getFile(_pathForUpload);
+                throw new FileExistsException("File " + dirname + separator + filename + " exists");
+            } catch (FileNotFoundException ignored) {} // This is expected
 
-        String root = _slave.getRoots().getARootFileDir(dirname).getPath();
+            String root = _slave.getRoots().getARootFileDir(dirname).getPath();
 
-        try {
             _out = new FileOutputStream(new File(root + separator + filename));
 
             if (_slave.getUploadChecksums()) {
@@ -270,14 +344,12 @@ public class Transfer {
 
             logger.info("UL: {}/{}{}", dirname, filename, getNegotiatedSSLString());
             transfer(null);
+            success = true;
             _slave.sendResponse(new AsyncResponseDiskStatus(_slave.getDiskStatus()));
             return getTransferStatus();
         } finally {
-            if (_sock != null) {
-                try {
-                    _sock.close();
-                } catch (IOException ignored) {}
-            }
+            releaseUnusedConnection();
+            closeDataSocket(success);
             if (_out != null) {
                 try {
                     _out.close();
@@ -306,6 +378,8 @@ public class Transfer {
      */
     public TransferStatus sendFile(String path, char mode, long offset, String inetAddress)
             throws IOException, TransferDeniedException {
+        beginTransfer();
+        boolean success = false;
         try {
 
             _in = new FileInputStream(new PhysicalFile(_slave.getRoots().getFile(path)));
@@ -335,13 +409,11 @@ public class Transfer {
             } catch (ObjectNotFoundException e) {
                 transfer(null);
             }
+            success = true;
             return getTransferStatus();
         } finally {
-            if (_sock != null) {
-                try {
-                    _sock.close();
-                } catch (IOException ignored) {}
-            }
+            releaseUnusedConnection();
+            closeDataSocket(success);
             if (_out != null) {
                 try {
                     _out.close();
@@ -352,6 +424,47 @@ public class Transfer {
                     _in.close();
                 } catch (IOException ignored) {}
             }
+        }
+    }
+
+    /**
+     * Called when receiveFile()/sendFile() ends. If it failed before the passive listener was accepted
+     * (file exists, file not found, ...) the listener is closed and the transfer, which transfer() would
+     * have removed, is forgotten here. After accept() the connection is already gone and transfer() has run,
+     * so a normal transfer is unaffected.
+     */
+    private void releaseUnusedConnection() {
+        Connection conn = _conn;
+        if (conn != null) {
+            conn.abort();
+        }
+        synchronized (this) {
+            if (_transferEntered || _removedFromSlave) {
+                return;
+            }
+            _removedFromSlave = true;
+        }
+        try {
+            _slave.removeTransfer(this);
+        } catch (IllegalStateException alreadyRemoved) {
+            logger.debug("Transfer {} was not registered with the slave", _transferIndex);
+        }
+    }
+
+    /**
+     * Closes the data socket. After a successful transfer an SSL socket sends close_notify first,
+     * on errors and aborts it is closed right away.
+     */
+    private void closeDataSocket(boolean success) {
+        if (_sock == null) {
+            return;
+        }
+        if (success && _abortReason == null) {
+            SocketCloser.closeGracefully(_sock);
+        } else {
+            try {
+                _sock.close();
+            } catch (IOException ignored) {}
         }
     }
 
@@ -410,6 +523,7 @@ public class Transfer {
      * @throws IOException If anything happens during the transfer on the socket
      */
     private void transfer(Transfer associatedUpload) throws IOException {
+        _transferEntered = true;
         try {
             // Register when we started this transfer
             _started = System.currentTimeMillis();

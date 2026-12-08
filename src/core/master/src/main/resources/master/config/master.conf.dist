@@ -119,12 +119,48 @@ disk.commit.delay=10000
 # default.pre.user=drftpd
 # default.pre.group=drftpd
 
+# Home directory where users land after login.
+# Empty or commented = users land in the root directory (/).
+# Placeholders: ${user} = user name, ${group} = primary group name.
+# A per-user override can be set with 'SITE CHANGE <user> homedir <path|none>'.
+# The home directory does NOT grant any permission, perms.conf still applies,
+#  see the home directory example in perms.conf.
+# It is NOT a chroot: it only sets the starting directory, users can still
+#  'cd /' and go anywhere else perms.conf allows them to.
+# If the directory does not exist (or is hidden from the user) the user lands in /.
+#homedir=/home/${user}
+
+# Create a missing home directory at login. It uses the same permission and
+#  privpath checks as MKD, nothing more: the user needs the 'makedir' permission
+#  for it in perms.conf, and the directory is owned by the user and its primary group.
+# No MKD event is sent (so nothing is announced and latest-dir, nfo/sfv-missing
+#  and similar plugins do not see it) and MKD command hooks (dupecheck, nukefilter,
+#  tvmaze, ...) do not run: this is a server action at login, not an upload.
+# If the user lacks 'makedir' the directory is not created (logged at info level)
+#  and the user lands in /.
+# Its parent directory (e.g. /home) must already exist and be visible to the user.
+# Default: [false]
+#homedir.create=false
+
+# Keystore holding the certificate for TLS on FTP control and data connections with clients.
+# Create it with ./genkey.sh (genkey.bat on Windows): it prints the password to put here.
+# The master <-> slave connection has its own pair of keys (slavemanager.ssl.keystore.* below).
+# Default: [config/drftpd.key] and [drftpd] (the password genkey used before it picked a random one)
+#ssl.keystore.path=config/drftpd.key
+#ssl.keystore.password=drftpd
+# The password is used exactly as written, a trailing space on the line is part of it.
+
 # This next section defines how the slave manager allows ssl/tls connections.
 slavemanager.ssl.supported_protocols.1=TLSv1.3
 slavemanager.ssl.cipher_suites.1=TLS_AES_128_GCM_SHA256
 slavemanager.ssl.cipher_suites.2=TLS_AES_256_GCM_SHA384
 slavemanager.ssl.cipher_suites.3=TLS_CHACHA20_POLY1305_SHA256
 slavemanager.ssl.verification_mode=none
+# With verification_mode=none (the default) the master does not check the certificate of a slave unless
+# its fingerprint is pinned (see below). The master then logs a warning at startup, and one warning for
+# each slave that connects without a pinned fingerprint (once per slave until the master restarts). That
+# warning contains the SITE SLAVE command that pins the certificate the slave presented. Pinning every
+# slave silences these warnings.
 # Slaves present the certificate from their keystore (master.ssl.keystore.path in slave.conf) when
 # client_authentication is optional or required. The master logs each slave's certificate fingerprint
 # on connect. To only accept that certificate from a slave, pin it (in addition to its IP masks) with:
@@ -143,6 +179,14 @@ slavemanager.ssl.client_authentication=optional
 # slavemanager.ssl.key=
 slavemanager.ssl.keystore.path=config/drftpd.key
 slavemanager.ssl.keystore.password=drftpd
+
+# Maximum length of one command line on the FTP control connection, in characters.
+# A client that sends a longer line gets "500 Command line too long." and is disconnected.
+# Keep it well above the longest path a command can carry (paths of several thousand characters exist).
+# Allowed range: 512 to 1048576, a value outside it is set to the nearest bound with a warning.
+# A value that is not a number logs a warning and the default is used.
+# Default: [65536]
+#control.line.max=65536
 
 # Setting to control the connection timeout for ident lookups (port 113)
 #

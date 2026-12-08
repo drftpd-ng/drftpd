@@ -230,22 +230,12 @@ public abstract class AbstractUser extends User implements Commitable {
     }
 
     public boolean isMemberOf(String group) {
-        if (getGroup() == null) {
-            logger.error("Something is wrong with ({}) as the primary group has an issue.", getName());
+        // Compare the stored group names: membership must not depend on loading the group files,
+        // "deleted" and groups used in deny rules have to match even when their group file is unavailable
+        if (group == null) {
             return false;
         }
-        if (getGroup().getName().equals(group)) {
-            return true;
-        }
-
-        // This can never be null, it can however return an empty Collection (not a problem)
-        for (Group myGroup : getGroups()) {
-            if (group.equals(myGroup.getName())) {
-                return true;
-            }
-        }
-
-        return false;
+        return group.equals(_group) || _groups.contains(group);
     }
 
     public void removeIpMask(String mask) throws NoSuchFieldException {
@@ -279,15 +269,22 @@ public abstract class AbstractUser extends User implements Commitable {
         super.resetMonth(resetDate);
         super.resetDay(resetDate);
         super.resetHour(resetDate);
+        setCredits(creditsAfterAllotment(getCredits(), getKeyedMap().getObjectLong(UserManagement.MONTHLYALLOTMENT)));
         logger.info("Reset monthly stats for {}", getName());
+    }
+
+    /**
+     * Credits a user has after a weekly or monthly allotment refill. A positive allotment replaces the current
+     * credits (it is not added to them), 0 (or less) means the allotment is off and the credits are kept.
+     */
+    static long creditsAfterAllotment(long currentCredits, long allotment) {
+        return allotment > 0 ? allotment : currentCredits;
     }
 
     public void resetWeek(Date resetDate) {
         GlobalContext.getEventService().publish(new UserEvent(this, "RESETWEEK", resetDate.getTime()));
         super.resetWeek(resetDate);
-        if (getKeyedMap().getObjectLong(UserManagement.WKLYALLOTMENT) > 0) {
-            setCredits(getKeyedMap().getObjectLong(UserManagement.WKLYALLOTMENT));
-        }
+        setCredits(creditsAfterAllotment(getCredits(), getKeyedMap().getObjectLong(UserManagement.WKLYALLOTMENT)));
         logger.info("Reset weekly stats for {}", getName());
     }
 
@@ -302,6 +299,8 @@ public abstract class AbstractUser extends User implements Commitable {
         super.resetMonth(resetDate);
         super.resetDay(resetDate);
         super.resetHour(resetDate);
+        // TimeManager runs resetYear() instead of resetMonth() on January 1st, so the monthly allotment is refilled here too
+        setCredits(creditsAfterAllotment(getCredits(), getKeyedMap().getObjectLong(UserManagement.MONTHLYALLOTMENT)));
         logger.info("Reset Yearly stats for {}", getName());
     }
 

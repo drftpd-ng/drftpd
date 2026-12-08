@@ -24,25 +24,30 @@ import org.bushe.swing.event.annotation.EventSubscriber;
 import org.drftpd.common.misc.CaseInsensitiveConcurrentHashMap;
 import org.drftpd.common.misc.CaseInsensitiveHashMap;
 import org.drftpd.common.util.ConfigLoader;
+import org.drftpd.common.util.Version;
 import org.drftpd.master.GlobalContext;
 import org.drftpd.master.commands.CommandManagerInterface;
 import org.drftpd.master.commands.CommandRequestInterface;
 import org.drftpd.master.commands.CommandResponseInterface;
 import org.drftpd.master.event.ReloadEvent;
 import org.drftpd.master.exceptions.FatalException;
+import org.drftpd.master.sitebot.blowfish.DecryptedText;
 import org.drftpd.master.sitebot.config.AnnounceConfig;
 import org.drftpd.master.sitebot.config.ChannelConfig;
 import org.drftpd.master.sitebot.config.ServerConfig;
 import org.drftpd.master.sitebot.config.SiteBotConfig;
 import org.drftpd.master.sitebot.event.InviteEvent;
+import org.drftpd.master.util.LogMasker;
 import org.drftpd.master.vfs.DirectoryHandle;
 import org.reflections.Reflections;
 
 import javax.net.SocketFactory;
+import javax.net.ssl.SSLException;
 import javax.net.ssl.SSLSocket;
 import java.io.*;
 import java.net.InetAddress;
 import java.net.Socket;
+import java.net.SocketTimeoutException;
 import java.nio.charset.Charset;
 import java.nio.charset.UnsupportedCharsetException;
 import java.util.*;
@@ -92,16 +97,28 @@ public class SiteBot implements ReplyConstants, Runnable {
     // until we find out who set that topic.
     private final HashMap<String, String> _topics = new HashMap<>();
     // A HashMap of nicknames of which we know details about, such as the
-    // corresponding ftp user.
+    // corresponding ftp user. An entry only applies to the nick!user@host it was
+    // created for, see getUserDetails(). Synchronize on it when changing it.
     private final CaseInsensitiveHashMap<String, UserDetails> _users = new CaseInsensitiveHashMap<>();
+    // Entries of _users not looked up for this long are dropped and built again when needed
+    static final long USER_IDLE_TIMEOUT_MILLIS = 6L * 60L * 60L * 1000L;
+    // How often getUserDetails() looks for entries of _users to drop
+    static final long USER_SWEEP_INTERVAL_MILLIS = 10L * 60L * 1000L;
+    private long _lastUserSweep = System.currentTimeMillis();
+    // Nicks invited with SITE INVITE / !invite whose WHOIS reply we wait for, to store
+    // their ident for the ftp user that invited them
+    private final CaseInsensitiveHashMap<String, PendingInvite> _pendingInvites = new CaseInsensitiveHashMap<>();
+    static final long PENDING_INVITE_TIMEOUT_MILLIS = 5L * 60L * 1000L;
+
+    private record PendingInvite(String ftpUser, long time) {
+    }
     // A HashMap of BlowfishManager objects for channels we are aware of
     private final CaseInsensitiveHashMap<String, BlowfishManager> _ciphers = new CaseInsensitiveHashMap<>();
     /*
-     * A HashMap of DH1080 objects for users, this is used to store a
-     * temporary object when initiating a DH1080 request whilst we wait
-     * for the response
+     * DH1080 exchanges started by the bot, kept whilst we wait for the
+     * response. Used from the IRC input thread and from command threads.
      */
-    private final CaseInsensitiveHashMap<String, DH1080> _dh1080 = new CaseInsensitiveHashMap<>();
+    private final DH1080Exchanges _dh1080 = new DH1080Exchanges();
     // Command Manager to use for executing commands
     private HashMap<String, Properties> _cmds;
     private CommandManagerInterface _commandManager;
@@ -114,13 +131,23 @@ public class SiteBot implements ReplyConstants, Runnable {
     private List<ListenerInterface> _listeners = new ArrayList<>();
 
     // Default settings for the PircBot.
-    private final String _version = "4.0.12-git";
+    private final String _version = Version.getFullVersion();
     private String _nick = null;
     private String _ctcpVersion = "DrFTPD SiteBot ";
     private String _finger = "You ought to be arrested for fingering a bot!";
-    private String _hostMask = null;
+    private volatile String _hostMask = null;
     private boolean _isTerminated = false;
     private boolean _userDisconnected = false;
+
+    /** Upper bound of the delay between connection attempts after consecutive SASL failures. */
+    static final long MAX_SASL_RETRY_DELAY_MILLIS = 60L * 60L * 1000L;
+    /** Lower bound of the SASL backoff base, so that connect.delay=0 cannot hammer the services. */
+    static final long MIN_SASL_RETRY_BASE_MILLIS = 1000L;
+    // Consecutive SASL failures with sasl.required=true, reset on a successful SASL login
+    private int _saslFailures = 0;
+
+    /** Result of a single connection attempt, see {@link #connectOnce()}. */
+    private enum ConnectOutcome { CONNECTED, CONNECTION_FAILED, SASL_FAILED }
 
     // A HashMap to store the available prefixes and associated mode operator
     private HashMap<String, String> _userPrefixes = new HashMap<>();
@@ -212,6 +239,27 @@ public class SiteBot implements ReplyConstants, Runnable {
     static final int MAX_AUTONICK_TRIES = 50;
 
     /**
+     * Returns our host mask after a 396 reply ("<nick> <host> :is now your displayed host",
+     * some servers send "<user>@<host>"), or null if the reply or the current mask cannot be read.
+     */
+    static String hostMaskAfterHostHidden(String hostMask, String response) {
+        if (hostMask == null || response == null) {
+            return null;
+        }
+        String[] parts = response.split(" ");
+        int at = hostMask.indexOf('@');
+        if (parts.length < 2 || parts[1].isEmpty() || parts[1].startsWith(":") || at < 0) {
+            return null;
+        }
+        String host = parts[1];
+        if (host.contains("@")) {
+            int bang = hostMask.indexOf('!');
+            return bang < 0 ? null : hostMask.substring(0, bang + 1) + host;
+        }
+        return hostMask.substring(0, at + 1) + host;
+    }
+
+    /**
      * Returns the nick the server says is in use, from a 433 reply
      * (":server 433 <current nick or *> <nick> :Nickname is already in use"), or null.
      */
@@ -237,6 +285,61 @@ public class SiteBot implements ReplyConstants, Runnable {
     }
 
     public final synchronized void connect() throws IOException, IrcException, NickAlreadyInUseException {
+        // Failed attempts are retried in this loop (next server in the list) instead of recursing
+        // through reconnect(), so that repeated failures do not grow the stack.
+        while (true) {
+            ConnectOutcome outcome = connectOnce();
+            if (outcome == ConnectOutcome.CONNECTED) {
+                return;
+            }
+            if (outcome == ConnectOutcome.SASL_FAILED) {
+                // Back off exponentially so a wrong password does not get the account locked or the bot banned
+                _saslFailures++;
+                long delay = saslRetryDelay(_config.getConnectDelay(), _saslFailures);
+                logger.warn("SASL failed {} time(s) in a row, next connection attempt in {} seconds",
+                        _saslFailures, delay / 1000);
+                try {
+                    wait(delay);
+                } catch (InterruptedException e) {
+                    // do nothing
+                }
+            } else if (!_userDisconnected) {
+                // Same delay as reconnect()
+                try {
+                    wait(_config.getConnectDelay());
+                } catch (InterruptedException e) {
+                    // do nothing
+                }
+            }
+        }
+    }
+
+    /**
+     * Delay before the next connection attempt after consecutive SASL failures:
+     * connect.delay (at least {@link #MIN_SASL_RETRY_BASE_MILLIS}) doubled for every failure after the
+     * first one, capped at {@link #MAX_SASL_RETRY_DELAY_MILLIS} (but never below connect.delay).
+     *
+     * @param connectDelayMillis  the configured connect.delay in milliseconds
+     * @param consecutiveFailures number of consecutive SASL failures, including the one just seen
+     */
+    static long saslRetryDelay(long connectDelayMillis, int consecutiveFailures) {
+        long base = Math.max(connectDelayMillis, MIN_SASL_RETRY_BASE_MILLIS);
+        if (base >= MAX_SASL_RETRY_DELAY_MILLIS) {
+            return base;
+        }
+        int exponent = Math.max(0, consecutiveFailures - 1);
+        if (exponent >= 62 || base > (MAX_SASL_RETRY_DELAY_MILLIS >> exponent)) {
+            return MAX_SASL_RETRY_DELAY_MILLIS;
+        }
+        return Math.min(base << exponent, MAX_SASL_RETRY_DELAY_MILLIS);
+    }
+
+    /**
+     * A single connection attempt to the next server in the list.
+     *
+     * @return CONNECTED on success, otherwise why the attempt failed so that {@link #connect()} retries
+     */
+    private ConnectOutcome connectOnce() throws IOException, IrcException, NickAlreadyInUseException {
 
         ServerConfig serverConfig = _config.getServer();
         _server = serverConfig.getHostName();
@@ -252,6 +355,21 @@ public class SiteBot implements ReplyConstants, Runnable {
 
         // Clear everything we may have know about channels.
         this.removeAllChannels();
+
+        // SASL PLAIN sends the password base64 encoded: never over a connection without TLS unless allowed.
+        boolean useSasl = serverConfig.isSaslEnabled();
+        if (serverConfig.isSaslRefusedWithoutTls()) {
+            useSasl = false;
+            if (serverConfig.isSaslRequired()) {
+                logger.error("SASL is configured for {}:{} but use_ssl=false: refusing to send the SASL password in clear text"
+                        + " (set use_ssl=true, or sasl.allow_plaintext=true to override). sasl.required=true, skipping this server",
+                        _server, _port);
+                return ConnectOutcome.SASL_FAILED;
+            }
+            logger.error("SASL is configured for {}:{} but use_ssl=false: refusing to send the SASL password in clear text"
+                    + " (set use_ssl=true, or sasl.allow_plaintext=true to override). Connecting without SASL",
+                    _server, _port);
+        }
 
         String bindAddress = _config.getLocalBindHost();
         Socket socket;
@@ -282,15 +400,35 @@ public class SiteBot implements ReplyConstants, Runnable {
                         ((SSLSocket) socket).getRemoteSocketAddress(),
                         Arrays.toString(((SSLSocket) socket).getEnabledProtocols()));
                 ((SSLSocket) socket).setUseClientMode(true);
-                ((SSLSocket) socket).startHandshake();
+                if (serverConfig.isTlsVerificationRequired()) {
+                    // set by the socket factory, never send the SASL password without it
+                    if (!"HTTPS".equals(((SSLSocket) socket).getSSLParameters().getEndpointIdentificationAlgorithm())) {
+                        socket.close();
+                        throw new IOException("TLS host name verification is not enabled on the socket, refusing to connect");
+                    }
+                } else if (useSasl) {
+                    logger.warn("sasl.allow_insecure_tls=true for {}:{}: the server certificate is not fully verified,"
+                            + " a man in the middle could capture the SASL password", _server, _port);
+                }
+                try {
+                    ((SSLSocket) socket).startHandshake();
+                } catch (SSLException e) {
+                    if (serverConfig.isTlsVerificationRequired()) {
+                        logger.error("TLS certificate verification of {}:{} failed: {}. SASL is configured, so the certificate"
+                                + " must chain to a trusted CA (or be in config/plugins/irc/certs with ssl.strictTrust=true)"
+                                + " and match the configured host name (or set sasl.allow_insecure_tls=true)",
+                                _server, _port, e.getMessage());
+                    }
+                    socket.close();
+                    throw e;
+                }
             }
             logger.info("*** Connected to server [{}:{}]", _server, _port);
         } catch (IOException e) {
-            // Something failed during connecting, call reconnect() to try another server
+            // Something failed during connecting, connect() retries with another server
             logger.warn("Connection to {}:{} failed with error {}, retrying or trying next server if one is available",
                     _server, _port, e.getMessage());
-            reconnect();
-            return;
+            return ConnectOutcome.CONNECTION_FAILED;
         }
 
         _inetAddress = socket.getLocalAddress();
@@ -304,6 +442,14 @@ public class SiteBot implements ReplyConstants, Runnable {
         // Attempt to join the server.
         if (_password != null && !_password.equals("")) {
             OutputThread.sendRawLine(this, bwriter, "PASS " + _password);
+        }
+        // IRCv3 capability negotiation and SASL PLAIN, only when configured for this server.
+        // CAP LS goes after PASS and before NICK/USER so the server holds registration until CAP END.
+        SaslNegotiator sasl = null;
+        if (useSasl) {
+            sasl = new SaslNegotiator(serverConfig.getSaslUsername(), serverConfig.getSaslPassword(),
+                    serverConfig.isSaslRequired(), SaslNegotiator.DEFAULT_TIMEOUT_MILLIS);
+            sendRawLines(bwriter, sasl.start(System.currentTimeMillis()));
         }
         String nick = _config.getNick();
         OutputThread.sendRawLine(this, bwriter, "NICK " + nick);
@@ -322,13 +468,36 @@ public class SiteBot implements ReplyConstants, Runnable {
         String line;
         int tries = 1;
         int maxNickLength = 0; // unknown until the server truncates a nick
-        while ((line = breader.readLine()) != null) {
+        while ((line = readRegistrationLine(socket, breader, bwriter, sasl)) != null) {
 
             // Quickly process PING requests otherwise we might be kicked offline during our
             // connecting phase
             if (line.startsWith("PING ")) {
                 this.onServerPing(line.substring(5));
                 continue;
+            }
+            if (sasl != null) {
+                boolean consumed = false;
+                if (!line.isEmpty()) {
+                    SaslNegotiator.Result result = sasl.handleLine(line, System.currentTimeMillis());
+                    if (result.isConsumed()) {
+                        logger.debug("[RAW INPUT]: {}", SaslNegotiator.maskForLog(line));
+                        consumed = true;
+                    }
+                    sendRawLines(bwriter, result.getLinesToSend());
+                }
+                if (sasl.isAborted()) {
+                    // sasl.required=true and SASL did not succeed: drop this server and try the next one
+                    logger.warn("SASL required but failed on {}:{} ({}), retrying or trying next server if one is available",
+                            _server, _port, sasl.getFailureReason());
+                    OutputThread.sendRawLine(this, bwriter, "QUIT :SASL authentication failed");
+                    socket.close();
+                    _inputThread = null;
+                    return ConnectOutcome.SASL_FAILED;
+                }
+                if (consumed || line.isEmpty()) {
+                    continue;
+                }
             }
             storedCommands.add(line);
 
@@ -374,6 +543,11 @@ public class SiteBot implements ReplyConstants, Runnable {
                     throw new IrcException("Could not log into the IRC server: " + line);
                 }
             }
+        }
+
+        if (sasl != null && sasl.isAuthenticated()) {
+            // reset the SASL backoff
+            _saslFailures = 0;
         }
 
         // Find what the server considers our hostmask to be
@@ -436,6 +610,37 @@ public class SiteBot implements ReplyConstants, Runnable {
         }
 
         this.onConnect();
+        return ConnectOutcome.CONNECTED;
+    }
+
+    /**
+     * Reads one line during registration. While a SASL negotiation is pending the read is bounded
+     * by the negotiation timeout; when it expires the negotiator falls back (CAP END) or aborts
+     * and an empty line is returned so the caller can check the negotiator state.
+     */
+    private String readRegistrationLine(Socket socket, BufferedReader breader, BufferedWriter bwriter,
+                                        SaslNegotiator sasl) throws IOException {
+        if (sasl == null) {
+            return breader.readLine();
+        }
+        if (!sasl.isPending()) {
+            socket.setSoTimeout(0);
+            return breader.readLine();
+        }
+        long now = System.currentTimeMillis();
+        socket.setSoTimeout((int) Math.max(1L, Math.min(Integer.MAX_VALUE, sasl.millisUntilTimeout(now))));
+        try {
+            return breader.readLine();
+        } catch (SocketTimeoutException e) {
+            sendRawLines(bwriter, sasl.checkTimeout(System.currentTimeMillis()));
+            return "";
+        }
+    }
+
+    private void sendRawLines(BufferedWriter bwriter, List<String> lines) {
+        for (String l : lines) {
+            OutputThread.sendRawLine(this, bwriter, l);
+        }
     }
 
     /**
@@ -834,7 +1039,9 @@ public class SiteBot implements ReplyConstants, Runnable {
         if (line.length() == 0) {
             return;
         }
-        logger.debug("[RAW INPUT]: {}", line);
+        if (logger.isDebugEnabled()) {
+            logger.debug("[RAW INPUT]: {}", maskCommandForLog(line));
+        }
 
         // Check for server pings.
         if (line.startsWith("PING ")) {
@@ -1047,7 +1254,7 @@ public class SiteBot implements ReplyConstants, Runnable {
                             chan.getName());
                     break;
                 }
-                cipher = new BlowfishManager(chan.getBlowKey(), chan.getBlowMode());
+                cipher = new BlowfishManager(chan.getBlowKey(), chan.getBlowMode(), _config.getBlowfishEcbFallback());
                 _ciphers.put(chan.getName(), cipher);
             }
             _writers.put(chan.getName(), new OutputWriter(this, chan.getName(), cipher));
@@ -1168,6 +1375,14 @@ public class SiteBot implements ReplyConstants, Runnable {
             String channel = response.substring(response.indexOf(' ') + 1, response.indexOf(" :"));
             IrcUser[] users = this.getUsers(channel);
             this.onUserList(channel, users);
+        } else if (code == RPL_HOSTHIDDEN) {
+            // Our displayed host changed (for example a cloak set after identifying), the
+            // output writers size their lines from our host mask
+            String hostMask = hostMaskAfterHostHidden(getHostMask(), response);
+            if (hostMask != null) {
+                logger.debug("Our host mask is now {}", hostMask);
+                setHostMask(hostMask);
+            }
         } else if (code == RPL_BOUNCE) {
             int start = response.indexOf("PREFIX") + 7;
             // if this is not found, then the defaults set in the constructor are used
@@ -1234,8 +1449,18 @@ public class SiteBot implements ReplyConstants, Runnable {
             String[] reply = response.split(" ");
             String nick = reply[1];
             String ident = nick + "!" + reply[2] + "@" + reply[3];
-            if (_users.containsKey(nick)) {
-                _users.get(nick).setIdent(ident);
+            PendingInvite invite;
+            synchronized (_users) {
+                invite = _pendingInvites.get(nick);
+                if (invite == null) {
+                    return;
+                }
+                removeNick(_pendingInvites, nick);
+                // Built again from the user database on the next message from this nick
+                removeNick(_users, nick);
+            }
+            if (System.currentTimeMillis() - invite.time() <= PENDING_INVITE_TIMEOUT_MILLIS) {
+                UserDetails.storeIdent(this, invite.ftpUser(), ident);
             }
         }
     }
@@ -1279,6 +1504,7 @@ public class SiteBot implements ReplyConstants, Runnable {
      * @param message  The actual message sent to the channel.
      */
     protected void onMessage(String channel, String sender, String login, String hostname, String message) {
+        boolean cut = false;
         if (_config.getBlowfishEnabled()) {
             if (message.startsWith("+OK ") || message.startsWith("mcps ")) {
                 BlowfishManager chanCipher = _ciphers.get(channel);
@@ -1288,8 +1514,16 @@ public class SiteBot implements ReplyConstants, Runnable {
                     return;
                 }
                 logger.debug("Encrypted message: {}", message);
-                message = chanCipher.decrypt(message);
-                logger.debug("Decrypted message: {}", message);
+                DecryptedText decrypted = chanCipher.decryptLine(message);
+                if (decrypted == null) {
+                    return;
+                }
+                // Drop CR/LF/NUL from the decrypted text, they would start a new IRC line
+                message = removeLineBreaks(decrypted.text());
+                cut = decrypted.cut();
+                if (logger.isDebugEnabled()) {
+                    logger.debug("Decrypted message: {}", maskCommandForLog(message));
+                }
             } else {
                 // means we got an unencrypted line from a chan that should be encrypted
                 if (_config.getBlowfishPunish()) {
@@ -1298,9 +1532,15 @@ public class SiteBot implements ReplyConstants, Runnable {
                 return;
             }
         }
-        // Check if the message is a command we should respond to
+        // Check if the message is a command we should respond to, a cut line could
+        // run a command with missing arguments. Cut detection is best effort (a cut on
+        // a block boundary is not seen), so this usually, not always, stops such a command.
         if (message.startsWith(_config.getCommandTrigger())) {
-            handleCommand(channel, sender, sender + "!" + login + "@" + hostname, message, true);
+            if (cut) {
+                logger.debug("Not running command from {} in {}, the encrypted line was cut", sender, channel);
+            } else {
+                handleCommand(channel, sender, sender + "!" + login + "@" + hostname, message, true);
+            }
         }
 
         sendtoListener(channel, sender, sender + "!" + login + "@" + hostname, message);
@@ -1318,6 +1558,7 @@ public class SiteBot implements ReplyConstants, Runnable {
      * @param message  The actual message.
      */
     protected void onPrivateMessage(String sender, String login, String hostname, String message) {
+        boolean cut = false;
         if (_config.getBlowfishEnabled()) {
             if (message.startsWith("+OK ") || message.startsWith("mcps ")) {
                 BlowfishManager cipher = getUserDetails(sender, sender + "!" + login + "@" + hostname).getBlowCipher();
@@ -1330,9 +1571,15 @@ public class SiteBot implements ReplyConstants, Runnable {
                      */
                     return;
                 }
-                message = cipher.decrypt(message);
+                DecryptedText decrypted = cipher.decryptLine(message);
+                if (decrypted == null) {
+                    return;
+                }
+                // Drop CR/LF/NUL from the decrypted text, they would start a new IRC line
+                message = removeLineBreaks(decrypted.text());
+                cut = decrypted.cut();
             } else {
-                if (_users.containsKey(sender)) {
+                if (knowsNick(sender)) {
                     StringBuilder reply = new StringBuilder("Use site command ");
                     if (_config.getDH1080Enabled()) {
                         reply.append("or DH1080 key-exchange ");
@@ -1347,9 +1594,15 @@ public class SiteBot implements ReplyConstants, Runnable {
                 return;
             }
         }
-        // Check if the message is a command we should respond to
+        // Check if the message is a command we should respond to, a cut line could
+        // run a command with missing arguments. Cut detection is best effort (a cut on
+        // a block boundary is not seen), so this usually, not always, stops such a command.
         if (message.startsWith(_config.getCommandTrigger())) {
-            handleCommand(null, sender, sender + "!" + login + "@" + hostname, message, false);
+            if (cut) {
+                logger.debug("Not running command from {}, the encrypted line was cut", sender);
+            } else {
+                handleCommand(null, sender, sender + "!" + login + "@" + hostname, message, false);
+            }
         }
 
         sendtoListener(null, sender, sender + "!" + login + "@" + hostname, message);
@@ -1403,42 +1656,22 @@ public class SiteBot implements ReplyConstants, Runnable {
             logger.debug("DH1080 is disabled, not handling notice");
             return;
         }
+        DH1080.Message message = DH1080.parseMessage(notice);
+        if (message == null) {
+            logger.warn("Received malformed or unknown DH1080 message from {}: {}", sourceNick, notice);
+            return;
+        }
         DH1080 exchange;
-        // default blowfish on CBC
-        String blowfishMode = BlowfishManager.CBC;
-        String exchangeKey;
+        String exchangeKey = message.publicKey();
+        // The peer's mode token decides the key mode, see DH1080.negotiateMode
+        String blowfishMode = DH1080.negotiateMode(message.modeToken(), _config.getDH1080CBCEnabled(),
+                _config.getDH1080ECBEnabled());
 
-        if (notice.startsWith("DH1080_INIT")) {
-            if (notice.length() <= 12) {
-                logger.warn("Received malformed DH1080_INIT: {}", notice);
-                return;
-            }
-            // We have more data to process
-            StringTokenizer st = new StringTokenizer(notice.trim().substring(12));
-            exchangeKey = st.nextToken().trim();
-            if (st.hasMoreTokens()) {
-                String modeRequested = st.nextToken();
-                if (modeRequested.equalsIgnoreCase(BlowfishManager.ECB)) {
-                    if (_config.getDH1080ECBEnabled()) {
-                        blowfishMode = BlowfishManager.ECB;
-                    } else {
-                        logger.warn("Ignoring ECB DH1080 exchange as it is disabled");
-                        return;
-                    }
-                } else if (modeRequested.equalsIgnoreCase(BlowfishManager.CBC)) {
-                    if (_config.getDH1080CBCEnabled()) {
-                        blowfishMode = BlowfishManager.CBC;
-                    } else {
-                        logger.warn("Ignoring CBC DH1080 exchange as it is disabled");
-                        return;
-                    }
-                } else {
-                    logger.error("Unknown DH1080_INIT mode requested: {}", modeRequested);
-                    return;
-                }
-            }
-            if (st.hasMoreTokens()) {
-                logger.warn("Received malformed DH1080_INIT: {}", notice);
+        if (message.command().equals(DH1080.INIT)) {
+            if (blowfishMode == null) {
+                logger.warn("Refusing {} from {}: mode [{}] is unknown or disabled (blowfish.dh1080.cbc={}, blowfish.dh1080.ecb={})",
+                        DH1080.INIT, sourceNick, message.modeToken() == null ? "none, ECB" : message.modeToken(),
+                        _config.getDH1080CBCEnabled(), _config.getDH1080ECBEnabled());
                 return;
             }
             exchange = new DH1080();
@@ -1446,31 +1679,33 @@ public class SiteBot implements ReplyConstants, Runnable {
                 logger.warn("Received malformed public key");
                 return;
             }
-            // Send our public key back to the sender
-            sendNotice(sourceNick, "DH1080_FINISH " + exchange.getPublicKey() + " " + blowfishMode);
-        } else if (notice.startsWith("DH1080_FINISH")) {
-            if (notice.length() <= 14) {
-                logger.warn("Received malformed DH1080_FINISH: {}", notice);
-                return;
-            }
-            StringTokenizer st = new StringTokenizer(notice.trim().substring(14));
-            if (st.hasMoreTokens()) {
-                logger.warn("Received malformed DH1080_FINISH: {}", notice);
-                return;
-            }
-            exchangeKey = st.nextToken().trim();
-            exchange = _dh1080.get(sourceNick);
-            // For security reasons remove the DH1080 object from the map as we no longer
-            // need it
-            _dh1080.remove(sourceNick);
+            // The key from their exchange replaces ours: drop the exchange we may have started,
+            // otherwise its reply (if they still send one) would store a different key
+            _dh1080.cancel(sourceNick);
+            // Send our public key back to the sender, with " CBC" only for a CBC key as FiSH 10 does
+            sendNotice(sourceNick, DH1080.FINISH + " " + exchange.getPublicKey() + DH1080.modeSuffix(blowfishMode));
         } else {
-            logger.warn("Received unknown DH1080 command: {}", notice);
-            return;
-        }
-        if (exchange == null || exchangeKey.length() == 0) {
-            // Somehow we got a response to a DH1080 session we didn't initiate, ignore it
-            logger.error("DH1080 exchange object is not set which should not be possible, suspect bug...");
-            return;
+            // DH1080_FINISH, the reply to an exchange we initiated
+            if (blowfishMode == null) {
+                // The peer has already set a key in the mode it answered with, we cannot use it.
+                // Older clients that ignore " CBC" answer this way to every DH1080_INIT, so the
+                // refused exchange is kept until it times out: no new DH1080_INIT before then.
+                if (_dh1080.refuse(sourceNick)) {
+                    logger.warn("Refusing {} from {}: peer answered with mode [{}] which is unknown or disabled (blowfish.dh1080.cbc={}, blowfish.dh1080.ecb={}), no new exchange for {} seconds",
+                            DH1080.FINISH, sourceNick, message.modeToken() == null ? "none, ECB" : message.modeToken(),
+                            _config.getDH1080CBCEnabled(), _config.getDH1080ECBEnabled(),
+                            DH1080Exchanges.TIMEOUT_MILLIS / 1000);
+                } else {
+                    logger.warn("Ignoring DH1080_FINISH from {} as no key exchange with them is in progress (or it timed out)", sourceNick);
+                }
+                return;
+            }
+            // For security reasons the DH1080 object is removed as we no longer need it
+            exchange = _dh1080.finish(sourceNick);
+            if (exchange == null) {
+                logger.warn("Ignoring DH1080_FINISH from {} as no key exchange with them is in progress (or it timed out)", sourceNick);
+                return;
+            }
         }
         String secretKey = exchange.getSharedSecret(exchangeKey);
         if (secretKey == null) {
@@ -1515,7 +1750,9 @@ public class SiteBot implements ReplyConstants, Runnable {
         // Check whether the parting user is still in another channel with us, if not
         // tidy up
         if (isUnknownNick(sender)) {
-            _users.remove(sender);
+            synchronized (_users) {
+                removeNick(_users, sender);
+            }
         }
     }
 
@@ -1534,10 +1771,15 @@ public class SiteBot implements ReplyConstants, Runnable {
     protected void onNickChange(String oldNick, String login, String hostname, String newNick) {
         logger.debug("onNickChange: oldNick: {}, login: {}, hostname: {}, newNick: {}", oldNick, login, hostname,
                 newNick);
-        UserDetails user = _users.remove(oldNick);
-        if (user != null) {
-            user.setNick(newNick);
-            _users.put(newNick, user);
+        synchronized (_users) {
+            removeNick(_pendingInvites, oldNick);
+            UserDetails user = removeNick(_users, oldNick);
+            // Only follow the nick change if the entry belongs to the user changing nick,
+            // a stale entry left by an earlier user of the old nick is dropped
+            if (user != null && user.isIdent(oldNick + "!" + login + "@" + hostname)) {
+                user.setNick(newNick, newNick + "!" + login + "@" + hostname);
+                _users.put(newNick, user);
+            }
         }
     }
 
@@ -1562,8 +1804,11 @@ public class SiteBot implements ReplyConstants, Runnable {
                 channel, kickerNick, kickerLogin, kickerHostname, recipientNick, reason);
         // Check whether the kicked user is still in another channel with us, if not
         // tidy up
-        if (isUnknownNick(recipientNick)) {
-            _users.remove(recipientNick);
+        synchronized (_users) {
+            removeNick(_pendingInvites, recipientNick);
+            if (isUnknownNick(recipientNick)) {
+                removeNick(_users, recipientNick);
+            }
         }
     }
 
@@ -1584,7 +1829,10 @@ public class SiteBot implements ReplyConstants, Runnable {
         logger.debug("onQuit: sourceNick: {}, sourceLogin: {}, sourceHostname: {}, reason: {}", sourceNick, sourceLogin,
                 sourceHostname, reason);
         // Remove userDetails if we have them
-        _users.remove(sourceNick);
+        synchronized (_users) {
+            removeNick(_pendingInvites, sourceNick);
+            removeNick(_users, sourceNick);
+        }
     }
 
     /**
@@ -2264,7 +2512,7 @@ public class SiteBot implements ReplyConstants, Runnable {
                     BlowfishManager cipher = null;
                     joinChannel(chan);
                     if (_config.getBlowfishEnabled()) {
-                        cipher = new BlowfishManager(chan.getBlowKey(), chan.getBlowMode());
+                        cipher = new BlowfishManager(chan.getBlowKey(), chan.getBlowMode(), _config.getBlowfishEcbFallback());
                         _ciphers.put(chan.getName(), cipher);
                     }
                     _writers.put(chan.getName(), new OutputWriter(this, chan.getName(), cipher));
@@ -2859,6 +3107,37 @@ public class SiteBot implements ReplyConstants, Runnable {
         return _cmds;
     }
 
+    private String maskCommandForLog(String text) {
+        SiteBotConfig config = _config;
+        return config == null ? text : maskCommandForLog(text, config.getCommandTrigger(), _cmds);
+    }
+
+    /**
+     * Masks the password or key of a bot command (e.g. "!invite user pass") found in a
+     * message or in the text of a raw PRIVMSG line, so the line can be logged. The command
+     * is looked up in {@code commands} to find its handler method, so renamed commands
+     * are masked too.
+     */
+    static String maskCommandForLog(String text, String trigger, Map<String, Properties> commands) {
+        if (text == null || trigger == null) {
+            return text;
+        }
+        int start = 0;
+        int privmsg = text.indexOf(" PRIVMSG ");
+        if (privmsg >= 0) {
+            int colon = text.indexOf(" :", privmsg + 9);
+            if (colon < 0) {
+                return text;
+            }
+            start = colon + 2;
+        }
+        if (!text.startsWith(trigger, start)) {
+            return text;
+        }
+        int commandStart = start + trigger.length();
+        return text.substring(0, commandStart) + LogMasker.maskCommandLine(text.substring(commandStart), commands);
+    }
+
     private void handleCommand(String channel, String sender, String ident, String message, boolean isPublic) {
         // Create a request object for accessing the command and arguments
         IrcRequest request = new IrcRequest(message.substring(_config.getCommandTrigger().length()));
@@ -2927,10 +3206,11 @@ public class SiteBot implements ReplyConstants, Runnable {
             return;
         }
 
-        ServiceCommand service = getUserDetails(sender, ident).getCommandSession(cmdOutputs, channel);
+        UserDetails userDetails = getUserDetails(sender, ident);
+        ServiceCommand service = userDetails.getCommandSession(cmdOutputs, channel);
         service.setCommands(_cmds);
         try {
-            _pool.execute(new CommandThread(request, service, sender, ident));
+            _pool.execute(new CommandThread(request, service, userDetails));
         } catch (RejectedExecutionException e) {
             OutputWriter rejectWriter;
             if (isPublic) {
@@ -2942,21 +3222,102 @@ public class SiteBot implements ReplyConstants, Runnable {
         }
     }
 
-    private UserDetails getUserDetails(String nick, String ident) {
-        UserDetails user = _users.get(nick);
-        if (user == null) {
-            user = new UserDetails(nick, ident, this);
-            _users.put(nick, user);
+    UserDetails getUserDetails(String nick, String ident) {
+        return getUserDetails(nick, ident, System.currentTimeMillis());
+    }
+
+    /**
+     * Returns the details (ftp user, blowfish key, output) for the IRC user nick!user@host,
+     * creating them if needed. A known entry is only reused for the same nick!user@host:
+     * when someone else uses the nick (or the same person from another host) a new entry
+     * is built from the user database, so the previous ftp user and key are not inherited.
+     * Entries not used for {@link #USER_IDLE_TIMEOUT_MILLIS} are dropped as well.
+     */
+    UserDetails getUserDetails(String nick, String ident, long now) {
+        synchronized (_users) {
+            if (now - _lastUserSweep >= USER_SWEEP_INTERVAL_MILLIS) {
+                _lastUserSweep = now;
+                _users.values().removeIf(u -> isIdle(u, now));
+            }
+            UserDetails user = _users.get(nick);
+            if (user != null && (!user.isIdent(ident) || isIdle(user, now))) {
+                logger.debug("Dropping the details known for nick {} ({}), now used by {}", nick, user.getIdent(), ident);
+                removeNick(_users, nick);
+                user = null;
+            }
+            if (user != null) {
+                user.setLastSeen(now);
+                return user;
+            }
         }
-        return user;
+        // Built without holding the lock: it reads the user database and may start a DH1080 exchange
+        UserDetails created = new UserDetails(nick, ident, this);
+        synchronized (_users) {
+            UserDetails user = _users.get(nick);
+            // Another thread may have built the same details meanwhile, use theirs
+            if (user == null || !user.isIdent(ident)) {
+                user = created;
+                _users.put(nick, user);
+            }
+            user.setLastSeen(now);
+            return user;
+        }
+    }
+
+    private boolean knowsNick(String nick) {
+        synchronized (_users) {
+            return _users.containsKey(nick);
+        }
+    }
+
+    private List<UserDetails> copyOfUsers() {
+        synchronized (_users) {
+            return new ArrayList<>(_users.values());
+        }
+    }
+
+    /**
+     * Forgets the IRC users known to be the ftp user ftpUser, for when their IRC ident was unset
+     */
+    public void forgetFtpUser(String ftpUser) {
+        synchronized (_users) {
+            _users.values().removeIf(u -> ftpUser.equals(u.getKnownFtpUser()));
+        }
+    }
+
+    private static boolean isIdle(UserDetails user, long now) {
+        return now - user.getLastSeen() > USER_IDLE_TIMEOUT_MILLIS && !user.hasCommandSessions();
+    }
+
+    /**
+     * Removes nick from map, CaseInsensitiveHashMap only lower cases the key in get/put/containsKey
+     */
+    private static <V> V removeNick(CaseInsensitiveHashMap<String, V> map, String nick) {
+        return map.remove(nick.toLowerCase());
     }
 
     protected void initiateDH1080(String nick) {
         if (_config.getDH1080Enabled()) {
-            DH1080 exchange = new DH1080();
-            sendNotice(nick, "DH1080_INIT " + exchange.getPublicKey());
-            // Store the DH1080 object for use when we get their reply
-            _dh1080.put(nick, exchange);
+            // Ask for CBC when allowed (FiSH 10 default), otherwise send no token which means ECB.
+            // The mode actually used is the one the peer answers with in DH1080_FINISH.
+            String mode;
+            if (_config.getDH1080CBCEnabled()) {
+                mode = BlowfishManager.CBC;
+            } else if (_config.getDH1080ECBEnabled()) {
+                mode = BlowfishManager.ECB;
+            } else {
+                logger.warn("Not starting a DH1080 exchange with {}: both blowfish.dh1080.cbc and blowfish.dh1080.ecb are disabled", nick);
+                return;
+            }
+            // Store the DH1080 object for use when we get their reply. This is called for every
+            // message from a user without a usable key, so only one exchange runs at a time.
+            DH1080 exchange = _dh1080.start(nick);
+            if (exchange == null) {
+                logger.debug("DH1080 exchange with {} already in progress (or refused less than {} seconds ago), not starting another one",
+                        nick, DH1080Exchanges.TIMEOUT_MILLIS / 1000);
+                return;
+            }
+            sendNotice(nick, DH1080.INIT + " " + exchange.getPublicKey() + DH1080.modeSuffix(mode));
         }
     }
 
@@ -2984,6 +3345,17 @@ public class SiteBot implements ReplyConstants, Runnable {
                 }
             }
         }
+    }
+
+    /**
+     * Removes CR, LF and NUL from decrypted text (like FiSH does), they cannot be part of an
+     * IRC line and must not end up in a line the bot sends
+     */
+    static String removeLineBreaks(String text) {
+        if (text == null) {
+            return null;
+        }
+        return text.replace("\r", "").replace("\n", "").replace("\0", "");
     }
 
     /**
@@ -3097,24 +3469,42 @@ public class SiteBot implements ReplyConstants, Runnable {
 
         // Update OutputWriters for users, not required for channels as new ones have
         // been constructed in the joinChannels() call
-        for (UserDetails userDets : _users.values()) {
+        for (UserDetails userDets : copyOfUsers()) {
             userDets.getOutputWriter().reload();
         }
     }
 
     @EventSubscriber
     public void onInviteEvent(InviteEvent event) {
-        if (event.getTargetBot().equalsIgnoreCase(_name)) {
-            UserDetails userDetails = new UserDetails(event.getIrcNick(), "", this);
-            userDetails.setFtpUser(event.getUser().getName());
-            _users.put(event.getIrcNick(), userDetails);
-            sendRawLineViaQueue("WHOIS " + event.getIrcNick());
+        // BINVITE is a failed !invite (bad password), only announced
+        if (!event.getTargetBot().equalsIgnoreCase(_name) || !"INVITE".equals(event.getCommand())
+                || event.getUser() == null) {
+            return;
         }
+        if (event.getIrcIdent() != null) {
+            // From IRC: the command already stored the ident of its sender, the details
+            // of the nick are built again from the user database on its next message
+            synchronized (_users) {
+                removeNick(_users, event.getIrcNick());
+            }
+            return;
+        }
+        // From ftp: the ident of the invited nick is stored for the ftp user when the WHOIS reply arrives
+        synchronized (_users) {
+            long now = System.currentTimeMillis();
+            _pendingInvites.values().removeIf(i -> now - i.time() > PENDING_INVITE_TIMEOUT_MILLIS);
+            _pendingInvites.put(event.getIrcNick(), new PendingInvite(event.getUser().getName(), now));
+        }
+        sendRawLineViaQueue("WHOIS " + event.getIrcNick());
     }
 
     protected void terminate(String reason) {
-        for (UserDetails user : _users.values()) {
-            for (ServiceCommand command : user.getCommandSessions()) {
+        for (UserDetails user : copyOfUsers()) {
+            List<ServiceCommand> sessions;
+            synchronized (user) {
+                sessions = new ArrayList<>(user.getCommandSessions());
+            }
+            for (ServiceCommand command : sessions) {
                 command.abortCommand();
             }
         }
@@ -3134,19 +3524,16 @@ public class SiteBot implements ReplyConstants, Runnable {
 
         private final ServiceCommand _service;
 
-        private final String _nickname;
+        private final UserDetails _user;
 
-        private final String _ident;
-
-        private CommandThread(IrcRequest request, ServiceCommand service, String nick, String ident) {
+        private CommandThread(IrcRequest request, ServiceCommand service, UserDetails user) {
             _request = request;
             _service = service;
-            _nickname = nick;
-            _ident = ident;
+            _user = user;
         }
 
         public void run() {
-            UserDetails user = getUserDetails(_nickname, _ident);
+            UserDetails user = _user;
             CommandRequestInterface cmdRequest = _commandManager.newRequest(_request.getCommand(),
                     _request.getArgument(), new DirectoryHandle("/"), user.getFtpUser(), _service,
                     _cmds.get(_request.getCommand()));

@@ -32,6 +32,7 @@ import org.drftpd.master.usermanager.User;
 import org.drftpd.master.usermanager.UserFileException;
 
 import java.lang.reflect.Constructor;
+import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.Arrays;
 import java.util.List;
@@ -51,6 +52,9 @@ public abstract class CommandInterface {
     private Multimap<Integer, HookContainer> _postHooks;
 
     private Multimap<Integer, HookContainer> _preHooks;
+
+    // Name of the handler method of this command (e.g. doUSER), set in initialize()
+    private String _handlerMethod;
 
     public CommandInterface() {
         // Subscribe to events
@@ -99,6 +103,7 @@ public abstract class CommandInterface {
         }
         _preHooks = preHooks;
         _postHooks = postHooks;
+        _handlerMethod = method;
     }
 
     protected void doPostHooks(CommandRequestInterface request, CommandResponseInterface response) {
@@ -119,14 +124,34 @@ public abstract class CommandInterface {
         for (HookContainer hook : _preHooks.values()) {
             Method m = hook.getMethod();
             try {
-                request = (CommandRequestInterface) m.invoke(hook.getHookInterfaceInstance(), new Object[]{request});
+                CommandRequestInterface result = (CommandRequestInterface) m.invoke(hook.getHookInterfaceInstance(), new Object[]{request});
+                if (result == null) {
+                    throw new IllegalStateException("prehook returned no request");
+                }
+                request = result;
             } catch (Exception e) {
-                // Not that important, this just means that this pre hook failed and we'll just move onto the next one
-                logger.error("Error while loading/invoking prehook [{}], reason: {}", m.toString(), e.getCause());
-                logger.error(e.toString());
+                // A pre hook that fails could not do its check, so the request must not go through
+                Throwable cause = (e instanceof InvocationTargetException && e.getCause() != null) ? e.getCause() : e;
+                logger.error("Prehook [{}] failed for command [{}], denying the request", m, request.getCommand(), cause);
+                denyAfterFailedPreHook(request);
+                break;
             }
         }
         return request;
+    }
+
+    private void denyAfterFailedPreHook(CommandRequestInterface request) {
+        // Keep the response of a pre hook that already denied the request
+        if (request.isAllowed() && request instanceof CommandRequest) {
+            // Login commands reply "not logged in", the others "requested action not taken".
+            // Use the handler method, command names can be changed in the configuration
+            boolean login = "doUSER".equals(_handlerMethod) || "doPASS".equals(_handlerMethod)
+                    || "doIDNT".equals(_handlerMethod);
+            ((CommandRequest) request).setDeniedResponse(login
+                    ? StandardCommandManager.genericResponse("RESPONSE_530_ACCESS_DENIED")
+                    : new CommandResponse(550, "Request denied: a server check failed, see the server log"));
+        }
+        request.setAllowed(false);
     }
 
     protected User getUserObject(String user) throws NoSuchUserException, UserFileException {
