@@ -227,7 +227,7 @@ unset), so nothing changes unless you set it. Sites with many abandoned PASV con
 to e.g. 180 (allowed: 30..3600); a client that then waits longer than that between PASV and
 STOR/RETR gets a failed transfer and has to send PASV again.
 
-### Upgrading to 4.0.12: search index (Lucene 3.6 -> Lucene 10)
+### Upgrading to 5.0: search index (Lucene 3.6 -> Lucene 10)
 
 Build with "mvn clean install" (not just "mvn install"): the clean step removes the old
 lucene-core/lucene-queries 3.6.2 jars from runtime/master/lib, they must not stay next to
