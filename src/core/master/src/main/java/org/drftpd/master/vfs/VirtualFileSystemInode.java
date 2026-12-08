@@ -48,6 +48,10 @@ public abstract class VirtualFileSystemInode implements Commitable {
     protected long _lastModified;
     protected long _creationTime;
     private transient boolean _inodeLoaded;
+    // Set once this inode has been deleted, see isDeleted()
+    private transient volatile boolean _deleted;
+    // When this inode was last renamed or moved (master clock), 0 if not since the master started. Not saved
+    private transient volatile long _movedAt = 0L;
 
     public VirtualFileSystemInode(String user, String group) {
         _username = user;
@@ -78,7 +82,33 @@ public abstract class VirtualFileSystemInode implements Commitable {
      */
     public void commit() {
         //logger.debug("Committing " + getPath());
+        if (isDeleted()) {
+            // Writing it would re-create its json file (and the deleted directories above it)
+            return;
+        }
         CommitManager.getCommitManager().add(this);
+    }
+
+    /**
+     * @return true if this inode or one of the directories above it has been deleted.<br>
+     * Deleting a directory only marks the directory itself: its children (files or subdirectories still in
+     * memory, queued in the {@link CommitManager} or committed later by a transfer or a plugin that still holds
+     * them) are found deleted through their parent chain, which is kept after the delete.
+     */
+    protected boolean isDeleted() {
+        for (VirtualFileSystemInode inode = this; inode != null; inode = inode._parent) {
+            if (inode._deleted) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Marks this inode as deleted, called by {@link VirtualFileSystem#deleteInode(VirtualFileSystemInode)}.
+     */
+    void markDeleted() {
+        _deleted = true;
     }
 
     /**
@@ -89,7 +119,7 @@ public abstract class VirtualFileSystemInode implements Commitable {
         logger.info("delete({})", this);
 
         String path = getPath();
-        VirtualFileSystem.getVirtualFileSystem().deleteInode(getPath());
+        VirtualFileSystem.getVirtualFileSystem().deleteInode(this);
         _parent.removeChild(this);
         CommitManager.getCommitManager().remove(this);
 
@@ -150,6 +180,15 @@ public abstract class VirtualFileSystemInode implements Commitable {
      */
     public long getCreationTime() {
         return _creationTime;
+    }
+
+    /**
+     * @return when (master clock) this inode was last renamed or moved, 0 if it was not since the master started.
+     * The creation time is kept by a rename, so a remerge uses this to tell that a slave's listing of the new
+     * parent can predate the move.
+     */
+    public long getMovedAt() {
+        return _movedAt;
     }
 
     /**
@@ -287,6 +326,10 @@ public abstract class VirtualFileSystemInode implements Commitable {
         CommitManager.getCommitManager().flushImmediate(this);
         String fileString = "rename(" + this + ")";
         String sourcePath = getPath();
+        // recorded before the inode leaves its old name, so a remerge never sees it gone without the record
+        long movedAt = System.currentTimeMillis();
+        _movedAt = movedAt;
+        _parent.recordMovedAway(_name, movedAt);
         _parent.removeChild(this);
         try {
             VirtualFileSystem.getVirtualFileSystem().renameInode(

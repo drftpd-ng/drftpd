@@ -79,6 +79,7 @@ public abstract class AbstractUserManager implements UserManager {
         user.getKeyedMap().setObject(UserManagement.CREATED, new Date());
         user.getKeyedMap().setObject(UserManagement.LASTSEEN, new Date());
         user.getKeyedMap().setObject(UserManagement.WKLYALLOTMENT, 0L);
+        user.getKeyedMap().setObject(UserManagement.MONTHLYALLOTMENT, 0L);
         user.getKeyedMap().setObject(UserManagement.COMMENT, "Auto-Generated");
         user.getKeyedMap().setObject(UserManagement.IRCIDENT, "");
         user.getKeyedMap().setObject(UserManagement.TAGLINE, "drftpd");
@@ -104,34 +105,101 @@ public abstract class AbstractUserManager implements UserManager {
         user.commit();
     }
 
-    public User createUser(String username) throws UserFileException, FileExistsException {
+    public synchronized User createUser(String username) throws UserFileException, FileExistsException {
         try {
-            getUserByName(username);
-            // bad, .json file already exists.
-            throw new FileExistsException("User " + username + " already exists");
-        } catch (NoSuchUserException e) {
-            // good, no such user was found. create it!
+            checkNewUserName(username, null);
+        } catch (UserExistsException e) {
+            throw new FileExistsException(e.getMessage());
         }
 
         User user = createUserImpl(username);
         user.commit();
+        // The commit logs and swallows a write error: don't keep an account that only exists in memory
+        if (!isSaved(getUserFile(username))) {
+            _users.remove(username);
+            logger.error("User {} could not be saved to {}", username, getUserFile(username));
+            throw new UserFileException("User " + username + " could not be saved");
+        }
 
         return user;
     }
 
-    public Group createGroup(String groupname) throws GroupFileException, FileExistsException {
+    public synchronized Group createGroup(String groupname) throws GroupFileException, FileExistsException {
         try {
-            getGroupByName(groupname);
-            // bad, .json file already exists.
-            throw new FileExistsException("Group " + groupname + " already exists");
-        } catch (NoSuchGroupException e) {
-            // good, no such group was found. create it!
+            checkNewGroupName(groupname, null);
+        } catch (GroupExistsException e) {
+            throw new FileExistsException(e.getMessage());
         }
 
         Group group = createGroupImpl(groupname);
         group.commit();
+        if (!isSaved(getGroupFile(groupname))) {
+            _groups.remove(groupname);
+            logger.error("Group {} could not be saved to {}", groupname, getGroupFile(groupname));
+            throw new GroupFileException("Group " + groupname + " could not be saved");
+        }
 
         return group;
+    }
+
+    /**
+     * Checks a name for a new user, or for renaming the user {@code oldName}, without changing anything.
+     *
+     * @param oldName the user being renamed, null for a new user
+     * @throws IllegalArgumentException if the name is not allowed (see {@link NameValidator})
+     * @throws UserExistsException      if a user with this name exists (deleted or not), or one whose name
+     *                                  only differs by case (the file name is the user name, and file names
+     *                                  are case-insensitive on Windows/macOS)
+     */
+    public synchronized void checkNewUserName(String newName, String oldName) throws UserExistsException {
+        NameValidator.checkUserName(newName);
+        if (_users.containsKey(newName)) {
+            try {
+                if (getUserByNameIncludeDeleted(newName).isDeleted()) {
+                    // Don't silently replace a deleted account (which may belong to another group)
+                    throw new UserExistsException("User " + newName + " is deleted but not purged, purge it first");
+                }
+            } catch (NoSuchUserException | UserFileException e) {
+                // exists but can't be read, still taken
+            }
+            throw new UserExistsException("User " + newName + " already exists");
+        }
+        String existing = findCaseVariant(_users.keySet(), newName, oldName);
+        if (existing != null) {
+            throw new UserExistsException("User " + newName + " already exists as " + existing);
+        }
+    }
+
+    /**
+     * Same as {@link #checkNewUserName(String, String)} for groups. Uses the names of all group files,
+     * including the ones that can't be read.
+     */
+    public synchronized void checkNewGroupName(String newName, String oldName) throws GroupExistsException {
+        NameValidator.checkGroupName(newName);
+        if (_groups.containsKey(newName)) {
+            throw new GroupExistsException("Group " + newName + " already exists");
+        }
+        String existing = findCaseVariant(_groups.keySet(), newName, oldName);
+        if (existing != null) {
+            throw new GroupExistsException("Group " + newName + " already exists as " + existing);
+        }
+    }
+
+    /**
+     * @return a name of {@code names} equal to {@code name} ignoring case but not exactly equal,
+     * other than {@code exclude}, or null if there is none
+     */
+    static String findCaseVariant(Collection<String> names, String name, String exclude) {
+        for (String other : names) {
+            if (other.equalsIgnoreCase(name) && !other.equals(name) && !other.equals(exclude)) {
+                return other;
+            }
+        }
+        return null;
+    }
+
+    private static boolean isSaved(File file) {
+        return file.isFile() && file.length() > 0;
     }
 
     protected abstract User createUserImpl(String username);
@@ -183,7 +251,8 @@ public abstract class AbstractUserManager implements UserManager {
 
         // Then check secondary groups
         for (Group g : groups) {
-            if (g.isAdmin(groupadminUser)) {
+            // The primary group is null when its group file is missing or unreadable
+            if (g != null && g.isAdmin(groupadminUser)) {
                 if (requestedUser.isMemberOf(g.getName())) {
                     return true;
                 }
@@ -198,7 +267,8 @@ public abstract class AbstractUserManager implements UserManager {
 
         // Then check secondary groups
         for (Group g : groups) {
-            if (g.isAdmin(user)) {
+            // The primary group is null when its group file is missing or unreadable
+            if (g != null && g.isAdmin(user)) {
                 return true;
             }
         }
@@ -212,7 +282,8 @@ public abstract class AbstractUserManager implements UserManager {
         groups.add(groupadminUser.getGroup());
 
         for (Group g : groups) {
-            if (g.isAdmin(groupadminUser)) {
+            // The primary group is null when its group file is missing or unreadable
+            if (g != null && g.isAdmin(groupadminUser)) {
                 groups_admin.add(g);
             }
         }
@@ -246,11 +317,8 @@ public abstract class AbstractUserManager implements UserManager {
         for (User user : getAllUsers()) {
             try {
                 String uidentList = user.getKeyedMap().getObject(UserManagement.IRCIDENT);
-                String[] identArray = uidentList.split(",");
-                for (String anIdentArray : identArray) {
-                    if (anIdentArray.matches("^" + botName + "\\|" + ident + "$")) {
-                        return user;
-                    }
+                if (identListContains(uidentList, botName, ident)) {
+                    return user;
                 }
             } catch (KeyNotFoundException ignored) {
             }
@@ -258,35 +326,39 @@ public abstract class AbstractUserManager implements UserManager {
         throw new NoSuchUserException("No user found with ident = " + ident);
     }
 
+    /**
+     * Tells whether a user's stored IRC idents (comma separated "botname|nick!user@host" entries, as written
+     * by the sitebot's IDENT command) contain exactly this bot and ident.
+     * The comparison is literal: the nick, user and host come from the IRC server and are not a pattern.
+     */
+    public static boolean identListContains(String identList, String botName, String ident) {
+        if (identList == null || botName == null || ident == null) {
+            return false;
+        }
+        String wanted = botName + "|" + ident;
+        for (String stored : identList.split(",")) {
+            if (stored.equals(wanted)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public abstract User getUserByNameUnchecked(String username) throws NoSuchUserException, UserFileException;
 
     public abstract Group getGroupByNameUnchecked(String groupname) throws NoSuchGroupException, GroupFileException;
 
     protected synchronized void renameUser(User oldUser, String newUsername) throws UserExistsException, UserFileException {
-        if (_users.containsKey(newUsername)) {
-            throw new UserExistsException("user " + newUsername + " exists");
-        }
-
-        try {
-            getUserByNameUnchecked(newUsername);
-        } catch (NoSuchUserException e) {
-            _users.remove(oldUser.getName());
-            _users.put(newUsername, new SoftReference<>(oldUser));
-        }
+        // bob -> Bob is allowed, alice -> Bob is not while bob exists
+        checkNewUserName(newUsername, oldUser.getName());
+        _users.remove(oldUser.getName());
+        _users.put(newUsername, new SoftReference<>(oldUser));
     }
 
     protected synchronized void renameGroup(Group oldGroup, String newGroupname) throws GroupExistsException, GroupFileException {
-        if (!_groups.containsKey(newGroupname)) {
-            try {
-                getGroupByNameUnchecked(newGroupname);
-            } catch (NoSuchGroupException e) {
-                _groups.remove(oldGroup.getName());
-                _groups.put(newGroupname, new SoftReference<>(oldGroup));
-                return;
-            }
-        }
-
-        throw new GroupExistsException("group " + newGroupname + " exists");
+        checkNewGroupName(newGroupname, oldGroup.getName());
+        _groups.remove(oldGroup.getName());
+        _groups.put(newGroupname, new SoftReference<>(oldGroup));
     }
 
     /*

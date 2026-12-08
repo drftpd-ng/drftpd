@@ -12,11 +12,18 @@ updates:
     schedule:
       interval: "weekly"
     ignore:
-      - dependency-name: "amazon-corretto"
-      # todo: pin Java 17
+      # Stay on Java 17: ignore major version bumps of the base image (e.g. 17 -> 25),
+      # but still get updates within Java 17
+      - dependency-name: "amazoncorretto"
+        update-types: ["version-update:semver-major"]
 
   # Enable version updates for GitHub Actions
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
       interval: "weekly"
+    groups:
+      # init, autobuild and analyze must stay on the same CodeQL version, so update them together
+      codeql-action:
+        patterns:
+          - "github/codeql-action*"

@@ -23,6 +23,8 @@ import org.drftpd.common.dynamicdata.Key;
 import org.drftpd.common.dynamicdata.KeyedMap;
 import org.drftpd.common.util.ConfigLoader;
 import org.drftpd.common.util.PortRange;
+import org.drftpd.common.util.SSLConfigParser;
+import org.drftpd.common.util.Version;
 import org.drftpd.master.GlobalContext;
 import org.drftpd.master.permissions.ExtendedPermissions;
 import org.drftpd.master.permissions.PathPermission;
@@ -33,14 +35,15 @@ import org.drftpd.master.vfs.DirectoryHandle;
 import org.drftpd.master.vfs.perms.VFSPermissions;
 import org.reflections.Reflections;
 
-import javax.net.ssl.SSLContext;
 import java.io.File;
 import java.io.FileReader;
 import java.io.IOException;
 import java.io.LineNumberReader;
 import java.lang.reflect.Method;
 import java.net.InetAddress;
+import java.net.UnknownHostException;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Handles the loading of 'config/master.conf' and 'config/perms.conf'<br>
@@ -53,50 +56,158 @@ import java.util.*;
  */
 public class ConfigManager implements ConfigInterface {
     private static final Logger logger = LogManager.getLogger(ConfigManager.class);
-    private static final File permsFile = ConfigLoader.loadConfigFile("perms.conf", false);
+    private static final String permsFileName = "perms.conf";
     private static final String masterConfigFile = "master.conf";
 
-    private static final Key<Hashtable<String, ArrayList<PathPermission>>> PATHPERMS = new Key<>(ConfigManager.class, "pathPerms");
-    private static final Key<Hashtable<String, Permission>> PERMS = new Key<>(ConfigManager.class, "perms");
+    private static final Key<Map<String, ArrayList<PathPermission>>> PATHPERMS = new Key<>(ConfigManager.class, "pathPerms");
+    private static final Key<Map<String, Permission>> PERMS = new Key<>(ConfigManager.class, "perms");
 
-    private String hideInStats = "";
+    /**
+     * The state being built by {@link #reload()} on the current thread. The handlers call back into this
+     * class while perms.conf is read, and those calls must land in the new state and not in the live one.
+     */
+    private static final ThreadLocal<State> BUILDING = new ThreadLocal<>();
 
-    private HashMap<String, ConfigContainer> _directivesMap;
-    private KeyedMap<Key<?>, Object> _keyedMap;
-    private Properties _mainCfg;
+    /**
+     * Everything that is derived from perms.conf and the config handlers. {@link #reload()} builds a complete
+     * new instance and then swaps it in at once, so a reader never sees a half loaded (or empty) configuration.
+     */
+    private static final class State {
+        private HashMap<String, ConfigContainer> directivesMap = new HashMap<>();
+        private final KeyedMap<Key<?>, Object> keyedMap = new KeyedMap<>();
+        private VFSPermissions vfsPerms;
+        private ArrayList<InetAddress> bouncerIps = new ArrayList<>();
+        private String hideInStats = "";
+        private String loginPrompt = GlobalContext.VERSION + " https://github.com/drftpd-ng/drftpd";
+        private String allowConnectionsDenyReason = "";
+        private String pasvAddr = null;
+        private PortRange portRange = new PortRange(0);
+        private boolean hideIps = true;
+        private int maxUsersTotal = 1;
+        private int maxUsersExempt = 0;
+        /** The perms file this state was read from. */
+        private File file;
+        /** Lines that made the old code throw (and so refuse to start), or a file that cannot be read. */
+        private final List<String> hardErrors = new ArrayList<>();
+        /** Lines that the old code ignored without failing (a handler that threw, an unknown bouncer_ips host). */
+        private final List<String> softErrors = new ArrayList<>();
+        /** Directives nobody handles, ignored as they always were. */
+        private int unknownDirectives = 0;
 
-    private VFSPermissions _vfsPerms;
+        private State() {
+            keyedMap.setObject(PATHPERMS, new ConcurrentHashMap<>());
+            keyedMap.setObject(PERMS, new ConcurrentHashMap<>());
+        }
+    }
 
-    private ArrayList<InetAddress> _bouncerIps;
-    private String _loginPrompt = GlobalContext.VERSION + " https://github.com/drftpd-ng/drftpd";
-    private String _allowConnectionsDenyReason = "";
-    private String _pasvAddr = null;
-    private PortRange _portRange = new PortRange(0);
-    private boolean _hideIps = true;
+    private volatile State _state;
+    private volatile Properties _mainCfg;
+    private volatile String[] _cipherSuites = null;
+    private volatile String[] _sslProtocols = null;
 
-    private int _maxUsersTotal = 1;
-    private int _maxUsersExempt = 0;
+    private State state() {
+        State building = BUILDING.get();
+        return building != null ? building : _state;
+    }
 
-    private String[] _cipherSuites = null;
-    private String[] _sslProtocols = null;
+    /**
+     * Resolves, on every call, the file to read: 'config/perms.conf' when it exists, otherwise
+     * 'config/perms.conf.dist'. Resolving it again on each reload picks up a perms.conf that was created or
+     * removed after startup.
+     */
+    File resolvePermsFile() {
+        return ConfigLoader.loadConfigFile(permsFileName, false);
+    }
+
+    Properties readMainProperties() {
+        return ConfigLoader.loadConfig(masterConfigFile);
+    }
+
+    /** Thrown by {@link #reload()} when the new permissions could not be loaded and the previous ones stay active. */
+    public static class ReloadFailedException extends RuntimeException {
+        public ReloadFailedException(String message) {
+            super(message);
+        }
+    }
 
     /**
      * Reload all VFSPermHandlers and ConfigHandlers.
-     * Also re-read the config files.
+     * Also re-read the config files, choosing again between perms.conf and perms.conf.dist.
+     * The new configuration is built completely before it replaces the current one. If any line of the perms
+     * file is invalid, or the file can not be found or read, nothing is replaced (the previous permissions
+     * stay active, master.conf is still applied) and a {@link ReloadFailedException} says why. At startup, where there is nothing to keep,
+     * the same errors stop the master from starting, as invalid lines always did.
+     *
+     * @return a note for the admin when something is worth saying (the perms file in use changed, directives
+     * were ignored), otherwise null
      */
-    public void reload() {
-        loadVFSPermissions();
-        loadConfigHandlers();
-        loadMainProperties();
-        parseCipherSuites();
-        parseSSLProtocols();
-        initializeKeyedMap();
-        _bouncerIps = new ArrayList<>();
-        readConf();
-    }
+    public synchronized String reload() {
+        Properties mainCfg = readMainProperties();
+        String[] cipherSuites = SSLConfigParser.parseCipherSuites(mainCfg);
+        String[] sslProtocols = SSLConfigParser.parseSSLProtocols(mainCfg);
 
-    private void loadVFSPermissions() {
-        _vfsPerms = new VFSPermissions();
+        // master.conf is independent of perms.conf: it is applied even when the perms file is rejected below
+        _mainCfg = mainCfg;
+        _cipherSuites = cipherSuites;
+        _sslProtocols = sslProtocols;
+
+        State previous = _state;
+        State fresh = new State();
+        BUILDING.set(fresh);
+        try {
+            fresh.vfsPerms = new VFSPermissions();
+            fresh.directivesMap = loadConfigHandlers(previous);
+            File permsFile = null;
+            try {
+                permsFile = resolvePermsFile();
+            } catch (RuntimeException e) {
+                // neither perms.conf nor perms.conf.dist exists
+                if (previous == null) {
+                    throw e;
+                }
+                fresh.hardErrors.add("neither config/" + permsFileName + " nor config/" + permsFileName
+                        + ".dist can be found");
+            }
+            if (permsFile != null) {
+                fresh.file = permsFile;
+                readConf(fresh, permsFile);
+            }
+        } finally {
+            BUILDING.remove();
+        }
+
+        for (String error : fresh.hardErrors) {
+            logger.error("Invalid permissions configuration: {}", error);
+        }
+        for (String error : fresh.softErrors) {
+            logger.error("Problem in the permissions configuration: {}", error);
+        }
+        boolean failed = !fresh.hardErrors.isEmpty() || (previous != null && !fresh.softErrors.isEmpty());
+        if (failed) {
+            String first = !fresh.hardErrors.isEmpty() ? fresh.hardErrors.get(0) : fresh.softErrors.get(0);
+            int count = fresh.hardErrors.size() + fresh.softErrors.size();
+            if (previous == null) {
+                throw new IllegalStateException("Invalid permissions configuration, refusing to start (" + count
+                        + " error(s)): " + first);
+            }
+            throw new ReloadFailedException("Permissions NOT reloaded, the previous permissions stay active ("
+                    + count + " error(s), see the log), first problem: " + first);
+        }
+
+        List<String> notes = new ArrayList<>();
+        String used = fresh.file.getName();
+        logger.info("Loaded permissions from {}", fresh.file);
+        if (previous != null && !previous.file.getName().equals(used)) {
+            String change = "Permissions are now read from " + used + " instead of " + previous.file.getName();
+            logger.warn(change);
+            notes.add(change);
+        }
+        if (fresh.unknownDirectives > 0) {
+            notes.add(fresh.unknownDirectives + " unknown directive(s) in " + used + " were ignored, see the log");
+        }
+
+        _state = fresh;
+        return notes.isEmpty() ? null : String.join("; ", notes);
     }
 
     /**
@@ -104,7 +215,7 @@ public class ConfigManager implements ConfigInterface {
      * @see VFSPermissions
      */
     public VFSPermissions getVFSPermissions() {
-        return _vfsPerms;
+        return state().vfsPerms;
     }
 
     /**
@@ -112,13 +223,15 @@ public class ConfigManager implements ConfigInterface {
      * For a better understanding see how does the 'msgpath' directive works.
      */
     public KeyedMap<Key<?>, Object> getKeyedMap() {
-        return _keyedMap;
+        return state().keyedMap;
     }
 
     /**
      * Load all connected handlers.
+     *
+     * @param previous the state to take the handlers from if they can not be loaded, may be null
      */
-    private void loadConfigHandlers() {
+    private HashMap<String, ConfigContainer> loadConfigHandlers(State previous) {
         HashMap<String, ConfigContainer> directivesMap = new HashMap<>();
 
         Set<Class<? extends ExtendedPermissions>> extendedPermissions = new Reflections("org.drftpd").getSubTypesOf(ExtendedPermissions.class);
@@ -140,134 +253,12 @@ public class ConfigManager implements ConfigInterface {
                     logger.debug("Added directive {} to our directives map", directive);
                 }
             }
-            // Finally set the map once we processed all of the classes
-            _directivesMap = directivesMap;
         } catch (Exception e) {
-            logger.error("Failed to load plugins for master extension point 'ExtendedPermissions. The map is left as is or empty", e);
+            logger.error("Failed to load plugins for master extension point 'ExtendedPermissions. The previous handlers are kept, or none if there were none", e);
+            directivesMap = previous != null ? previous.directivesMap : new HashMap<>();
         }
-        logger.debug("Loaded {} ExtendedPermissions classes", _directivesMap.size());
-    }
-
-    /**
-     * Reads 'master.conf' and save it in a Properties object.
-     *
-     * @see #getMainProperties()
-     */
-    private void loadMainProperties() {
-        _mainCfg = ConfigLoader.loadConfig(masterConfigFile);
-    }
-
-    private void parseCipherSuites() {
-        List<String> cipherSuites = new ArrayList<>();
-        List<String> supportedCipherSuites = new ArrayList<>();
-        try {
-            supportedCipherSuites.addAll(Arrays.asList(SSLContext.getDefault().getSupportedSSLParameters().getCipherSuites()));
-        } catch (Exception e) {
-            logger.error("Unable to get supported cipher suites, using default.", e);
-        }
-        // Parse cipher suite whitelist rules
-        boolean whitelist = false;
-        for (int x = 1; ; x++) {
-            String whitelistPattern = _mainCfg.getProperty("cipher.whitelist." + x);
-
-            // If this is null it means the there is no configuration entry for cipher.whitelist.(x) and thus need to break the loop
-            if (whitelistPattern == null) {
-                break;
-            }
-            logger.debug("Found cipher.whitelist.{} as {}", x, whitelistPattern);
-            if (whitelistPattern.trim().isEmpty()) {
-                continue;
-            }
-            if (!whitelist) {
-                whitelist = true;
-            }
-            boolean found = false;
-            for (String cipherSuite : supportedCipherSuites) {
-                if (cipherSuite.matches(whitelistPattern)) {
-                    logger.debug("Adding {} as it matches whitelist pattern {}", cipherSuite, whitelistPattern);
-                    cipherSuites.add(cipherSuite);
-                    found = true;
-                }
-            }
-            if (!found) {
-               logger.warn("Did not find a match for whitelist {} in supported cipher suites", whitelistPattern);
-            }
-        }
-        if (cipherSuites.isEmpty()) {
-            // No whitelist rule or whitelist pattern bad, add default set
-            cipherSuites.addAll(supportedCipherSuites);
-            if (whitelist) {
-                // There are at least one whitelist pattern specified
-                logger.warn("Bad whitelist pattern, no matching ciphers found. " +
-                        "Adding default cipher set before continuing with blacklist check");
-            }
-        }
-        // Parse cipher suite blacklist rules and remove matching ciphers from set
-        for (int x = 1; ; x++) {
-            String blacklistPattern = _mainCfg.getProperty("cipher.blacklist." + x);
-
-            // If this is null it means the there is no configuration entry for cipher.blacklist.(x) and thus need to break the loop
-            if (blacklistPattern == null) {
-                break;
-            }
-            logger.debug("Found cipher.blacklist.{} as {}", x, blacklistPattern);
-            if (blacklistPattern.trim().isEmpty()) {
-                continue;
-            }
-            cipherSuites.removeIf(cipherSuite -> cipherSuite.matches(blacklistPattern));
-        }
-        if (cipherSuites.isEmpty()) {
-            _cipherSuites = null;
-        } else {
-            _cipherSuites = cipherSuites.toArray(new String[0]);
-        }
-    }
-
-    private void parseSSLProtocols() {
-        List<String> sslProtocols = new ArrayList<>();
-        List<String> supportedSSLProtocols;
-        try {
-            supportedSSLProtocols = Arrays.asList(SSLContext.getDefault().getSupportedSSLParameters().getProtocols());
-            for (int x = 1; ; x++) {
-                String sslProtocol = _mainCfg.getProperty("protocol." + x);
-                if (sslProtocol == null) {
-                    break;
-                }
-                logger.debug("Found protocol.{} as {}", x, sslProtocol);
-                if (!supportedSSLProtocols.contains(sslProtocol)) {
-                    logger.warn("Found unsupported protocol configuration: protocol.{} -> {}", x, sslProtocol);
-                } else {
-                    sslProtocols.add(sslProtocol);
-                }
-            }
-        } catch (Exception e) {
-            logger.error("Unable to get supported SSL protocols, using default.", e);
-        }
-        if (sslProtocols.size() == 0) {
-            _sslProtocols = null;
-        } else {
-            _sslProtocols = sslProtocols.toArray(new String[0]);
-        }
-    }
-
-    /**
-     * Initializes the KeyedMap.
-     *
-     * @see #getKeyedMap()
-     */
-    private void initializeKeyedMap() {
-        _keyedMap = new KeyedMap<>();
-
-        _keyedMap.setObject(PATHPERMS, new Hashtable<>());
-        _keyedMap.setObject(PERMS, new Hashtable<>());
-    }
-
-    private Hashtable<String, ArrayList<PathPermission>> getPathPermsMap() {
-        return _keyedMap.getObject(PATHPERMS, null);
-    }
-
-    private Hashtable<String, Permission> getPermissionsMap() {
-        return _keyedMap.getObject(PERMS, null);
+        logger.debug("Loaded {} ExtendedPermissions classes", directivesMap.size());
+        return directivesMap;
     }
 
     /**
@@ -277,14 +268,24 @@ public class ConfigManager implements ConfigInterface {
         return _mainCfg;
     }
 
+    private Map<String, ArrayList<PathPermission>> getPathPermsMap() {
+        return getKeyedMap().getObject(PATHPERMS, null);
+    }
+
+    private Map<String, Permission> getPermissionsMap() {
+        return getKeyedMap().getObject(PERMS, null);
+    }
+
     /**
-     * Reads 'config/perms.conf' handling what can be handled, ignoring what's does not have an available handler.
+     * Reads the given perms file handling what can be handled, ignoring what's does not have an available handler.
+     * Problems are recorded in the state, the caller decides what they mean.
      */
-    private void readConf() {
+    private void readConf(State s, File permsFile) {
         try (LineNumberReader in = new LineNumberReader(new FileReader(permsFile))) {
             String line;
 
             while ((line = in.readLine()) != null) {
+                String where = permsFile.getName() + " line " + in.getLineNumber() + " '" + line.trim() + "'";
                 StringTokenizer st = new StringTokenizer(line);
 
                 if (line.startsWith("#") || !st.hasMoreTokens()) {
@@ -297,43 +298,55 @@ public class ConfigManager implements ConfigInterface {
                  * Built-in directives.
                  */
 
+                try {
                 switch (drct) {
-                    case "login_prompt" -> _loginPrompt = line.substring("login_prompt".length()).trim();
+                    case "login_prompt" -> s.loginPrompt = Version.expandPlaceholder(line.substring("login_prompt".length()).trim());
                     case "max_users" -> {
-                        _maxUsersTotal = Integer.parseInt(st.nextToken());
-                        _maxUsersExempt = Integer.parseInt(st.nextToken());
+                        int total = Integer.parseInt(st.nextToken());
+                        int exempt = Integer.parseInt(st.nextToken());
+                        s.maxUsersTotal = total;
+                        s.maxUsersExempt = exempt;
                     }
-                    case "pasv_addr" -> _pasvAddr = st.nextToken();
+                    case "pasv_addr" -> s.pasvAddr = st.nextToken();
                     case "pasv_ports" -> {
                         String[] temp = st.nextToken().split("-");
-                        _portRange = new PortRange(Integer.parseInt(temp[0]), Integer.parseInt(temp[1]), 0);
+                        s.portRange = new PortRange(Integer.parseInt(temp[0]), Integer.parseInt(temp[1]), 0);
                     }
-                    case "hide_ips" -> _hideIps = st.nextToken().equalsIgnoreCase("true");
+                    case "hide_ips" -> s.hideIps = st.nextToken().equalsIgnoreCase("true");
                     case "allow_connections" ->
                             getPermissionsMap().put("allow_connections", new Permission(Permission.makeUsers(st)));
                     case "allow_connections_deny_reason" ->
-                            _allowConnectionsDenyReason = line.substring("allow_connections_deny_reason".length()).trim();
+                            s.allowConnectionsDenyReason = line.substring("allow_connections_deny_reason".length()).trim();
                     case "exempt" -> getPermissionsMap().put("exempt", new Permission(Permission.makeUsers(st)));
                     case "bouncer_ips" -> {
                         ArrayList<InetAddress> ips = new ArrayList<>();
                         while (st.hasMoreTokens()) {
-                            ips.add(InetAddress.getByName(st.nextToken()));
+                            String host = st.nextToken();
+                            try {
+                                ips.add(InetAddress.getByName(host));
+                            } catch (UnknownHostException e) {
+                                s.softErrors.add(where + ": unknown bouncer_ips host '" + host + "'");
+                            }
                         }
-                        _bouncerIps = ips;
+                        s.bouncerIps = ips;
                     }
                     case "hideinstats" -> {
                         while (st.hasMoreTokens())
-                            hideInStats = hideInStats + st.nextToken() + " ";
+                            s.hideInStats = s.hideInStats + st.nextToken() + " ";
                     }
-                    default -> handleLine(drct, st);
+                    default -> handleLine(s, where, drct, st);
+                }
+                } catch (RuntimeException e) {
+                    s.hardErrors.add(where + ": " + e);
                 }
             }
         } catch (IOException e) {
-            logger.info("Unable to parse {}", permsFile.getName(), e);
+            logger.error("Unable to read {}", permsFile, e);
+            s.hardErrors.add("unable to read " + permsFile + ": " + e);
         }
     }
 
-    private void handleLine(String directive, StringTokenizer st) {
+    private void handleLine(State s, String where, String directive, StringTokenizer st) {
         try {
             getVFSPermissions().handleLine(directive, st);
             return; // successfully handled by VFSPermissions, stop!
@@ -341,17 +354,20 @@ public class ConfigManager implements ConfigInterface {
             // could not be handled by VFSPermissions, let's try the other ones!
         }
 
-        ConfigContainer cc = _directivesMap.get(directive);
+        ConfigContainer cc = state().directivesMap.get(directive);
 
         if (cc == null) {
             logger.error("No handler found for '{}' ignoring line", directive);
+            s.unknownDirectives++;
             return;
         }
 
         try {
             cc.getMethod().invoke(cc.getInstance(), directive, st);
         } catch (Exception e) {
+            Throwable cause = e.getCause() != null ? e.getCause() : e;
             logger.debug("Error while handling directive: {}", directive, e);
+            s.softErrors.add(where + ": " + cause);
         }
     }
 
@@ -388,7 +404,7 @@ public class ConfigManager implements ConfigInterface {
         boolean alreadyExists = getPermissionsMap().containsKey(directive);
 
         if (alreadyExists) {
-            logger.info("The directive '{}' is already on the permission map, check out your {}", directive, permsFile.getName());
+            logger.info("The directive '{}' is already on the permission map, check out your {}", directive, permsFileName);
             return;
         }
 
@@ -401,37 +417,38 @@ public class ConfigManager implements ConfigInterface {
     }
 
     public List<InetAddress> getBouncerIps() {
-        return _bouncerIps;
+        return state().bouncerIps;
     }
 
     public boolean getHideIps() {
-        return _hideIps;
+        return state().hideIps;
     }
 
     public String getLoginPrompt() {
-        return _loginPrompt;
+        return state().loginPrompt;
     }
 
     public String getAllowConnectionsDenyReason() {
-        return _allowConnectionsDenyReason;
+        return state().allowConnectionsDenyReason;
     }
 
     public int getMaxUsersExempt() {
-        return _maxUsersExempt;
+        return state().maxUsersExempt;
     }
 
     public int getMaxUsersTotal() {
-        return _maxUsersTotal;
+        return state().maxUsersTotal;
     }
 
     public String getPasvAddress() throws NullPointerException {
-        if (_pasvAddr == null)
+        String pasvAddr = state().pasvAddr;
+        if (pasvAddr == null)
             throw new NullPointerException("pasv_addr not configured");
-        return _pasvAddr;
+        return pasvAddr;
     }
 
     public PortRange getPortRange() {
-        return _portRange;
+        return state().portRange;
     }
 
     public boolean isLoginAllowed(User user) {
@@ -469,6 +486,6 @@ public class ConfigManager implements ConfigInterface {
     }
 
     public String getHideInStats() {
-        return hideInStats;
+        return state().hideInStats;
     }
 }

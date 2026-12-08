@@ -328,6 +328,25 @@ public abstract class ExtendedTimedStats extends AbstractTimedStats {
         setUploadedBytesWeek(0);
     }
 
+    /**
+     * Zeroes the upload and download stats (bytes, files and time) of a single period, leaving the other periods alone.
+     * Unlike {@link #resetDay(Date)} and friends this does not cascade and does not touch anything else.
+     *
+     * @param p one of {@link #P_ALL}, {@link #P_MONTH}, {@link #P_WEEK} or {@link #P_DAY}
+     * @throws IllegalArgumentException if the period is not valid
+     */
+    public void resetStatsForPeriod(int p) {
+        if (p < 0 || p >= P_SIZE) {
+            throw new IllegalArgumentException("Invalid period: " + p);
+        }
+        _downloadedBytes[p] = 0;
+        _downloadedFiles[p] = 0;
+        _downloadedMilliSeconds[p] = 0;
+        _uploadedBytes[p] = 0;
+        _uploadedFiles[p] = 0;
+        _uploadedMilliSeconds[p] = 0;
+    }
+
     public void resetHour(Date d) {
         // do nothing for now
     }
@@ -430,6 +449,27 @@ public abstract class ExtendedTimedStats extends AbstractTimedStats {
         _uploadedMilliSeconds[P_DAY] += millis;
         _uploadedMilliSeconds[P_WEEK] += millis;
         _uploadedMilliSeconds[P_MONTH] += millis;
+    }
+
+    /**
+     * Removes one uploaded file from the stats of a single period, e.g. when the file is deleted.
+     * <p>
+     * Each counter is reduced by at most what it holds, so it never goes below zero. Without this,
+     * deleting a file whose upload was never counted in a period (it was uploaded before the period
+     * was reset, or not counted at all) drove the counters negative, which broke e.g. the average
+     * speed shown at login (#345).
+     *
+     * @param p      the period, one of {@link #P_ALL}, {@link #P_MONTH}, {@link #P_WEEK}, {@link #P_DAY}
+     * @param bytes  size of the file
+     * @param millis transfer time of the file
+     */
+    public void removeUploadForPeriod(int p, long bytes, long millis) {
+        if (p < 0 || p >= P_SIZE) {
+            throw new IllegalArgumentException("Invalid period " + p);
+        }
+        _uploadedBytes[p] = Math.max(0L, _uploadedBytes[p] - Math.max(0L, bytes));
+        _uploadedFiles[p] = Math.max(0, _uploadedFiles[p] - 1);
+        _uploadedMilliSeconds[p] = Math.max(0L, _uploadedMilliSeconds[p] - Math.max(0L, millis));
     }
 
 }

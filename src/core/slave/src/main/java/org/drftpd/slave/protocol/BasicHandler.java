@@ -28,10 +28,12 @@ import org.drftpd.common.network.AsyncResponse;
 import org.drftpd.common.network.PassiveConnection;
 import org.drftpd.common.slave.ConnectInfo;
 import org.drftpd.common.slave.LightRemoteInode;
+import org.drftpd.common.slave.SystemInfo;
 import org.drftpd.common.slave.TransferIndex;
 import org.drftpd.common.slave.TransferStatus;
 import org.drftpd.slave.Slave;
 import org.drftpd.slave.network.*;
+import org.drftpd.slave.vfs.Root;
 import org.drftpd.slave.vfs.RootCollection;
 
 import java.io.File;
@@ -167,6 +169,9 @@ public class BasicHandler extends AbstractHandler {
 
         Transfer t = new Transfer(c, getSlaveObject(), new TransferIndex());
         getSlaveObject().addTransfer(t);
+        // release the listener if the client never starts the transfer
+        // (only when passive.listener.timeout.seconds is set, disabled by default)
+        t.expireUnusedListenerAfter(getSlaveObject().getPassiveListenerTimeoutSeconds(), TimeUnit.SECONDS);
 
         return new AsyncResponseTransfer(ac.getIndex(), new ConnectInfo(c.getLocalPort(), t.getTransferIndex(), t.getTransferStatus()));
     }
@@ -194,6 +199,9 @@ public class BasicHandler extends AbstractHandler {
         long minSpeed = Long.parseLong(ac.getArgsArray()[5]);
         long maxSpeed = Long.parseLong(ac.getArgsArray()[6]);
         Transfer t = getSlaveObject().getTransfer(transferIndex);
+        if (t == null) {
+            return missingTransferResponse(ac, transferIndex, "receive");
+        }
         t.setMinSpeed(minSpeed);
         t.setMaxSpeed(maxSpeed);
         getSlaveObject().sendResponse(new AsyncResponse(ac.getIndex())); // return calling thread on master
@@ -368,6 +376,9 @@ public class BasicHandler extends AbstractHandler {
         long minSpeed = Long.parseLong(ac.getArgsArray()[5]);
         long maxSpeed = Long.parseLong(ac.getArgsArray()[6]);
         Transfer t = getSlaveObject().getTransfer(transferIndex);
+        if (t == null) {
+            return missingTransferResponse(ac, transferIndex, "send");
+        }
         t.setMinSpeed(minSpeed);
         t.setMaxSpeed(maxSpeed);
         sendResponse(new AsyncResponse(ac.getIndex()));
@@ -379,6 +390,19 @@ public class BasicHandler extends AbstractHandler {
             return new AsyncResponseTransferStatus(new TransferStatus(t
                     .getTransferIndex(), e));
         }
+    }
+
+    /**
+     * A send or receive for a transfer this slave no longer has (its connection already timed out or was aborted):
+     * answered like a transfer that failed at once, the command is acknowledged and a final status with the error
+     * follows. It used to throw a NullPointerException, which the master treats as a fatal slave error.
+     */
+    private AsyncResponse missingTransferResponse(AsyncCommandArgument ac, TransferIndex transferIndex,
+                                                  String operation) {
+        logger.warn("Ignoring {} for transfer {}: the transfer no longer exists", operation, transferIndex);
+        sendResponse(new AsyncResponse(ac.getIndex()));
+        return new AsyncResponseTransferStatus(new TransferStatus(transferIndex,
+                new IOException("Transfer " + transferIndex + " no longer exists on the slave")));
     }
 
     // CHECKSUM
@@ -401,6 +425,18 @@ public class BasicHandler extends AbstractHandler {
     // CHECK SSL
     public AsyncResponse handleCheckSSL(AsyncCommandArgument ac) {
         return new AsyncResponseSSLCheck(ac.getIndex(), getSlaveObject().getSSLContext() != null);
+    }
+
+    // SYSINFO
+    public AsyncResponse handleSysinfo(AsyncCommandArgument ac) {
+        List<String> rootPaths = new ArrayList<>();
+        RootCollection roots = getSlaveObject().getRoots();
+        if (roots != null) {
+            for (Iterator<Root> it = roots.iterator(); it.hasNext(); ) {
+                rootPaths.add(it.next().getPath());
+            }
+        }
+        return new AsyncResponseSystemInfo(ac.getIndex(), SystemInfo.collect(Slave.VERSION, rootPaths));
     }
 
     private void updateDepth(String path) {

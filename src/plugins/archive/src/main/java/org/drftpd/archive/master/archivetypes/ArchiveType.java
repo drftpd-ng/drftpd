@@ -22,11 +22,14 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.drftpd.archive.master.Archive;
 import org.drftpd.archive.master.DuplicateArchiveException;
+import org.drftpd.common.dynamicdata.KeyNotFoundException;
 import org.drftpd.common.extensibility.PluginInterface;
 import org.drftpd.common.util.PropertyHelper;
 import org.drftpd.jobs.master.Job;
 import org.drftpd.jobs.master.JobManager;
 import org.drftpd.master.GlobalContext;
+import org.drftpd.master.commands.nuke.NukeUtils;
+import org.drftpd.master.commands.nuke.metadata.NukeData;
 import org.drftpd.master.sections.SectionInterface;
 import org.drftpd.master.slavemanagement.RemoteSlave;
 import org.drftpd.master.vfs.DirectoryHandle;
@@ -103,6 +106,20 @@ public abstract class ArchiveType {
 
     // Used for scanning subdirs of archived dir, instead of just the parent dir
     private boolean _scansubdirs;
+
+    // Used for: directory names inside a scanned subdir that are skipped over (scansubdirs=1)
+    private static final String DEFAULT_SCANSUBDIRS_REGEX = "(?i)^(season.*|(\\d+|\\d+\\W\\d+|\\d+\\W\\d+\\W\\d+)$)";
+    private String _scansubdirsRegex;
+
+    // Used for: extracting the ${rls} part of a release name in rls: destination types (group 1 is used)
+    static final String DEFAULT_RLS_REGEX = "(?i)(.*)(\\.|-|_)S\\d.*";
+    private String _rlsRegex;
+
+    // Used for: not archiving releases that are not complete (according to the zipscript SFV check)
+    private boolean _skipIncomplete;
+
+    // Used for: not archiving nuked releases
+    private boolean _skipNuked;
 
     /**
      * Sets _slaveList, _numOfSlaves, _section, _parent, and _archiveAfter Each
@@ -256,6 +273,15 @@ public abstract class ArchiveType {
     public abstract Set<RemoteSlave> findDestinationSlaves();
 
     /**
+     * Tells whether a set returned by {@link #findDestinationSlaves()} is usable to queue jobs.
+     * By default any non-empty set is; types that choose their destinations dynamically also
+     * require as many slaves as configured.
+     */
+    public boolean hasEnoughDestinations(Set<RemoteSlave> destinations) {
+        return destinations != null && !destinations.isEmpty();
+    }
+
+    /**
      * if the directory is archived by this type's definition, this method
      * returns true
      *
@@ -300,11 +326,27 @@ public abstract class ArchiveType {
             return;
         }
 
+        // Never archive the root, the section base or the current dated directory as a release
+        if (isSectionStructureDir(lrf)) {
+            return;
+        }
+
         try {
             // Checks regex to see if dir should be archived or not
             if (lrf.getName().matches(getArchiveRegex())) {
-                //make sure dir is archived before moving it
                 long age = System.currentTimeMillis() - lrf.creationTime();
+                if (!(age > getArchiveAfter() && (age < getIgnoreAfter() || getIgnoreAfter() == -1))) {
+                    // too young or too old, nothing below would add it
+                    return;
+                }
+                // Leave out nuked and/or incomplete releases (if configured), they don't block other releases.
+                // Checked only for releases old enough to archive, the SFV check can read from slaves.
+                if (ReleaseCompleteness.shouldSkip(_skipNuked, _skipIncomplete,
+                        () -> isNuked(lrf), () -> isComplete(lrf))) {
+                    logger.debug("{} - Skipping {}, it is nuked or incomplete", getClass(), lrf.getPath());
+                    return;
+                }
+                //make sure dir is archived before moving it
                 if (!isArchivedDir(lrf)) {
                     if (age > getArchiveAfter() && (age < getIgnoreAfter() || getIgnoreAfter() == -1)) {
                         oldDirs.add(lrf);
@@ -324,6 +366,34 @@ public abstract class ArchiveType {
             logger.debug("Received OfflineSlaveException", e);
         } catch (FileNotFoundException e) {
             logger.debug("Received FileNotFoundException", e);
+        }
+    }
+
+    /*
+     * A nuked release is renamed with the nuke prefix and gets nuke metadata, either one is enough.
+     */
+    private static boolean isNuked(DirectoryHandle dir) {
+        if (dir.getName().startsWith(NukeUtils._nukePrefix)) {
+            return true;
+        }
+        try {
+            dir.getPluginMetaData(NukeData.NUKEDATA);
+            return true;
+        } catch (KeyNotFoundException | FileNotFoundException e) {
+            return false;
+        }
+    }
+
+    /*
+     * Uses the zipscript SFV check. The zipscript plugin is only touched when skipincomplete is enabled,
+     * if it isn't loaded the release is treated as complete (same as a release without SFV).
+     */
+    private static boolean isComplete(DirectoryHandle dir) {
+        try {
+            return ReleaseCompleteness.isComplete(new SfvDirectoryNode(dir));
+        } catch (LinkageError e) {
+            logger.error("skipincomplete is enabled but the zipscript plugin is not available, treating {} as complete", dir.getPath(), e);
+            return true;
         }
     }
 
@@ -364,7 +434,7 @@ public abstract class ArchiveType {
                         // any numbers behind each other (1002)
                         // any numbers followed by a non-word character followed by a number (2008-12)
                         // Any numbers followed by a non-word character followed by a number followed by a non-word character followed by a number (2008-12-10)
-                        if (lrf2.getName().matches("(?i)^(season.*|(\\d+|\\d+\\W\\d+|\\d+\\W\\d+\\W\\d+)$)")) // this matches season.\d+ and datum formats number, number-number, number-number-number
+                        if (lrf2.getName().matches(_scansubdirsRegex)) // this matches season.\d+ and datum formats number, number-number, number-number-number
                         {
                             for (DirectoryHandle lrf3 : lrf2.getDirectoriesUnchecked()) {
                                 getOldestNonArchivedDir2(oldDirs, lrf3);
@@ -374,10 +444,7 @@ public abstract class ArchiveType {
                         }
                     }
                 } else {
-                    // we do this check so we can't move a dated dir
-                    if (getSection().getCurrentDirectory().equals(lrf) && (_moveRelease)) {
-                        continue;
-                    }
+                    // section structure dirs (e.g. the current dated dir) are skipped in getOldestNonArchivedDir2
                     getOldestNonArchivedDir2(oldDirs, lrf);
                 }
 
@@ -438,24 +505,56 @@ public abstract class ArchiveType {
      * @throws FileNotFoundException If the requested directory is not found
      */
     public ArrayList<Job> send() throws FileNotFoundException {
-        ArrayList<Job> jobs = recursiveSend(getDirectory());
+        return send(findDestinationSlaves());
+    }
+
+    /**
+     * Same as {@link #send()} but with the destinations picked by the caller: they are chosen once
+     * per release and used for every file of it, so a change of free space or a slave going offline
+     * halfway cannot split a release.
+     *
+     * @throws IllegalStateException if the destinations are not enough for this archive type
+     */
+    public ArrayList<Job> send(Set<RemoteSlave> destinations) throws FileNotFoundException {
+        if (!hasEnoughDestinations(destinations)) {
+            throw new IllegalStateException("Not enough destination slaves for archive rule " + _confNum);
+        }
+        ArrayList<Job> jobs = recursiveSend(getDirectory(), destinations);
         JobManager jm = getJobManager();
         jm.addJobsToQueue(jobs);
         return jobs;
     }
 
+    /**
+     * Creates the Job used to archive a single file. The default is one Job per file that sends it to
+     * the given destinations; note that a finished Job removes the file from every slave that is
+     * not in its destination set. Archive types that must leave some copies alone override this.
+     *
+     * @param file the file to archive
+     * @param destinations the destinations picked once for the whole release
+     * @return the Job to queue, or null if nothing has to be done for this file
+     * @throws FileNotFoundException if the file no longer exists
+     */
+    protected Job createJob(FileHandle file, Set<RemoteSlave> destinations) throws FileNotFoundException {
+        return new Job(file, _priority, _numOfSlaves, new HashSet<>(destinations));
+    }
+
     /*
      * Adds the files in the directory (and subdirs) to the job manager to be archived
      */
-    protected ArrayList<Job> recursiveSend(DirectoryHandle lrf) throws FileNotFoundException {
+    protected ArrayList<Job> recursiveSend(DirectoryHandle lrf, Set<RemoteSlave> destinations) throws FileNotFoundException {
         ArrayList<Job> jobQueue = new ArrayList<>();
 
         for (DirectoryHandle directoryHandle : lrf.getDirectoriesUnchecked()) {
-            jobQueue.addAll(recursiveSend(directoryHandle));
+            jobQueue.addAll(recursiveSend(directoryHandle, destinations));
         }
         for (FileHandle file : lrf.getFilesUnchecked()) {
+            Job job = createJob(file, destinations);
+            if (job == null) {
+                logger.debug("No job needed for {}", file.getPath());
+                continue;
+            }
             logger.info("Adding {} to the job queue", file.getPath());
-            Job job = new Job(file, _priority, _numOfSlaves, findDestinationSlaves());
             jobQueue.add(job);
         }
 
@@ -507,6 +606,14 @@ public abstract class ArchiveType {
         _numOfSlaves = Integer.parseInt(properties.getProperty(_confNum + ".numofslaves", "0").trim());
         _repeat = Integer.parseInt(properties.getProperty(_confNum + ".repeat", "1").trim());
         _scansubdirs = properties.getProperty(_confNum + ".scansubdirs", "0").trim().equals("1");
+        _scansubdirsRegex = resolveRegex(properties.getProperty(_confNum + ".scansubdirsregex"),
+                DEFAULT_SCANSUBDIRS_REGEX, false, _confNum + ".scansubdirsregex");
+        _rlsRegex = resolveRegex(properties.getProperty(_confNum + ".rlsregex"),
+                DEFAULT_RLS_REGEX, true, _confNum + ".rlsregex");
+        _skipIncomplete = ReleaseCompleteness.parseFlag(properties.getProperty(_confNum + ".skipincomplete"),
+                false, _confNum + ".skipincomplete");
+        _skipNuked = ReleaseCompleteness.parseFlag(properties.getProperty(_confNum + ".skipnuked"),
+                false, _confNum + ".skipnuked");
 
         // Guard that repeat is not negative
         if (_repeat < 1) {
@@ -540,7 +647,7 @@ public abstract class ArchiveType {
         String _moveToDirProp = properties.getProperty(_confNum + ".todirectory", "").trim();
         if (!_moveToDirProp.equals("")) {
             SectionInterface sec = getGlobalContext().getSectionManager().getSection(_moveToDirProp);
-            if (sec.getName().isEmpty()) {
+            if (!isExistingSection(sec)) {
                 try {
                     DirectoryHandle moveInode = new DirectoryHandle(_moveToDirProp);
                     if (!moveInode.exists()) {
@@ -804,6 +911,136 @@ public abstract class ArchiveType {
         return false;
     }
 
+    /**
+     * Returns the regex to use for a config entry: the default when the value is missing, blank, invalid
+     * or (if requireGroup) has no capturing group. The reason is logged.
+     */
+    static String resolveRegex(String value, String defaultRegex, boolean requireGroup, String key) {
+        if (value == null || value.isBlank()) {
+            return defaultRegex;
+        }
+        String regex = value.trim();
+        try {
+            if (requireGroup && Pattern.compile(regex).matcher("").groupCount() < 1) {
+                logger.error("{} '{}' has no capturing group, using default '{}'", key, regex, defaultRegex);
+                return defaultRegex;
+            }
+            Pattern.compile(regex);
+        } catch (PatternSyntaxException e) {
+            logger.error("{} '{}' is invalid ({}), using default '{}'", key, regex, e.getMessage(), defaultRegex);
+            return defaultRegex;
+        }
+        return regex;
+    }
+
+    /**
+     * True if the section returned by SectionManager.getSection(todirectory) is a real, existing one.
+     * Both section managers return a stand-in for an unknown name: the conf one a section without
+     * name, the default one a section for the root (whose name is "/", not empty). Moving a release to
+     * that would put it in the root instead of the configured destination.
+     */
+    static boolean isExistingSection(SectionInterface sec) {
+        return !sec.getName().isEmpty() && !sec.getCurrentDirectory().getPath().equals(VirtualFileSystem.separator);
+    }
+
+    /**
+     * True for directories that structure a section and must never be archived as a release:
+     * the root, the section base directory and the current directory of a dated section
+     * (plus any directories between the base and it, for multi-level date formats).
+     */
+    static boolean isSectionStructureDir(String path, String basePath, String currentPath) {
+        if (path.equals("/") || path.equals(basePath) || path.equals(currentPath)) {
+            return true;
+        }
+        return path.startsWith(basePath.endsWith("/") ? basePath : basePath + "/")
+                && currentPath.startsWith(path + "/");
+    }
+
+    private boolean isSectionStructureDir(DirectoryHandle dir) {
+        return isSectionStructureDir(dir.getPath(), getSection().getBaseDirectory().getPath(),
+                getSection().getCurrentDirectory().getPath());
+    }
+
+    /**
+     * Same check for a user supplied directory (SITE ARCHIVE).
+     */
+    public static boolean isSectionStructureDir(DirectoryHandle dir, SectionInterface section) {
+        return dir.isRoot() || isSectionStructureDir(dir.getPath(), section.getBaseDirectory().getPath(),
+                section.getCurrentDirectory().getPath());
+    }
+
+    /**
+     * Resolves the ${rls}, ${season}, ${episode} and ${regex:...} variables of a
+     * "rls:" destination template against a release name.
+     *
+     * @param rlsRegex regex whose first group is the ${rls} part of the release name
+     * @return the resolved destination, or "UNKNOWN" if a variable could not be resolved
+     */
+    static String resolveRlsDestination(String template, String name, String rlsRegex) {
+        String retstr = template;
+        if (retstr.contains("${rls}")) {
+            Pattern pattern = Pattern.compile(rlsRegex);
+            Matcher matcher = pattern.matcher(name);
+            if (matcher.matches()) {
+                retstr = retstr.replace("${rls}", matcher.group(1));
+            }
+        }
+        if (retstr.contains("${rls}")) {
+            return "UNKNOWN";
+        }
+        if (retstr.contains("${season}")) {
+            Pattern pattern = Pattern.compile("(?i)(.*\\.|\\-|_)s(\\d|\\d\\d)((\\.|\\-|_)(e|d)|(e|d)).*");
+            Matcher matcher = pattern.matcher(name);
+            if (matcher.matches()) {
+                if (matcher.group(2).length() < 2) {
+                    retstr = retstr.replace("${season}", 0 + matcher.group(2));
+                } else {
+                    retstr = retstr.replace("${season}", matcher.group(2));
+                }
+            }
+        }
+        if (retstr.contains("${season}")) {
+            return "UNKNOWN";
+        }
+        if (retstr.contains("${episode}")) {
+            Pattern pattern = Pattern.compile("(?i)(.*\\.|\\-|_)s\\d.*e(\\d|\\d\\d)(\\.|\\-|_).*");
+            Matcher matcher = pattern.matcher(name);
+            if (matcher.matches()) {
+                if (matcher.group(2).length() < 2) {
+                    retstr = retstr.replace("${episode}", 0 + matcher.group(2));
+                } else {
+                    retstr = retstr.replace("${episode}", matcher.group(2));
+                }
+            }
+        }
+        if (retstr.contains("${episode}")) {
+            return "UNKNOWN";
+        }
+
+        while (retstr.contains("${regex:")) {
+            String regexstr = retstr.substring(retstr.indexOf("${regex:") + 8, retstr.indexOf("}"));
+            if (regexstr.length() < 1) {
+                break;
+            }
+            String fullstr = "${regex:" + regexstr + "}";
+            try {
+                Pattern pattern = Pattern.compile(regexstr);
+                Matcher matcher = pattern.matcher(name);
+                if (matcher.matches()) {
+                    retstr = retstr.replace(fullstr, matcher.group(1));
+                }
+            } catch (PatternSyntaxException e) {
+                logger.error("Regex Syntax Error in '{}' for '{}'", regexstr, fullstr, e);
+            }
+
+            if (retstr.contains(fullstr)) {
+                return "UNKNOWN";
+            }
+
+        }
+        return retstr;
+    }
+
     /*
      * This is used to get the actual dir that the archived dir needs to be moved too
      * This is overridable to other types can be made within different archive types
@@ -827,68 +1064,7 @@ public abstract class ArchiveType {
         } else if (type.toLowerCase().startsWith("rls:")) {
             String splittype = type.substring(4);
             if (splittype.length() > 1) {
-                String retstr = splittype;
-                if (retstr.contains("${rls}")) {
-                    Pattern pattern = Pattern.compile("(?i)(.*)(\\.|-|_)S\\d.*");
-                    Matcher matcher = pattern.matcher(inode.getName());
-                    if (matcher.matches()) {
-                        retstr = retstr.replaceAll("\\$\\{rls\\}", matcher.group(1));
-                    }
-                }
-                if (retstr.contains("${rls}")) {
-                    return "UNKNOWN";
-                }
-                if (retstr.contains("${season}")) {
-                    Pattern pattern = Pattern.compile("(?i)(.*\\.|\\-|_)s(\\d|\\d\\d)((\\.|\\-|_)(e|d)|(e|d)).*");
-                    Matcher matcher = pattern.matcher(inode.getName());
-                    if (matcher.matches()) {
-                        if (matcher.group(2).length() < 2) {
-                            retstr = retstr.replaceAll("\\$\\{season\\}", 0 + matcher.group(2));
-                        } else {
-                            retstr = retstr.replaceAll("\\$\\{season\\}", matcher.group(2));
-                        }
-                    }
-                }
-                if (retstr.contains("${season}")) {
-                    return "UNKNOWN";
-                }
-                if (retstr.contains("${episode}")) {
-                    Pattern pattern = Pattern.compile("(?i)(.*\\.|\\-|_)s\\d.*e(\\d|\\d\\d)(\\.|\\-|_).*");
-                    Matcher matcher = pattern.matcher(inode.getName());
-                    if (matcher.matches()) {
-                        if (matcher.group(2).length() < 2) {
-                            retstr = retstr.replaceAll("\\$\\{season\\}", 0 + matcher.group(2));
-                        } else {
-                            retstr = retstr.replaceAll("\\$\\{season\\}", matcher.group(2));
-                        }
-                    }
-                }
-                if (retstr.contains("${episode}")) {
-                    return "UNKNOWN";
-                }
-
-                while (retstr.contains("${regex:")) {
-                    String regexstr = retstr.substring(retstr.indexOf("${regex:") + 8, retstr.indexOf("}"));
-                    if (regexstr.length() < 1) {
-                        break;
-                    }
-                    String fullstr = "${regex:" + regexstr + "}";
-                    try {
-                        Pattern pattern = Pattern.compile(regexstr);
-                        Matcher matcher = pattern.matcher(inode.getName());
-                        if (matcher.matches()) {
-                            retstr = retstr.replace(fullstr, matcher.group(1));
-                        }
-                    } catch (PatternSyntaxException e) {
-                        logger.error("Regex Syntax Error in '{}' for '{}'", regexstr, fullstr, e);
-                    }
-
-                    if (retstr.contains(fullstr)) {
-                        return "UNKNOWN";
-                    }
-
-                }
-                return retstr;
+                return resolveRlsDestination(splittype, inode.getName(), _rlsRegex);
             }
             return "UNKNOWN";
         } else if (type.toLowerCase().startsWith("regex:")) {

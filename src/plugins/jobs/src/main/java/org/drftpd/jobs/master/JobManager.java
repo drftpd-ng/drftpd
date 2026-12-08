@@ -17,6 +17,7 @@
  */
 package org.drftpd.jobs.master;
 
+import org.drftpd.master.cron.SafeTimerTask;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.bushe.swing.event.annotation.AnnotationProcessor;
@@ -72,16 +73,20 @@ public class JobManager implements PluginInterface {
                 continue;
             }
 
+            ArrayList<RemoteSlave> destSlavesWithFile = new ArrayList<>();
             for (RemoteSlave slave : slaves) {
                 if (job.getDestinationSlaves().contains(slave.getName())) {
-                    try {
-                        job.sentToSlave(slave);
-                    } catch (FileNotFoundException e) {
-                        // I'd like to simply remove it, but I'm not sure how to handle that
-                        // the job may be isDone() and the code below will throw an error if true
-                        // this is going to be a small race condition since above we check if file exists
-                        // bug I'm willing to accept --zubov
-                    }
+                    destSlavesWithFile.add(slave);
+                }
+            }
+            if (!destSlavesWithFile.isEmpty()) {
+                try {
+                    job.sentToSlaves(destSlavesWithFile);
+                } catch (FileNotFoundException e) {
+                    // I'd like to simply remove it, but I'm not sure how to handle that
+                    // the job may be isDone() and the code below will throw an error if true
+                    // this is going to be a small race condition since above we check if file exists
+                    // bug I'm willing to accept --zubov
                 }
             }
             if (job.isDone()) {
@@ -215,7 +220,7 @@ public class JobManager implements PluginInterface {
                 }
                 try {
                     availableSlaves.removeAll(job.getFile().getSlaves());
-                    destSlave = getGlobalContext().getSlaveSelectionManager().getASlaveForJobUpload(job.getFile(), destinationSlaveObjects, sourceSlave);
+                    destSlave = getGlobalContext().getSlaveSelectionManager().getASlaveForJobUpload(job.getFile(), withoutRemergingSlaves(destinationSlaveObjects), sourceSlave);
 
                     break; // we have a source slave and a destination
                     // slave,
@@ -253,6 +258,17 @@ public class JobManager implements PluginInterface {
         }
     }
 
+    /**
+     * @return the given slaves without those that are remerging. The remerge of a slave can still process a directory
+     * listing taken during a copy to it, which has the partial file: that is handled as a collision (the slave's copy
+     * is deleted or renamed). A job waits for the end of the remerge to send a file to that slave.
+     */
+    static List<RemoteSlave> withoutRemergingSlaves(Collection<RemoteSlave> slaves) {
+        List<RemoteSlave> notRemerging = new ArrayList<>(slaves);
+        notRemerging.removeIf(RemoteSlave::isRemerging);
+        return notRemerging;
+    }
+
     private GlobalContext getGlobalContext() {
         return GlobalContext.getGlobalContext();
     }
@@ -270,8 +286,8 @@ public class JobManager implements PluginInterface {
         if (_sleepSeconds <= 0) {
             _sleepSeconds = 500;
         }
-        _runJob = new TimerTask() {
-            public void run() {
+        _runJob = new SafeTimerTask() {
+            protected void safeRun() {
                 if (_isStopped) {
                     return;
                 }

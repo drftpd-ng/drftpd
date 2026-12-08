@@ -17,6 +17,9 @@
  */
 package org.drftpd.zipscript.master.flac.hooks;
 
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+
 import org.drftpd.common.dynamicdata.KeyNotFoundException;
 import org.drftpd.common.extensibility.CommandHook;
 import org.drftpd.common.extensibility.HookType;
@@ -32,6 +35,8 @@ import org.drftpd.master.vfs.FileHandle;
 import org.drftpd.master.vfs.InodeHandle;
 import org.drftpd.zipscript.common.flac.FlacInfo;
 import org.drftpd.zipscript.common.flac.VorbisTag;
+import org.drftpd.zipscript.master.audio.AudioRules;
+import org.drftpd.zipscript.master.audio.AudioRulesEnforcer;
 import org.drftpd.zipscript.master.flac.vfs.ZipscriptVFSDataFlac;
 
 import java.io.FileNotFoundException;
@@ -44,6 +49,8 @@ import java.util.ResourceBundle;
  * @author norox
  */
 public class ZipscriptFlacPostHook {
+    private static final Logger logger = LogManager.getLogger(ZipscriptFlacPostHook.class);
+
 
     private final ResourceBundle _bundle;
 
@@ -73,6 +80,9 @@ public class ZipscriptFlacPostHook {
         try {
             transferFile = response.getObject(DataConnectionHandler.TRANSFER_FILE);
             if (transferFile.getName().toLowerCase().endsWith(".flac")) {
+                if (rejectedByAudioRules(response, transferFile)) {
+                    return;
+                }
                 addFlacInfo(request, response, transferFile, true);
             }
         } catch (KeyNotFoundException e) {
@@ -108,6 +118,27 @@ public class ZipscriptFlacPostHook {
             } catch (FileNotFoundException e) {
                 // No inode to remove flacinfo from or dir has been deleted
             }
+        }
+    }
+
+    /**
+     * Applies the per section audio rules (genre and year only, opt-in, see zipscript.conf).
+     *
+     * @return true if the release was removed
+     */
+    private boolean rejectedByAudioRules(CommandResponse response, FileHandle transferFile) {
+        AudioRules rules = AudioRulesEnforcer.rulesFor(transferFile, ".flac");
+        if (rules == null) {
+            return false;
+        }
+        try {
+            FlacInfo info = new ZipscriptVFSDataFlac(transferFile).getFlacInfoForRules();
+            VorbisTag tag = info == null ? null : info.getVorbisTag();
+            return AudioRulesEnforcer.enforce(response, transferFile, rules,
+                    tag == null ? null : tag.getGenre(), tag == null ? null : tag.getYear(), 0, false);
+        } catch (IOException | NoAvailableSlaveException e) {
+            logger.debug("Unable to check audio rules for {}: {}", transferFile.getPath(), e.getMessage());
+            return false;
         }
     }
 
@@ -161,6 +192,7 @@ public class ZipscriptFlacPostHook {
             }
         } catch (NoAvailableSlaveException | IOException e) {
             // Error fetching flac info, ignore
+            logger.debug("Unable to show FLAC info for {}: {}", inode.getPath(), e.getMessage());
         }
     }
 }

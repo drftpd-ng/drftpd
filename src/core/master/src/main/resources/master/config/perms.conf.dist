@@ -3,8 +3,9 @@
 ###################################################################################################
 
 # Displayed as the site tagline on first connection.
+# ${version} is replaced by the running version and git commit, for example DrFTPD 4.0.12 (87d6ba0).
 # Leave it alone and you will see the version following by link.
-login_prompt DrFTPD 4.0.12-git https://github.com/drftpd-ng/drftpd
+login_prompt ${version} https://github.com/drftpd-ng/drftpd
 
 ###################################################################################################
 #                                                                                                 #
@@ -47,7 +48,38 @@ delete         *   =siteop
 renameown      *   *
 rename         *   =siteop
 
+# Where SITE WIPE (and SITE FIND -wipe) may be used. Who may use the
+#  command at all is set in the commands config ("site wipe" perms).
+# The first matching line wins. If no wipe line matches a path, wiping is
+#  allowed (the delete/deleteown permissions above still apply).
+# A recursive wipe of a directory is refused as a whole if any file or directory
+#  below it is denied by a wipe line (hidden paths included).
+# These rules only apply to SITE WIPE and SITE FIND -wipe. They do not apply to
+#  system deletes that bypass the permission checks (deleteUnchecked), such as
+#  AutoFreeSpace, REQDELETE and similar plugins.
+# Note: '*' also matches '/' and directories are matched with a trailing '/',
+#  so put the more specific lines first.
+# Example: allow wiping releases inside /archive/<section>/, but not
+#  /archive itself or the section dirs:
+#wipe           /archive/*/?*   =siteop =wipe
+#wipe           /archive/*      !*
+#wipe           *               =siteop =wipe
+
 privpath       /hidden_path/   =siteop
+
+# Home directories (see 'homedir' in master.conf).
+# A home directory only sets where a user lands after login, it does NOT grant
+#  any permission: restrict it here like any other path.
+# The first matching line wins, so these lines must come BEFORE the wildcard
+#  rules above (e.g. 'upload * *' and 'makedir * *').
+# Example giving user1 a private home directory in /home/user1
+#  (directory paths are matched with a trailing '/', so '/home/user1/*' also matches
+#  /home/user1 itself):
+#privpath       /home/user1/     -user1 =siteop
+#upload         /home/user1/*    -user1
+#makedir        /home/user1/*    -user1
+#upload         /home/*          =siteop
+#makedir        /home/*          =siteop
 
 # Hide the user that's is inside the given dir.
 hideinwho      /hidden_path/*   *
@@ -99,6 +131,7 @@ hideinstats      =deleted =exempt
 #creditcheck      <path>   <ratio>   <=group/-user>
 
 # Control credit ratio on downloads (0 = no credits).
+# Users with ratio 0 (leech) are never charged for downloads, whatever the creditloss lines say.
 #creditloss      <path>   <ratio>   <=group/-user>
 
 # Limit UL/DL over time.
@@ -116,6 +149,36 @@ pre	/pre/* =siteop
 # EXAMPLES:                                                                                        #
 # denydownload /PATH* =group -user                                                                 #
 # denydownload /PATH* *                                                                            #
+#                                                                                                  #
+####################################################################################################
+
+####################################################################################################
+#                                                                                                  #
+# Release completeness rules (zipscript plugin). Both are OFF unless you add a line.              #
+#                                                                                                  #
+# downloadinc    /PATH* <who is exempt>                                                            #
+#   Denies downloading (RETR) any file of a release that is NOT complete yet (anti-leech of races).#
+#                                                                                                  #
+# deletecomplete /PATH* <who is exempt>                                                            #
+#   Denies DELE and SITE WIPE of any file or directory INSIDE a release that is complete.          #
+#   (The release directory itself can still be wiped, only what is inside it is protected.)        #
+#                                                                                                  #
+# How it works:                                                                                    #
+#  - The first line whose path matches the directory holding the file wins. If no line matches,    #
+#    nothing changes. The users/groups on the line are the EXEMPT ones: they may still            #
+#    download/delete. Use !* for "nobody is exempt".                                               #
+#  - The release is the directory holding the .sfv. A release with only .zip files uses the zip    #
+#    DIZ file total. A file in a subdirectory without its own sfv (CD1, Sample...) belongs to the  #
+#    nearest parent directory (up to 2 levels up) holding an .sfv or .zip files.                   #
+#  - Complete = every file listed in the sfv (or the DIZ total) is present. If the state cannot    #
+#    be determined (no sfv, slave offline, unreadable sfv) the command is ALLOWED.                 #
+#  - They are checked on RETR, DELE and SITE WIPE only. Plugins that delete without permission     #
+#    checks (AutoFreeSpace, REQDELETE, SITE FIND -wipe...) are not affected.                       #
+#                                                                                                  #
+# EXAMPLES:                                                                                        #
+# downloadinc    /MP3/* =siteop -uploader                                                          #
+# deletecomplete /MP3/* =siteop                                                                    #
+# deletecomplete /ARCHIVE/* !*                                                                     #
 #                                                                                                  #
 ####################################################################################################
 
@@ -148,10 +211,12 @@ pre	/pre/* =siteop
 # renameex    - Rename Permission                                                                  #
 # renameownex - Rename Own Permission                                                              #
 # privpathex  - Private Path Permission                                                            #
+# wipeex      - Wipe Permission                                                                    #
 #                                                                                                  #
 # EXAMPLES:                                                                                        #
 # makedirex      ^/SECTION1/.*(sectionkeyword1|sectionkeyword2).*$   !*                            #
 # uploadex       ^.*(sitekeyword1|sitekeyword2).*$   !*                                            #
+# wipeex         ^/[^/]+$   !*    (nobody can wipe anything directly in the root dir)              #
 #                                                                                                  #
 ####################################################################################################
 

@@ -42,6 +42,9 @@ public class VirtualFileSystemDirectory extends VirtualFileSystemInode {
             new CaseInsensitiveTreeMap<String, SoftReference<VirtualFileSystemInode>>();
     private boolean _placeHolderLastModified;
     private Map<String, Integer> _slaveRefCounts = new TreeMap<>();
+    // Names renamed or moved out of this directory while a remerge was open, and when (master clock). Not saved,
+    // null when empty, see RemergeWindows
+    private transient TreeMap<String, Long> _movedAway;
 
     public VirtualFileSystemDirectory(String user, String group) {
         super(user, group);
@@ -60,6 +63,13 @@ public class VirtualFileSystemDirectory extends VirtualFileSystemInode {
     protected synchronized void addChild(VirtualFileSystemInode inode, boolean updateLastModified) {
         _files.put(inode.getName(), new SoftReference<>(
                 inode));
+        if (_movedAway != null) {
+            // the name is in use again, a listing that has it is not about the inode that moved away
+            _movedAway.remove(inode.getName());
+            if (_movedAway.isEmpty()) {
+                _movedAway = null;
+            }
+        }
         if (updateLastModified &&
                 (getLastModified() < inode.getLastModified() || _placeHolderLastModified)) {
             setLastModified(inode.getLastModified());
@@ -74,11 +84,24 @@ public class VirtualFileSystemDirectory extends VirtualFileSystemInode {
 
     protected synchronized void addSize(long l) {
         if (l != 0L) {
-            _size = getSize() + l;
+            _size = clampSize(getSize() + l, l);
             getParent().addSize(l);
             commit();
             getVFS().notifySizeChanged(this, _size);
         }
+    }
+
+    /**
+     * Safety net: a directory size can never be negative. If the bookkeeping would make it negative
+     * the size is out of sync with the children (SITE FIXSIZE recalculates it), so log it and use 0.
+     */
+    protected long clampSize(long newSize, long change) {
+        if (newSize < 0L) {
+            logger.warn("Size of {} would become negative ({} after a change of {}), setting it to 0;"
+                    + " run SITE FIXSIZE to recalculate it", getPath(), newSize, change);
+            return 0L;
+        }
+        return newSize;
     }
 
     /**
@@ -329,11 +352,80 @@ public class VirtualFileSystemDirectory extends VirtualFileSystemInode {
     }
 
     /**
+     * Records that the inode with this name was renamed or moved out of this directory at the given time (master
+     * clock), until a new inode takes the name. A slave's listing of this directory taken before the move still has
+     * the name: the remerge uses this record not to create it again.
+     */
+    protected void recordMovedAway(String name, long movedAt) {
+        // only while a remerge is open: a listing older than the move can only come from one
+        if (!RemergeWindows.track(this)) {
+            return;
+        }
+        synchronized (this) {
+            if (_movedAway == null) {
+                _movedAway = new CaseInsensitiveTreeMap<>();
+            }
+            _movedAway.put(name, movedAt);
+        }
+        if (!RemergeWindows.track(this)) {
+            // the last open remerge ended meanwhile
+            dropMovedAwayBefore(Long.MAX_VALUE);
+        }
+    }
+
+    /**
+     * Drops the moved-away records older than the given time (master clock).
+     *
+     * @return true if records are left
+     */
+    synchronized boolean dropMovedAwayBefore(long time) {
+        if (_movedAway == null) {
+            return false;
+        }
+        _movedAway.values().removeIf(movedAt -> movedAt < time);
+        if (_movedAway.isEmpty()) {
+            _movedAway = null;
+        }
+        return _movedAway != null;
+    }
+
+    /**
+     * @return true if this directory holds moved-away records (tests)
+     */
+    synchronized boolean hasMovedAwayRecords() {
+        return _movedAway != null;
+    }
+
+    /**
+     * @return when (master clock) the inode with this name was renamed or moved out of this directory, 0 if not since
+     * the master started or if a new inode took the name since
+     */
+    public synchronized long getMovedAwayAt(String name) {
+        if (_movedAway == null) {
+            return 0L;
+        }
+        Long movedAt = _movedAway.get(name);
+        return movedAt == null ? 0L : movedAt;
+    }
+
+    /**
      * Remove the inode from the directory tree.
      *
      * @param child
      */
     protected synchronized void removeChild(VirtualFileSystemInode child) {
+        if (!_files.containsKey(child.getName())) {
+            // Already removed, its size must not be subtracted again
+            logger.warn("removeChild({}) called for a child that is not in {}, ignoring", child.getName(), getPath());
+            return;
+        }
+        SoftReference<VirtualFileSystemInode> ref = _files.get(child.getName());
+        VirtualFileSystemInode current = ref == null ? null : ref.get();
+        if (current != null && current != child) {
+            // A different inode now has this name (the child was removed and a new one was created)
+            logger.warn("removeChild({}) called with a stale inode for {}, ignoring", child.getName(), getPath());
+            return;
+        }
         addSize(-child.getSize());
         removeChildSlaveRefCounts(child, child.getSlaveRefCounts());
         removeMissingChild(child.getName());
@@ -400,6 +492,10 @@ public class VirtualFileSystemDirectory extends VirtualFileSystemInode {
         }
     }
 
+    /**
+     * @return a copy of the slave reference counts of this directory, changing it does not change
+     * the counts of this directory.
+     */
     public Map<String, Integer> getSlaveRefCounts() {
         synchronized (_slaveRefCounts) {
             return new TreeMap<>(_slaveRefCounts);
@@ -462,7 +558,7 @@ public class VirtualFileSystemDirectory extends VirtualFileSystemInode {
             _slaveRefCounts.put(slave, newCount);
         } else {
             if (newCount < 0) {
-                logger.warn("Slave ref count for slave {} on {} went negative ({}), resetting it to 0", slave, getPath(), newCount);
+                logger.warn("Ref count for slave {} on {} went negative ({}), removing it, run SITE FIXSLAVECOUNT to rebuild the counts", slave, getPath(), newCount);
             }
             _slaveRefCounts.remove(slave);
         }
@@ -517,7 +613,7 @@ public class VirtualFileSystemDirectory extends VirtualFileSystemInode {
             if (_slaveRefCounts.containsKey(slave)) {
                 adjustSlaveRefCount(slave, -1);
             } else {
-                logger.error("Decrementing ref count for slave {} on {} but the slave has no count against this directory", slave, getPath());
+                logger.warn("Decrementing ref count for slave {} on {} but the slave has no count against this directory, skipping", slave, getPath());
             }
         }
         if (!isRoot()) {

@@ -31,6 +31,7 @@ import org.drftpd.master.exceptions.SlaveUnavailableException;
 import org.drftpd.master.network.Session;
 import org.drftpd.master.slavemanagement.RemergeMessage;
 import org.drftpd.master.slavemanagement.RemoteSlave;
+import org.drftpd.master.slavemanagement.SlaveCertificatePin;
 import org.drftpd.master.slavemanagement.SlaveManager;
 import org.drftpd.master.slavemanagement.SlaveStatus;
 import org.drftpd.master.slaveselection.filter.Filter;
@@ -92,6 +93,20 @@ public class SlaveManagement extends CommandInterface {
 
     }
 
+    /**
+     * Transfer direction the slave selection chain of the given type (up, down, jobup, jobdown) is used for.
+     *
+     * @throws ImproperUsageException if the type is not one of the chains
+     */
+    static char getDirection(String type) throws ImproperUsageException {
+        if (type.equalsIgnoreCase("up") || type.equalsIgnoreCase("jobup")) {
+            return Transfer.TRANSFER_RECEIVING_UPLOAD;
+        } else if (type.equalsIgnoreCase("down") || type.equalsIgnoreCase("jobdown")) {
+            return Transfer.TRANSFER_SENDING_DOWNLOAD;
+        }
+        throw new ImproperUsageException();
+    }
+
     public CommandResponse doSITE_SLAVESELECT(CommandRequest request) throws ImproperUsageException {
 
         if (!request.hasArgument()) {
@@ -110,14 +125,7 @@ public class SlaveManagement extends CommandInterface {
         if (!path.startsWith(VirtualFileSystem.separator)) {
             throw new ImproperUsageException();
         }
-        char direction;
-        if (type.equalsIgnoreCase("up")) {
-            direction = Transfer.TRANSFER_RECEIVING_UPLOAD;
-        } else if (type.equalsIgnoreCase("down")) {
-            direction = Transfer.TRANSFER_SENDING_DOWNLOAD;
-        } else {
-            throw new ImproperUsageException();
-        }
+        char direction = getDirection(type);
         Collection<RemoteSlave> slaves;
         try {
             slaves = GlobalContext.getGlobalContext().getSlaveManager().getAvailableSlaves();
@@ -305,15 +313,17 @@ public class SlaveManagement extends CommandInterface {
         }
 
         rslave.setRemerging(true);
+        // the remerge runs on this connection: if the slave reconnects meanwhile, a failure must not drop the new one
+        long generation = rslave.getConnectionGeneration();
         try {
             rslave.fetchResponse(SlaveManager.getBasicIssuer().issueRemergeToSlave(rslave,
-                    request.getCurrentDirectory().getPath(), false, 0L, 0L, false), 0);
+                    request.getCurrentDirectory().getPath(), false, 0L, 0L, false), 0, generation);
         } catch (RemoteIOException e) {
-            rslave.setOffline("IOException during remerge()");
+            rslave.setOffline("IOException during remerge()", generation);
 
             return new CommandResponse(200, "IOException during remerge()");
         } catch (SlaveUnavailableException e) {
-            rslave.setOffline("Slave Unavailable during remerge()");
+            rslave.setOffline("Slave Unavailable during remerge()", generation);
 
             return new CommandResponse(200, "Slave Unavailable during remerge()");
         }
@@ -336,7 +346,7 @@ public class SlaveManagement extends CommandInterface {
                 SlaveManager.getBasicIssuer().issueRemergeResumeToSlave(rslave);
                 rslave._remergePaused.set(false);
             } catch (SlaveUnavailableException e) {
-                rslave.setOffline("Slave Unavailable during remerge()");
+                rslave.setOffline("Slave Unavailable during remerge()", generation);
                 return new CommandResponse(200, "Slave Unavailable during remerge()");
             }
         }
@@ -415,11 +425,35 @@ public class SlaveManagement extends CommandInterface {
 
             String key = arguments.nextToken();
             String value = arguments.nextToken();
+            boolean fingerprint = key.equalsIgnoreCase(SlaveCertificatePin.PROPERTY);
+            if (fingerprint) {
+                String canonical = SlaveCertificatePin.canonical(value);
+                if (canonical == null) {
+                    response.addComment("Invalid fingerprint " + value + ": expected SHA256: followed by 64 hex "
+                            + "characters (colons allowed), as logged by the master when the slave connects");
+                    return response;
+                }
+                key = SlaveCertificatePin.PROPERTY;
+                value = canonical;
+            }
             rslave.setProperty(key, value);
             env.put("key", key);
             env.put("value", value);
             response.addComment(session.jprintf(_bundle,
                     "slave.set.success", env, request.getUser()));
+
+            if (fingerprint) {
+                SlaveCertificatePin.Result result = rslave.verifyConnectedCertificate();
+                if (result == SlaveCertificatePin.Result.ACCEPTED) {
+                    response.addComment("Slave " + rslave.getName()
+                            + " is online and its current certificate matches the pinned fingerprint");
+                } else if (result != null) {
+                    response.addComment("Slave " + rslave.getName() + " was disconnected: its current connection "
+                            + (result == SlaveCertificatePin.Result.NO_CERTIFICATE
+                            ? "has no client certificate" : "uses another certificate")
+                            + ". It will only be accepted again with the pinned certificate");
+                }
+            }
 
             return response;
         } else if (command.equalsIgnoreCase("unset")) {

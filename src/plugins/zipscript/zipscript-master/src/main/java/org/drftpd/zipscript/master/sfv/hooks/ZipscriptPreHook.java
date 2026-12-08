@@ -35,10 +35,16 @@ import org.drftpd.master.usermanager.User;
 import org.drftpd.master.vfs.DirectoryHandle;
 import org.drftpd.master.vfs.FileHandle;
 import org.drftpd.zipscript.common.sfv.SFVInfo;
+import org.drftpd.zipscript.master.sfv.ZipscriptStrictness;
+import org.drftpd.zipscript.master.sfv.banned.ZipscriptBannedFilenamesPreHook;
+import org.drftpd.zipscript.master.badfile.BadFileEvent;
+import org.drftpd.zipscript.master.badfile.BadFileReason;
 import org.drftpd.zipscript.master.sfv.vfs.ZipscriptVFSDataSFV;
 
 import java.io.FileNotFoundException;
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Properties;
 import java.util.StringTokenizer;
 import java.util.regex.PatternSyntaxException;
@@ -107,12 +113,22 @@ public class ZipscriptPreHook {
         String checkName = checkFile.getName().toLowerCase();
         // Read config
         Properties cfg = ConfigLoader.loadPluginConfig("zipscript.conf");
+        if (ZipscriptStrictness.isNoCheckDir(cfg, checkFile.getParent().getPath())) {
+            // nocheck.dirs: no zipscript checks in this directory
+            return request;
+        }
         boolean restrictSfvEnabled = cfg.getProperty("sfv.restrict.files", "false").equals("true");
         boolean sfvFirstEnforcedPath = checkSfvFirstEnforcedPath(checkFile.getParent(),
                 request.getSession().getUserNull(request.getUser()));
         if (checkSfvDenySubdir(checkFile)) {
             request.setAllowed(false);
             request.setDeniedResponse(new CommandResponse(533, "Requested action not taken. Cannot Upload Due To Subdir"));
+            return request;
+        }
+        String nfoDenied = checkNfoDenied(cfg, checkFile);
+        if (nfoDenied != null) {
+            request.setAllowed(false);
+            request.setDeniedResponse(new CommandResponse(533, nfoDenied));
             return request;
         }
         try {
@@ -136,6 +152,12 @@ public class ZipscriptPreHook {
                         request.setAllowed(false);
                         request.setDeniedResponse(new CommandResponse(533,
                                 "Requested action not taken. File not found in sfv."));
+                        // a banned name is refused by the banned.filenames hook with its own reply, it
+                        // is not a file "not in the sfv"
+                        if (!ZipscriptBannedFilenamesPreHook.isBanned(checkFile.getParent().getPath(), checkFile.getName())) {
+                            GlobalContext.getEventService().publishAsync(new BadFileEvent(request.getUser(),
+                                    checkFile.getParent(), checkFile.getName(), BadFileReason.NOT_IN_SFV, ""));
+                        }
                     }
                 }
             } else {
@@ -152,11 +174,34 @@ public class ZipscriptPreHook {
                         "Requested action not taken. You must upload sfv first."));
             }
         } catch (IOException e1) {
-            // sfv not readable, do nothing
+            // sfv not readable, do nothing (sfv-first and sfv.restrict.files are not enforced for this upload)
+            logger.warn("Unable to read SFV in {}, SFV checks skipped for upload of {}",
+                    checkFile.getParent().getPath(), checkFile.getName(), e1);
         } catch (NoAvailableSlaveException | SlaveUnavailableException e1) {
-            //sfv not online, do nothing
+            // sfv not online, do nothing
+            logger.debug("Slave with SFV for {} is offline, SFV checks skipped for upload of {}",
+                    checkFile.getParent().getPath(), checkFile.getName());
         }
         return request;
+    }
+
+    /**
+     * @return the reason to deny the upload of this file according to the nfo.* options, or null
+     */
+    private String checkNfoDenied(Properties cfg, FileHandle file) {
+        if (!file.getName().toLowerCase().endsWith(".nfo")) {
+            return null;
+        }
+        List<String> existing = new ArrayList<>();
+        try {
+            for (FileHandle f : file.getParent().getFilesUnchecked()) {
+                existing.add(f.getName());
+            }
+        } catch (FileNotFoundException e) {
+            // parent no longer exists....ignore
+            return null;
+        }
+        return ZipscriptStrictness.checkNfoUpload(cfg, file.getName(), existing);
     }
 
     private boolean checkAllowedExtension(String file) {

@@ -20,9 +20,28 @@ master.bindport=1099
 # Default: [true]
 slave.masterSSL=true
 
+# Keystore holding the certificate for TLS on data transfers with clients.
+# Create it with ./genkey.sh (genkey.bat on Windows): it prints the password to put here.
+# The connection to the master has its own pair of keys (master.ssl.keystore.* further down).
+# Default: [config/drftpd.key] and [drftpd] (the password genkey used before it picked a random one)
+#ssl.keystore.path=config/drftpd.key
+#ssl.keystore.password=drftpd
+# The password is used exactly as written, a trailing space on the line is part of it.
+
 # PASV port range.
 #slave.portfrom=30000
 #slave.portto=33000
+
+# Opt-in. Release a PASV listener when STOR/RETR has not started within this many
+# seconds of the PASV command, so abandoned PASV sockets do not pile up. A transfer
+# that has begun is never interrupted. When a listener expires, a client that waits
+# longer between PASV and STOR/RETR gets a failed transfer (the data connection is
+# refused/closed) and has to send PASV again.
+# 0 or unset disables it: listeners are kept until used (previous behaviour).
+# Allowed: 0 (disabled) or 30..3600. Any other value logs a warning and disables it.
+# Recommended for sites with many abandoned PASV: 180
+# Default: [0]
+#passive.listener.timeout.seconds=0
 
 # BIND IP - This will bind SLAVE ip to this address.
 #bind.ip=xxx.xxx.xxx.xxx
@@ -55,7 +74,7 @@ slave.timeout=60000
 # Default: [org.drftpd.slave.diskselection.filter.DiskSelectionFilter]
 diskselection=org.drftpd.slave.diskselection.filter.DiskSelectionFilter
 
-# Enabled cipher suites.
+# Enabled cipher suites for data transfers. The connection to the master uses master.ssl.* below.
 # If left empty, default set will be used.
 # Use whitelist to add specific chiphers to use.
 # All supported ciphers not included in whitelist will be removed.
@@ -67,7 +86,7 @@ diskselection=org.drftpd.slave.diskselection.filter.DiskSelectionFilter
 # Multiple whitelist/blacklist rules are supported.
 cipher.whitelist.1=.*_(POLY1305_SHA256|GCM_SHA384|GCM_SHA256).*
 
-# Enabled protocols.
+# Enabled protocols for data transfers. The connection to the master uses master.ssl.* below.
 # If left empty, default set will be used.
 protocol.1=TLSv1.2
 protocol.2=TLSv1.3
@@ -105,7 +124,18 @@ master.ssl.supported_protocols.1=TLSv1.3
 master.ssl.cipher_suites.1=TLS_AES_128_GCM_SHA256
 master.ssl.cipher_suites.2=TLS_AES_256_GCM_SHA384
 master.ssl.cipher_suites.3=TLS_CHACHA20_POLY1305_SHA256
+# With verification_mode=none (the default) the slave does not check the certificate of the master and
+# logs a warning at startup. To check it, export the certificate of the master's keystore
+# (slavemanager.ssl.keystore.* in master.conf), on the master:
+#   keytool -exportcert -rfc -alias drftpd -keystore config/drftpd.key -file master.pem
+# copy master.pem to the config directory of the slave and set:
+#   master.ssl.verification_mode=certificate
+#   master.ssl.certificate_authorities.1=config/master.pem
+# The slave then refuses a master that presents another certificate. Export the file again whenever the
+# master's key is replaced.
 master.ssl.verification_mode=none
 master.ssl.client_authentication=optional
+# Keystore holding the certificate this slave presents to the master. Use a key unique to this slave
+# if the master pins slave certificates (see "SITE SLAVE <name> SET fingerprint" in master.conf).
 master.ssl.keystore.path=config/drftpd.key
 master.ssl.keystore.password=drftpd

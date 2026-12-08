@@ -64,6 +64,14 @@ public class SSLService {
         return _service;
     }
 
+    /**
+     * @return true when the configuration does not check the certificate of the remote end
+     * (verification_mode=none)
+     */
+    public static boolean isCertificateVerificationDisabled(SslConfiguration configuration) {
+        return !configuration.getVerificationMode().isCertificateVerificationEnabled();
+    }
+
     public void setTrustExceptionsDiagnose(boolean state) {
         _diagnoseTrustExceptions = state;
     }

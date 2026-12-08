@@ -44,6 +44,8 @@ public class VirtualFileSystem {
     private static final Logger logger = LogManager.getLogger(VirtualFileSystem.class);
     private static final DirInodeFilenameFilter dirFilter = new DirInodeFilenameFilter();
     private static VirtualFileSystem _vfs = null;
+    // Orders json writes against deletes, see deleteInode()
+    private final Object _diskLock = new Object();
     private VirtualFileSystemRoot _root = null;
 
     /**
@@ -149,12 +151,24 @@ public class VirtualFileSystem {
 
     /**
      * Deletes a directory or a file from the dir tree, deleting data from the
-     * disk also.
+     * disk also.<br>
+     * The inode is marked as deleted first, under the lock taken by {@link #writeInode(VirtualFileSystemInode)}:
+     * the json files of its children (for a directory) can still be queued in the {@link CommitManager}, or be
+     * committed later by a transfer or a plugin that still holds them, and writing them would re-create the
+     * deleted directory on disk, which then comes back after a restart.
      *
-     * @param path
+     * @param inode the inode to delete
      */
-    protected void deleteInode(String path) {
-        recursiveDelete(new File(getRealPath(path)));
+    protected void deleteInode(VirtualFileSystemInode inode) {
+        synchronized (_diskLock) {
+            // A write in progress ends before this, the later ones see the mark: no need to hold the lock
+            // while the tree is removed
+            inode.markDeleted();
+        }
+        if (!recursiveDelete(new File(getRealPath(inode.getPath())))) {
+            logger.error("Some VFS entries of {} could not be removed from {} (see the warnings above), the remaining"
+                    + " ones come back after a restart until they are removed", inode.getPath(), fileSystemPath);
+        }
     }
 
     /**
@@ -278,20 +292,31 @@ public class VirtualFileSystem {
     /**
      * If 'file' is a directory, it recurses through it and deletes, everything
      * inside it.<br>
-     * If 'file' is an actual file, it simply deletes it.
+     * If 'file' is an actual file, it simply deletes it.<br>
+     * An entry that cannot be listed or deleted is logged with its path and the walk goes on with the
+     * others: stopping halfway (a directory whose listing failed used to throw a NullPointerException)
+     * left more of the tree on disk. A failed delete is tried once more, as a file can be held briefly
+     * (for instance by a virus scanner on Windows).
      *
      * @param file
+     * @return true if 'file' and everything inside it are gone (or were not there)
      */
-    private void recursiveDelete(File file) {
+    static boolean recursiveDelete(File file) {
         if (file.isDirectory()) {
             File[] files = file.listFiles();
-            for (File file1 : files) {
-                recursiveDelete(file1);
+            if (files == null) {
+                logger.warn("Could not list local entry {}, deleting what can be deleted", file.getAbsolutePath());
+            } else {
+                for (File file1 : files) {
+                    recursiveDelete(file1);
+                }
             }
         }
-        if (file.exists() && !file.delete()) {
-            logger.error("Could not delete local entry {}, check permissions", file.getAbsolutePath());
+        if (file.exists() && !file.delete() && file.exists() && !file.delete()) {
+            logger.warn("Could not delete local entry {}, check permissions", file.getAbsolutePath());
         }
+        // A directory with something left inside cannot be deleted, so this covers the whole tree
+        return !file.exists();
     }
 
     /**
@@ -321,6 +346,16 @@ public class VirtualFileSystem {
      * @param inode
      */
     protected void writeInode(VirtualFileSystemInode inode) {
+        synchronized (_diskLock) {
+            if (inode.isDeleted()) {
+                logger.debug("Not writing {}, it or a directory above it has been deleted", inode.getPath());
+                return;
+            }
+            writeInodeUnlocked(inode);
+        }
+    }
+
+    private void writeInodeUnlocked(VirtualFileSystemInode inode) {
         String fullPath = getRealPath(inode.getPath());
         if (inode instanceof VirtualFileSystemRoot) {
             new File(fileSystemPath).mkdirs();

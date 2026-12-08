@@ -21,6 +21,9 @@
 # .filter=matchdir                                                                                 #
 # .match=/section/*                                                                                #
 # .assign=slave1+500 slave2-500 slave3+remove                                                      #
+# (name+N / name-N adds or subtracts score, name+remove / name-remove removes slave;               #
+#  all+N / all-N applies to every slave, all+remove removes every slave;                           #
+#  entries are applied in order; slave names may contain "-", e.g. slave-1-500)                    #
 # .assume.remove=false (if true removes all slaves not mentioned in assign).                       #
 # .negate.expression=false (if true negates the glob set in match).                                #
 #                                                                                                  #
@@ -28,6 +31,9 @@
 # .filter=matchdirex                                                                               #
 # .match=^/section/.*$                                                                             #
 # .assign=slave1+500 slave2-500 slave3+remove                                                      #
+# (name+N / name-N adds or subtracts score, name+remove / name-remove removes slave;               #
+#  all+N / all-N applies to every slave, all+remove removes every slave;                           #
+#  entries are applied in order; slave names may contain "-", e.g. slave-1-500)                    #
 # .assume.remove=false (if true removes all slaves not mentioned in assign).                       #
 # .negate.expression=false (if true negates the glob set in match).                                #
 #                                                                                                  #
@@ -37,6 +43,22 @@
 # .match=^/section/.*$                                                                             #
 # .negate.expression=false                                                                         #
 #                                                                                                  #
+#                                                                                                  #
+# MonthlyTraffic (per-slave monthly traffic quota with a soft and a hard limit, opt-in).           #
+# .filter=monthlytraffic                                                                           #
+# .limit=500GB (default hard limit, optional). At or over it the slave is removed.                 #
+# .limit.slave1=2TB (hard limit for one slave, overrides the default, optional).                   #
+# .warn=80% (soft limit: percent of the limit or bytes like 400GB, optional).                      #
+# Between warn and limit the score is lowered by (used - warn) * multiplier.                       #
+# .direction=both (up, down or both: which month counters count towards the quota).                #
+# .multiplier=1 (soft part only, "remove" removes the slave from warn on).                         #
+# Slaves without a limit are not touched. The sitebot announces warn/limit                         #
+# (announce type "slavequota"). Counters are the slave month stats.                                #
+# At the hard limit the slave is removed from every chain using this filter, downloads included,   #
+# so a file held only by that slave cannot be downloaded until the next month.                     #
+# In practice the warn-zone penalty acts like removal: it is the raw bytes over warn times the     #
+# multiplier, which outweighs every other filter.                                                  #
+# The usage levels are kept in memory, so the warn/limit announces repeat after a master restart.  #
 ####################################################################################################
 
 ## Default Config (suggested for ultimate bandwidth usage).

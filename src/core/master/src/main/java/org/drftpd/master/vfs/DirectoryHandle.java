@@ -494,14 +494,142 @@ public class DirectoryHandle extends InodeHandle implements DirectoryHandleInter
         rslave.simpleDelete(getPath() + lrf.getPath());
     }
 
+    /**
+     * True if the remerge must leave the slave on this inode although the slave's listing does not match it: the
+     * listing may have been taken before the inode was created, renamed or uploaded on the slave. That is the case
+     * when it was created or renamed/moved after the remerge started, for a file whose upload to this slave ended,
+     * or which was copied to this slave from another one, after the remerge started (during an instant remerge, or
+     * during a manual remerge), or whose upload to this slave is still running. The next remerge reconciles it. Only times of the master clock are used: the modification time of a
+     * file can come from the slave's clock (remerged files), and transfers on other slaves say nothing about this
+     * slave's copy.
+     */
+    private boolean keepSlaveDuringRemerge(InodeHandle inode, RemoteSlave remoteSlave, long remergeStartedAt)
+            throws FileNotFoundException {
+        if (remergeStartedAt > 0L) {
+            long created = inode.creationTime();
+            // the creation time is set by the master, at most lowered to the slave's time for remerged files; a
+            // time in the future (clock step) is not trusted
+            if (created >= remergeStartedAt && created <= System.currentTimeMillis()) {
+                logger.debug("[{}][{}] Keeping the slave on {}: created after the remerge started", getPath(),
+                        remoteSlave.getName(), inode.getPath());
+                return true;
+            }
+            // a rename keeps the creation time: a listing of the new parent can predate the move as well. A moved
+            // directory is not walked, like a new one
+            if (duringRemerge(inode.getInode().getMovedAt(), remergeStartedAt)) {
+                logger.debug("[{}][{}] Keeping the slave on {}: moved after the remerge started", getPath(),
+                        remoteSlave.getName(), inode.getPath());
+                return true;
+            }
+        }
+        if (!inode.isFile()) {
+            // the modification time of a directory follows its content and the slaves' listings, its files are
+            // checked one by one instead
+            return false;
+        }
+        FileHandle file = (FileHandle) inode;
+        if (remergeStartedAt > 0L && file.getReceivedAt(remoteSlave) >= remergeStartedAt) {
+            // an upload to it ended, or a copy from another slave (job manager, archive) added it
+            logger.debug("[{}][{}] Keeping the slave on {}: uploaded or copied to it after the remerge started",
+                    getPath(), remoteSlave.getName(), inode.getPath());
+            return true;
+        }
+        if (file.isUploadingTo(remoteSlave)) {
+            logger.debug("[{}][{}] Keeping the slave on {}: an upload to it is running", getPath(),
+                    remoteSlave.getName(), inode.getPath());
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * @return true if the given master time is set, not before the remerge started and not in the future
+     */
+    private static boolean duringRemerge(long time, long remergeStartedAt) {
+        return remergeStartedAt > 0L && time >= remergeStartedAt && time <= System.currentTimeMillis();
+    }
+
+    /**
+     * True if a name the slave listed in this directory, which the VFS does not have, was renamed or moved away
+     * after the remerge started: the listing predates the move and the slave's copy is under the new name now.
+     */
+    private boolean movedAwayDuringRemerge(String name, long remergeStartedAt) {
+        if (remergeStartedAt <= 0L) {
+            return false;
+        }
+        try {
+            return duringRemerge(getInode().getMovedAwayAt(name), remergeStartedAt);
+        } catch (FileNotFoundException e) {
+            return false;
+        }
+    }
+
+    /**
+     * True if this directory, which the VFS does not have, or one of its parents was renamed or moved away after
+     * the remerge started: the slave's listing of it predates the move.
+     */
+    private boolean pathMovedAwayDuringRemerge(long remergeStartedAt) {
+        if (remergeStartedAt <= 0L) {
+            return false;
+        }
+        String child = getPath();
+        while (!child.equals(VirtualFileSystem.separator)) {
+            String parent = VirtualFileSystem.stripLast(child);
+            try {
+                VirtualFileSystemInode inode = VirtualFileSystem.getVirtualFileSystem().getInodeByPath(parent);
+                return inode.isDirectory() && duringRemerge(
+                        ((VirtualFileSystemDirectory) inode).getMovedAwayAt(VirtualFileSystem.getLast(child)),
+                        remergeStartedAt);
+            } catch (FileNotFoundException e) {
+                child = parent;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * {@link InodeHandle#removeSlave(RemoteSlave)} for an inode the slave did not list, except for what
+     * {@link #keepSlaveDuringRemerge} keeps. A directory is walked the same way as by
+     * {@link #removeSlave(RemoteSlave)}, so the files kept inside it keep the slave as well.
+     */
+    private void removeSlaveForRemerge(InodeHandle inode, RemoteSlave remoteSlave, long remergeStartedAt)
+            throws FileNotFoundException {
+        if (keepSlaveDuringRemerge(inode, remoteSlave, remergeStartedAt)) {
+            return;
+        }
+        if (!inode.isDirectory()) {
+            inode.removeSlave(remoteSlave);
+            return;
+        }
+        DirectoryHandle dir = (DirectoryHandle) inode;
+        if (dir.getInode().getRefCountForSlave(remoteSlave.getName()) == 0) {
+            return;
+        }
+        boolean empty = dir.isEmptyUnchecked();
+        for (InodeHandle child : dir.getInodeHandlesUnchecked()) {
+            removeSlaveForRemerge(child, remoteSlave, remergeStartedAt);
+        }
+        if (!empty && dir.isEmptyUnchecked()) { // if it wasn't empty before, but is now, delete it
+            dir.deleteUnchecked();
+        }
+    }
+
     public void remerge(List<LightRemoteInode> files, RemoteSlave remoteSlave, long lastModified) throws IOException {
         logger.debug("[{}][{}] Handling remerge request", getPath(), remoteSlave.getName());
+        long remergeStartedAt = remoteSlave.getRemergeStartedAt();
         Iterator<LightRemoteInode> sourceItr = files.iterator();
         // source comes pre-sorted from the slave
         List<InodeHandle> destinationList = null;
         try {
             destinationList = new ArrayList<>(getInodeHandlesUnchecked());
         } catch (FileNotFoundException e) {
+            if (pathMovedAwayDuringRemerge(remergeStartedAt)) {
+                // the slave listed it before it was moved: its files are under the new path now, do not create the
+                // old one again
+                logger.debug("[{}][{}] Skipping the listing: the directory was moved after the remerge started",
+                        getPath(), remoteSlave.getName());
+                return;
+            }
             try {
                 // create directory for merging
                 getParent().createDirectoryRecursive(getName(), true);
@@ -550,7 +678,7 @@ public class DirectoryHandle extends InodeHandle implements DirectoryHandleInter
                 while (destination != null) {
                     // can removeSlave()'s from all types of Inodes, no type
                     // checking needed
-                    destination.removeSlave(remoteSlave);
+                    removeSlaveForRemerge(destination, remoteSlave, remergeStartedAt);
 
                     if (destinationItr.hasNext()) {
                         destination = destinationItr.next();
@@ -567,7 +695,10 @@ public class DirectoryHandle extends InodeHandle implements DirectoryHandleInter
                 logger.debug("[{}][{}] hit case 2 (destination == null)", getPath(), remoteSlave.getName());
 
                 while (source != null) {
-                    if (source.isFile()) {
+                    if (movedAwayDuringRemerge(source.getName(), remergeStartedAt)) {
+                        logger.debug("[{}][{}] Not creating {} again: moved after the remerge started", getPath(),
+                                remoteSlave.getName(), source.getName());
+                    } else if (source.isFile()) {
                         try {
                             createRemergedFile(source, remoteSlave, false);
                         } catch (FileExistsException e) {
@@ -615,7 +746,11 @@ public class DirectoryHandle extends InodeHandle implements DirectoryHandleInter
                     remoteSlave.getName(), compare);
 
             if (compare < 0) {
-                if (source.isFile()) {
+                if (movedAwayDuringRemerge(source.getName(), remergeStartedAt)) {
+                    // the listing predates the rename of this name: not a new file, and not a missing directory
+                    logger.debug("[{}][{}] Not creating {} again: moved after the remerge started", getPath(),
+                            remoteSlave.getName(), source.getName());
+                } else if (source.isFile()) {
                     // add the file
                     try {
                         createRemergedFile(source, remoteSlave, false);
@@ -648,7 +783,7 @@ public class DirectoryHandle extends InodeHandle implements DirectoryHandleInter
                 }
             } else if (compare > 0) {
                 // remove the slave
-                destination.removeSlave(remoteSlave);
+                removeSlaveForRemerge(destination, remoteSlave, remergeStartedAt);
                 // advance one runner
                 if (destinationItr.hasNext()) {
                     destination = destinationItr.next();
@@ -691,7 +826,13 @@ public class DirectoryHandle extends InodeHandle implements DirectoryHandleInter
                     if (source.length() != destinationFile.getSize()) {
                         // handle collision
                         Set<RemoteSlave> rslaves = destinationFile.getSlaves();
-                        if (rslaves.contains(remoteSlave) && rslaves.size() == 1) {
+                        if (rslaves.contains(remoteSlave)
+                                && keepSlaveDuringRemerge(destinationFile, remoteSlave, remergeStartedAt)) {
+                            // the slave listed its copy before it changed (an upload to it still running, or done
+                            // after the remerge started): the other size is not a collision and not the file's
+                            // size, leave the file alone, even when this is its only slave (the upload sets the
+                            // size). A file the master does not have on this slave is a real collision, handled below
+                        } else if (rslaves.contains(remoteSlave) && rslaves.size() == 1) {
                             // size of the file has changed, but since this is the only slave with the file, just change the size
                             destinationFile.setSize(source.length());
                         } else {
@@ -1063,7 +1204,13 @@ public class DirectoryHandle extends InodeHandle implements DirectoryHandleInter
             }
             newSize += inode.getSize();
         }
-        getInode().setSize(newSize);
+        // Adjust by the difference so the parents up to / are corrected too: setSize() only changes
+        // this directory. The fixes of the subdirectories above already reached this directory
+        // through addSize(), so take the difference against the size it has now, not oldSize.
+        VirtualFileSystemDirectory dir = getInode();
+        synchronized (dir) {
+            dir.addSize(newSize - dir.getSize());
+        }
         return oldSize - newSize;
     }
 
