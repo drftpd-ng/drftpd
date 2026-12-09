@@ -231,10 +231,12 @@ STOR/RETR gets a failed transfer and has to send PASV again.
 
 New link type SORTED in links.conf (issues #67 and #592): links to releases under a directory per
 genre, year, artist (ID3/FLAC tags from the zipscript) or audio language (mediainfo plugin), such
-as /MP3/SORTED/BY-GENRE/Techno/<release>. Nothing changes until you add an entry; see the Sorted
+as /SORTED/BY-GENRE/Techno/<release>. Nothing changes until you add an entry; see the Sorted
 part of links.conf.dist and its commented example. Keys: x.type=SORTED, x.sortby, x.dirname, the
 usual x.section, x.exclude, x.sectionexclude, x.deleteon, x.linkname, and the optional x.unknown and
-x.subdirs. An entry with an invalid x.sortby or x.dirname is skipped with a WARN in the log.
+x.subdirs. x.section may list several sections (MP3,FLAC). An invalid entry, a second entry with
+the same x.dirname, or an x.dirname inside the entry's sections is skipped with a WARN in the log.
+Put the views outside every section (or in x.exclude of the other link types).
 - Links are made when the metadata arrives, so releases already on the site are not linked until
   you run SITE FIXLINKS once in the section (it walks the tree in the background).
 - sortby=language needs the mediainfo plugin to check the audio files (mediainfo.conf extensions).

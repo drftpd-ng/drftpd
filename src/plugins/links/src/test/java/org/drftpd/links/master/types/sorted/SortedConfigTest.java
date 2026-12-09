@@ -23,6 +23,7 @@ import org.drftpd.zipscript.common.mp3.ID3Tag;
 import org.junit.jupiter.api.Test;
 
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
@@ -37,7 +38,7 @@ public class SortedConfigTest {
         if (sortby != null) {
             p.setProperty("1.sortby", sortby);
         }
-        p.setProperty("1.dirname", "/MP3/SORTED/BY-X");
+        p.setProperty("1.dirname", "/SORTED/BY-X");
         p.setProperty("1.section", "*");
         p.setProperty("1.linkname", "${dirname}");
         return p;
@@ -82,8 +83,8 @@ public class SortedConfigTest {
     @Test
     void defaultsAndOptionalKeys() {
         Sorted s = new Sorted(entry("genre"), 1, "sorted");
-        assertEquals("/MP3/SORTED/BY-X", s.getBaseDir());
-        assertEquals("/MP3/SORTED/BY-X", s.getDirName(null));
+        assertEquals("/SORTED/BY-X", s.getBaseDir());
+        assertEquals("/SORTED/BY-X", s.getDirName(null));
         assertEquals("Unknown", s.getUnknown());
 
         Properties p = entry("genre");
@@ -194,5 +195,77 @@ public class SortedConfigTest {
         assertEquals("Rock", index.valueDir("ROCK"));
         index.removeValueDir("Rock");
         assertEquals("rock", index.valueDir("rock"));
+    }
+
+    private static Sorted withSections(Properties p, Map<String, String> bases) {
+        return new Sorted(p, 1, "sorted", names -> {
+            Map<String, String> result = new LinkedHashMap<>();
+            if (names.isEmpty()) {
+                result.putAll(bases);
+            }
+            for (String name : names) {
+                if (!bases.containsKey(name)) {
+                    throw new LinkConfigException("unknown section '" + name + "'");
+                }
+                result.put(name, bases.get(name));
+            }
+            return result;
+        });
+    }
+
+    @Test
+    void sectionListIsParsed() {
+        assertEquals(List.of("MP3", "FLAC"), Sorted.parseSections(" MP3, FLAC ,,MP3"));
+        assertEquals(List.of(), Sorted.parseSections("*"));
+        assertEquals(List.of(), Sorted.parseSections(""));
+        assertEquals(List.of(), Sorted.parseSections(null));
+
+        Properties p = entry("genre");
+        p.setProperty("1.section", "MP3,FLAC");
+        assertNotNull(withSections(p, Map.of("MP3", "/MP3", "FLAC", "/FLAC")));
+        p.setProperty("1.section", "MP3,NOPE");
+        LinkConfigException e = assertThrows(LinkConfigException.class, () -> withSections(p, Map.of("MP3", "/MP3")));
+        assertTrue(e.getMessage().contains("NOPE"), e.getMessage());
+    }
+
+    @Test
+    void baseInsideItsOwnSectionIsRejected() {
+        Map<String, String> bases = Map.of("MP3", "/MP3", "FLAC", "/FLAC", "TV", "/TV");
+        Properties p = entry("genre");
+        p.setProperty("1.section", "MP3,FLAC");
+        p.setProperty("1.dirname", "/MP3/SORTED/BY-GENRE");
+        LinkConfigException e = assertThrows(LinkConfigException.class, () -> withSections(p, bases));
+        assertTrue(e.getMessage().contains("inside section MP3"), e.getMessage());
+        p.setProperty("1.dirname", "/flac/sorted");
+        assertThrows(LinkConfigException.class, () -> withSections(p, bases));
+        // inside another section than its own: allowed
+        p.setProperty("1.dirname", "/TV/SORTED");
+        assertNotNull(withSections(p, bases));
+        p.setProperty("1.dirname", "/SORTED/BY-GENRE");
+        assertNotNull(withSections(p, bases));
+        // "*": every section is its own
+        p.setProperty("1.section", "*");
+        p.setProperty("1.dirname", "/TV/SORTED");
+        assertThrows(LinkConfigException.class, () -> withSections(p, bases));
+        // a section named like a prefix does not count
+        assertNull(Sorted.sectionContaining("/MP3X/SORTED", Map.of("MP3", "/MP3")));
+        assertNull(Sorted.sectionContaining("/SORTED", Map.of("ROOT", "/")));
+    }
+
+    @Test
+    void multiDiscReleaseReadsTagsFromCdDirs() {
+        Map<String, List<String>> meta = new java.util.HashMap<>();
+        meta.put("/MP3/Rel/CD2", List.of("Jazz"));
+        meta.put("/MP3/Rel/CD1", List.of("Rock"));
+        java.util.regex.Pattern subdirs = java.util.regex.Pattern.compile(Sorted.DEFAULT_SUBDIRS);
+        // CD1 only has it: read from CD1, first in name order, Covers ignored
+        assertEquals(List.of("Rock"), Sorted.readWithSubdirs("/MP3/Rel", List.of("Covers", "CD2", "CD1"), subdirs, meta::get));
+        meta.put("/MP3/Rel/Covers", List.of("Nope"));
+        assertEquals(List.of("Rock"), Sorted.readWithSubdirs("/MP3/Rel", List.of("Covers", "CD2", "CD1"), subdirs, meta::get));
+        // the release's own info wins
+        meta.put("/MP3/Rel", List.of("Pop"));
+        assertEquals(List.of("Pop"), Sorted.readWithSubdirs("/MP3/Rel", List.of("CD1"), subdirs, meta::get));
+        // nothing anywhere: no metadata yet
+        assertNull(Sorted.readWithSubdirs("/MP3/Other", List.of("CD1", "Sample"), subdirs, meta::get));
     }
 }

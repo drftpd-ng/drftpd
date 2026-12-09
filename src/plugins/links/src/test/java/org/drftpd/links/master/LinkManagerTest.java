@@ -20,6 +20,8 @@ package org.drftpd.links.master;
 import org.drftpd.links.master.types.sorted.Sorted;
 import org.junit.jupiter.api.Test;
 
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Properties;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -53,5 +55,19 @@ public class LinkManagerTest {
         Properties p = sorted("year");
         p.remove("3.linkname");
         assertNull(LinkManager.newLinkType(Sorted.class, 3, "SORTED", p));
+    }
+
+    @Test
+    void secondSortedEntryOnTheSameDirIsSkipped() {
+        Map<String, Integer> claimed = new HashMap<>();
+        Properties genre = sorted("genre");
+        genre.setProperty("3.dirname", "/SORTED/BY-GENRE");
+        assertTrue(LinkManager.claimExclusiveDir(claimed, 3, LinkManager.newLinkType(Sorted.class, 3, "SORTED", genre)));
+        Properties again = sorted("year");
+        again.setProperty("3.dirname", "/sorted/by-genre/");
+        assertFalse(LinkManager.claimExclusiveDir(claimed, 4, LinkManager.newLinkType(Sorted.class, 3, "SORTED", again)));
+        Properties other = sorted("year");
+        other.setProperty("3.dirname", "/SORTED/BY-YEAR");
+        assertTrue(LinkManager.claimExclusiveDir(claimed, 5, LinkManager.newLinkType(Sorted.class, 3, "SORTED", other)));
     }
 }

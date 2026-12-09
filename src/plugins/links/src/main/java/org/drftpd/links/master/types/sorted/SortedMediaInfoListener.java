@@ -32,7 +32,12 @@ class SortedMediaInfoListener {
         _manager = manager;
     }
 
-    /** The event's directory is where the file was uploaded (the release or its Sample dir). */
+    /*
+     * The event's directory is the uploader's current directory, not always the file's parent
+     * (STOR Sample/x.mkv from the release dir gives the release, which is fine; STOR Rel/Sample/x
+     * from the section dir gives the section dir and no link is made until SITE FIXLINKS). The
+     * event only carries the file name, not its path, so the parent cannot be found from it.
+     */
     @EventSubscriber
     public void onMediaInfoEvent(MediaInfoEvent event) {
         _manager.createLinks(event.getDir(), false);

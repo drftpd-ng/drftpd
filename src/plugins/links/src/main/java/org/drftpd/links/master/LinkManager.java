@@ -36,6 +36,9 @@ import org.reflections.Reflections;
 
 import java.lang.reflect.InvocationTargetException;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
 
@@ -127,11 +130,14 @@ public class LinkManager implements PluginInterface {
     private void loadLinks() {
         ArrayList<LinkType> links = new ArrayList<>();
         Properties props = ConfigLoader.loadPluginConfig("links.conf");
+        Map<String, Integer> exclusiveDirs = new HashMap<>();
         int count = 1;
         String type;
         while ((type = PropertyHelper.getProperty(props, count + ".type", null)) != null) {
             LinkType linkType = getLinkType(count, type, props);
-            if (linkType != null) {
+            if (linkType != null && !claimExclusiveDir(exclusiveDirs, count, linkType)) {
+                logger.warn("link configuration item {} skipped", count);
+            } else if (linkType != null) {
                 logger.debug("Loaded link configuration item {} with type {}", count, type);
                 links.add(linkType);
             } else {
@@ -141,6 +147,22 @@ public class LinkManager implements PluginInterface {
         }
         logger.info("Loaded {} link configuration items", links.size());
         _links = links;
+    }
+
+    /*
+     * Records the exclusive directory of an entry; false (logged) if an earlier entry has it.
+     */
+    static boolean claimExclusiveDir(Map<String, Integer> claimed, int count, LinkType linkType) {
+        String dir = linkType.getExclusiveDir();
+        if (dir == null) {
+            return true;
+        }
+        Integer previous = claimed.putIfAbsent(dir.toLowerCase(Locale.ROOT), count);
+        if (previous != null) {
+            logger.warn("{}.dirname={} is already used by links.conf entry {}: two entries cannot share it", count, dir, previous);
+            return false;
+        }
+        return true;
     }
 
     public void loadConf() {

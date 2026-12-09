@@ -23,6 +23,7 @@ import org.drftpd.links.master.LinkType;
 import org.drftpd.master.GlobalContext;
 import org.drftpd.master.commands.nuke.NukeUtils;
 import org.drftpd.master.sections.SectionInterface;
+import org.drftpd.master.sections.SectionManagerInterface;
 import org.drftpd.master.vfs.DirectoryHandle;
 import org.drftpd.master.vfs.LinkHandle;
 import org.drftpd.master.vfs.ObjectNotValidException;
@@ -34,12 +35,16 @@ import org.drftpd.zipscript.common.mp3.MP3Info;
 
 import java.io.FileNotFoundException;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 
@@ -51,23 +56,41 @@ import java.util.regex.PatternSyntaxException;
  * Keys on top of the common ones: {@code x.sortby} (genre, year, artist or language, required),
  * {@code x.unknown} (bucket for a missing tag, default Unknown) and {@code x.subdirs} (regex of
  * subdirectory names, such as CD1 or Sample, that belong to their parent release).
+ * {@code x.section} may list several sections separated by commas. The base directory must not
+ * be inside one of the entry's sections, and only one SORTED entry may use a base directory.
  */
 public class Sorted extends LinkType {
 
     static final String DEFAULT_SUBDIRS = "(?i)(sample|(cd|dvd|dis[ck])[0-9]+)";
 
-    /** One lock for all SORTED entries: two entries may share a view directory. */
+    /** One lock for all SORTED entries (they share the event threads and the VFS). */
     private static final Object LOCK = new Object();
+
+    /** Reads the metadata for this view of one directory: raw values, null when it has none. */
+    interface MetadataReader {
+        List<String> read(String dirPath);
+    }
 
     private final SortBy _sortBy;
     private final String _base;
     private final String _unknown;
     private final Pattern _subdirs;
+    /** lower-case section names of x.section, empty for all sections */
+    private final Set<String> _sections;
 
     private SortedIndex _index;
 
     public Sorted(Properties p, int confnum, String type) {
-        super(p, confnum, type);
+        this(p, confnum, type, Sorted::lookupSectionBases);
+    }
+
+    /**
+     * @param sectionBases maps the x.section names (empty list: all sections) to their base
+     *                     directory paths, throwing LinkConfigException for an unknown name
+     */
+    Sorted(Properties p, int confnum, String type, Function<List<String>, Map<String, String>> sectionBases) {
+        // x.section is a list here, the common code only knows one section
+        super(withAllSections(p, confnum), confnum, type);
         String sortBy = p.getProperty(confnum + ".sortby", "").trim();
         _sortBy = SortBy.parse(sortBy);
         if (_sortBy == null) {
@@ -88,6 +111,95 @@ public class Sorted extends LinkType {
             throw new LinkConfigException(confnum + ".subdirs is not a valid regex (" + e.getDescription()
                     + ") - skipping links.conf entry " + confnum);
         }
+        List<String> sections = parseSections(p.getProperty(confnum + ".section", "*"));
+        Map<String, String> bases;
+        try {
+            bases = sectionBases.apply(sections);
+        } catch (LinkConfigException e) {
+            throw new LinkConfigException(confnum + ".section: " + e.getMessage() + " - skipping links.conf entry " + confnum);
+        }
+        String inside = sectionContaining(_base, bases);
+        if (inside != null) {
+            throw new LinkConfigException(confnum + ".dirname=" + _base + " is inside section " + inside
+                    + " of this entry, use a directory outside it such as /SORTED/BY-GENRE - skipping links.conf entry " + confnum);
+        }
+        Set<String> lower = new LinkedHashSet<>();
+        for (String section : sections) {
+            lower.add(section.toLowerCase(Locale.ROOT));
+        }
+        _sections = lower;
+    }
+
+    private static Properties withAllSections(Properties p, int confnum) {
+        Properties copy = new Properties();
+        copy.putAll(p);
+        copy.setProperty(confnum + ".section", "*");
+        return copy;
+    }
+
+    /** @return the section names of a comma separated x.section, empty for "*" or nothing */
+    static List<String> parseSections(String value) {
+        List<String> sections = new ArrayList<>();
+        if (value != null) {
+            for (String s : value.split(",")) {
+                s = s.trim();
+                if (s.equals("*")) {
+                    return new ArrayList<>();
+                }
+                if (!s.isEmpty() && !sections.contains(s)) {
+                    sections.add(s);
+                }
+            }
+        }
+        return sections;
+    }
+
+    /** @return the name of the section whose base directory contains {@code base}, null if none */
+    static String sectionContaining(String base, Map<String, String> sectionBases) {
+        String key = SortedValues.foldKey(base);
+        for (Map.Entry<String, String> e : sectionBases.entrySet()) {
+            String sectionBase = e.getValue();
+            if (sectionBase == null || sectionBase.equals("/") || sectionBase.isEmpty()) {
+                continue;
+            }
+            if (SortedValues.targets(key, SortedValues.foldKey(sectionBase))) {
+                return e.getKey();
+            }
+        }
+        return null;
+    }
+
+    private static Map<String, String> lookupSectionBases(List<String> names) {
+        Map<String, String> bases = new LinkedHashMap<>();
+        SectionManagerInterface sectionManager;
+        try {
+            sectionManager = GlobalContext.getGlobalContext().getSectionManager();
+        } catch (NullPointerException e) {
+            // no section manager (master not started, unit tests): nothing to check against
+            return bases;
+        }
+        if (names.isEmpty()) {
+            for (SectionInterface section : sectionManager.getSections()) {
+                if (!section.getName().isEmpty()) {
+                    bases.put(section.getName(), section.getBaseDirectory().getPath());
+                }
+            }
+            return bases;
+        }
+        for (String name : names) {
+            SectionInterface section = sectionManager.getSection(name);
+            if (section == null || section.getName().isEmpty()) {
+                throw new LinkConfigException("unknown section '" + name + "'");
+            }
+            bases.put(section.getName(), section.getBaseDirectory().getPath());
+        }
+        return bases;
+    }
+
+    /** Only one SORTED entry may own a view directory: entries sharing one would remove each other's links. */
+    @Override
+    public String getExclusiveDir() {
+        return _base;
     }
 
     public SortBy getSortBy() {
@@ -139,6 +251,10 @@ public class Sorted extends LinkType {
             return;
         }
         synchronized (LOCK) {
+            // a wipe may have run while the metadata was read
+            if (!release.exists()) {
+                return;
+            }
             link(release, SortedValues.values(raws, _unknown));
         }
     }
@@ -206,8 +322,9 @@ public class Sorted extends LinkType {
 
     /**
      * @return the raw values of the release for this view (an empty list or null entries mean
-     * unknown), null when the metadata is not there (yet): no ID3/FLAC info on the directory for
-     * genre/year/artist, no mediainfo on any file for language
+     * unknown), null when the metadata is not there (yet): no ID3/FLAC info on the directory or
+     * on its x.subdirs directories (CD1...) for genre/year/artist, no mediainfo on any file for
+     * language
      */
     private List<String> readRawValues(DirectoryHandle release) {
         if (_sortBy == SortBy.LANGUAGE) {
@@ -219,23 +336,55 @@ public class Sorted extends LinkType {
                 return null;
             }
         }
-        String raw;
+        List<String> subdirNames = new ArrayList<>();
         try {
-            MP3Info mp3 = release.getPluginMetaData(MP3Info.MP3INFO);
-            raw = tagValue(_sortBy, mp3.getID3Tag());
-        } catch (KeyNotFoundException e) {
-            try {
-                FlacInfo flac = release.getPluginMetaData(FlacInfo.FLACINFO);
-                raw = tagValue(_sortBy, flac.getVorbisTag());
-            } catch (KeyNotFoundException e2) {
-                return null;
-            } catch (FileNotFoundException e2) {
-                return null;
+            for (DirectoryHandle sub : release.getDirectoriesUnchecked()) {
+                subdirNames.add(sub.getName());
             }
         } catch (FileNotFoundException e) {
             return null;
         }
-        return Collections.singletonList(raw);
+        return readWithSubdirs(release.getPath(), subdirNames, _subdirs, this::readTags);
+    }
+
+    /**
+     * The zipscript stores the ID3/FLAC info on the directory holding the audio files, which is
+     * CD1 (not the release) for a multi-disc release: reads the release first, then its
+     * subdirectories matching {@code subdirs} in name order, and returns the first found.
+     */
+    static List<String> readWithSubdirs(String releasePath, Collection<String> subdirNames, Pattern subdirs,
+                                        MetadataReader reader) {
+        List<String> values = reader.read(releasePath);
+        if (values != null) {
+            return values;
+        }
+        List<String> names = new ArrayList<>(subdirNames);
+        Collections.sort(names);
+        for (String name : names) {
+            if (subdirs.matcher(name).matches()) {
+                values = reader.read(releasePath + "/" + name);
+                if (values != null) {
+                    return values;
+                }
+            }
+        }
+        return null;
+    }
+
+    private List<String> readTags(String dirPath) {
+        DirectoryHandle dir = new DirectoryHandle(dirPath);
+        try {
+            MP3Info mp3 = dir.getPluginMetaData(MP3Info.MP3INFO);
+            return Collections.singletonList(tagValue(_sortBy, mp3.getID3Tag()));
+        } catch (KeyNotFoundException | FileNotFoundException e) {
+            // no MP3 info, try FLAC
+        }
+        try {
+            FlacInfo flac = dir.getPluginMetaData(FlacInfo.FLACINFO);
+            return Collections.singletonList(tagValue(_sortBy, flac.getVorbisTag()));
+        } catch (KeyNotFoundException | FileNotFoundException e) {
+            return null;
+        }
     }
 
     static String tagValue(SortBy sortBy, ID3Tag tag) {
@@ -296,7 +445,7 @@ public class Sorted extends LinkType {
 
     /**
      * @return the section name for ${section}, null when the release must not be linked (section
-     * base or dated directory, other section than x.section, x.sectionexclude, x.exclude, root)
+     * base or dated directory, not one of the x.section sections, x.sectionexclude, x.exclude, root)
      */
     private String sectionName(DirectoryHandle release) {
         if (release.getPath().matches(getExclude())) {
@@ -306,7 +455,6 @@ public class Sorted extends LinkType {
             return null;
         }
         SectionInterface section = GlobalContext.getGlobalContext().getSectionManager().lookup(release);
-        SectionInterface wanted = getSectionInterface();
         if (!section.getName().isEmpty()) {
             if (release.equals(section.getBaseDirectory())) {
                 return null;
@@ -319,12 +467,12 @@ public class Sorted extends LinkType {
             if (section.getName().matches(getSectionExclude())) {
                 return null;
             }
-            if (wanted != null && !wanted.getName().equalsIgnoreCase(section.getName())) {
+            if (!_sections.isEmpty() && !_sections.contains(section.getName().toLowerCase(Locale.ROOT))) {
                 return null;
             }
             return section.getName();
         }
-        if (wanted != null) {
+        if (!_sections.isEmpty()) {
             return null;
         }
         DirectoryHandle dir = release.getParent();

@@ -17,6 +17,7 @@
  */
 package org.drftpd.links.master.types.sorted;
 
+import java.nio.charset.StandardCharsets;
 import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -35,16 +36,22 @@ public final class SortedValues {
     /** Default name of the bucket for releases whose tag is missing or empty. */
     public static final String DEFAULT_UNKNOWN = "Unknown";
 
-    /** Longest value directory name, in characters (code points). */
-    public static final int MAX_LENGTH = 64;
+    /** Longest value directory name, in UTF-8 bytes (file systems limit names to 255 bytes). */
+    public static final int MAX_BYTES = 200;
 
     /** Most links one release gets in one view (only the language view can have several values). */
     public static final int MAX_VALUES = 5;
 
-    /** Characters never kept in a value: path separators and names Windows cannot store (the VFS lives on the master's disk). */
+    /**
+     * Characters never kept in a value: path separators, and characters a Windows file system
+     * cannot store (the VFS, links included, is kept as files on the master's disk).
+     */
     private static final String REPLACED = "/\\<>:\"|?*";
 
     private static final Pattern YEAR = Pattern.compile("(?<![0-9])([0-9]{4})(?![0-9])");
+
+    /** Windows reserved device names, alone or followed by an extension. */
+    private static final Pattern RESERVED = Pattern.compile("(?i)(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])([.].*)?");
 
     private SortedValues() {
     }
@@ -53,7 +60,8 @@ public final class SortedValues {
      * Cleans a metadata value for use as one directory name: Unicode NFC, control and format
      * characters dropped, path separators and {@code <>:"|?*} replaced with '-', whitespace runs
      * collapsed to one space, ".." runs reduced to ".", no space, dot or dash at either end
-     * (no hidden name), at most {@link #MAX_LENGTH} characters.
+     * (no hidden name), at most {@link #MAX_BYTES} UTF-8 bytes (cut between code points), and
+     * Windows reserved names (CON, NUL.txt, com1...) get a '_' after the reserved part.
      *
      * @return the cleaned value, or {@code unknown} when nothing is left
      */
@@ -77,11 +85,34 @@ public final class SortedValues {
             }
         });
         String v = sb.toString().replaceAll(" {2,}", " ").replaceAll("\\.{2,}", ".");
-        v = trimEnds(v);
-        if (v.codePointCount(0, v.length()) > MAX_LENGTH) {
-            v = trimEnds(v.substring(0, v.offsetByCodePoints(0, MAX_LENGTH)));
+        v = trimEnds(truncate(trimEnds(v), MAX_BYTES));
+        if (v.isEmpty()) {
+            return unknown;
         }
-        return v.isEmpty() ? unknown : v;
+        Matcher reserved = RESERVED.matcher(v);
+        if (reserved.matches()) {
+            v = reserved.group(1) + "_" + (reserved.group(2) == null ? "" : reserved.group(2));
+        }
+        return v;
+    }
+
+    /** @return the longest prefix of {@code v} of at most {@code maxBytes} UTF-8 bytes, cut between code points */
+    static String truncate(String v, int maxBytes) {
+        if (v.getBytes(StandardCharsets.UTF_8).length <= maxBytes) {
+            return v;
+        }
+        int bytes = 0;
+        int i = 0;
+        while (i < v.length()) {
+            int cp = v.codePointAt(i);
+            int n = new String(Character.toChars(cp)).getBytes(StandardCharsets.UTF_8).length;
+            if (bytes + n > maxBytes) {
+                break;
+            }
+            bytes += n;
+            i += Character.charCount(cp);
+        }
+        return v.substring(0, i);
     }
 
     /** Removes spaces, dots and dashes at both ends (no hidden name, no name read as an option). */
@@ -172,7 +203,8 @@ public final class SortedValues {
 
     /**
      * Key under which value directory names are compared: NFC then lower case (Locale.ROOT), so
-     * "Rock" and "rock" share one directory (Windows slaves have case-insensitive file systems).
+     * "Rock" and "rock" share one directory: the VFS is stored as files on the master's disk, and
+     * two names differing only by case would collide on a case-insensitive file system.
      */
     public static String foldKey(String value) {
         return Normalizer.normalize(value, Normalizer.Form.NFC).toLowerCase(Locale.ROOT);

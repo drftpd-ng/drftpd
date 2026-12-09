@@ -86,16 +86,43 @@ public class SortedValuesTest {
     }
 
     @Test
-    void longValuesAreCut() {
-        String v = SortedValues.clean("x".repeat(500), U);
-        assertEquals(SortedValues.MAX_LENGTH, v.length());
-        // cut between code points, never inside a surrogate pair
-        String emoji = "🎵".repeat(100);
-        String cut = SortedValues.clean(emoji, U);
-        assertEquals(SortedValues.MAX_LENGTH, cut.codePointCount(0, cut.length()));
+    void longValuesAreCutByUtf8Bytes() {
+        int max = SortedValues.MAX_BYTES;
+        assertEquals(max, SortedValues.clean("x".repeat(500), U).length());
+        // 2-byte characters: 100 of them, never half of one
+        String e = SortedValues.clean("\u00e9".repeat(300), U);
+        assertEquals(max / 2, e.length());
+        // 3-byte characters: 66 fit in 200 bytes
+        String cjk = SortedValues.clean("\u65e5".repeat(300), U);
+        assertEquals(66, cjk.length());
+        assertTrue(cjk.getBytes(java.nio.charset.StandardCharsets.UTF_8).length <= max);
+        // 4-byte code points (surrogate pairs) are not split
+        String emoji = SortedValues.clean("\uD83C\uDFB5".repeat(100), U);
+        assertEquals(50, emoji.codePointCount(0, emoji.length()));
+        assertFalse(Character.isHighSurrogate(emoji.charAt(emoji.length() - 1)));
+        // mixed: 199 ASCII + a 2-byte char does not fit
+        assertEquals("a".repeat(199), SortedValues.truncate("a".repeat(199) + "\u00e9", max));
         // a cut landing on a space or dot leaves no trailing one
-        String spaced = "a".repeat(SortedValues.MAX_LENGTH - 1) + " bbbb";
-        assertEquals("a".repeat(SortedValues.MAX_LENGTH - 1), SortedValues.clean(spaced, U));
+        String spaced = "a".repeat(max - 1) + " bbbb";
+        assertEquals("a".repeat(max - 1), SortedValues.clean(spaced, U));
+    }
+
+    @Test
+    void windowsReservedNamesAreMadeSafe() {
+        assertEquals("CON_", SortedValues.clean("CON", U));
+        assertEquals("nul_", SortedValues.clean("nul", U));
+        assertEquals("Aux_", SortedValues.clean("Aux", U));
+        assertEquals("PRN_", SortedValues.clean("PRN", U));
+        assertEquals("COM1_", SortedValues.clean("COM1", U));
+        assertEquals("lpt9_", SortedValues.clean("lpt9", U));
+        assertEquals("NUL_.txt", SortedValues.clean("NUL.txt", U));
+        assertEquals("con_.tar.gz", SortedValues.clean("con.tar.gz", U));
+        // not reserved
+        assertEquals("CONcrete", SortedValues.clean("CONcrete", U));
+        assertEquals("COM0", SortedValues.clean("COM0", U));
+        assertEquals("COM10", SortedValues.clean("COM10", U));
+        assertEquals("Console", SortedValues.clean("Console", U));
+        assertEquals("CON_", SortedValues.cleanUnknown("CON"));
     }
 
     @Test
