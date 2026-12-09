@@ -34,6 +34,7 @@ import org.drftpd.master.vfs.event.VirtualFileSystemInodeDeletedEvent;
 import org.drftpd.master.vfs.event.VirtualFileSystemRenameEvent;
 import org.reflections.Reflections;
 
+import java.lang.reflect.InvocationTargetException;
 import java.util.ArrayList;
 import java.util.Properties;
 import java.util.Set;
@@ -84,22 +85,32 @@ public class LinkManager implements PluginInterface {
      * and which Archive number the loop is on
      */
     private LinkType getLinkType(int count, String type, Properties props) {
-        LinkType linkType = null;
-        Class<?>[] SIG = {Properties.class, int.class, String.class};
-
         if (!_typesMap.containsKey(type)) {
             // if we can't find one filter that will be enough to break the whole chain.
             logger.error("Link Type: {} wasn't loaded.", type);
+            return null;
+        }
+        return newLinkType(_typesMap.get(type), count, type, props);
+    }
 
-        } else {
-            try {
-                Class<? extends LinkType> clazz = _typesMap.get(type);
-                linkType = clazz.getConstructor(SIG).newInstance(props, count, type.toLowerCase());
-            } catch (Exception e) {
+    /*
+     * Instantiates one links.conf entry, null (logged) if it cannot be loaded.
+     * An entry rejected with a LinkConfigException is logged as a warning without stack trace.
+     */
+    static LinkType newLinkType(Class<? extends LinkType> clazz, int count, String type, Properties props) {
+        Class<?>[] SIG = {Properties.class, int.class, String.class};
+        try {
+            return clazz.getConstructor(SIG).newInstance(props, count, type.toLowerCase());
+        } catch (InvocationTargetException e) {
+            if (e.getCause() instanceof LinkConfigException) {
+                logger.warn("{}", e.getCause().getMessage());
+            } else {
                 logger.error("Unable to load LinkType for section {}.type={}", count, type, e);
             }
+        } catch (Exception e) {
+            logger.error("Unable to load LinkType for section {}.type={}", count, type, e);
         }
-        return linkType;
+        return null;
     }
 
     private void initTypes() {

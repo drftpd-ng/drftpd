@@ -226,3 +226,17 @@ New optional slave.conf setting passive.listener.timeout.seconds. It is disabled
 unset), so nothing changes unless you set it. Sites with many abandoned PASV connections can set it
 to e.g. 180 (allowed: 30..3600); a client that then waits longer than that between PASV and
 STOR/RETR gets a failed transfer and has to send PASV again.
+
+### Links: sorted views (5.0)
+
+New link type SORTED in links.conf (issues #67 and #592): links to releases under a directory per
+genre, year, artist (ID3/FLAC tags from the zipscript) or audio language (mediainfo plugin), such
+as /MP3/SORTED/BY-GENRE/Techno/<release>. Nothing changes until you add an entry; see the Sorted
+part of links.conf.dist and its commented example. Keys: x.type=SORTED, x.sortby, x.dirname, the
+usual x.section, x.exclude, x.sectionexclude, x.deleteon, x.linkname, and the optional x.unknown and
+x.subdirs. An entry with an invalid x.sortby or x.dirname is skipped with a WARN in the log.
+- Links are made when the metadata arrives, so releases already on the site are not linked until
+  you run SITE FIXLINKS once in the section (it walks the tree in the background).
+- sortby=language needs the mediainfo plugin to check the audio files (mediainfo.conf extensions).
+  Most MP3/FLAC files carry no language, so expect most releases in the Unknown directory.
+- The links plugin now depends on the mediainfo plugin at build time.
