@@ -48,6 +48,7 @@ class ActivateAtTest {
     void belowThresholdDoesNotAct() {
         assertFalse(ActivateAt.shouldAct(50, () -> new int[]{4, 10}));
         assertFalse(ActivateAt.shouldAct(100, () -> new int[]{9, 10}));
+        assertFalse(ActivateAt.shouldAct(34, () -> new int[]{1, 3}));
         assertFalse(ActivateAt.shouldAct(1, () -> new int[]{0, 10}));
     }
 
@@ -56,7 +57,7 @@ class ActivateAtTest {
         assertTrue(ActivateAt.shouldAct(50, () -> new int[]{5, 10}));
         assertTrue(ActivateAt.shouldAct(50, () -> new int[]{10, 10}));
         assertTrue(ActivateAt.shouldAct(100, () -> new int[]{10, 10}));
-        assertTrue(ActivateAt.shouldAct(34, () -> new int[]{1, 3}));
+        assertTrue(ActivateAt.shouldAct(33, () -> new int[]{1, 3}));
     }
 
     @Test
