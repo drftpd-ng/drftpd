@@ -40,12 +40,13 @@
 # - Slow release activation (optional, Default, Kick and Ban only):                                #
 #                                                                                                  #
 # x.activateat = Percent (1-100) of the release that must be complete before this type acts.       #
-# The release is the parent directory of the transferred file and its completeness is the share    #
-# of SFV files present, as known by the zipscript plugin. Below that, a slow transfer is left      #
-# alone (no kick, ban or announce). Missing key = always acts. No SFV in the directory, or         #
-# completeness unknown (zipscript not loaded, SFV unreadable) = acts as without the key.           #
-# An invalid value is logged as a WARN naming the key and the entry, and the key is ignored.       #
-# A type that matches but is not activated yet still counts as the match (first match system).     #
+# The release is the parent directory of the transferred file. Its completeness is the share of    #
+# its SFV entries that are present: file exists, not empty and not still being uploaded (offline   #
+# files count as present). Below that, a slow transfer is left alone (no kick, ban or announce).   #
+# Missing key = always acts. No SFV in the directory, or completeness unknown (zipscript not       #
+# loaded, SFV unreadable) = acts as without the key. An invalid value is logged as a WARN naming   #
+# the key and the entry, and the key is ignored. A type that matches but is not activated yet      #
+# still counts as the match (first match system).                                                  #
 # Example: 2.activateat=50 only acts once half of the release SFV files are present.               #
 # Dual entries ignore this key.                                                                    #
 #                                                                                                  #

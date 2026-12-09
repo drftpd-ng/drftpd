@@ -2,6 +2,7 @@ package org.drftpd.traffic.master;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -70,5 +71,30 @@ class ActivateAtTest {
         assertTrue(ActivateAt.shouldAct(80, () -> {
             throw new NoClassDefFoundError("zipscript missing");
         }));
+    }
+
+    private static ActivateAt.FileInfo f(String name, long size, boolean uploading) {
+        return new ActivateAt.FileInfo(name, size, uploading);
+    }
+
+    @Test
+    void uploadingEmptyAndForeignFilesAreNotPresent() {
+        int[] r = ActivateAt.countPresent(List.of("a.rar", "b.rar", "c.rar", "d.rar"), List.of(
+                f("a.rar", 100, false),
+                f("B.RAR", 100, false),
+                f("c.rar", 100, true),
+                f("d.rar", 0, false),
+                f("other.nfo", 100, false)));
+        assertEquals(2, r[0]);
+        assertEquals(4, r[1]);
+        assertFalse(ActivateAt.shouldAct(75, () -> r));
+        assertTrue(ActivateAt.shouldAct(50, () -> r));
+    }
+
+    @Test
+    void duplicateNamesCountOnce() {
+        int[] r = ActivateAt.countPresent(List.of("a.rar", "A.rar"), List.of(f("a.rar", 1, false)));
+        assertEquals(1, r[0]);
+        assertEquals(1, r[1]);
     }
 }

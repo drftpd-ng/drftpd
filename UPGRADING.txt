@@ -231,7 +231,8 @@ STOR/RETR gets a failed transfer and has to send PASV again.
 
 New optional key x.activateat=<percent> (1-100) for the Default, Kick and Ban types of traffic.conf.
 The type then only acts on a slow transfer once at least that percent of the release (the parent
-directory of the transferred file) is complete, i.e. that share of its SFV entries is present
+directory of the transferred file) is complete, i.e. that share of its SFV entries is present (not empty,
+not still being uploaded; offline files count as present)
 according to the zipscript plugin. Without the key nothing changes. If the directory has no SFV, or
 completeness cannot be determined, the type acts as before. An invalid value is logged as a WARN
 naming the key and the entry and is ignored. A type that matches but is not activated yet still ends

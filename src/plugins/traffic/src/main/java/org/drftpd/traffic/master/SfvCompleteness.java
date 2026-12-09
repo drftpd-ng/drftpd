@@ -18,10 +18,13 @@
 package org.drftpd.traffic.master;
 
 import org.drftpd.master.vfs.DirectoryHandle;
-import org.drftpd.zipscript.common.sfv.SFVStatus;
+import org.drftpd.master.vfs.FileHandle;
+import org.drftpd.zipscript.common.sfv.SFVInfo;
 import org.drftpd.zipscript.master.sfv.vfs.ZipscriptVFSDataSFV;
 
 import java.io.FileNotFoundException;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Completeness of a release from the zipscript SFV data. This is the only class of the traffic plugin that
@@ -33,15 +36,27 @@ final class SfvCompleteness {
     }
 
     /**
+     * zipscript's own SFVStatus counts a file as soon as its checksum matches, even while it is still being
+     * uploaded, so the files are counted here (see {@link ActivateAt#countPresent}).
+     *
      * @return {present, total} files of the SFV in dir, or null if dir has no SFV or it cannot be read
      */
     static int[] lookup(DirectoryHandle dir) {
         try {
-            SFVStatus status = new ZipscriptVFSDataSFV(dir).getSFVStatus();
-            return new int[]{status.getPresent(), status.getPresent() + status.getMissing()};
-        } catch (FileNotFoundException e) {
-            return null;
+            SFVInfo info = new ZipscriptVFSDataSFV(dir).getSFVInfo();
+            List<ActivateAt.FileInfo> files = new ArrayList<>();
+            for (FileHandle file : dir.getFilesUnchecked()) {
+                try {
+                    if (file.isFile()) {
+                        files.add(new ActivateAt.FileInfo(file.getName(), file.getSize(), file.isUploading()));
+                    }
+                } catch (FileNotFoundException e) {
+                    // vanished meanwhile, does not count
+                }
+            }
+            return ActivateAt.countPresent(info.getEntries().keySet(), files);
         } catch (Exception e) {
+            // no .sfv in this directory, or it cannot be read
             return null;
         }
     }

@@ -20,6 +20,10 @@ package org.drftpd.traffic.master;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
+import java.util.Collection;
+import java.util.HashSet;
+import java.util.Locale;
+import java.util.Set;
 import java.util.function.Supplier;
 
 /**
@@ -80,5 +84,39 @@ public final class ActivateAt {
             return true;
         }
         return (long) status[0] * 100 >= (long) activateAt * status[1];
+    }
+
+    /** A file of the release directory, reduced to what the counting needs. */
+    public static final class FileInfo {
+        private final String _name;
+        private final long _size;
+        private final boolean _uploading;
+
+        public FileInfo(String name, long size, boolean uploading) {
+            _name = name;
+            _size = size;
+            _uploading = uploading;
+        }
+    }
+
+    /**
+     * Counts the SFV entries that are present: a file with that name (case insensitive) that is not empty
+     * and not being uploaded. Files that are only offline still count as present.
+     *
+     * @return {present, total} where total is the number of distinct SFV entries
+     */
+    public static int[] countPresent(Collection<String> sfvEntries, Collection<FileInfo> files) {
+        Set<String> wanted = new HashSet<>();
+        for (String entry : sfvEntries) {
+            wanted.add(entry.toLowerCase(Locale.ROOT));
+        }
+        Set<String> found = new HashSet<>();
+        for (FileInfo file : files) {
+            String name = file._name.toLowerCase(Locale.ROOT);
+            if (file._size > 0 && !file._uploading && wanted.contains(name)) {
+                found.add(name);
+            }
+        }
+        return new int[]{found.size(), wanted.size()};
     }
 }
