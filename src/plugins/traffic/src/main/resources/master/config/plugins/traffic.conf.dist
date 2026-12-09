@@ -37,6 +37,18 @@
 # x.bantime = Time in seconds to ban user (Default 300).                                           #
 # x.kickall = Kick all connections or just current (True/False) (Default true).                    #
 #                                                                                                  #
+# - Slow release activation (optional, Default, Kick and Ban only):                                #
+#                                                                                                  #
+# x.activateat = Percent (1-100) of the release that must be complete before this type acts.       #
+# The release is the parent directory of the transferred file and its completeness is the share    #
+# of SFV files present, as known by the zipscript plugin. Below that, a slow transfer is left      #
+# alone (no kick, ban or announce). Missing key = always acts. No SFV in the directory, or         #
+# completeness unknown (zipscript not loaded, SFV unreadable) = acts as without the key.           #
+# An invalid value is logged as a WARN naming the key and the entry, and the key is ignored.       #
+# A type that matches but is not activated yet still counts as the match (first match system).     #
+# Example: 2.activateat=50 only acts once half of the release SFV files are present.               #
+# Dual entries ignore this key.                                                                    #
+#                                                                                                  #
 # - Dual (opt-in, only active when a x.type=Dual entry exists below):                              #
 #                                                                                                  #
 # Detects a user running several simultaneous transfers of the SAME release directory, each        #

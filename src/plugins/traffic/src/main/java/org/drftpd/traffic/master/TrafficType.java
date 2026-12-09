@@ -47,6 +47,7 @@ public abstract class TrafficType {
     private final Permission _perms;
     private final boolean _up;
     private final boolean _dn;
+    private final int _activateAt;
 
     /*
      * Loads all the .conf information for the specific type
@@ -95,6 +96,8 @@ public abstract class TrafficType {
 
         _up = p.getProperty(confnum + ".up", "false").trim().equalsIgnoreCase("true");
         _dn = p.getProperty(confnum + ".dn", "false").trim().equalsIgnoreCase("true");
+
+        _activateAt = ActivateAt.parse(p.getProperty(confnum + ".activateat"), confnum + ".activateat", _name);
     }
 
     protected String getName() {
@@ -141,6 +144,21 @@ public abstract class TrafficType {
 
     protected boolean getDownload() {
         return _dn;
+    }
+
+    /*
+     * Percent of the release (SFV files) that must be complete before this type acts, 0 = always acts
+     */
+    protected int getActivateAt() {
+        return _activateAt;
+    }
+
+    /*
+     * False if x.activateat is set and the release of this file is known to be less complete than that.
+     * No SFV or unknown completeness: true.
+     */
+    protected boolean isActivated(FileHandle file) {
+        return ActivateAt.shouldAct(_activateAt, () -> SfvCompleteness.lookup(file.getParent()));
     }
 
     protected boolean doDelete(FileHandle file) {

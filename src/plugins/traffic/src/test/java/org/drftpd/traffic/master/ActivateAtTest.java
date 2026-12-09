@@ -1,0 +1,73 @@
+package org.drftpd.traffic.master;
+
+import org.junit.jupiter.api.Test;
+
+import java.util.concurrent.atomic.AtomicInteger;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class ActivateAtTest {
+
+    private static int parse(String v) {
+        return ActivateAt.parse(v, "1.activateat", "Slow");
+    }
+
+    @Test
+    void validValuesAreParsed() {
+        assertEquals(1, parse("1"));
+        assertEquals(50, parse(" 50 "));
+        assertEquals(100, parse("100"));
+    }
+
+    @Test
+    void missingOrBlankIsOff() {
+        assertEquals(ActivateAt.OFF, parse(null));
+        assertEquals(ActivateAt.OFF, parse("  "));
+    }
+
+    @Test
+    void invalidValuesAreIgnored() {
+        for (String bad : new String[]{"0", "-5", "101", "abc", "50%", "12.5", "99999999999"}) {
+            assertEquals(ActivateAt.OFF, parse(bad), bad);
+        }
+    }
+
+    @Test
+    void notConfiguredAlwaysActsAndNeverLooksUp() {
+        AtomicInteger calls = new AtomicInteger();
+        assertTrue(ActivateAt.shouldAct(ActivateAt.OFF, () -> {
+            calls.incrementAndGet();
+            return new int[]{0, 10};
+        }));
+        assertEquals(0, calls.get());
+    }
+
+    @Test
+    void belowThresholdDoesNotAct() {
+        assertFalse(ActivateAt.shouldAct(50, () -> new int[]{4, 10}));
+        assertFalse(ActivateAt.shouldAct(100, () -> new int[]{9, 10}));
+        assertFalse(ActivateAt.shouldAct(1, () -> new int[]{0, 10}));
+    }
+
+    @Test
+    void atOrAboveThresholdActs() {
+        assertTrue(ActivateAt.shouldAct(50, () -> new int[]{5, 10}));
+        assertTrue(ActivateAt.shouldAct(50, () -> new int[]{10, 10}));
+        assertTrue(ActivateAt.shouldAct(100, () -> new int[]{10, 10}));
+        assertTrue(ActivateAt.shouldAct(34, () -> new int[]{1, 3}));
+    }
+
+    @Test
+    void unknownCompletenessActsAsToday() {
+        assertTrue(ActivateAt.shouldAct(80, () -> null));
+        assertTrue(ActivateAt.shouldAct(80, () -> new int[]{0, 0}));
+        assertTrue(ActivateAt.shouldAct(80, () -> {
+            throw new IllegalStateException("sfv unreadable");
+        }));
+        assertTrue(ActivateAt.shouldAct(80, () -> {
+            throw new NoClassDefFoundError("zipscript missing");
+        }));
+    }
+}
