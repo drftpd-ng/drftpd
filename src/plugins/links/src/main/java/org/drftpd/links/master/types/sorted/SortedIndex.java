@@ -34,6 +34,21 @@ public class SortedIndex {
 
     private final TreeMap<String, Set<String>> _byTarget = new TreeMap<>();
     private final Map<String, String> _byLink = new HashMap<>();
+    /** {@link SortedValues#foldKey} of a value directory name to its name as it exists */
+    private final Map<String, String> _valueDirs = new HashMap<>();
+
+    /**
+     * @return the name of the value directory to use for {@code value}: an existing one whose
+     * name equals it ignoring case, else {@code value} itself, which is recorded (first spelling kept)
+     */
+    public String valueDir(String value) {
+        return _valueDirs.computeIfAbsent(SortedValues.foldKey(value), k -> value);
+    }
+
+    /** Forgets a value directory (removed from the VFS), if {@code name} is the recorded spelling. */
+    public void removeValueDir(String name) {
+        _valueDirs.remove(SortedValues.foldKey(name), name);
+    }
 
     /** Records that the link at {@code linkPath} points to {@code target} (replacing its previous target). */
     public void put(String linkPath, String target) {

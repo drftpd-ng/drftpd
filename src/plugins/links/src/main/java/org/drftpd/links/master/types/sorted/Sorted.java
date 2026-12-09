@@ -272,6 +272,7 @@ public class Sorted extends LinkType {
             DirectoryHandle base = new DirectoryHandle(_base);
             try {
                 for (DirectoryHandle valueDir : base.getDirectoriesUnchecked()) {
+                    index.valueDir(valueDir.getName());
                     try {
                         for (LinkHandle link : valueDir.getLinksUnchecked()) {
                             try {
@@ -339,7 +340,9 @@ public class Sorted extends LinkType {
         Set<String> wanted = new LinkedHashSet<>();
         if (section != null) {
             for (String value : values) {
-                wanted.add(SortedValues.linkPath(_base, value, getLinkName(), release.getName(), section));
+                // reuse a value directory differing only by case
+                String dirName = index().valueDir(value);
+                wanted.add(SortedValues.linkPath(_base, dirName, getLinkName(), release.getName(), section));
             }
         }
         for (String linkPath : index().linksTo(target)) {
@@ -419,6 +422,7 @@ public class Sorted extends LinkType {
         try {
             if (valueDir.isEmptyUnchecked()) {
                 valueDir.deleteUnchecked();
+                index().removeValueDir(valueDir.getName());
             }
         } catch (FileNotFoundException e) {
             // already gone

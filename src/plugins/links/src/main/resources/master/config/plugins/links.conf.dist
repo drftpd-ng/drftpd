@@ -157,6 +157,7 @@
 # The link goes to x.dirname/<value>/<x.linkname>. The value is cleaned to one directory name:     #
 #  / \ < > : " | ? * become -, control characters dropped, no leading/trailing dot, dash or        #
 #  space, no .., at most 64 characters. A missing or empty tag goes to the x.unknown directory.    #
+#  Values differing only by case (Rock, rock) share one directory, named as first created.         #
 # Links are removed on wipe/rmd (x.deleteon) and on nuke when x.deleteon has NUKE (or *); unnuke   #
 #  makes them again. A renamed or moved (archived) release gets its link made again for the new    #
 #  path, if the new path still matches x.section. Empty value directories are removed.             #

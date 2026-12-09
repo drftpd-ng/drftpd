@@ -163,4 +163,36 @@ public class SortedConfigTest {
         assertTrue(index.linksTo("/MP3/1210/Rel").isEmpty());
         assertEquals(3, index.size());
     }
+
+    @Test
+    void valueDirsDifferingByCaseAreOne() {
+        SortedIndex index = new SortedIndex();
+        assertEquals("Rock", index.valueDir("Rock"));
+        assertEquals("Rock", index.valueDir("rock"));
+        assertEquals("Rock", index.valueDir("ROCK"));
+        assertEquals("Pop", index.valueDir("Pop"));
+        assertEquals("/S/Rock/Rel", SortedValues.linkPath("/S", index.valueDir(SortedValues.clean("rock", "Unknown")), "${dirname}", "Rel", "MP3"));
+    }
+
+    @Test
+    void unicodeCaseAndNormalisationAreMatched() {
+        SortedIndex index = new SortedIndex();
+        assertEquals("Électro", index.valueDir("Électro"));
+        assertEquals("Électro", index.valueDir("électro"));
+        assertEquals("Électro", index.valueDir("ÉLECTRO"));
+        // decomposed e + combining acute
+        assertEquals("Électro", index.valueDir("électro"));
+        assertEquals(SortedValues.foldKey("Électro"), SortedValues.foldKey("ÉLECTRO"));
+        assertNotEquals("Électro", index.valueDir("Electro"));
+    }
+
+    @Test
+    void removedValueDirFreesItsSpelling() {
+        SortedIndex index = new SortedIndex();
+        index.valueDir("Rock");
+        index.removeValueDir("rock"); // not the recorded spelling: kept
+        assertEquals("Rock", index.valueDir("ROCK"));
+        index.removeValueDir("Rock");
+        assertEquals("rock", index.valueDir("rock"));
+    }
 }

@@ -21,6 +21,7 @@ import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -167,6 +168,14 @@ public final class SortedValues {
             }
         }
         return d;
+    }
+
+    /**
+     * Key under which value directory names are compared: NFC then lower case (Locale.ROOT), so
+     * "Rock" and "rock" share one directory (Windows slaves have case-insensitive file systems).
+     */
+    public static String foldKey(String value) {
+        return Normalizer.normalize(value, Normalizer.Form.NFC).toLowerCase(Locale.ROOT);
     }
 
     /** @return the directory holding the links of one value: {@code <base>/<value>} */
