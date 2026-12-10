@@ -1,0 +1,23 @@
+{
+  "@type":"org.drftpd.master.vfs.VirtualFileSystemFile",
+  "_slaves":{
+    "@type":"java.util.HashSet",
+    "@items":[
+      "slave1"
+    ]
+  },
+  "_size":0,
+  "_username":"other",
+  "_group":"othergroup",
+  "_keyedMap":{
+    
+  },
+  "_pluginMap":{
+    
+  },
+  "_untypedPluginMap":{
+    "@type":"java.util.TreeMap"
+  },
+  "_lastModified":1796903157251,
+  "_creationTime":1796903157251
+}

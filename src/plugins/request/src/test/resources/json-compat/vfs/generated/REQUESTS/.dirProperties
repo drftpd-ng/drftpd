@@ -1,0 +1,51 @@
+{
+  "@type":"org.drftpd.master.vfs.VirtualFileSystemDirectory",
+  "_size":0,
+  "_placeHolderLastModified":false,
+  "_slaveRefCounts":{
+    "@type":"java.util.TreeMap"
+  },
+  "_username":"drftpd",
+  "_group":"compatgroup",
+  "_keyedMap":{
+    
+  },
+  "_pluginMap":{
+    "@keys":[
+      {
+        "@type":"org.drftpd.common.dynamicdata.Key",
+        "_key":"requests",
+        "_owner":"org.drftpd.request.master.metadata.RequestData"
+      }
+    ],
+    "@items":[
+      {
+        "@type":"org.drftpd.request.master.metadata.RequestData",
+        "_requests":{
+          "@type":"java.util.ArrayList",
+          "@items":[
+            {
+              "@type":"org.drftpd.request.master.metadata.RequestEntry",
+              "_user":"compatuser",
+              "_name":"Some.Release-GRP",
+              "_prefix":"REQ-",
+              "_creationTime":1700000005000
+            },
+            {
+              "@type":"org.drftpd.request.master.metadata.RequestEntry",
+              "_user":"other",
+              "_name":"Other é Release",
+              "_prefix":"REQ-",
+              "_creationTime":1700000006000
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "_untypedPluginMap":{
+    "@type":"java.util.TreeMap"
+  },
+  "_lastModified":1796911217084,
+  "_creationTime":1700000000000
+}
