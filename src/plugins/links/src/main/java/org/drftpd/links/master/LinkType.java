@@ -27,7 +27,10 @@ import org.drftpd.master.vfs.ObjectNotValidException;
 import org.drftpd.slave.exceptions.FileExistsException;
 
 import java.io.FileNotFoundException;
+import java.nio.charset.StandardCharsets;
 import java.util.Properties;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -38,6 +41,18 @@ import java.util.regex.Pattern;
 
 public abstract class LinkType {
     protected static final Logger logger = LogManager.getLogger(LinkType.class);
+
+    /**
+     * Longest file name, in bytes, that Windows and Linux accept. The master VFS stores every inode as a
+     * file named after it, so a link name over this limit could not be written to disk.
+     */
+    public static final int MAX_NAME_BYTES = 255;
+
+    /** Cap on the dirs remembered in {@link #_warnedTooLong}, so it cannot grow without bound. */
+    private static final int MAX_WARNED = 1000;
+
+    /** Dirs we already warned about, so the same dir does not log the WARN on every event. */
+    private final Set<String> _warnedTooLong = ConcurrentHashMap.newKeySet();
 
     private final int _confnum;
     private final String _dirname;
@@ -90,6 +105,32 @@ public abstract class LinkType {
             return dir.getParent().getPath();
         }
         return _dirname;
+    }
+
+    /** True if the name, encoded as UTF-8, is longer than {@link #MAX_NAME_BYTES}. */
+    public static boolean exceedsNameLimit(String name) {
+        return name.getBytes(StandardCharsets.UTF_8).length > MAX_NAME_BYTES;
+    }
+
+    /**
+     * Checks a resolved link name against the file-name limit. A too long name is not truncated (that
+     * could collide with or mislead about another release), the link is simply skipped. The WARN is
+     * logged once per directory.
+     *
+     * @return true if the link may be created
+     */
+    protected boolean checkNameLength(String linkNameFinal, String dirPath) {
+        if (!exceedsNameLimit(linkNameFinal)) {
+            return true;
+        }
+        if (_warnedTooLong.size() >= MAX_WARNED) {
+            _warnedTooLong.clear();
+        }
+        if (_warnedTooLong.add(dirPath)) {
+            logger.warn("Link not created for {}: the link name is {} bytes, over the {} byte file name limit",
+                    dirPath, linkNameFinal.getBytes(StandardCharsets.UTF_8).length, MAX_NAME_BYTES);
+        }
+        return false;
     }
 
     public String getEventType() {
@@ -222,6 +263,10 @@ public abstract class LinkType {
         }
 
         linkNameFinal = linkNameFinal.replace("${section}", sectionname);
+
+        if (!checkNameLength(linkNameFinal, dirPath)) {
+            return;
+        }
 
         DirectoryHandle linkDir = new DirectoryHandle(getDirName(targetDir));
         if (!linkDir.exists()) {
