@@ -27,6 +27,10 @@ import java.io.OutputStream;
  * @version $Id$
  */
 public class SafeFileOutputStream extends OutputStream {
+    private static final String TEMP_PREFIX = ".tmp-";
+
+    private static final String TEMP_SUFFIX = ".tmp";
+
     private final File _actualFile;
 
     private FileOutputStream _out;
@@ -48,11 +52,9 @@ public class SafeFileOutputStream extends OutputStream {
         if (dir == null) {
             dir = new File(".");
         }
-        String prefix = _actualFile.getName();
-        while (prefix.length() < 3) {
-            prefix = "x" + prefix;
-        }
-        _tempFile = File.createTempFile(prefix, null, dir);
+        // The temp name is short and does not depend on the target name: a target named with the maximum
+        // file name length (255) would otherwise get a temp name over the limit.
+        _tempFile = File.createTempFile(TEMP_PREFIX, TEMP_SUFFIX, dir);
         _out = new FileOutputStream(_tempFile);
     }
 
