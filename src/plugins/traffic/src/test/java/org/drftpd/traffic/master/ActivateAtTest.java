@@ -92,6 +92,20 @@ class ActivateAtTest {
     }
 
     @Test
+    void transferredFileIsNeverPresent() {
+        // The slow transfer event comes after the transfer stopped: the file is no longer uploading.
+        List<String> sfv = List.of("f01.rar", "f02.rar", "f03.rar", "f04.rar", "f05.rar",
+                "f06.rar", "f07.rar", "f08.rar", "f09.rar", "f10.rar");
+        List<ActivateAt.FileInfo> files = List.of(f("f01.rar", 100, false), f("f02.rar", 100, false),
+                f("f03.rar", 100, false), f("f04.rar", 100, false), f("f05.rar", 100, false));
+        int[] r = ActivateAt.countPresent(sfv, files, "F05.rar");
+        assertEquals(4, r[0]);
+        assertEquals(10, r[1]);
+        assertFalse(ActivateAt.shouldAct(50, () -> r));
+        assertEquals(5, ActivateAt.countPresent(sfv, files)[0]);
+    }
+
+    @Test
     void duplicateNamesCountOnce() {
         int[] r = ActivateAt.countPresent(List.of("a.rar", "A.rar"), List.of(f("a.rar", 1, false)));
         assertEquals(1, r[0]);

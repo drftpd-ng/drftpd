@@ -106,6 +106,16 @@ public final class ActivateAt {
      * @return {present, total} where total is the number of distinct SFV entries
      */
     public static int[] countPresent(Collection<String> sfvEntries, Collection<FileInfo> files) {
+        return countPresent(sfvEntries, files, null);
+    }
+
+    /**
+     * Same as {@link #countPresent(Collection, Collection)}, but the file named transferred (case insensitive)
+     * never counts as present. The slow transfer event is published after the transfer was stopped, when that
+     * file is no longer marked as being uploaded, yet it is by definition not complete.
+     */
+    public static int[] countPresent(Collection<String> sfvEntries, Collection<FileInfo> files, String transferred) {
+        String skip = transferred == null ? null : transferred.toLowerCase(Locale.ROOT);
         Set<String> wanted = new HashSet<>();
         for (String entry : sfvEntries) {
             wanted.add(entry.toLowerCase(Locale.ROOT));
@@ -113,7 +123,7 @@ public final class ActivateAt {
         Set<String> found = new HashSet<>();
         for (FileInfo file : files) {
             String name = file._name.toLowerCase(Locale.ROOT);
-            if (file._size > 0 && !file._uploading && wanted.contains(name)) {
+            if (file._size > 0 && !file._uploading && !name.equals(skip) && wanted.contains(name)) {
                 found.add(name);
             }
         }

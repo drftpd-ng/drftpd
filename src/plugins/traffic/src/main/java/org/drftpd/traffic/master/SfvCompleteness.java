@@ -39,9 +39,10 @@ final class SfvCompleteness {
      * zipscript's own SFVStatus counts a file as soon as its checksum matches, even while it is still being
      * uploaded, so the files are counted here (see {@link ActivateAt#countPresent}).
      *
+     * @param transferred name of the file of the slow transfer, never counted as present (may be null)
      * @return {present, total} files of the SFV in dir, or null if dir has no SFV or it cannot be read
      */
-    static int[] lookup(DirectoryHandle dir) {
+    static int[] lookup(DirectoryHandle dir, String transferred) {
         try {
             SFVInfo info = new ZipscriptVFSDataSFV(dir).getSFVInfo();
             List<ActivateAt.FileInfo> files = new ArrayList<>();
@@ -54,7 +55,7 @@ final class SfvCompleteness {
                     // vanished meanwhile, does not count
                 }
             }
-            return ActivateAt.countPresent(info.getEntries().keySet(), files);
+            return ActivateAt.countPresent(info.getEntries().keySet(), files, transferred);
         } catch (Exception e) {
             // no .sfv in this directory, or it cannot be read
             return null;

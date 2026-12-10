@@ -158,7 +158,7 @@ public abstract class TrafficType {
      * No SFV or unknown completeness: true.
      */
     protected boolean isActivated(FileHandle file) {
-        return ActivateAt.shouldAct(_activateAt, () -> SfvCompleteness.lookup(file.getParent()));
+        return ActivateAt.shouldAct(_activateAt, () -> SfvCompleteness.lookup(file.getParent(), file.getName()));
     }
 
     protected boolean doDelete(FileHandle file) {
