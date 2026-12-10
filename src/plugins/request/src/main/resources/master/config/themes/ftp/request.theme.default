@@ -15,7 +15,7 @@ reqfilled.sfvpending=${request.name} is not complete, the SFV in ${request.sfvdi
 reqfilled.nouploader=Nobody who is still a user uploaded at least ${request.minsize} of ${request.name} (only files listed in its SFV count when it has one), it can't be filled
 reqfilled.sfverror=Could not check the SFV in ${request.sfvdir}, try again later
 reqfilled.credited=Credited to the uploaders: ${request.credited}
-reqfilled.nocredit=None of the uploaders of ${request.name} is still a user, nobody was credited
+reqfilled.nocredit=No uploader of ${request.name} qualifies for credit (still a user with at least ${request.minsize} of counted files), nobody was credited
 
 requests.header=REQUESTS:
 requests.list=[${num}] ${request.name} by ${request.user} on ${request.date}

@@ -13,7 +13,7 @@ reqfilled.sfvpending=${color}15${bold}REQFILLED${bold}${coloroff} -> ${bold}${re
 reqfilled.nouploader=${color}15${bold}REQFILLED${bold}${coloroff} -> Nobody who is still a user uploaded at least ${bold}${request.minsize}${bold} of ${bold}${request.name}${bold} (only files listed in its SFV count when it has one), it can't be filled
 reqfilled.sfverror=${color}15${bold}REQFILLED${bold}${coloroff} -> Could not check the SFV in ${bold}${request.sfvdir}${bold}, try again later
 reqfilled.credited=${color}15${bold}REQFILLED${bold}${coloroff} -> Credited to the uploaders: ${bold}${request.credited}${bold}
-reqfilled.nocredit=${color}15${bold}REQFILLED${bold}${coloroff} -> None of the uploaders of ${bold}${request.name}${bold} is still a user, nobody was credited
+reqfilled.nocredit=${color}15${bold}REQFILLED${bold}${coloroff} -> No uploader of ${bold}${request.name}${bold} qualifies for credit (still a user with at least ${bold}${request.minsize}${bold} of counted files), nobody was credited
 
 requests.header=${color}15${bold}REQUESTS${bold}${coloroff}:
 requests.list=${color}15[${coloroff}${num}${color}15]${coloroff} ${request.name} by ${bold}${request.user}${bold} on ${bold}${request.date}${bold}
