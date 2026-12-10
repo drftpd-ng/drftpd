@@ -65,9 +65,10 @@ search.enabled=false
 # 90 means exact title and exact year. Two hits within 5 points of each other are both refused.
 search.min_score=90
 
-# Release names without a year: accept the hit if it is the only one with exactly that title
-# (true), or never accept (false).
-search.accept_without_year=true
+# Release names without a year: never accept a hit (false, the default), or accept it if it is
+# the only one with exactly that title (true). Without a year remakes cannot be told apart, so
+# true gives more wrong matches.
+search.accept_without_year=false
 
 # Also accept TV movies (suggest source only, the others only return movies).
 search.tvmovie=false

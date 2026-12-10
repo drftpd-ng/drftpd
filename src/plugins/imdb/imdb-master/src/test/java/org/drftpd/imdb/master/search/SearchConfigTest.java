@@ -93,7 +93,7 @@ class SearchConfigTest {
     void defaults() {
         SearchConfig c = parse(SearchConfig.ENABLED, "true", SearchConfig.SOURCE, "suggest");
         assertEquals(90, c.getMinScore());
-        assertTrue(c.acceptWithoutYear());
+        assertFalse(c.acceptWithoutYear());
         assertFalse(c.allowTvMovie());
         assertEquals(30, c.getMaxPerMinute());
         assertEquals(7, c.getCacheDays());

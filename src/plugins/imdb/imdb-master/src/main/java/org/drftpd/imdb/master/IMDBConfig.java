@@ -41,7 +41,6 @@ import java.io.FileNotFoundException;
 import java.time.Year;
 import java.util.ArrayList;
 import java.util.Properties;
-import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -60,7 +59,7 @@ public class IMDBConfig {
     private String _baseUrl, _searchUrl;
 
     private final IMDBThread _imdbThread = new IMDBThread();
-    private final ConcurrentLinkedQueue<IMDBQueueItem> _parseQueue = new ConcurrentLinkedQueue<>();
+    private final IMDBWorkQueue _parseQueue = new IMDBWorkQueue();
     private volatile SearchConfig _searchConfig = SearchConfig.disabled();
     private volatile ImdbNameSearch _nameSearch;
 
@@ -71,6 +70,20 @@ public class IMDBConfig {
         _imdbThread.start();
     }
 
+    /**
+     * Tests only: an instance built from the given settings, without event subscription or worker
+     * thread, that {@link #getInstance()} returns from now on.
+     */
+    public static IMDBConfig createForTesting(Properties cfg) {
+        IMDBConfig config = new IMDBConfig(cfg);
+        ourInstance = config;
+        return config;
+    }
+
+    private IMDBConfig(Properties cfg) {
+        loadConfig(cfg);
+    }
+
     public static IMDBConfig getInstance() {
         if (ourInstance == null)
             // it's ok, we can call this constructor
@@ -79,7 +92,10 @@ public class IMDBConfig {
     }
 
     private void loadConfig() {
-        Properties cfg = ConfigLoader.loadPluginConfig("imdb.conf");
+        loadConfig(ConfigLoader.loadPluginConfig("imdb.conf"));
+    }
+
+    private void loadConfig(Properties cfg) {
         addSectionsFromConf(cfg, "race.section.", _rSections);
         addSectionsFromConf(cfg, "search.sd.section.", _sSDSections);
         addSectionsFromConf(cfg, "search.hd.section.", _sHDSections);
@@ -196,6 +212,10 @@ public class IMDBConfig {
         return _parseQueue.poll();
     }
 
+    public IMDBWorkQueue getQueue() {
+        return _parseQueue;
+    }
+
     public int getQueueSize() {
         return _parseQueue.size();
     }
@@ -205,14 +225,9 @@ public class IMDBConfig {
     }
 
     /**
-     * Puts an item (back) at the end of the queue, unless the same work is already queued.
+     * Queues an item (again), unless the same work is already queued; see {@link IMDBWorkQueue}.
      */
     public void addToQueue(IMDBQueueItem item) {
-        for (IMDBQueueItem queued : _parseQueue) {
-            if (queued.kind() == item.kind() && queued.dir().getPath().equals(item.dir().getPath())) {
-                return;
-            }
-        }
         _parseQueue.add(item);
     }
 

@@ -45,8 +45,29 @@ public class IMDBPrintThread extends Thread {
         _acceptSearch = acceptSearch;
     }
 
+    /** Seconds to wait for IMDB data, as before 5.0 */
+    static final int WAIT_SECONDS = 20;
+    /** Longer wait while the NFO of the directory is still queued or being read */
+    static final int MAX_WAIT_SECONDS = 120;
+
+    /**
+     * @return true if this data should be announced: always after a PRE; after an NFO upload only
+     * data from the NFO that was not announced already (an NFO confirming a search result keeps the
+     * score of the search, which was announced on MKD)
+     */
+    static boolean announceable(IMDBInfo imdbInfo, boolean acceptSearch) {
+        if (imdbInfo == null) {
+            return false;
+        }
+        return acceptSearch || (!imdbInfo.isFromSearch() && imdbInfo.getScore() == null);
+    }
+
+    static boolean keepWaiting(int seconds, boolean nfoPending) {
+        return seconds < WAIT_SECONDS || (nfoPending && seconds < MAX_WAIT_SECONDS);
+    }
+
     private boolean usable(IMDBInfo imdbInfo) {
-        return imdbInfo != null && (_acceptSearch || !imdbInfo.isFromSearch());
+        return announceable(imdbInfo, _acceptSearch);
     }
 
     @Override
@@ -54,7 +75,8 @@ public class IMDBPrintThread extends Thread {
         IMDBVFSDataNFO imdbData = new IMDBVFSDataNFO(_dir);
         IMDBInfo imdbInfo = imdbData.getIMDBInfoFromCache();
         int sleep = 0; // Time to wait for IMDB data
-        while (sleep < 20 && !usable(imdbInfo)) {
+        while (!usable(imdbInfo)
+                && keepWaiting(sleep, IMDBConfig.getInstance().getQueue().isNfoPending(_dir.getPath()))) {
             sleep++;
             try {
                 sleep(1000);

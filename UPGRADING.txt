@@ -244,15 +244,23 @@ search.timeout and tag.x; in autonuke.conf, x.imdb.search.
   data collection without permission). With search.source empty, omdb or tmdb is used when its
   key is set; otherwise a WARN is logged and the search stays off. suggest is only used when
   search.source=suggest is set.
-- A match needs search.min_score (default 90: exact title and exact year). Without a year in the
-  name, only a single exact title hit is accepted (search.accept_without_year=false: never).
+- A match needs search.min_score (default 90: exact title and exact year). Names without a year
+  get no match unless search.accept_without_year=true, which accepts a single exact title hit.
   Two hits within 5 points are both refused. TV names are skipped.
 - An IMDB link in an NFO always wins: it replaces a search result (one INFO line in the log) and
-  the NFO announce works as before; the search result itself is announced once, on MKD or PRE.
+  is announced as before; the search result itself is announced once, on MKD or PRE.
   An NFO without a link triggers the name search if the release has no IMDB data yet.
 - Compatibility: the IMDB data stored on a directory now records its source (nfo or search) and
   the match score. Data stored before 5.0 has no source and reads as nfo. Deleting an NFO no longer
   removes IMDB data that was found by search.
+- Compatibility: an NFO uploaded while the same directory is still waiting in the IMDB queue is
+  merged with the waiting item (it used to be read twice); NFOs are now read before name searches,
+  and at most 1000 name searches wait in the queue (more are dropped, logged at DEBUG).
+- Compatibility: after an NFO upload the announce waits up to 120 s (was 20 s) while the NFO of
+  that directory is still queued or being read. An NFO that confirms the id found by search is not
+  announced a second time.
+- Compatibility: the IMDBInfo stored and sent by slaves keeps its pre-5.0 serialVersionUID, so 4.x
+  slaves and 5.0 masters still exchange it.
 - Compatibility: autonuke IMDB rules ignore data found by search (the release is treated as having
   no IMDB data) unless the rule sets x.imdb.search=true. Any other value than true is false.
 - SITE IMDB is unchanged (it still scrapes url.search).

@@ -187,4 +187,24 @@ class SearchSourcesTest {
         assertFalse(e.getMessage().contains(KEY));
         assertThrows(IOException.class, () -> fetcher.get(URI.create("http://" + OmdbSource.HOST + "/"), Map.of()));
     }
+
+    @Test
+    void bodyIsCappedWhileReading() throws IOException {
+        byte[] ok = new byte[100];
+        assertEquals(100, JdkHttpFetcher.readCapped(new java.io.ByteArrayInputStream(ok), 100).length);
+        // An endless body is refused once it passes the cap, without reading it all
+        InputStream endless = new InputStream() {
+            @Override
+            public int read() {
+                return 'x';
+            }
+
+            @Override
+            public int read(byte[] b, int off, int len) {
+                java.util.Arrays.fill(b, off, off + len, (byte) 'x');
+                return len;
+            }
+        };
+        assertThrows(IOException.class, () -> JdkHttpFetcher.readCapped(endless, JdkHttpFetcher.MAX_BODY));
+    }
 }

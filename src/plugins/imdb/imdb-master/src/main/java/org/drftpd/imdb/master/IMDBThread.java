@@ -43,7 +43,11 @@ public class IMDBThread extends Thread {
                 // Process one item in queue
                 IMDBQueueItem item = IMDBConfig.getInstance().getItemToProcess();
                 if (item != null) {
-                    process(item);
+                    try {
+                        process(item);
+                    } finally {
+                        IMDBConfig.getInstance().getQueue().done(item);
+                    }
                 }
                 Thread.sleep(IMDBUtils.randomNumber());
             } catch (InterruptedException ie) {
@@ -63,7 +67,8 @@ public class IMDBThread extends Thread {
                 IMDBConfig.getInstance().queueNameSearch(dir, true);
             }
         } else if (!IMDBUtils.searchByName(dir, item.announce())) {
-            // search.max_per_minute reached: keep it queued
+            // search.max_per_minute reached: queue it again (behind any NFO)
+            IMDBConfig.getInstance().getQueue().done(item);
             IMDBConfig.getInstance().addToQueue(item);
         }
     }

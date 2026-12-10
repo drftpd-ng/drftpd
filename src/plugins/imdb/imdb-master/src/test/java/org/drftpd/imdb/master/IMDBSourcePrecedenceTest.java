@@ -73,6 +73,15 @@ class IMDBSourcePrecedenceTest {
         assertEquals("Searched Title", result.getTitle());
         assertEquals(87, result.getRating());
         assertEquals(42L, result.getChecksum());
+        // The score stays: the NFO announce then knows the movie was announced on MKD
+        assertEquals(100, result.getScore());
+        assertFalse(IMDBPrintThread.announceable(result, false));
+    }
+
+    @Test
+    void nfoWithOtherIdIsAnnounced() {
+        IMDBInfo result = IMDBSourcePrecedence.nfoOverSearch(searchResult("tt0000001"), fromNfo("tt0000002"), "/MOVIES/x");
+        assertTrue(IMDBPrintThread.announceable(result, false));
     }
 
     @Test

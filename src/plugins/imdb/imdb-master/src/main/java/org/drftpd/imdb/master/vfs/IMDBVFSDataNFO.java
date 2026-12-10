@@ -90,7 +90,8 @@ public class IMDBVFSDataNFO {
         return readNFOInfo();
     }
 
-    private IMDBInfo readNFOInfo() throws IOException, NoAvailableSlaveException, SlaveUnavailableException {
+    /** Reads the IMDB link of the first NFO through a slave; overridden in tests. */
+    protected IMDBInfo readNFOInfo() throws IOException, NoAvailableSlaveException, SlaveUnavailableException {
         for (FileHandle file : _dir.getFilesUnchecked()) {
             if (file.getName().toLowerCase().endsWith(".nfo")) {
                 for (int i = 0; i < 5; i++) {

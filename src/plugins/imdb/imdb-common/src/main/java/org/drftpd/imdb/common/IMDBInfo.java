@@ -22,12 +22,21 @@ import org.drftpd.common.dynamicdata.Key;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.Serializable;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * @author lh
  */
-@SuppressWarnings("serial")
 public class IMDBInfo implements Serializable {
+
+    /**
+     * The value Java computed for the class before 5.0. Pinned so that slaves and masters of
+     * different versions can still exchange it (AsyncResponseIMDBInfo): new fields read as null.
+     */
+    private static final long serialVersionUID = 5320735947055369802L;
+
+    private static final Pattern IMDB_ID = Pattern.compile("tt\\d+");
 
     public static final Key<IMDBInfo> IMDBINFO = new Key<>(IMDBInfo.class, "imdb");
 
@@ -55,7 +64,7 @@ public class IMDBInfo implements Serializable {
 
     /** Where the IMDB id came from, see {@link #getSource()}. Null in objects stored before 5.0. */
     private String _source;
-    /** Match score of a name search (0-100), null for an NFO. */
+    /** Match score of a name search (0-100); null for an NFO, kept when an NFO confirms the search result. */
     private Integer _score;
 
     /**
@@ -228,7 +237,7 @@ public class IMDBInfo implements Serializable {
         if (_nfoURL == null) {
             return null;
         }
-        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(tt\\d+)").matcher(_nfoURL);
-        return m.find() ? m.group(1) : null;
+        Matcher m = IMDB_ID.matcher(_nfoURL);
+        return m.find() ? m.group() : null;
     }
 }

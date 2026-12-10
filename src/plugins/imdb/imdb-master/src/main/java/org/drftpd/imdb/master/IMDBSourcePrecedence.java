@@ -39,7 +39,6 @@ public final class IMDBSourcePrecedence {
      */
     public static IMDBInfo nfoOverSearch(IMDBInfo stored, IMDBInfo fromNfo, String path) {
         fromNfo.setSource(IMDBInfo.SOURCE_NFO);
-        fromNfo.setScore(null);
         String searchId = stored.getImdbId();
         String nfoId = fromNfo.getImdbId();
         if (nfoId != null && nfoId.equals(searchId) && stored.getMovieFound()) {
@@ -54,8 +53,11 @@ public final class IMDBSourcePrecedence {
             fromNfo.setVotes(stored.getVotes());
             fromNfo.setRuntime(stored.getRuntime());
             fromNfo.setMovieFound(true);
+            // Keep the score: it tells the NFO announce that this movie was announced already
+            fromNfo.setScore(stored.getScore());
             logger.debug("NFO in {} confirms the IMDB id found by name search ({})", path, nfoId);
         } else {
+            fromNfo.setScore(null);
             fromNfo.setMovieFound(false);
             logger.info("IMDB id {} from the NFO in {} replaces {} found by name search", nfoId, path, searchId);
         }

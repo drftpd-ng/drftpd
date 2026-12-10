@@ -52,7 +52,7 @@ public final class SearchConfig {
     private String _source;
     private String _apiKey;
     private int _minScore = 90;
-    private boolean _acceptWithoutYear = true;
+    private boolean _acceptWithoutYear;
     private boolean _allowTvMovie;
     private int _maxPerMinute = 30;
     private int _cacheDays = 7;
@@ -84,7 +84,7 @@ public final class SearchConfig {
         Integer cacheDays = integer(cfg, CACHE_DAYS, 7, 0, 365, warn);
         Integer failed = integer(cfg, CACHE_FAILED_MINUTES, 60, 0, 10080, warn);
         Integer timeout = integer(cfg, TIMEOUT, 10, 1, 60, warn);
-        Boolean noYear = bool(cfg, ACCEPT_WITHOUT_YEAR, true, warn);
+        Boolean noYear = bool(cfg, ACCEPT_WITHOUT_YEAR, false, warn);
         Boolean tvMovie = bool(cfg, TV_MOVIE, false, warn);
         if (minScore == null || perMinute == null || cacheDays == null || failed == null || timeout == null
                 || noYear == null || tvMovie == null) {
