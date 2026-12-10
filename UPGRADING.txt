@@ -226,3 +226,21 @@ New optional slave.conf setting passive.listener.timeout.seconds. It is disabled
 unset), so nothing changes unless you set it. Sites with many abandoned PASV connections can set it
 to e.g. 180 (allowed: 30..3600); a client that then waits longer than that between PASV and
 STOR/RETR gets a failed transfer and has to send PASV again.
+
+### New SRR plugin (5.0)
+
+New plugin src/plugins/srr (jars drftpd-srr-common, -master, -slave) that builds ReScene .srr files
+for RAR 4 releases. As with every plugin that has a slave part, the master and all slaves must run
+the same build: a slave without the srr jars is refused at the protocol handshake.
+
+- SRRs are written on the master, outside the VFS: <srr.dir>/<section>/<release>.srr (srr.dir=srr by
+  default). Release directories, listings, dupe checks and statistics do not change. No slave writes.
+- Automatic builds only in the sections listed in config/plugins/srr.conf (section.1=..., none by
+  default), build.delay.seconds after the race is complete (SFV finished). Without any section only
+  SITE SRR <dir> (siteop, config/commands/ftp/srr.conf) builds or rebuilds an SRR.
+- Nuked releases are skipped. RAR 5 releases are skipped with one INFO line in the master log.
+- When a slave holding a volume is offline the build is retried (retry.delay.seconds=300,
+  retry.max=12), then given up with a WARN line.
+- Nothing is uploaded to or looked up on srrdb.com: there is no network code in this plugin.
+- Invalid values in srr.conf disable the plugin (ERROR line in the master log) until the file is fixed
+  and the configuration reloaded.

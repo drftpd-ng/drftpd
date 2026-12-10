@@ -6,7 +6,7 @@
 
 A new plugin builds a ReScene `.srr` file for a release once its race is complete, by asking each slave for the RAR headers and small files it holds and assembling them on the master. Uploading to srrdb.com comes in a second phase.
 
-- **Status:** Draft, for discussion
+- **Status:** Phase 1 implemented (`src/plugins/srr`); phase 2 not started. See [Decisions](#decisions).
 - **Addresses:** [issue #137](https://github.com/drftpd-ng/drftpd/issues/137), "Plugin : srrDB"
 - **Scope:** phase 1, build `.srr` files locally from RAR volumes and stored files. Phase 2, sample `.srs` files, lookup and optional upload to srrdb.com, is outlined.
 
@@ -135,6 +135,23 @@ stored.max_kb=512
 - Build an SRR from a test release and verify it with pyReScene (`srr -l` to list, and a reconstruct from the extracted content) outside CI.
 - Distribution test: volumes spread across two test slaves; one slave offline gives an "incomplete" result, not a broken SRR.
 - Crafted RAR headers with huge sizes or truncated blocks are rejected without large allocations.
+
+## Decisions
+
+Answers to the open questions below, taken for phase 1:
+
+1. **Storage:** SRRs live on the master, outside the VFS, in `srr.dir/<section>/<release path>.srr` (`srr.dir` defaults to `srr`). There is no new slave write command; the release directory, its listing, dupe checks and statistics are unchanged.
+2. **srrDB:** no upload and no lookup in phase 1. The plugin has no network code at all.
+3. **RAR versions:** RAR 1.5 - 4.x only. A release whose volumes carry the RAR 5.0 signature (`Rar!\x1A\x07\x01\x00`) is skipped with one INFO line per release. The SRR format description (0.2, 2013) does not describe RAR 5 archives, so adding them is not a small change and is left for later.
+4. **Parsing:** written from the format descriptions, not ported from pyReScene: the RAR technical notes 3.00 and 4.00 (as kept in pyReScene's `dev-docs/rar/`) for the block headers, and pyReScene's `dev-docs/srr_spec.txt` (SRR format 0.2) for the SRR blocks and for which RAR blocks keep their data. The recovery record subblock (type 0x7a) is recognised by its name `RR`, read with the file header layout.
+5. **CRC mismatches:** no announce of CRC mismatches against srrDB.
+
+Other phase 1 choices:
+
+- Volumes are those listed in the release SFV. Archives keep their SFV order; inside an archive volumes are sorted by volume number (`.rar` before `.r00`, `partN` numerically), because many SFVs are sorted by name.
+- Stored files come from the release directory only (no subdirectories); the SFV is always stored, other files match `stored.include` and must be at most `stored.max_kb` (hard cap 8 MiB on the slave).
+- Limits on the slave: at most 1 MiB of SRR data and 100,000 blocks per volume, 64 KiB of padding after the end of archive block. Encrypted headers, unknown block types and truncated blocks fail the build.
+- Automatic builds are not repeated when the SRR already exists; `SITE SRR <dir>` rebuilds. When a slave holding a needed file is offline, the build is retried (`retry.delay.seconds`, `retry.max`) and then given up with a WARN line.
 
 ## Open questions
 
