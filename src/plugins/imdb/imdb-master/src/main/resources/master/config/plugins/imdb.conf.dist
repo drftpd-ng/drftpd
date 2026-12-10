@@ -31,3 +31,58 @@ imdbbar.directory=true
 # Only dirs matching "(\w+\.){3,}\w+-\w+" pattern will pass so only add dirs to exclude that also match this pattern.
 exclude=
 
+
+####################################################################################################
+## Search by release name (RFC 0002, issue #56)
+## Finds the IMDB id from the directory name on MKD and SITE PRE in the race.section.x sections,
+## instead of waiting for an .nfo with an IMDB link. Off by default.
+## - An IMDB link in an .nfo always wins: it replaces a search result (logged at INFO).
+## - TV names (S01E02, S01, 1x02, dated) are skipped, as are names with neither a year nor a tag.
+## - exclude and filter.x above apply to the search too.
+## - Data found by search is ignored by autonuke IMDB rules unless the rule sets x.imdb.search=true.
+## - Any invalid search.* value (or tag.x) logs a WARN naming the key and keeps the search off.
+####################################################################################################
+
+# Search IMDB by release name (true) or only use the NFO (false).
+search.enabled=false
+
+# Where to search: omdb or tmdb (documented APIs, free key needed), or suggest.
+# Left empty, omdb is used if search.omdb.apikey is set, else tmdb if search.tmdb.apikey is set;
+# with neither the search stays off (WARN). suggest is never chosen unless set here.
+# suggest = the IMDb suggestion endpoint behind the imdb.com search box. It needs no key, but it is
+# undocumented, can change or be blocked without notice, and IMDb's conditions of use forbid
+# automated data collection without permission. Check those conditions before you enable it.
+#search.source=omdb
+
+# API keys (https://www.omdbapi.com/apikey.aspx, https://www.themoviedb.org/settings/api).
+# TMDb accepts the v3 API key or the v4 read access token. Keys are never logged or announced;
+# keep this file readable by the site admin only.
+#search.omdb.apikey=
+#search.tmdb.apikey=
+
+# Minimum score (1-100) to accept a match. Exact title (case, punctuation, &/and and a leading
+# "The" ignored) = 60, exact year = 40, year off by one = 20; a year further off rejects the hit.
+# 90 means exact title and exact year. Two hits within 5 points of each other are both refused.
+search.min_score=90
+
+# Release names without a year: accept the hit if it is the only one with exactly that title
+# (true), or never accept (false).
+search.accept_without_year=true
+
+# Also accept TV movies (suggest source only, the others only return movies).
+search.tvmovie=false
+
+# At most this many searches a minute (1-1000). Over that, searches wait in the IMDB queue.
+search.max_per_minute=30
+
+# Cache lifetime of found ids in days (0-365) and of searches that found nothing or failed,
+# in minutes (0-10080). One search serves the 720p, 1080p and 2160p releases of a movie.
+search.cache.days=7
+search.cache.failed_minutes=60
+
+# Connect and request timeout in seconds (1-60).
+search.timeout=10
+
+# Extra tags that end the title (regular expressions matched case-insensitively against a whole
+# word of the name), added to the built-in list (resolutions, sources, codecs, editions, languages).
+#tag.x=

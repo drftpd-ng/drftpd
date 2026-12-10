@@ -31,6 +31,11 @@ public class IMDBInfo implements Serializable {
 
     public static final Key<IMDBInfo> IMDBINFO = new Key<>(IMDBInfo.class, "imdb");
 
+    /** The IMDB id was read from an .nfo file in the release (the only source before 5.0). */
+    public static final String SOURCE_NFO = "nfo";
+    /** The IMDB id was found by searching the release name. */
+    public static final String SOURCE_SEARCH = "search";
+
     private String _nfoFileName = null;
     private String _nfoURL = null;
     private long _checksum = 0L;
@@ -47,6 +52,11 @@ public class IMDBInfo implements Serializable {
     private Integer _votes;
     private Integer _runtime;
     private boolean _foundMovie = false;
+
+    /** Where the IMDB id came from, see {@link #getSource()}. Null in objects stored before 5.0. */
+    private String _source;
+    /** Match score of a name search (0-100), null for an NFO. */
+    private Integer _score;
 
     /**
      * Constructor for IMDBInfo
@@ -189,4 +199,36 @@ public class IMDBInfo implements Serializable {
         _foundMovie = foundMovie;
     }
 
+    /**
+     * @return {@link #SOURCE_NFO} or {@link #SOURCE_SEARCH}. Metadata stored before the field existed
+     * has no value and reads as {@link #SOURCE_NFO}, which is where it came from.
+     */
+    public String getSource() {
+        return SOURCE_SEARCH.equals(_source) ? SOURCE_SEARCH : SOURCE_NFO;
+    }
+
+    public void setSource(String source) {
+        _source = source;
+    }
+
+    public boolean isFromSearch() {
+        return SOURCE_SEARCH.equals(getSource());
+    }
+
+    public Integer getScore() {
+        return _score;
+    }
+
+    public void setScore(Integer score) {
+        _score = score;
+    }
+
+    /** @return the tt id in {@link #getURL()}, or null */
+    public String getImdbId() {
+        if (_nfoURL == null) {
+            return null;
+        }
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(tt\\d+)").matcher(_nfoURL);
+        return m.find() ? m.group(1) : null;
+    }
 }

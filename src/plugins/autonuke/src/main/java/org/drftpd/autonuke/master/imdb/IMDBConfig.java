@@ -35,12 +35,37 @@ import java.util.Properties;
 public class IMDBConfig extends Config {
     private static final Logger logger = LogManager.getLogger(IMDBConfig.class);
     String _field, _operator, _value;
+    boolean _allowSearch;
 
     public IMDBConfig(int i, Properties p) {
         super(i, p);
         _field = PropertyHelper.getProperty(p, i + ".imdb.field", "");
         _operator = PropertyHelper.getProperty(p, i + ".imdb.operator", "");
         _value = PropertyHelper.getProperty(p, i + ".imdb.value", "");
+        _allowSearch = parseAllowSearch(PropertyHelper.getProperty(p, i + ".imdb.search", ""), i);
+    }
+
+    /**
+     * x.imdb.search: also act on IMDB data found by name search (not from an NFO). Off unless
+     * exactly "true": a wrong name match must not nuke a release.
+     */
+    static boolean parseAllowSearch(String value, int i) {
+        String v = value == null ? "" : value.trim();
+        if (v.equalsIgnoreCase("true")) {
+            return true;
+        }
+        if (!v.isEmpty() && !v.equalsIgnoreCase("false")) {
+            logger.warn("autonuke.conf: {}.imdb.search must be true or false, using false", i);
+        }
+        return false;
+    }
+
+    /**
+     * @return false when IMDB data must not be used by this rule: it was found by name search and
+     * x.imdb.search is not true
+     */
+    static boolean usable(IMDBInfo imdbInfo, boolean allowSearch) {
+        return allowSearch || !imdbInfo.isFromSearch();
     }
 
     /**
@@ -53,6 +78,10 @@ public class IMDBConfig extends Config {
     public boolean process(ConfigData configData, DirectoryHandle dir) {
         try {
             IMDBInfo imdbInfo = dir.getPluginMetaData(IMDBInfo.IMDBINFO);
+            if (!usable(imdbInfo, _allowSearch)) {
+                // Found by name search, not trusted for nukes: behave as if there was no data
+                return true;
+            }
             if (_field.equalsIgnoreCase("Title")) {
                 return _operator.equals("!") == imdbInfo.getTitle().matches(_value);
             } else if (_field.equalsIgnoreCase("Language")) {

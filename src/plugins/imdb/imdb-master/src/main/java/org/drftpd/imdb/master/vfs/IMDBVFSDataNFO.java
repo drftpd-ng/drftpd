@@ -22,6 +22,7 @@ import org.drftpd.common.exceptions.RemoteIOException;
 import org.drftpd.imdb.common.AsyncResponseIMDBInfo;
 import org.drftpd.imdb.common.IMDBInfo;
 import org.drftpd.imdb.master.IMDBIssuer;
+import org.drftpd.imdb.master.IMDBSourcePrecedence;
 import org.drftpd.master.GlobalContext;
 import org.drftpd.master.exceptions.NoAvailableSlaveException;
 import org.drftpd.master.exceptions.SlaveUnavailableException;
@@ -57,6 +58,16 @@ public class IMDBVFSDataNFO {
     public IMDBInfo getIMDBInfo() throws IOException, NoAvailableSlaveException, SlaveUnavailableException {
         try {
             IMDBInfo imdbInfo = getIMDBInfoFromInode(_dir);
+            if (imdbInfo.isFromSearch()) {
+                // Found by name search: an NFO with an IMDB link wins, otherwise keep the search result
+                IMDBInfo fromNfo;
+                try {
+                    fromNfo = readNFOInfo();
+                } catch (FileNotFoundException | NoAvailableSlaveException | SlaveUnavailableException e) {
+                    return imdbInfo;
+                }
+                return IMDBSourcePrecedence.nfoOverSearch(imdbInfo, fromNfo, _dir.getPath());
+            }
             try {
                 FileHandle nfoFile = _dir.getFileUnchecked(imdbInfo.getNFOFileName());
                 if (nfoFile.exists()) {
@@ -76,7 +87,10 @@ public class IMDBVFSDataNFO {
             // the previous nfo file is no longer of type VirtualFileSystemFile
             _dir.removePluginMetaData(IMDBInfo.IMDBINFO);
         }
+        return readNFOInfo();
+    }
 
+    private IMDBInfo readNFOInfo() throws IOException, NoAvailableSlaveException, SlaveUnavailableException {
         for (FileHandle file : _dir.getFilesUnchecked()) {
             if (file.getName().toLowerCase().endsWith(".nfo")) {
                 for (int i = 0; i < 5; i++) {

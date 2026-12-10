@@ -22,6 +22,7 @@ import org.drftpd.common.extensibility.HookType;
 import org.drftpd.imdb.master.IMDBConfig;
 import org.drftpd.imdb.master.IMDBPrintThread;
 import org.drftpd.imdb.master.IMDBUtils;
+import org.drftpd.imdb.master.vfs.IMDBVFSDataNFO;
 import org.drftpd.master.GlobalContext;
 import org.drftpd.master.commands.CommandRequest;
 import org.drftpd.master.commands.CommandResponse;
@@ -55,9 +56,15 @@ public class IMDBPREPostHook {
         if (preDir.getName().matches(IMDBConfig.getInstance().getExclude()))
             return;
 
+        // No IMDB data yet and name search enabled: the search announces its result
+        if (new IMDBVFSDataNFO(preDir).getIMDBInfoFromCache() == null
+                && IMDBConfig.getInstance().queueNameSearch(preDir, true)) {
+            return;
+        }
+
         // Spawn an IMDB thread and exit.
         // This so its not stalling nfo upload
-        IMDBPrintThread imdbPrintThread = new IMDBPrintThread(preDir, sec);
+        IMDBPrintThread imdbPrintThread = new IMDBPrintThread(preDir, sec, true);
         imdbPrintThread.start();
     }
 }

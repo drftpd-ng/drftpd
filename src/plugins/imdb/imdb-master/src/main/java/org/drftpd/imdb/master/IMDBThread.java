@@ -19,6 +19,7 @@ package org.drftpd.imdb.master;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.drftpd.imdb.common.IMDBInfo;
 import org.drftpd.master.vfs.DirectoryHandle;
 
 /**
@@ -40,16 +41,30 @@ public class IMDBThread extends Thread {
                     throw new InterruptedException();
                 }
                 // Process one item in queue
-                DirectoryHandle dir = IMDBConfig.getInstance().getDirToProcess();
-                if (dir != null) {
-                    logger.debug("Fetching IMDB data for {}", dir.getPath());
-                    IMDBUtils.getIMDBInfo(dir, true);
+                IMDBQueueItem item = IMDBConfig.getInstance().getItemToProcess();
+                if (item != null) {
+                    process(item);
                 }
                 Thread.sleep(IMDBUtils.randomNumber());
             } catch (InterruptedException ie) {
                 logger.info("IMDBThread interrupted, thread closing");
                 break;
             }
+        }
+    }
+
+    private void process(IMDBQueueItem item) {
+        DirectoryHandle dir = item.dir();
+        if (item.kind() == IMDBQueueItem.Kind.NFO) {
+            logger.debug("Fetching IMDB data for {}", dir.getPath());
+            IMDBInfo info = IMDBUtils.getIMDBInfo(dir, true);
+            if (info == null) {
+                // NFO without an IMDB link: fall back to the name search if there is no data yet
+                IMDBConfig.getInstance().queueNameSearch(dir, true);
+            }
+        } else if (!IMDBUtils.searchByName(dir, item.announce())) {
+            // search.max_per_minute reached: keep it queued
+            IMDBConfig.getInstance().addToQueue(item);
         }
     }
 }

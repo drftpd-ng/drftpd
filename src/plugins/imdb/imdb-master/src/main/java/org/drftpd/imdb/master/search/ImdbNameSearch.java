@@ -1,0 +1,114 @@
+/*
+ * This file is part of DrFTPD, Distributed FTP Daemon.
+ *
+ * DrFTPD is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU General Public License
+ * as published by the Free Software Foundation; either version 2
+ * of the License, or (at your option) any later version.
+ *
+ * DrFTPD is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with DrFTPD; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
+ */
+package org.drftpd.imdb.master.search;
+
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+
+import java.io.IOException;
+import java.util.List;
+import java.util.Optional;
+
+/**
+ * Finds the IMDB id of a release from its directory name: parse, cache, rate limit, search, score.
+ * Details are not fetched here: the caller hands the id to the existing IMDBParser.
+ */
+public final class ImdbNameSearch {
+    private static final Logger logger = LogManager.getLogger(ImdbNameSearch.class);
+
+    public enum Status {
+        /** an id was found (imdbId and score are set) */
+        FOUND,
+        /** the search ran (or was cached) and found nothing good enough, or failed */
+        NOT_FOUND,
+        /** search.max_per_minute reached: keep the request queued and try again later */
+        RATE_LIMITED,
+        /** the name is not a movie release name (TV, no year and no tag, ...) */
+        SKIPPED
+    }
+
+    public record Outcome(Status status, String imdbId, Integer score) {
+        static Outcome of(Status s) {
+            return new Outcome(s, null, null);
+        }
+    }
+
+    private final ReleaseNameParser _parser;
+    private final MatchScorer _scorer;
+    private final ImdbSearchSource _source;
+    private final SearchCache _cache;
+    private final SearchRateLimiter _limiter;
+
+    public ImdbNameSearch(ReleaseNameParser parser, MatchScorer scorer, ImdbSearchSource source,
+                          SearchCache cache, SearchRateLimiter limiter) {
+        _parser = parser;
+        _scorer = scorer;
+        _source = source;
+        _cache = cache;
+        _limiter = limiter;
+    }
+
+    public Optional<ParsedRelease> parse(String dirName) {
+        return _parser.parse(dirName);
+    }
+
+    public Outcome search(String dirName) {
+        Optional<ParsedRelease> parsed = _parser.parse(dirName);
+        if (parsed.isEmpty()) {
+            return Outcome.of(Status.SKIPPED);
+        }
+        ParsedRelease release = parsed.get();
+        SearchCache.Lookup cached = _cache.get(release);
+        if (cached.state() == SearchCache.State.HIT) {
+            return new Outcome(Status.FOUND, cached.imdbId(), cached.score());
+        }
+        if (cached.state() == SearchCache.State.MISS) {
+            return Outcome.of(Status.NOT_FOUND);
+        }
+        if (!_limiter.tryAcquire()) {
+            return Outcome.of(Status.RATE_LIMITED);
+        }
+        try {
+            List<Candidate> candidates = _source.search(release.title(), release.year());
+            Optional<MatchScorer.Match> match = _scorer.select(release, candidates);
+            if (match.isEmpty()) {
+                if (logger.isDebugEnabled()) {
+                    List<MatchScorer.Match> ranked = _scorer.rank(release, candidates);
+                    logger.debug("No IMDB match for '{}' ({}) via {}: {} hits, best {}", release.title(),
+                            release.year(), _source.name(), candidates.size(),
+                            ranked.isEmpty() ? "none" : ranked.get(0));
+                }
+                _cache.putMiss(release);
+                return Outcome.of(Status.NOT_FOUND);
+            }
+            String imdbId = _source.resolveImdbId(match.get().candidate());
+            if (!ImdbSearchSource.isImdbId(imdbId)) {
+                logger.debug("IMDB match for '{}' via {} has no IMDB id", release.title(), _source.name());
+                _cache.putMiss(release);
+                return Outcome.of(Status.NOT_FOUND);
+            }
+            _cache.putHit(release, imdbId, match.get().score());
+            return new Outcome(Status.FOUND, imdbId, match.get().score());
+        } catch (IOException e) {
+            // Messages are built by the sources and the fetcher, never with the URI or the key
+            logger.warn("IMDB name search via {} failed for '{}': {}", _source.name(), release.title(), e.getMessage());
+            _cache.putMiss(release);
+            return Outcome.of(Status.NOT_FOUND);
+        }
+    }
+}

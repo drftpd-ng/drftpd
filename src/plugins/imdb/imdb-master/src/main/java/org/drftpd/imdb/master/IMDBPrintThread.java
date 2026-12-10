@@ -28,11 +28,25 @@ import org.drftpd.master.vfs.DirectoryHandle;
 public class IMDBPrintThread extends Thread {
     private final DirectoryHandle _dir;
     private final SectionInterface _section;
+    private final boolean _acceptSearch;
 
     public IMDBPrintThread(DirectoryHandle dir, SectionInterface section) {
+        this(dir, section, false);
+    }
+
+    /**
+     * @param acceptSearch also announce data found by name search. After an NFO upload this is false:
+     *                     the search result was announced on MKD, so wait for the NFO's own data.
+     */
+    public IMDBPrintThread(DirectoryHandle dir, SectionInterface section, boolean acceptSearch) {
         setPriority(Thread.MIN_PRIORITY);
         _dir = dir;
         _section = section;
+        _acceptSearch = acceptSearch;
+    }
+
+    private boolean usable(IMDBInfo imdbInfo) {
+        return imdbInfo != null && (_acceptSearch || !imdbInfo.isFromSearch());
     }
 
     @Override
@@ -40,7 +54,7 @@ public class IMDBPrintThread extends Thread {
         IMDBVFSDataNFO imdbData = new IMDBVFSDataNFO(_dir);
         IMDBInfo imdbInfo = imdbData.getIMDBInfoFromCache();
         int sleep = 0; // Time to wait for IMDB data
-        while (sleep < 20 && imdbInfo == null) {
+        while (sleep < 20 && !usable(imdbInfo)) {
             sleep++;
             try {
                 sleep(1000);
@@ -50,7 +64,7 @@ public class IMDBPrintThread extends Thread {
             }
             imdbInfo = imdbData.getIMDBInfoFromCache();
         }
-        if (imdbInfo != null) {
+        if (usable(imdbInfo)) {
             IMDBUtils.publishEvent(imdbInfo, _dir, _section);
         }
     }
