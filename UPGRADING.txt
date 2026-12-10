@@ -230,8 +230,10 @@ STOR/RETR gets a failed transfer and has to send PASV again.
 ### New SRR plugin (5.0)
 
 New plugin src/plugins/srr (jars drftpd-srr-common, -master, -slave) that builds ReScene .srr files
-for RAR 4 releases. As with every plugin that has a slave part, the master and all slaves must run
-the same build: a slave without the srr jars is refused at the protocol handshake.
+for RAR 4 releases. The plugin is part of the default build, so it is in every new runtime. As with
+every plugin that has a slave part, every slave must run a build that contains it, even when no
+section is configured: the master announces the SrrProtocol extension at the handshake and refuses
+a slave without the srr jars. Upgrade the slaves together with the master.
 
 - SRRs are written on the master, outside the VFS: <srr.dir>/<section>/<release>.srr (srr.dir=srr by
   default). Release directories, listings, dupe checks and statistics do not change. No slave writes.

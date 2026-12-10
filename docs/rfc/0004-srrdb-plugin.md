@@ -108,8 +108,8 @@ stored.max_kb=512
 
 ## Upgrade / compatibility
 
-- New optional plugin; nothing changes unless it is enabled.
-- Master and slaves must both have the plugin; a slave without `SrrHandler` answers with an error and the build is marked incomplete.
+- The plugin is built by default. With no section in `srr.conf` it builds nothing on its own; only `SITE SRR` does.
+- Every slave must run a build that contains the plugin, even when no section is configured, as with the other plugins that have a slave part: the master lists `SrrProtocol` at the handshake and refuses a slave that lacks it. Upgrade the slaves together with the master. (This replaces the earlier draft text, which assumed a slave without `SrrHandler` would only answer with an error.)
 - Mixed slave versions are handled the same way as for other plugin handlers.
 
 ## Security considerations
