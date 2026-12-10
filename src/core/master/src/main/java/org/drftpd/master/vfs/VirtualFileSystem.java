@@ -250,6 +250,7 @@ public class VirtualFileSystem {
             boolean corruptedJsonFile = jsonFile.exists();
             if (corruptedJsonFile) {
                 // parsing error! Let's get rid of the offending bugger
+                logger.warn("Error loading {}, deleting the file: {}", fullPath, e.toString(), e);
                 jsonFile.delete();
             }
             // if this object is the Root object, let's create it and get outta
@@ -278,7 +279,6 @@ public class VirtualFileSystem {
             if (corruptedJsonFile) {
                 // we already deleted the file, but we need to tell the parent
                 // directory that it doesn't exist anymore
-                logger.debug("Error loading {}, deleting file", fullPath, e);
                 parentInode.removeMissingChild(getLast(path));
             }
             throw new FileNotFoundException();
