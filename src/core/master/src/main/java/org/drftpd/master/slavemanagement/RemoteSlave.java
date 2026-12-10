@@ -17,8 +17,7 @@
  */
 package org.drftpd.master.slavemanagement;
 
-import com.cedarsoftware.util.io.JsonIoException;
-import com.cedarsoftware.util.io.JsonWriter;
+import com.cedarsoftware.io.JsonIoException;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.drftpd.common.dynamicdata.Key;
@@ -41,6 +40,7 @@ import org.drftpd.master.event.SlaveEvent;
 import org.drftpd.master.exceptions.FatalException;
 import org.drftpd.master.exceptions.SlaveResponseTimeoutException;
 import org.drftpd.master.exceptions.SlaveUnavailableException;
+import org.drftpd.master.io.JsonData;
 import org.drftpd.master.io.SafeFileOutputStream;
 import org.drftpd.master.network.RemoteTransfer;
 import org.drftpd.master.stats.ExtendedTimedStats;
@@ -2023,12 +2023,9 @@ public class RemoteSlave extends ExtendedTimedStats implements Runnable, Compara
     }
 
     public void writeToDisk() {
-        Map<String, Object> params = new HashMap<>();
-        params.put(JsonWriter.PRETTY_PRINT, true);
         try (OutputStream out = new SafeFileOutputStream(
-                getGlobalContext().getSlaveManager().getSlaveFile(this.getName()));
-             JsonWriter writer = new JsonWriter(out, params)) {
-            writer.write(this);
+                getGlobalContext().getSlaveManager().getSlaveFile(this.getName()))) {
+            JsonData.write(out, this);
             logger.debug("Wrote slavefile for {}", this.getName());
         } catch (IOException | JsonIoException e) {
             throw new RuntimeException("Error writing slavefile for "

@@ -17,21 +17,18 @@
  */
 package org.drftpd.master.vfs;
 
-import com.cedarsoftware.util.io.JsonIoException;
-import com.cedarsoftware.util.io.JsonReader;
-import com.cedarsoftware.util.io.JsonWriter;
+import com.cedarsoftware.io.JsonIoException;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.drftpd.common.io.PermissionDeniedException;
 import org.drftpd.master.GlobalContext;
 import org.drftpd.master.exceptions.FatalException;
+import org.drftpd.master.io.JsonData;
 import org.drftpd.master.io.SafeFileOutputStream;
 import org.drftpd.master.vfs.event.*;
 
 import java.io.*;
 import java.util.Comparator;
-import java.util.HashMap;
-import java.util.Map;
 import java.util.Set;
 
 public class VirtualFileSystem {
@@ -240,9 +237,8 @@ public class VirtualFileSystem {
             fullPath = fullPath + separator + dirName;
             jsonFile = new File(fullPath);
         }
-        try (InputStream in = new FileInputStream(fullPath);
-             JsonReader reader = new JsonReader(in)) {
-            VirtualFileSystemInode inode = (VirtualFileSystemInode) reader.readObject();
+        try (InputStream in = new FileInputStream(fullPath)) {
+            VirtualFileSystemInode inode = JsonData.read(in, VirtualFileSystemInode.class);
             inode.setName(getLast(path));
             if (inode.isDirectory()) {
                 VirtualFileSystemDirectory dir = (VirtualFileSystemDirectory) inode;
@@ -366,11 +362,8 @@ public class VirtualFileSystem {
         } else {
             new File(getRealPath(inode.getParent().getPath())).mkdirs();
         }
-        Map<String, Object> params = new HashMap<>();
-        params.put(JsonWriter.PRETTY_PRINT, true);
-        try (OutputStream out = new SafeFileOutputStream(fullPath);
-             JsonWriter writer = new JsonWriter(out, params)) {
-            writer.write(inode);
+        try (OutputStream out = new SafeFileOutputStream(fullPath)) {
+            JsonData.write(out, inode);
             logger.debug("Wrote fullPath {}", fullPath);
         } catch (IOException | JsonIoException e) {
             logger.error("Unable to write {} to disk", fullPath, e);

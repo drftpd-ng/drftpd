@@ -17,9 +17,8 @@
  */
 package org.drftpd.master.vfs;
 
-import com.cedarsoftware.util.io.JsonReader;
-import com.cedarsoftware.util.io.JsonWriter;
 import org.apache.commons.io.FileUtils;
+import org.drftpd.master.io.JsonData;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -28,7 +27,6 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.nio.charset.StandardCharsets;
-import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -181,15 +179,11 @@ public class VirtualFileSystemSlaveRefCountTest {
         assertEquals(1, counts.size());
 
         // Write it back as VirtualFileSystem.writeInode does: the counts are still AtomicIntegers
-        Map<String, Object> params = new HashMap<>();
-        params.put(JsonWriter.PRETTY_PRINT, true);
         ByteArrayOutputStream out = new ByteArrayOutputStream();
-        try (JsonWriter writer = new JsonWriter(out, params)) {
-            writer.write(loaded);
-        }
+        JsonData.write(out, loaded);
         String json = out.toString(StandardCharsets.UTF_8);
         assertTrue(json.contains("\"_slaveRefCounts\""), json);
-        assertTrue(json.contains("\"@type\":\"java.util.concurrent.atomic.AtomicInteger\""), json);
+        assertTrue(json.matches("(?s).*\"@type\":\\s*\"java.util.concurrent.atomic.AtomicInteger\".*"), json);
 
         VirtualFileSystemDirectory reloaded = read(out.toByteArray());
         assertEquals(17, reloaded.getRefCountForSlave("ARCHiVES"));
@@ -199,13 +193,12 @@ public class VirtualFileSystemSlaveRefCountTest {
     }
 
     private static VirtualFileSystemDirectory read(byte[] json) throws Exception {
-        // Same json-io calls as VirtualFileSystem.loadInode
-        try (JsonReader reader = new JsonReader(new ByteArrayInputStream(json))) {
-            VirtualFileSystemDirectory dir = (VirtualFileSystemDirectory) reader.readObject();
-            dir.setName("TV-HD");
-            dir.inodeLoadCompleted();
-            return dir;
-        }
+        // Same calls as VirtualFileSystem.loadInode
+        VirtualFileSystemDirectory dir = (VirtualFileSystemDirectory) JsonData.read(new ByteArrayInputStream(json),
+                VirtualFileSystemInode.class);
+        dir.setName("TV-HD");
+        dir.inodeLoadCompleted();
+        return dir;
     }
 
     private static Object readField(VirtualFileSystemDirectory dir) throws Exception {

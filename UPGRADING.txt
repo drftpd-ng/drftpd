@@ -226,3 +226,15 @@ New optional slave.conf setting passive.listener.timeout.seconds. It is disabled
 unset), so nothing changes unless you set it. Sites with many abandoned PASV connections can set it
 to e.g. 180 (allowed: 30..3600); a client that then waits longer than that between PASV and
 STOR/RETR gets a failed transfer and has to send PASV again.
+
+### Stored data: json-io 4.119 (5.0)
+
+Users, groups, slaves, the nuke log (nukebeans.json) and the VFS (.dirProperties and the file entries
+under userdata/vfs) are written with json-io 4.119 (was 4.14.2). Files written by 4.x are read as they
+are, nothing to convert. Files written by 5.0 carry the class (@type) of every object, so they are
+larger (15 to 20%, more for the small slave files) and stay readable by 4.x: going back to 4.0.x keeps the data.
+
+Only DrFTPD's own classes (org.drftpd.*) and the JDK and library types they hold can be created from
+these files. Any other class named in a file is read as a map, as a class of a removed plugin always
+was, and json-io's own list of dangerous classes is refused. A third party plugin that stores objects
+of classes outside org.drftpd.* in the VFS or in users would see them read back as maps.
