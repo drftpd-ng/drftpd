@@ -39,6 +39,15 @@ public class SrrBuilder {
     private final SrrConfig _config;
     private final String _appName;
 
+    /**
+     * The application name written in the SRR header. {@code display} is the version display string,
+     * which already starts with the product name ("DrFTPD 4.0.13-SNAPSHOT (abc1234)"), so the product
+     * name is only added when it is missing.
+     */
+    static String appName(String display) {
+        return display.startsWith("DrFTPD") ? display : "DrFTPD " + display;
+    }
+
     public SrrBuilder(SrrConfig config, String appName) {
         _config = config;
         _appName = appName;

@@ -173,7 +173,7 @@ public class SrrManager implements PluginInterface {
         } catch (IllegalArgumentException e) {
             return BuildResult.of(BuildResult.Status.FAILED, e.getMessage());
         }
-        BuildResult result = new SrrBuilder(config, "DrFTPD " + GlobalContext.VERSION)
+        BuildResult result = new SrrBuilder(config, SrrBuilder.appName(GlobalContext.VERSION))
                 .build(new VfsReleaseSource(dir));
         switch (result.getStatus()) {
             case BUILT:
