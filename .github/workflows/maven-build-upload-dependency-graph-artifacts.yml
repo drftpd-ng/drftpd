@@ -2,9 +2,9 @@ name: Build with Maven, upload dependency graph and artifacts
 
 on:
   push:
-    branches: [ "master" ]
+    branches: [ "master", "5.0" ]
   pull_request:
-    branches: [ "master" ]
+    branches: [ "master", "5.0" ]
   workflow_dispatch: 
 
 jobs:
