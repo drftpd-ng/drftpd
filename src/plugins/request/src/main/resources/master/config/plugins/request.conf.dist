@@ -23,15 +23,24 @@ request.weekdecrease=false
 request.deny.1=[^\\p{ASCII}]
 
 # Who gets credit (+1 REQUESTSFILLED) when a request is filled with SITE REQFILLED:
-#   uploaders: every user who owns a file that counts in the request directory
-#              (or its sub directories), whoever runs the command. Each uploader
-#              gets +1, deleted users get nothing. Any user allowed to run
-#              SITE REQFILLED can fill a request; request.fill.override is not used.
-#              The files that count (not empty, not being uploaded) must add up
-#              to reqfilled.minsize, and if the zipscript plugin is installed,
-#              every SFV in the request directory must be complete (all its files
-#              there with the right CRC). Without an SFV, or without the zipscript
-#              plugin, only reqfilled.minsize is checked.
+#   uploaders: the users who uploaded the release, whoever runs the command. Any
+#              user allowed to run SITE REQFILLED can fill a request. Files that
+#              count: not empty, not being uploaded, in the request directory or
+#              its sub directories. If the zipscript plugin is installed and an
+#              .sfv is there, only the files listed in an SFV whose CRC matches
+#              count (a Sample or a stray .txt does not), and every SFV must be
+#              complete: an incomplete SFV, an .sfv still being uploaded or an
+#              SFV that cannot be read refuses the fill. The zipscript reads one
+#              SFV per directory (the first finished .sfv). The files that count
+#              must add up to reqfilled.minsize, and each uploader whose own files
+#              that count add up to reqfilled.minsize gets +1 (deleted users get
+#              nothing); if there is no such uploader the fill is refused.
+#              Users matching request.fill.override (SITE REQFILLED command) can
+#              force a fill: the SFV completeness checks are skipped and nobody
+#              is required to qualify, reqfilled.minsize still applies to the
+#              total and only the uploaders who qualify are credited.
+#              Without an SFV, or without the zipscript plugin, only the sizes
+#              are checked.
 #   runner:    the user who runs SITE REQFILLED, as in 4.0.12 and earlier. That
 #              user must have uploaded reqfilled.minsize into the directory
 #              (see request.fill.override in the SITE REQFILLED command), SFV

@@ -17,16 +17,19 @@ perms *
 help Fill a request. The uploaders of the release get the credit.
 help.specific ${command} <nameofrequest>
 # With reqfilled.credit=uploaders (config/plugins/request.conf, the default) anyone
-# allowed here can fill a request, the users who uploaded its files get the credit.
-# The request is refused when it is empty, when an SFV in it is not complete
-# (zipscript plugin) or when its files add up to less than reqfilled.minsize
-# (default 1MiB). Files of size 0 and files still being uploaded do not count.
+# allowed here can fill a request, the users who uploaded at least reqfilled.minsize
+# of it get the credit. The request is refused when it is empty, when an SFV in it is
+# not complete (zipscript plugin), when its files add up to less than
+# reqfilled.minsize (default 1MiB) or when no uploader reaches reqfilled.minsize.
+# Files of size 0 and files still being uploaded do not count; with an SFV only the
+# files listed in it count. Users matching request.fill.override can force the fill
+# of an incomplete release or one nobody qualifies for (reqfilled.minsize still
+# applies to the total, only qualifying uploaders are credited).
 # With reqfilled.credit=runner (the 4.0.12 behaviour) the user running the command
 # gets the credit and must have uploaded at least reqfilled.minsize into the request
 # directory; users matching request.fill.override can fill a request they did not
 # upload to, once all the files of the request directory add up to reqfilled.minsize;
 # nobody, siteops included, can fill an empty or smaller request.
-# request.fill.override is only used with reqfilled.credit=runner.
 # Optional, default: =siteop
 request.fill.override =siteop
 }

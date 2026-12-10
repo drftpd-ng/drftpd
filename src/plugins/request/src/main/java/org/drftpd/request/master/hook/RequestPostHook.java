@@ -36,8 +36,11 @@ import org.drftpd.slave.exceptions.FileExistsException;
 
 import java.io.FileNotFoundException;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.StringTokenizer;
+import java.util.function.Function;
 
 /**
  * @author scitz0
@@ -75,15 +78,29 @@ public class RequestPostHook {
             logger.warn("[doSITE_REQUEST::doREQFILLEDIncrement][Post-hook] No credited users on the response of {}, nobody is credited", request.getUser());
             return;
         }
-        for (String name : credited) {
-            User user = request.getSession().getUserNull(name);
+        creditFill(credited, name -> request.getSession().getUserNull(name));
+    }
+
+    /**
+     * Gives +1 REQUESTSFILLED to each named user, once per name; names that are not (or no longer) users
+     * are skipped.
+     *
+     * @param lookup the user of a name, null if there is none
+     * @return the names that were credited
+     */
+    public static List<String> creditFill(Collection<String> names, Function<String, User> lookup) {
+        List<String> done = new ArrayList<>();
+        for (String name : new LinkedHashSet<>(names)) {
+            User user = lookup.apply(name);
             if (user == null || user.isDeleted()) {
                 logger.warn("[doSITE_REQUEST::doREQFILLEDIncrement][Post-hook] User {} does not exist, not crediting the fill", name);
                 continue;
             }
             user.getKeyedMap().incrementInt(RequestUserData.REQUESTSFILLED);
             user.commit();
+            done.add(name);
         }
+        return done;
     }
 
     @CommandHook(commands = "doSITE_REQDELETE", priority = 10, type = HookType.POST)

@@ -137,26 +137,34 @@ config/plugins/request.conf:
 
     reqfilled.credit=uploaders
 
-- uploaders (the default, also used when the line is missing): every user who owns a file that
-  counts in the request directory or its sub directories gets +1, whoever runs the command. A file
-  counts when it is not empty and not being uploaded. Owners that are no longer users get nothing.
-  Any user allowed to run SITE REQFILLED can now fill a request, so request.fill.override is no
-  longer used. The fill is refused when the directory has no file that counts, when the files that
-  count add up to less than reqfilled.minsize (the uploaders' files together), or, if the zipscript
-  plugin is installed, when an SFV in the directory or a sub directory is not complete (the reply
-  names the directory and how many of the SFV files are there) or cannot be read. Without an SFV,
-  or without the zipscript plugin, only reqfilled.minsize is checked. The reply and the sitebot
-  announce list the credited users; the announce still names the user who ran the command.
-- runner: the 4.0.12 behaviour. The user who runs the command gets the credit, must own at least
-  reqfilled.minsize of the files (request.fill.override: of all the files), and SFV files are not
-  checked.
+- uploaders (the default, also used when the line is missing): any user allowed to run
+  SITE REQFILLED can fill a request. Files that count are not empty, not being uploaded, in the
+  request directory or its sub directories. If the zipscript plugin is installed and the release
+  has .sfv files, only the files listed in an SFV with a matching CRC count, and every SFV must be
+  complete: the fill is refused when one is not (the reply names the directory and how many of
+  its files are there), when an .sfv is still being uploaded, or when an SFV cannot be read now
+  (try again later). Like the zipscript, one SFV is read per directory (the first finished .sfv).
+  The files that count must add up to reqfilled.minsize, and each uploader whose own files that
+  count add up to reqfilled.minsize gets +1; users that no longer exist get nothing. If no
+  uploader qualifies the fill is refused. Without an SFV, or without the zipscript plugin, only
+  the sizes are checked.
+  Users matching request.fill.override (SITE REQFILLED in the ftp and irc command confs) can
+  force a fill: the SFV checks are skipped and the fill is done even if no uploader qualifies
+  (nobody is credited then); reqfilled.minsize still applies to the total.
+  The reply lists the credited users. The sitebot announce uses the new theme key
+  reqfilled.uploaders, which adds ${credited} to the old line and still names the user who ran
+  the command; without that key the old reqfilled line is used.
+- runner: the 4.0.12 behaviour, reply and announce. The user who runs the command gets the
+  credit, must own at least reqfilled.minsize of the files (request.fill.override: of all the
+  files), and SFV files are not checked.
 
 Any other value is logged as a warning naming reqfilled.credit and uploaders is used.
 reqfilled.minsize keeps its meaning and default (1MiB).
 
-If you use your own theme files, the new keys are reqfilled.incomplete, reqfilled.sfverror,
-reqfilled.credited and reqfilled.nocredit (request.theme, ftp and irc), and ${credited} in the
-reqfilled line of request.announcer.theme. Missing keys are taken from the .default files.
+If you use your own theme files, the new keys are reqfilled.incomplete, reqfilled.sfvpending,
+reqfilled.sfverror, reqfilled.nouploader, reqfilled.credited and reqfilled.nocredit
+(request.theme, ftp and irc) and reqfilled.uploaders (request.announcer.theme). Missing keys are
+taken from the .default files.
 
 ### Log4j 2 master configuration (after 4.0.12)
 

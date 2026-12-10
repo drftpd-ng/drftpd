@@ -38,7 +38,7 @@ final class RequestFill {
      */
     enum CreditMode {
         /**
-         * Every user who owns a file that counts in the request directory, 4.0.13 and later.
+         * The users who uploaded at least reqfilled.minsize of the release, 4.0.13 and later.
          */
         UPLOADERS,
         /**
@@ -48,7 +48,7 @@ final class RequestFill {
     }
 
     enum Status {
-        ALLOWED, EMPTY, INCOMPLETE, SFV_ERROR, TOO_SMALL
+        ALLOWED, EMPTY, INCOMPLETE, SFV_PENDING, SFV_ERROR, TOO_SMALL, NO_UPLOADER
     }
 
     enum SfvState {
@@ -65,34 +65,72 @@ final class RequestFill {
          */
         INCOMPLETE,
         /**
+         * an .sfv file is still being uploaded, is empty or has no transfer time yet
+         */
+        PENDING,
+        /**
          * an SFV could not be read (slave offline...), see {@link Completeness#dir()}
          */
         ERROR,
         /**
-         * the zipscript plugin is not available, SFV files cannot be checked
+         * the zipscript plugin is not available or failed, SFV files cannot be checked
          */
         UNKNOWN
     }
 
     /**
-     * @param state   see {@link SfvState}
-     * @param dir     the directory that is incomplete or could not be checked, null otherwise
-     * @param present files of the SFV of dir that are there, for INCOMPLETE
-     * @param total   files listed in the SFV of dir, for INCOMPLETE
+     * A file of the request directory (or a sub directory) that is finished.
+     *
+     * @param path  full VFS path
+     * @param owner owner name, may be null
      */
-    record Completeness(SfvState state, String dir, int present, int total) {
-        static final Completeness NO_SFV = new Completeness(SfvState.NO_SFV, null, 0, 0);
-        static final Completeness COMPLETE = new Completeness(SfvState.COMPLETE, null, 0, 0);
-        static final Completeness UNKNOWN = new Completeness(SfvState.UNKNOWN, null, 0, 0);
+    record CountedFile(String path, String owner, long size) {
     }
 
     /**
-     * Files of an SFV: total is the number of entries, present the entries that are there,
-     * not empty, not being uploaded and have the checksum of the SFV.
+     * A file of a directory, as seen when comparing it with the SFV of that directory.
+     *
+     * @param crc the checksum known to the master, 0 if not known yet
      */
-    record SfvCount(int present, int total) {
+    record DirFile(String name, long size, boolean uploading, long crc) {
+    }
+
+    /**
+     * Files of an SFV: total is the number of entries, present the entries that are there, see
+     * {@link #countSfv}; verified holds the names of those files.
+     */
+    record SfvCount(int present, int total, Set<String> verified) {
         boolean complete() {
             return present >= total;
+        }
+    }
+
+    /**
+     * Thrown by {@link Dir#sfv()} when an .sfv file of the directory is still being uploaded, is empty or
+     * was not completely transferred.
+     */
+    static final class SfvPendingException extends Exception {
+        SfvPendingException(String sfv) {
+            super(sfv);
+        }
+    }
+
+    /**
+     * @param state    see {@link SfvState}
+     * @param dir      the first directory that is incomplete, pending or could not be checked, null otherwise
+     * @param present  files of the SFV of dir that are there, for INCOMPLETE
+     * @param total    files listed in the SFV of dir, for INCOMPLETE
+     * @param verified full paths of the files listed in an SFV that are there; only files in this set count
+     *                 when {@link #sfvOnly()}
+     * @param sfvOnly  true when SFV files were found and all of them could be read (COMPLETE or INCOMPLETE)
+     * @param cause    for UNKNOWN, what went wrong
+     */
+    record Completeness(SfvState state, String dir, int present, int total, Set<String> verified, boolean sfvOnly,
+                        Throwable cause) {
+        static final Completeness NO_SFV = new Completeness(SfvState.NO_SFV, null, 0, 0, Set.of(), false, null);
+
+        static Completeness unknown(Throwable cause) {
+            return new Completeness(SfvState.UNKNOWN, null, 0, 0, Set.of(), false, cause);
         }
     }
 
@@ -101,8 +139,10 @@ final class RequestFill {
      */
     interface Dir {
         /**
-         * @return the files of the SFV of this directory, null if it has no SFV
-         * @throws Exception if the SFV cannot be read
+         * @return the files of the SFV of this directory, null if it has no .sfv file
+         * @throws SfvPendingException if an .sfv file is not finished
+         * @throws RuntimeException    if the zipscript plugin failed, the SFV is then treated as unknown
+         * @throws Exception           if the SFV cannot be read now (slave offline...)
          */
         SfvCount sfv() throws Exception;
 
@@ -115,38 +155,104 @@ final class RequestFill {
     }
 
     /**
-     * Walks dir and its sub directories. The first SFV that is not complete or cannot be read decides;
-     * otherwise COMPLETE if at least one SFV was found, NO_SFV if none. A {@link LinkageError} (zipscript
-     * plugin missing) is not caught here.
+     * Compares the entries of an SFV with the files of its directory. An entry is present when a file of
+     * that name (as matched by entries) is not empty, not being uploaded, and its checksum is known and
+     * matches the SFV. A checksum of 0 means not verified yet: the entry is missing.
+     *
+     * @param entries file name to CRC, as read from the SFV
      */
-    static Completeness completeness(Dir dir) {
-        boolean[] found = new boolean[1];
-        Completeness result = walk(dir, found);
-        if (result != null) {
-            return result;
+    static SfvCount countSfv(Map<String, Long> entries, Collection<DirFile> files) {
+        Set<String> verified = new LinkedHashSet<>();
+        for (DirFile f : files) {
+            Long crc = entries.get(f.name());
+            if (crc == null || f.size() <= 0 || f.uploading() || f.crc() == 0L || f.crc() != crc) {
+                continue;
+            }
+            verified.add(f.name());
         }
-        return found[0] ? Completeness.COMPLETE : Completeness.NO_SFV;
+        return new SfvCount(verified.size(), entries.size(), verified);
     }
 
-    private static Completeness walk(Dir dir, boolean[] found) {
+    /**
+     * Walks dir and all its sub directories. The first directory that is incomplete, pending or cannot be
+     * read gives the state (in that walk order); otherwise COMPLETE if at least one SFV was found, NO_SFV if
+     * none. A RuntimeException gives UNKNOWN. A {@link LinkageError} (zipscript plugin missing) is not
+     * caught here.
+     */
+    static Completeness completeness(Dir root) {
+        Walk w = new Walk();
         try {
-            SfvCount count = dir.sfv();
-            if (count != null) {
-                found[0] = true;
-                if (!count.complete()) {
-                    return new Completeness(SfvState.INCOMPLETE, dir.path(), count.present(), count.total());
-                }
-            }
-            for (Dir child : dir.children()) {
-                Completeness c = walk(child, found);
-                if (c != null) {
-                    return c;
-                }
-            }
-            return null;
-        } catch (Exception e) {
-            return new Completeness(SfvState.ERROR, dir.path(), 0, 0);
+            w.visit(root);
+        } catch (RuntimeException e) {
+            return Completeness.unknown(e);
         }
+        if (w.problem != null) {
+            return new Completeness(w.problem, w.problemDir, w.present, w.total, Set.copyOf(w.verified),
+                    w.unreadable == 0, null);
+        }
+        if (!w.found) {
+            return Completeness.NO_SFV;
+        }
+        return new Completeness(SfvState.COMPLETE, null, 0, 0, Set.copyOf(w.verified), true, null);
+    }
+
+    private static final class Walk {
+        boolean found;
+        int unreadable;
+        SfvState problem;
+        String problemDir;
+        int present;
+        int total;
+        final Set<String> verified = new HashSet<>();
+
+        void problem(SfvState state, String dir, int present, int total) {
+            if (problem == null) {
+                problem = state;
+                problemDir = dir;
+                this.present = present;
+                this.total = total;
+            }
+        }
+
+        void visit(Dir dir) {
+            try {
+                SfvCount count = dir.sfv();
+                if (count != null) {
+                    found = true;
+                    for (String name : count.verified()) {
+                        verified.add(join(dir.path(), name));
+                    }
+                    if (!count.complete()) {
+                        problem(SfvState.INCOMPLETE, dir.path(), count.present(), count.total());
+                    }
+                }
+            } catch (SfvPendingException e) {
+                found = true;
+                unreadable++;
+                problem(SfvState.PENDING, dir.path(), 0, 0);
+            } catch (RuntimeException e) {
+                throw e;
+            } catch (Exception e) {
+                found = true;
+                unreadable++;
+                problem(SfvState.ERROR, dir.path(), 0, 0);
+            }
+            Collection<? extends Dir> children;
+            try {
+                children = dir.children();
+            } catch (FileNotFoundException e) {
+                unreadable++;
+                problem(SfvState.ERROR, dir.path(), 0, 0);
+                return;
+            }
+            for (Dir child : children) {
+                visit(child);
+            }
+        }
+    }
+
+    static String join(String dir, String name) {
+        return dir.endsWith("/") ? dir + name : dir + "/" + name;
     }
 
     /**
@@ -158,70 +264,90 @@ final class RequestFill {
         try {
             return completeness(dir.get());
         } catch (LinkageError e) {
-            return Completeness.UNKNOWN;
+            return Completeness.unknown(e);
         }
     }
 
     /**
-     * Decides whether a request directory is filled, whoever runs the command: it must hold a non-empty
-     * file (EMPTY), every SFV in it must be complete (INCOMPLETE, SFV_ERROR; skipped when there is no SFV
-     * or the zipscript is not available) and the files must add up to at least minSize bytes (TOO_SMALL).
-     *
-     * @param files        (owner, size) of the files that count, see {@link Request#countedFiles}
-     * @param completeness only asked for when the directory is not empty
+     * @param status       ALLOWED if the request is filled
+     * @param completeness the SFV check, NO_SFV if it was not done
+     * @param credited     for ALLOWED, the users who get +1 REQUESTSFILLED
+     * @param total        size of the files that count
      */
-    static Status check(Collection<Map.Entry<String, Long>> files, Supplier<Completeness> completeness, long minSize) {
-        if (Request.nonEmptyFileOwners(files).isEmpty()) {
-            return Status.EMPTY;
+    record Decision(Status status, Completeness completeness, List<String> credited, long total) {
+    }
+
+    /**
+     * Decides whether a request directory is filled, whoever runs the command, and who gets the credit:
+     * <ol>
+     * <li>it must hold a non-empty finished file (EMPTY);</li>
+     * <li>every SFV in it must be complete (INCOMPLETE, SFV_PENDING, SFV_ERROR; skipped with override, when
+     * there is no SFV or when the zipscript is not available);</li>
+     * <li>when every SFV could be read, only the files listed in an SFV with a matching CRC count, otherwise
+     * all the files; the files that count must add up to minSize (TOO_SMALL);</li>
+     * <li>an uploader is credited when the files of theirs that count add up to minSize and they are still
+     * a user; without such an uploader the fill is refused (NO_UPLOADER), unless override, then nobody is
+     * credited.</li>
+     * </ol>
+     *
+     * @param files        the finished files of the request directory (recursively)
+     * @param completeness only asked for when the directory is not empty
+     * @param override     the runner matches request.fill.override
+     * @param isUser       true for a name that is an existing (not deleted) user
+     */
+    static Decision decide(Collection<CountedFile> files, Supplier<Completeness> completeness, long minSize,
+                           boolean override, Predicate<String> isUser) {
+        boolean any = false;
+        for (CountedFile f : files) {
+            if (f.owner() != null && f.size() > 0) {
+                any = true;
+                break;
+            }
+        }
+        if (!any) {
+            return new Decision(Status.EMPTY, Completeness.NO_SFV, List.of(), 0);
         }
         Completeness c = completeness.get();
-        if (c.state() == SfvState.INCOMPLETE) {
-            return Status.INCOMPLETE;
+        if (!override) {
+            switch (c.state()) {
+                case INCOMPLETE:
+                    return new Decision(Status.INCOMPLETE, c, List.of(), 0);
+                case PENDING:
+                    return new Decision(Status.SFV_PENDING, c, List.of(), 0);
+                case ERROR:
+                    return new Decision(Status.SFV_ERROR, c, List.of(), 0);
+                default:
+                    break;
+            }
         }
-        if (c.state() == SfvState.ERROR) {
-            return Status.SFV_ERROR;
-        }
-        return totalSize(files) < minSize ? Status.TOO_SMALL : Status.ALLOWED;
-    }
-
-    /**
-     * @return the size of the non-empty files, saturated at Long.MAX_VALUE
-     */
-    static long totalSize(Collection<Map.Entry<String, Long>> files) {
         long total = 0;
-        for (Map.Entry<String, Long> f : files) {
-            if (f.getValue() != null && f.getValue() > 0) {
-                total = total > Long.MAX_VALUE - f.getValue() ? Long.MAX_VALUE : total + f.getValue();
+        Map<String, Long> shares = new LinkedHashMap<>();
+        for (CountedFile f : files) {
+            if (f.size() <= 0 || (c.sfvOnly() && !c.verified().contains(f.path()))) {
+                continue;
+            }
+            total = add(total, f.size());
+            if (f.owner() != null) {
+                shares.merge(f.owner(), f.size(), RequestFill::add);
             }
         }
-        return total;
-    }
-
-    /**
-     * @param files  (owner, size) of the files that count
-     * @param isUser true for a name that is an existing (not deleted) user
-     * @return every distinct owner of a non-empty file, in the order found, without the owners that are
-     * not users (deleted users, "nobody")
-     */
-    static List<String> uploaders(Collection<Map.Entry<String, Long>> files, Predicate<String> isUser) {
-        Set<String> owners = new LinkedHashSet<>(Request.nonEmptyFileOwners(files));
-        List<String> users = new ArrayList<>();
-        for (String owner : owners) {
-            if (isUser.test(owner)) {
-                users.add(owner);
+        if (total < minSize) {
+            return new Decision(Status.TOO_SMALL, c, List.of(), total);
+        }
+        List<String> credited = new ArrayList<>();
+        for (Map.Entry<String, Long> share : shares.entrySet()) {
+            if (share.getValue() >= minSize && isUser.test(share.getKey())) {
+                credited.add(share.getKey());
             }
         }
-        return users;
+        if (credited.isEmpty() && !override) {
+            return new Decision(Status.NO_UPLOADER, c, List.of(), total);
+        }
+        return new Decision(Status.ALLOWED, c, List.copyOf(credited), total);
     }
 
-    /**
-     * @return the users who get +1 REQUESTSFILLED: the runner in RUNNER mode, otherwise the uploaders
-     */
-    static List<String> credited(CreditMode mode, String runner, Collection<Map.Entry<String, Long>> files,
-                                 Predicate<String> isUser) {
-        if (mode == CreditMode.RUNNER) {
-            return List.of(runner);
-        }
-        return uploaders(files, isUser);
+    private static long add(long a, long b) {
+        // saturate instead of overflowing
+        return a > Long.MAX_VALUE - b ? Long.MAX_VALUE : a + b;
     }
 }

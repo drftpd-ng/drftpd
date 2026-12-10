@@ -59,13 +59,14 @@ public class RequestEvent extends Event {
      * @param requestName   what the user requested
      */
     public RequestEvent(String command, User commandIssuer, DirectoryHandle requestRoot, User requestOwner, String requestName) {
-        this(command, commandIssuer, requestRoot, requestOwner, requestName, List.of());
+        this(command, commandIssuer, requestRoot, requestOwner, requestName, null);
     }
 
     /**
      * For REQFILLED events: same as above, with the users who got credit for the fill.
      *
-     * @param credited the names of the users who got +1 REQUESTSFILLED, may be empty
+     * @param credited the names of the uploaders who got +1 REQUESTSFILLED (reqfilled.credit=uploaders),
+     *                 may be empty; null when the command issuer got the credit (reqfilled.credit=runner)
      */
     public RequestEvent(String command, User commandIssuer, DirectoryHandle requestRoot, User requestOwner, String requestName,
                         List<String> credited) {
@@ -75,7 +76,7 @@ public class RequestEvent extends Event {
         _requestRoot = requestRoot;
         _requestOwner = requestOwner;
         _requestName = requestName;
-        _credited = credited == null ? List.of() : List.copyOf(credited);
+        _credited = credited == null ? null : List.copyOf(credited);
     }
 
     public User getCommandIssuer() {
@@ -95,7 +96,8 @@ public class RequestEvent extends Event {
     }
 
     /**
-     * @return the names of the users who got credit for a REQFILLED, empty for other events
+     * @return the names of the uploaders who got credit for a REQFILLED (may be empty), null for other
+     * events and when the command issuer got the credit (reqfilled.credit=runner)
      */
     public List<String> getCredited() {
         return _credited;
