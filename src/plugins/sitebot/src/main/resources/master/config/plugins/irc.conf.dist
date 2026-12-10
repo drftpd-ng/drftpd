@@ -26,8 +26,10 @@ activated=false
 #  (e.g. EFnet, or a private ircd with a self-signed certificate). A warning is
 #  logged at startup, and another one if a password (server password, SASL,
 #  NickServ) or channel keys would be sent over that connection: anyone able to
-#  intercept it can impersonate the server and collect them. Any value other than
-#  true or false is logged as invalid and verification stays on.
+#  intercept it can impersonate the server and collect them. The same warning is
+#  logged for a server with use_ssl=false, where they are sent in clear text.
+#  Any value other than true or false is logged as invalid and verification
+#  stays on.
 #  For a server with SASL configured, ssl.verify=false is not enough: also set
 #  server.N.sasl.allow_insecure_tls=true (see below).
 # Default for server.N.ssl.verify: [true]
@@ -40,12 +42,16 @@ activated=false
 #  at every connect. A value that is not a SHA-256 fingerprint is logged as an
 #  error and every certificate of that server is refused.
 # Default for server.N.ssl.fingerprint: [empty, no pinning]
-server.1.host=127.0.0.1
+# Replace irc.example.net with the real host name of your IRC server, the one on
+#  its certificate: with use_ssl=true the certificate is verified against it.
+# A private ircd with a self-signed certificate: pin it with ssl.fingerprint
+#  (recommended), or turn verification off with ssl.verify=false (see above).
+server.1.host=irc.example.net
 server.1.port=6697
 server.1.password=
 server.1.use_ssl=true
-#server.1.ssl.verify=true
-#server.1.ssl.fingerprint=
+#server.1.ssl.fingerprint=SHA256:<64 hex digits of your ircd certificate>
+#server.1.ssl.verify=false
 
 # IRCv3 SASL PLAIN authentication (optional, per server).
 # When both server.N.sasl.username and server.N.sasl.password are set the bot

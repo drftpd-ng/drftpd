@@ -200,6 +200,66 @@ public class SiteBotConfigTlsVerifyTest {
     }
 
     @Test
+    public void plaintextServerWarnsAboutTheSecretsSentInClear() {
+        Properties p = tls();
+        p.setProperty("server.1.use_ssl", "false");
+        p.setProperty("server.1.password", "serverpw");
+        p.setProperty("services.nickserv.enable", "true");
+        p.setProperty("services.nickserv.register.password", "nspw");
+        p.setProperty("channel.1", "#chan");
+        p.setProperty("channel.1.chankey", "key");
+        p.setProperty("channel.1.perms", "*");
+        List<String> warnings = config(p).getTlsWarnings();
+        assertEquals(1, warnings.size(), warnings.toString());
+        String w = warnings.get(0);
+        assertTrue(w.contains("server.1 (irc.example.org:6697)"), w);
+        assertTrue(w.contains("clear text") && w.contains("server.1.use_ssl=false"), w);
+        assertTrue(w.contains("server.1.password") && w.contains("NickServ") && w.contains("channel keys"), w);
+        assertFalse(w.contains("SASL"), w);
+        assertFalse(w.contains("serverpw") || w.contains("nspw"), w);
+    }
+
+    @Test
+    public void plaintextSaslOnlyListedWhenItIsSent() {
+        Properties p = tls();
+        p.setProperty("server.1.use_ssl", "false");
+        p.setProperty("server.1.sasl.username", "bot");
+        p.setProperty("server.1.sasl.password", "saslpw");
+        // refused without TLS (sasl.allow_plaintext=false): nothing is sent, no warning
+        assertTrue(config(p).getTlsWarnings().isEmpty(), config(p).getTlsWarnings().toString());
+        p.setProperty("server.1.sasl.allow_plaintext", "true");
+        List<String> warnings = config(p).getTlsWarnings();
+        assertEquals(1, warnings.size(), warnings.toString());
+        assertTrue(warnings.get(0).contains("SASL password") && warnings.get(0).contains("clear text"), warnings.get(0));
+    }
+
+    @Test
+    public void plaintextServerWithoutSecretsHasNoWarning() {
+        Properties p = tls();
+        p.setProperty("server.1.use_ssl", "false");
+        p.setProperty("server.1.password", "");
+        assertTrue(config(p).getTlsWarnings().isEmpty());
+    }
+
+    @Test
+    public void distConfigPassesVerificationOutOfTheBox() throws Exception {
+        Properties p = new Properties();
+        try (java.io.InputStream in = getClass().getClassLoader()
+                .getResourceAsStream("master/config/plugins/irc.conf.dist")) {
+            assertNotNull(in, "irc.conf.dist not on the test classpath");
+            p.load(in);
+        }
+        SiteBotConfig cfg = config(p);
+        ServerConfig sc = cfg.getServer();
+        assertEquals(TlsTrust.VERIFIED, sc.getTlsTrust());
+        // a host name, not an IP address that can never match a certificate name
+        assertFalse(sc.getHostName().matches("[0-9.:]+"), sc.getHostName());
+        assertNull(p.getProperty("server.1.ssl.verify"));
+        assertNull(p.getProperty("server.1.ssl.fingerprint"));
+        assertTrue(cfg.getTlsWarnings().isEmpty(), cfg.getTlsWarnings().toString());
+    }
+
+    @Test
     public void ignoredOptOutsAreReported() {
         Properties p = tls();
         p.setProperty("server.1.sasl.username", "bot");

@@ -250,7 +250,7 @@ public class SiteBotConfig {
 
     /**
      * @return the warnings about TLS servers whose certificate is not verified, and the secrets that would
-     * be sent over them, in server order
+     * be sent over them or over a connection without TLS, in server order
      */
     private List<String> tlsWarnings() {
         List<String> warnings = new ArrayList<>();
@@ -267,18 +267,22 @@ public class SiteBotConfig {
                             + key + ".ssl.verify=true, so the certificate is verified");
                 }
             }
-            if (trust != ServerConfig.TlsTrust.UNVERIFIED) {
+            boolean plain = trust == ServerConfig.TlsTrust.PLAIN;
+            if (trust != ServerConfig.TlsTrust.UNVERIFIED && !plain) {
                 continue;
             }
-            warnings.add("The TLS certificate of " + server.describe() + " is not verified ("
-                    + (server.isSaslEnabled() ? key + ".sasl.allow_insecure_tls=true" : key + ".ssl.verify=false")
-                    + "): anyone able to intercept the connection can impersonate this IRC server. Set "
-                    + key + ".ssl.fingerprint to pin a self-signed certificate instead");
+            if (!plain) {
+                warnings.add("The TLS certificate of " + server.describe() + " is not verified ("
+                        + (server.isSaslEnabled() ? key + ".sasl.allow_insecure_tls=true" : key + ".ssl.verify=false")
+                        + "): anyone able to intercept the connection can impersonate this IRC server. Set "
+                        + key + ".ssl.fingerprint to pin a self-signed certificate instead");
+            }
             List<String> secrets = new ArrayList<>();
             if (server.getPassword() != null && !server.getPassword().isEmpty()) {
                 secrets.add("the server password (" + key + ".password)");
             }
-            if (server.isSaslEnabled()) {
+            // without TLS the SASL password is only sent with sasl.allow_plaintext=true (refused otherwise)
+            if (server.isSaslEnabled() && (!plain || server.isSaslPlaintextAllowed())) {
                 secrets.add("the SASL password (" + key + ".sasl.password)");
             }
             if (_nickservEnabled && _nickservRegPassword != null && !_nickservRegPassword.isEmpty()) {
@@ -289,7 +293,9 @@ public class SiteBotConfig {
             }
             if (!secrets.isEmpty()) {
                 warnings.add(String.join(", ", secrets) + " would be sent to " + server.describe()
-                        + " over a connection whose certificate is not verified, and could be intercepted");
+                        + (plain ? " in clear text (" + key + ".use_ssl=false), and could be read by anyone on the"
+                                + " network path. Set " + key + ".use_ssl=true"
+                                : " over a connection whose certificate is not verified, and could be intercepted"));
             }
         }
         return warnings;

@@ -241,8 +241,9 @@ connects.
 
 - Servers with a certificate from a public CA, used with the name on the certificate (for example
   irc.libera.chat), need no change.
-- server.N.host must be the name on the certificate: an IP address (such as the 127.0.0.1 of
-  irc.conf.dist) or another alias now fails verification, unless the certificate lists it.
+- server.N.host must be the name on the certificate: an IP address (such as the 127.0.0.1 that
+  irc.conf.dist shipped before 5.0) or another alias now fails verification, unless the
+  certificate lists it. irc.conf.dist now ships the placeholder irc.example.net.
 - Self-signed or otherwise untrusted certificates (private ircds, EFnet) need one of:
   - server.N.ssl.fingerprint=SHA256:<hex> to accept exactly that certificate (recommended); or
   - the certificate in config/plugins/irc/certs with ssl.strictTrust=true (its name must still
@@ -254,5 +255,8 @@ connects.
 - A server with SASL configured needs sasl.allow_insecure_tls=true (as in 4.x) to skip
   verification: ssl.verify=false alone is ignored for it, with a WARN.
 - Any server.N.ssl.verify value other than true or false is logged and verification stays on.
+- A WARN is also logged at startup for a server with use_ssl=false when a password (server
+  password, SASL with sasl.allow_plaintext=true, NickServ) or channel keys would be sent to it in
+  clear text.
 - NickServ IDENTIFY lines (PRIVMSG NickServ :IDENTIFY, NICKSERV/NS IDENTIFY, IDENTIFY) are masked
   in the [RAW OUTPUT] debug log, like PASS and AUTHENTICATE.
