@@ -62,4 +62,44 @@ public class SafeFileOutputStreamTest {
         assertThrows(java.io.IOException.class, out::close);
         assertEquals(List.of("bob.json"), List.of(_dir.list()));
     }
+
+    @Test
+    public void testTargetDoesNotExistYet() throws Exception {
+        File target = new File(_dir, "new.json");
+        try (SafeFileOutputStream out = new SafeFileOutputStream(target)) {
+            out.write("fresh".getBytes());
+        }
+        assertEquals("fresh", Files.readString(target.toPath()));
+        assertEquals(List.of("new.json"), List.of(_dir.list()));
+    }
+
+    @Test
+    public void testFailedMoveKeepsOldFile() throws Exception {
+        File target = new File(_dir, "bob.json");
+        Files.writeString(target.toPath(), "old");
+        File missingTemp = new File(_dir, "does-not-exist.tmp");
+        assertThrows(java.io.IOException.class, () -> AtomicFiles.replace(missingTemp.toPath(), target.toPath()));
+        assertEquals("old", Files.readString(target.toPath()));
+    }
+
+    @Test
+    public void testReplaceOverwritesWithoutDeleting() throws Exception {
+        File target = new File(_dir, "bob.json");
+        File temp = new File(_dir, "bob.tmp");
+        Files.writeString(target.toPath(), "old");
+        Files.writeString(temp.toPath(), "new");
+        AtomicFiles.replace(temp.toPath(), target.toPath());
+        assertEquals("new", Files.readString(target.toPath()));
+        assertFalse(temp.exists());
+    }
+
+    @Test
+    public void testFailedStreamKeepsOldFileAndLeavesNoTemp() throws Exception {
+        File target = new File(_dir, "bob.json");
+        Files.writeString(target.toPath(), "old");
+        SafeFileOutputStream out = new SafeFileOutputStream(target);
+        out.close();
+        assertEquals("old", Files.readString(target.toPath()));
+        assertEquals(List.of("bob.json"), List.of(_dir.list()));
+    }
 }

@@ -29,6 +29,8 @@ import java.nio.charset.StandardCharsets;
 public class SafeFileWriter extends Writer {
     private final File _actualFile;
 
+    private final FileOutputStream _fos;
+
     private final OutputStreamWriter _out;
 
     private final File _tempFile;
@@ -49,7 +51,8 @@ public class SafeFileWriter extends Writer {
         }
 
         _tempFile = File.createTempFile(_actualFile.getName(), null, dir);
-        _out = new OutputStreamWriter(new FileOutputStream(_tempFile), StandardCharsets.UTF_8);
+        _fos = new FileOutputStream(_tempFile);
+        _out = new OutputStreamWriter(_fos, StandardCharsets.UTF_8);
     }
 
     /**
@@ -61,22 +64,17 @@ public class SafeFileWriter extends Writer {
 
     public void close() throws IOException {
         _out.flush();
+        _fos.getFD().sync();
         _out.close();
 
         if (!failed) {
             LogManager.getLogger(SafeFileWriter.class).debug("Renaming {} ({}) to {}", _tempFile, _tempFile.length(), _actualFile);
 
-            if (_actualFile.exists() && !_actualFile.delete()) {
-                throw new IOException("delete() failed");
-            }
-
-            if (!_tempFile.exists()) {
-                throw new IOException("source doesn't exist");
-            }
-
-            if (!_tempFile.renameTo(_actualFile)) {
-                throw new IOException("renameTo(" + _tempFile + ", "
-                        + _actualFile + ") failed");
+            try {
+                AtomicFiles.replace(_tempFile.toPath(), _actualFile.toPath());
+            } catch (IOException e) {
+                _tempFile.delete();
+                throw new IOException("Failed to replace " + _actualFile + " with " + _tempFile, e);
             }
         }
     }
