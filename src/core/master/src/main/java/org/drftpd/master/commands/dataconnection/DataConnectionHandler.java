@@ -866,7 +866,7 @@ public class DataConnectionHandler extends CommandInterface {
                     logger.debug("", e);
                     return StandardCommandManager.genericResponse("RESPONSE_550_REQUESTED_ACTION_NOT_TAKEN");
                 } catch (PermissionDeniedException e) {
-                    return StandardCommandManager.genericResponse("RESPONSE_530_ACCESS_DENIED");
+                    return StandardCommandManager.deniedResponse("RESPONSE_530_ACCESS_DENIED", e);
                 }
             }
 

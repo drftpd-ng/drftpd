@@ -27,6 +27,8 @@ import org.drftpd.master.GlobalContext;
 import org.drftpd.master.slavemanagement.RemoteSlave;
 import org.drftpd.master.slavemanagement.SlaveManager;
 import org.drftpd.master.usermanager.User;
+import org.drftpd.master.vfs.perms.PathPermissionDeniedException;
+import org.drftpd.master.vfs.perms.PermissionDecision;
 import org.drftpd.master.vfs.perms.VFSPermissions;
 import org.drftpd.master.vfs.perms.WipeTreeCheck;
 import org.drftpd.slave.exceptions.FileExistsException;
@@ -141,9 +143,10 @@ public abstract class InodeHandle implements InodeHandleInterface, Comparable<In
 
         boolean allowed = false;
         if (user.getName().equals(getUsername())) {
-            if (!getVFSPermissions().checkPathPermission("deleteown", user, this)) {
+            PermissionDecision decision = getVFSPermissions().checkPathPermissionDecision("deleteown", user, this);
+            if (!decision.allowed()) {
                 // the user owns the file althought it doesnt have enough perms to delete it.
-                throw new PermissionDeniedException("You are not allowed to delete " + getPath());
+                throw new PathPermissionDeniedException("You are not allowed to delete " + getPath(), decision);
             }
             // the user owns the file and has enough perms to delete it.
 
@@ -151,8 +154,11 @@ public abstract class InodeHandle implements InodeHandleInterface, Comparable<In
             allowed = true;
         }
 
-        if (!allowed && !getVFSPermissions().checkPathPermission("delete", user, this)) {
-            throw new PermissionDeniedException("You are not allowed to delete " + getPath());
+        if (!allowed) {
+            PermissionDecision decision = getVFSPermissions().checkPathPermissionDecision("delete", user, this);
+            if (!decision.allowed()) {
+                throw new PathPermissionDeniedException("You are not allowed to delete " + getPath(), decision);
+            }
         }
 
         deleteUnchecked();
@@ -166,8 +172,9 @@ public abstract class InodeHandle implements InodeHandleInterface, Comparable<In
      * @throws PermissionDeniedException if a matching 'wipe' line excludes the user.
      */
     public void checkWipePermission(User user) throws PermissionDeniedException {
-        if (!getVFSPermissions().checkPathPermission("wipe", user, this, true)) {
-            throw new PermissionDeniedException("Wiping this path is not allowed");
+        PermissionDecision decision = getVFSPermissions().checkPathPermissionDecision("wipe", user, this, true);
+        if (!decision.allowed()) {
+            throw new PathPermissionDeniedException("Wiping this path is not allowed", decision);
         }
     }
 
@@ -353,9 +360,10 @@ public abstract class InodeHandle implements InodeHandleInterface, Comparable<In
 
         boolean allowed = false;
         if (user.getName().equals(getUsername())) {
-            if (!getVFSPermissions().checkPathPermission("renameown", user, this)) {
+            PermissionDecision decision = getVFSPermissions().checkPathPermissionDecision("renameown", user, this);
+            if (!decision.allowed()) {
                 // the user owns the file althought it doesnt have enough perms to rename it.
-                throw new PermissionDeniedException("You are not allowed to rename " + getPath());
+                throw new PathPermissionDeniedException("You are not allowed to rename " + getPath(), decision);
             }
             // the user owns the file and has enough perms to rename it.
 
@@ -363,8 +371,11 @@ public abstract class InodeHandle implements InodeHandleInterface, Comparable<In
             allowed = true;
         }
 
-        if (!allowed && !getVFSPermissions().checkPathPermission("rename", user, this)) {
-            throw new PermissionDeniedException("You are not allowed to rename " + getPath());
+        if (!allowed) {
+            PermissionDecision decision = getVFSPermissions().checkPathPermissionDecision("rename", user, this);
+            if (!decision.allowed()) {
+                throw new PathPermissionDeniedException("You are not allowed to rename " + getPath(), decision);
+            }
         }
 
         renameToUnchecked(toInode);

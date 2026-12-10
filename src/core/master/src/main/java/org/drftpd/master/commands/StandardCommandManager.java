@@ -26,6 +26,7 @@ import org.drftpd.master.util.LogMasker;
 import org.drftpd.master.util.ReplacerUtils;
 import org.drftpd.master.util.ThemeResourceBundle;
 import org.drftpd.master.vfs.DirectoryHandle;
+import org.drftpd.master.vfs.perms.PathPermissionDeniedException;
 
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
@@ -63,6 +64,34 @@ public class StandardCommandManager implements CommandManagerInterface {
             logger.error("An unknown generic FTP response was used: {} this is almost certainly a bug", type);
             return new CommandResponse(540, "No response message defined");
         }
+    }
+
+    /**
+     * Prefix of the message sent instead of the generic one when a perms.conf rule with reason=... denied the action.
+     */
+    public static final String DENY_REASON_PREFIX = "Access denied: ";
+
+    /**
+     * The generic response {@code type} for an action denied with the given exception. When the exception
+     * comes from a perms.conf rule that has a reason (reason=...), the message becomes
+     * "Access denied: &lt;reason&gt;" and the code is kept. Otherwise this is exactly genericResponse(type),
+     * the exception message (which may name paths) is never sent.
+     */
+    public static CommandResponse deniedResponse(String type, Exception e) {
+        String reason = e instanceof PathPermissionDeniedException pde ? pde.getDenyReason() : null;
+        return deniedResponse(type, reason);
+    }
+
+    /**
+     * The generic response {@code type}, with "Access denied: &lt;denyReason&gt;" as message when denyReason
+     * is not null.
+     */
+    public static CommandResponse deniedResponse(String type, String denyReason) {
+        CommandResponse response = genericResponse(type);
+        if (denyReason != null) {
+            response.setMessage(DENY_REASON_PREFIX + denyReason);
+        }
+        return response;
     }
 
     public static CommandResponse genericResponse(String type, DirectoryHandle directory, String user) {

@@ -17,8 +17,8 @@
  */
 package org.drftpd.master.vfs.perms.regex;
 
-import org.drftpd.master.permissions.Permission;
 import org.drftpd.master.permissions.RegexPathPermission;
+import org.drftpd.master.vfs.perms.PermsLineAcl;
 import org.drftpd.master.vfs.perms.VFSPermHandler;
 
 import java.util.Map;
@@ -34,7 +34,10 @@ import java.util.regex.Pattern;
 public class VFSRegexPermission extends VFSPermHandler {
     public void handle(String directive, StringTokenizer st) {
         Pattern p = Pattern.compile(st.nextToken(), Pattern.CASE_INSENSITIVE);
-        addPermission(directive, new RegexPathPermission(p, Permission.makeUsers(st)));
+        PermsLineAcl acl = PermsLineAcl.parse(st);
+        RegexPathPermission perm = new RegexPathPermission(p, acl.users());
+        perm.setDenyReason(acl.reason());
+        addPermission(directive, perm);
     }
 
     @Override

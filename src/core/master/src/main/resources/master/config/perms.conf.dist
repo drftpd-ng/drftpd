@@ -220,6 +220,18 @@ pre	/pre/* =siteop
 #                                                                                                  #
 ####################################################################################################
 
+# Optional reason shown to the FTP client when a line denies an action.
+# Works on the makedir, upload, download, delete, deleteown, rename, renameown
+#  and wipe lines and their 'ex' variants (not on privpath, a hidden path stays
+#  hidden). Put reason= last: everything after it up to the end of the line is
+#  the text (one pair of surrounding double quotes is removed). It is only sent
+#  when this line is the first matching one and denies the user, as
+#  "530 Access denied: <text>" (550 for SITE WIPE). Lines without reason= keep
+#  the generic "530 Access denied". The pattern and the groups are never shown,
+#  only your text.
+# Example (MKD /0DAY/1029/Some.Release.German-GRP):
+#makedirex [._-](chinese|czech|danish|german|italian|polish|spanish)[._-] !* reason="German releases are not allowed here"
+
 # Allow only ASCII characters on MKD/STOR/RNTO.
 makedirex [^\p{ASCII}] !*
 uploadex [^\p{ASCII}] !*

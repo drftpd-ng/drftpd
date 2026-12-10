@@ -25,6 +25,21 @@ Before performing a upgrade of DrFTPD, make sure to delete the following folders
 
 Regarding the configuration files, check that you are using the new ones once the build is done.
 
+### perms.conf: optional deny reason (5.0)
+
+The makedir, upload, download, delete, deleteown, rename, renameown and wipe lines and their regex
+variants (makedirex, uploadex, ...) accept an optional reason at the end of the line:
+
+    makedirex [._-](german|italian)[._-] !* reason="German releases are not allowed here"
+
+When that line is the first one matching the path and denies the user, MKD, STOR/APPE, RETR, DELE/RMD,
+RNTO and SITE WIPE answer "Access denied: German releases are not allowed here" with the usual code
+(530, 550 for SITE WIPE) instead of the generic text. Nothing changes for existing lines: without
+reason= the replies are exactly the same as before, and the ACL is evaluated as before. reason= ends the
+ACL, every word after it is part of the text. A token starting with reason= was never a valid ACL entry
+(it never matched anybody); the path pattern before the ACL is not affected even if it contains reason=,
+quotes, '=' or '#'. privpath lines ignore the reason, hidden paths still answer "not found".
+
 ### Keystore path and password (4.0.12 and later)
 
 The keystore for TLS with FTP clients (control and data connections on the master, data transfers on
