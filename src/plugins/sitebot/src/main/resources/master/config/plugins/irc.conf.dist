@@ -40,7 +40,11 @@ activated=false
 #  output of: openssl x509 -in server.pem -noout -fingerprint -sha256
 #  With ssl.verify=false the bot logs the fingerprint of the certificate it got
 #  at every connect. A value that is not a SHA-256 fingerprint is logged as an
-#  error and every certificate of that server is refused.
+#  error and every certificate of that server is refused. With a fingerprint set,
+#  server.N.ssl.verify=false is ignored (a warning is logged): the pin wins.
+#  A pinned certificate must still meet the algorithm constraints of the Java
+#  runtime (jdk.certpath.disabledAlgorithms in java.security, e.g. no MD5
+#  signature, RSA keys of at least 1024 bits), otherwise the handshake fails.
 # Default for server.N.ssl.fingerprint: [empty, no pinning]
 # Replace irc.example.net with the real host name of your IRC server, the one on
 #  its certificate: with use_ssl=true the certificate is verified against it.

@@ -257,6 +257,10 @@ public class SiteBotConfig {
         for (ServerConfig server : _servers) {
             String key = "server." + server.getIndex();
             ServerConfig.TlsTrust trust = server.getTlsTrust();
+            if (trust == ServerConfig.TlsTrust.PINNED && Boolean.FALSE.equals(server.getVerify())) {
+                warnings.add(key + ".ssl.verify=false is ignored for " + server.describe() + ": " + key
+                        + ".ssl.fingerprint is set, so only the pinned certificate is accepted");
+            }
             if (trust == ServerConfig.TlsTrust.VERIFIED && server.isSaslEnabled()) {
                 if (Boolean.FALSE.equals(server.getVerify())) {
                     warnings.add(key + ".ssl.verify=false is ignored for " + server.describe() + ": SASL is"

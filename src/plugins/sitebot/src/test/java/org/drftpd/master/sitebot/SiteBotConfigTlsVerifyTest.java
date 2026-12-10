@@ -260,6 +260,23 @@ public class SiteBotConfigTlsVerifyTest {
     }
 
     @Test
+    public void verifyFalseWithFingerprintWarnsThatThePinWins() {
+        Properties p = tls();
+        p.setProperty("server.1.ssl.verify", "false");
+        p.setProperty("server.1.ssl.fingerprint", "SHA256:" + "AB".repeat(32));
+        p.setProperty("server.1.password", "serverpw");
+        SiteBotConfig cfg = config(p);
+        assertEquals(TlsTrust.PINNED, cfg.getServer().getTlsTrust());
+        List<String> warnings = cfg.getTlsWarnings();
+        // one warning, and no "not verified" or secrets warning since the pinned connection is checked
+        assertEquals(1, warnings.size(), warnings.toString());
+        assertTrue(warnings.get(0).contains("server.1.ssl.verify=false is ignored")
+                && warnings.get(0).contains("ssl.fingerprint"), warnings.get(0));
+        p.remove("server.1.ssl.verify");
+        assertTrue(config(p).getTlsWarnings().isEmpty());
+    }
+
+    @Test
     public void ignoredOptOutsAreReported() {
         Properties p = tls();
         p.setProperty("server.1.sasl.username", "bot");

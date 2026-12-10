@@ -37,6 +37,7 @@ import javax.net.ssl.TrustManagerFactory;
 import javax.net.ssl.X509TrustManager;
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.net.InetAddress;
 import java.net.Socket;
@@ -74,8 +75,8 @@ public class SiteBotTlsVerificationTest {
 
     @BeforeAll
     public static void createCertificates() throws Exception {
-        _wrongHost = generate("wrong", "CN=wrong.example", "SAN=dns:wrong.example");
-        _localhost = generate("localhost", "CN=localhost", "SAN=dns:localhost");
+        _wrongHost = generate(_dir, "wrong", "CN=wrong.example", "SAN=dns:wrong.example");
+        _localhost = generate(_dir, "localhost", "CN=localhost", "SAN=dns:localhost");
     }
 
     @AfterEach
@@ -231,6 +232,18 @@ public class SiteBotTlsVerificationTest {
     }
 
     @Test
+    public void unusableFactoryFailsWithAnIOException() {
+        // the SSLContext cannot be created: createSocket throws an IOException (a failed connection for
+        // SiteBot.connect(), which tries the next server) instead of a NullPointerException
+        SiteBotSSLSocketFactory f = new SiteBotSSLSocketFactory(null, true, "NoSuchProtocol");
+        IOException e = assertThrows(IOException.class, () -> f.createSocket(HOST, 6697));
+        assertInstanceOf(java.security.NoSuchAlgorithmException.class, e.getCause());
+        assertThrows(IOException.class, () -> f.createSocket(HOST, 6697, InetAddress.getLoopbackAddress(), 0));
+        assertThrows(IOException.class, () -> f.createSocket(InetAddress.getLoopbackAddress(), 6697));
+        assertEquals(0, f.getSupportedCipherSuites().length);
+    }
+
+    @Test
     public void hostNameVerificationParameters() throws Exception {
         try (SSLSocket s = (SSLSocket) SSLContext.getDefault().getSocketFactory().createSocket()) {
             SiteBotSSLSocketFactory.enableHostNameVerification(s, "irc.libera.chat");
@@ -320,8 +333,9 @@ public class SiteBotTlsVerificationTest {
         };
     }
 
-    private static KeyStore generate(String name, String dname, String san) throws Exception {
-        File file = _dir.resolve(name + ".p12").toFile();
+    /** Self-signed EC key pair with alias srv in a PKCS12 key store (password changeit), made by keytool. */
+    static KeyStore generate(Path dir, String name, String dname, String san) throws Exception {
+        File file = dir.resolve(name + ".p12").toFile();
         String keytool = System.getProperty("java.home") + File.separator + "bin" + File.separator + "keytool";
         List<String> cmd = new ArrayList<>(List.of(keytool, "-genkeypair", "-alias", "srv",
                 "-keyalg", "EC", "-groupname", "secp256r1", "-sigalg", "SHA256withECDSA",
