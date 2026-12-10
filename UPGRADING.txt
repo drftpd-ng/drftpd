@@ -226,3 +226,39 @@ New optional slave.conf setting passive.listener.timeout.seconds. It is disabled
 unset), so nothing changes unless you set it. Sites with many abandoned PASV connections can set it
 to e.g. 180 (allowed: 30..3600); a client that then waits longer than that between PASV and
 STOR/RETR gets a failed transfer and has to send PASV again.
+
+## Upgrading to 5.0
+
+### IMDB: lookup by release name (5.0)
+
+The IMDB plugin can find a movie from the release directory name on MKD and SITE PRE (issue #56,
+RFC docs/rfc/0002-imdb-lookup-without-nfo.md), instead of waiting for an .nfo with an IMDB link.
+It is off by default: nothing changes until you set search.enabled=true in imdb.conf (see the new
+"Search by release name" part of imdb.conf.dist). New keys: search.enabled, search.source,
+search.omdb.apikey, search.tmdb.apikey, search.min_score, search.accept_without_year,
+search.tvmovie, search.max_per_minute, search.cache.days, search.cache.failed_minutes,
+search.timeout and tag.x; in autonuke.conf, x.imdb.search.
+
+- Sources: omdb (OMDb API) and tmdb (TMDb API) are documented APIs and need a free key; suggest
+  is the undocumented IMDb suggestion endpoint (no key; IMDb's conditions of use forbid automated
+  data collection without permission). With search.source empty, omdb or tmdb is used when its
+  key is set; otherwise a WARN is logged and the search stays off. suggest is only used when
+  search.source=suggest is set.
+- A match needs search.min_score (default 90: exact title and exact year). Without a year in the
+  name, only a single exact title hit is accepted (search.accept_without_year=false: never).
+  Two hits within 5 points are both refused. TV names are skipped.
+- An IMDB link in an NFO always wins: it replaces a search result (one INFO line in the log) and
+  the NFO announce works as before; the search result itself is announced once, on MKD or PRE.
+  An NFO without a link triggers the name search if the release has no IMDB data yet.
+- Compatibility: the IMDB data stored on a directory now records its source (nfo or search) and
+  the match score. Data stored before 5.0 has no source and reads as nfo. Deleting an NFO no longer
+  removes IMDB data that was found by search.
+- Compatibility: autonuke IMDB rules ignore data found by search (the release is treated as having
+  no IMDB data) unless the rule sets x.imdb.search=true. Any other value than true is false.
+- SITE IMDB is unchanged (it still scrapes url.search).
+- Any invalid search.* value or tag.x expression logs a WARN naming the key and keeps the search
+  off. API keys are never written to the log or announced.
+- Outbound requests only go to the fixed host of the chosen source (www.omdbapi.com,
+  api.themoviedb.org or v3.sg.media-imdb.com) over https, with timeouts and no redirects, plus
+  url.base for the details as before. At most search.max_per_minute searches a minute; more wait
+  in the IMDB queue. Results are cached in memory (search.cache.days, search.cache.failed_minutes).

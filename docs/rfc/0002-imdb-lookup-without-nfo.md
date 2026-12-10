@@ -6,7 +6,7 @@
 
 The IMDB plugin should be able to find a movie from the release directory name when the directory is created, as the TvMaze plugin already does for TV shows, instead of waiting for an `.nfo` with an IMDB link.
 
-- **Status:** Draft, for discussion
+- **Status:** Implemented for 5.0 (branch `feat/imdb-search-by-name`); open questions decided, see [Decisions](#decisions)
 - **Addresses:** [issue #56](https://github.com/drftpd-ng/drftpd/issues/56), "Remove research by NFO (IMDB)"
 - **Scope:** the master-side IMDB plugin (`src/plugins/imdb/imdb-master`). The NFO path stays; a name search is added in front of it, with a confidence check.
 
@@ -155,3 +155,20 @@ The existing `race.section.x`, `filter.x`, `exclude` and delay settings apply un
 3. Should autonuke rules apply to IMDB data found by name search, or only to data from an NFO?
 4. Is a default threshold of 90 (exact title and exact year) right, or should a missing year be allowed with a single exact title hit?
 5. Should the `SITE IMDB` command keep its current scraping until the new code is proven, or switch at once?
+
+## Decisions
+
+Taken for the 5.0 implementation; they replace the proposals above where they differ.
+
+1. **Off by default, no silent default source.** The switch is `search.enabled=false` (not `search.on_mkd`). `search.source` is `omdb`, `tmdb` or `suggest`. Left empty, `omdb` or `tmdb` is used only if its key is set; with no key the plugin logs a WARN and the search stays off. `suggest` (the undocumented IMDb endpoint) is only used when chosen explicitly; `imdb.conf.dist` points at IMDb's conditions of use.
+2. **NFO wins, no extra announce.** An NFO link with a different `tt` replaces the search result, the details are fetched again and one INFO line is logged. The search result is announced once (MKD or PRE); the existing NFO announce (`IMDBPrintThread` after an NFO upload) keeps working and announces the NFO's data, so a release whose NFO arrives later can be announced twice, as an NFO re-upload already was. With the same `tt` the details are kept and only the source changes to `nfo`.
+3. **Autonuke ignores search data by default.** `IMDBInfo` stores `source` (`nfo`/`search`) and `score`; objects stored before 5.0 have no source and read as `nfo`. An autonuke IMDB rule treats search data as missing unless it sets `x.imdb.search=true` (anything else means false).
+4. **Threshold 90** (exact normalised title and exact year) via `search.min_score`; two hits within 5 points are both refused. Without a year only a single exact title hit is accepted, `search.accept_without_year=false` turns that off. Titles that differ only in spacing match (d'Amélie / d.Amelie).
+5. **`SITE IMDB` is unchanged** for now (still scrapes `url.search`).
+
+Other implementation notes:
+
+- Triggers: `MKD` in a `race.section.x` section (name must pass `IMDBUtils.isRelease`, not match `exclude`, and parse as a movie name), `SITE PRE` when the directory has no IMDB data yet, and an NFO without a link when there is no data yet. Searches go through the existing `IMDBThread` queue; above `search.max_per_minute` they are put back in the queue.
+- Further keys: `search.tvmovie`, `search.cache.failed_minutes` (default 60), `search.timeout` (seconds, default 10), `tag.x`. Every invalid value logs a WARN naming the key and keeps the search off (fail closed).
+- Requests use `java.net.http.HttpClient` with connect and request timeouts, https only, no redirects, and only the fixed host of the chosen source. Error messages never contain the request URI, so an API key cannot reach the log.
+- Tests use JSON fixtures shaped like each API's documented answer; no test touches the network.
