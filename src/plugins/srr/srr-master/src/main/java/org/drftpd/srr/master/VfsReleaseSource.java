@@ -18,7 +18,6 @@
 package org.drftpd.srr.master;
 
 import org.drftpd.common.dynamicdata.KeyNotFoundException;
-import org.drftpd.common.exceptions.RemoteIOException;
 import org.drftpd.common.network.AsyncResponse;
 import org.drftpd.master.GlobalContext;
 import org.drftpd.master.commands.nuke.metadata.NukeData;
@@ -89,7 +88,7 @@ public class VfsReleaseSource implements ReleaseSource {
         return ((AsyncResponseRarHeaders) r).getHeaders();
     }
 
-    /** Asks each online slave holding the file in turn; offline slaves and slaves missing the file are skipped. */
+    /** Asks each online slave holding the file in turn, see {@link SlaveAttempts}. */
     private AsyncResponse fetch(String name, Request request) throws IOException {
         FileHandle file;
         try {
@@ -103,27 +102,12 @@ public class VfsReleaseSource implements ReleaseSource {
         } catch (NoAvailableSlaveException e) {
             throw new SlaveOfflineException("no online slave holds " + file.getPath());
         }
-        IOException lastMissing = null;
-        for (RemoteSlave rslave : slaves) {
-            try {
-                long generation = rslave.getConnectionGeneration();
-                String index = request.issue(getIssuer(), rslave, file.getPath());
-                return rslave.fetchResponse(index, rslave.getResponseTimeout(), generation);
-            } catch (SlaveUnavailableException e) {
-                // went offline while asking, try the next one
-            } catch (RemoteIOException e) {
-                IOException cause = e.getCause();
-                if (cause instanceof FileNotFoundException) {
-                    lastMissing = cause;
-                    continue;
-                }
-                throw new IOException(rslave.getName() + ": " + cause.getMessage(), cause);
-            }
-        }
-        if (lastMissing != null) {
-            throw new IOException(file.getPath() + " is missing on its slaves: " + lastMissing.getMessage());
-        }
-        throw new SlaveOfflineException("no online slave answered for " + file.getPath());
+        return SlaveAttempts.firstAnswer(file.getPath(), slaves, RemoteSlave::getName, rslave -> {
+            long generation = rslave.getConnectionGeneration();
+            String index = request.issue(getIssuer(), rslave, file.getPath());
+            // a slow reply must not set the slave offline: it only makes this build retry later
+            return rslave.fetchResponseKeepOnline(index, generation);
+        });
     }
 
     private static SrrIssuer getIssuer() {

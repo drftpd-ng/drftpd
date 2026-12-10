@@ -19,9 +19,11 @@ package org.drftpd.srr.master;
 
 import java.io.IOException;
 import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.regex.Pattern;
 
 /**
  * Where SRR files are kept on the master, outside the VFS: {@code <srr.dir>/<section>/<release path>.srr}, the
@@ -57,16 +59,36 @@ public final class SrrStore {
         return p;
     }
 
-    private static void checkSegment(String segment) {
-        if (segment.isEmpty() || segment.equals(".") || segment.equals("..") || segment.indexOf('\\') >= 0
-                || segment.indexOf(':') >= 0 || segment.indexOf('\0') >= 0 || segment.indexOf('/') >= 0) {
-            throw new IllegalArgumentException("refused path segment: " + segment);
+    /** Device names Windows reserves, with or without an extension ("NUL", "con.txt"). */
+    private static final Pattern RESERVED = Pattern.compile("(?i)(CON|PRN|AUX|NUL|COM[0-9\u00b9\u00b2\u00b3]"
+            + "|LPT[0-9\u00b9\u00b2\u00b3])(\\..*)?");
+
+    /**
+     * Refused on every OS, so that an srr.dir copied to another system stays usable: empty, "." and "..",
+     * separators, ':', NUL and other control characters, Windows reserved device names, and trailing dots or spaces.
+     */
+    static void checkSegment(String segment) {
+        boolean bad = segment.isEmpty() || segment.equals(".") || segment.equals("..")
+                || segment.endsWith(".") || segment.endsWith(" ") || RESERVED.matcher(segment).matches();
+        for (int i = 0; !bad && i < segment.length(); i++) {
+            char c = segment.charAt(i);
+            bad = c < 0x20 || c == '/' || c == '\\' || c == ':';
+        }
+        if (bad) {
+            throw new IllegalArgumentException("refused path segment: \"" + segment + "\"");
         }
     }
 
     /** Writes the file through a temporary file in the same directory, replacing an older SRR. */
     public static void write(Path target, byte[] srr) throws IOException {
-        Files.createDirectories(target.getParent());
+        try {
+            Files.createDirectories(target.getParent());
+        } catch (FileAlreadyExistsException e) {
+            throw new IOException(e.getFile() + " exists and is not a directory", e);
+        }
+        if (Files.isDirectory(target)) {
+            throw new IOException(target + " exists and is a directory");
+        }
         Path tmp = Files.createTempFile(target.getParent(), ".srr-", ".tmp");
         try {
             Files.write(tmp, srr);

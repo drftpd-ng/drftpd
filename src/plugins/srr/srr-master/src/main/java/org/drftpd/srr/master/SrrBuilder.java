@@ -119,7 +119,7 @@ public class SrrBuilder {
             writer.storedFile(file.getKey(), file.getValue());
         }
         for (int i = 0; i < volumes.size(); i++) {
-            writer.rarVolume(volumes.get(i), headers.get(i).getBlocks());
+            writer.rarVolume(volumes.get(i), headers.get(i).getBlocks(), headers.get(i).isRecoveryRemoved());
         }
         return BuildResult.built(writer.toByteArray(), volumes.size() + " volumes, " + stored.size()
                 + " stored files");

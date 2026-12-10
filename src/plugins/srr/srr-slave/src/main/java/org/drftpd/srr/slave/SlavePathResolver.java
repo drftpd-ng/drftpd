@@ -17,18 +17,23 @@
  */
 package org.drftpd.srr.slave;
 
+import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.List;
 
 /**
  * Maps a VFS path sent by the master to a regular file below one of the slave roots, refusing anything that could
- * leave the roots: "." or ".." segments, backslashes, NUL, drive letters, and symbolic links that point outside.
+ * leave the roots: "." or ".." segments, backslashes, NUL, ':' on Windows, and symbolic links that point outside.
  */
 public final class SlavePathResolver {
+
+    /** On Windows ':' names a drive or an alternate data stream; elsewhere it is an ordinary character. */
+    static final boolean WINDOWS = File.separatorChar == '\\';
 
     private SlavePathResolver() {
     }
@@ -48,7 +53,12 @@ public final class SlavePathResolver {
             } catch (IOException e) {
                 continue;
             }
-            Path candidate = realRoot.resolve(relative).normalize();
+            Path candidate;
+            try {
+                candidate = realRoot.resolve(relative).normalize();
+            } catch (InvalidPathException e) {
+                throw new FileNotFoundException("Refused path: " + vfsPath);
+            }
             if (!candidate.startsWith(realRoot) || !Files.exists(candidate, LinkOption.NOFOLLOW_LINKS)) {
                 continue;
             }
@@ -69,7 +79,7 @@ public final class SlavePathResolver {
         if (vfsPath == null || !vfsPath.startsWith("/") || vfsPath.length() < 2) {
             throw new FileNotFoundException("Refused path: " + vfsPath);
         }
-        if (vfsPath.indexOf('\\') >= 0 || vfsPath.indexOf('\0') >= 0 || vfsPath.indexOf(':') >= 0) {
+        if (vfsPath.indexOf('\\') >= 0 || vfsPath.indexOf('\0') >= 0 || (WINDOWS && vfsPath.indexOf(':') >= 0)) {
             throw new FileNotFoundException("Refused path: " + vfsPath);
         }
         String relative = vfsPath.substring(1);

@@ -95,7 +95,7 @@ public final class RarBlockWalker {
                     throw new RarFormatException(name + ": " + padding + " bytes after the end of archive block");
                 }
                 byte[] data = readAt(channel, pos, (int) padding);
-                checkRoom(out, SrrWriter.PADDING_HEAD_SIZE + data.length, name);
+                checkRoom(out, (long) SrrWriter.PADDING_HEAD_SIZE + data.length, name);
                 SrrWriter.writePaddingBlock(out, data);
                 break;
             }
@@ -129,7 +129,7 @@ public final class RarBlockWalker {
             if (headSize < BASE_HEAD) {
                 throw new RarFormatException(name + ": block header size " + headSize + " at offset " + pos);
             }
-            if (pos + headSize > size) {
+            if (headSize > size - pos) {
                 throw new RarFormatException(name + ": truncated block at offset " + pos);
             }
             byte[] header = readAt(channel, pos, headSize);
@@ -171,15 +171,17 @@ public final class RarBlockWalker {
                 keepData = true;
             }
 
-            if (addSize < 0 || pos + headSize + addSize > size) {
+            // pos + headSize <= size here; no addition that could overflow with a crafted 64 bit ADD_SIZE
+            if (addSize < 0 || addSize > size - pos - headSize) {
                 throw new RarFormatException(name + ": block data at offset " + pos + " runs past the end of the file");
             }
-            checkRoom(out, headSize + (keepData ? addSize : 0), name);
+            // headSize + addSize <= size - pos after the check above: no overflow
+            checkRoom(out, keepData ? headSize + addSize : headSize, name);
             out.write(header, 0, headSize);
             if (keepData && addSize > 0) {
                 out.write(readAt(channel, pos + headSize, (int) addSize));
             }
-            pos += headSize + addSize;
+            pos = Math.addExact(pos, Math.addExact(headSize, addSize));
             if (type == TYPE_END) {
                 endSeen = true;
             }
@@ -200,13 +202,16 @@ public final class RarBlockWalker {
     }
 
     private static void checkRoom(ByteArrayOutputStream out, long more, String name) throws RarFormatException {
-        if (out.size() + more > SrrProtocol.MAX_VOLUME_SRR_BYTES) {
+        if (more < 0 || more > SrrProtocol.MAX_VOLUME_SRR_BYTES - out.size()) {
             throw new RarFormatException(name + ": SRR data for this volume above "
                     + SrrProtocol.MAX_VOLUME_SRR_BYTES + " bytes");
         }
     }
 
     private static byte[] readAt(SeekableByteChannel channel, long pos, int length) throws IOException {
+        if (pos < 0 || length < 0) {
+            throw new RarFormatException("invalid read at offset " + pos + " of " + length + " bytes");
+        }
         ByteBuffer buf = ByteBuffer.allocate(length);
         channel.position(pos);
         while (buf.hasRemaining()) {

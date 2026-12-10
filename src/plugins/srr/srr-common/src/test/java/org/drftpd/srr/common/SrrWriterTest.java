@@ -70,12 +70,19 @@ public class SrrWriterTest {
 
     @Test
     public void rarFileBlockUsesSlashesAndUtf8() {
-        byte[] srr = new SrrWriter("").rarVolume("CD1\\é.rar", new byte[0]).toByteArray();
+        byte[] srr = new SrrWriter("").rarVolume("CD1\\é.rar", new byte[0], true).toByteArray();
         byte[] name = "CD1/é.rar".getBytes(StandardCharsets.UTF_8);
         byte[] head = {0x71, 0x71, 0x71, 0x01, 0x00, (byte) (9 + name.length), 0, (byte) name.length, 0};
         byte[] block = new byte[srr.length - 9];
         System.arraycopy(srr, 9, block, 0, block.length);
         assertArrayEquals(concat(head, name), block);
+    }
+
+    @Test
+    public void rarFileBlockWithoutRecoveryRemovedHasNoFlag() {
+        byte[] srr = new SrrWriter("").rarVolume("x.rar", new byte[0], false).toByteArray();
+        assertEquals(0, srr[9 + 3]);
+        assertEquals(0, srr[9 + 4]);
     }
 
     @Test
@@ -87,11 +94,15 @@ public class SrrWriterTest {
         byte[] sfv = "x.rar 11111111\r\nx.r00 22222222\r\n".getBytes(StandardCharsets.US_ASCII);
         byte[] nfo = "nfo text".getBytes(StandardCharsets.US_ASCII);
 
+        RarVolumeHeaders h1 = walk("x.rar", v1);
+        RarVolumeHeaders h2 = walk("x.r00", v2);
+        assertTrue(h1.isRecoveryRemoved());
+        assertFalse(h2.isRecoveryRemoved());
         byte[] srr = new SrrWriter("DrFTPD")
                 .storedFile("x.nfo", nfo)
                 .storedFile("x.sfv", sfv)
-                .rarVolume("x.rar", walk("x.rar", v1).getBlocks())
-                .rarVolume("x.r00", walk("x.r00", v2).getBlocks())
+                .rarVolume("x.rar", h1.getBlocks(), h1.isRecoveryRemoved())
+                .rarVolume("x.r00", h2.getBlocks(), h2.isRecoveryRemoved())
                 .toByteArray();
 
         assertFalse(containsRun(srr, PACKED));
@@ -111,6 +122,7 @@ public class SrrWriterTest {
         assertEquals(0x0001, blocks.get(3).flags());
         assertEquals(0, blocks.get(7).data().length, "RR data removed");
         assertEquals("x.r00", blocks.get(9).name());
+        assertEquals(0, blocks.get(9).flags(), "no recovery record in this volume");
         assertEquals("note", new String(blocks.get(13).data(), StandardCharsets.US_ASCII));
         assertArrayEquals(new byte[3], blocks.get(15).data());
     }

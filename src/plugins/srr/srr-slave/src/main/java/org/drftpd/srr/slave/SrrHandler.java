@@ -63,6 +63,8 @@ public class SrrHandler extends AbstractHandler {
         } catch (IOException e) {
             logger.debug("SRR headers of {} failed: {}", ac.getArgs(), e.getMessage());
             return new AsyncResponseException(ac.getIndex(), e);
+        } catch (RuntimeException e) {
+            return unexpected(ac, e);
         }
     }
 
@@ -83,7 +85,19 @@ public class SrrHandler extends AbstractHandler {
         } catch (IOException e) {
             logger.debug("SRR stored file {} failed: {}", args.length > 0 ? args[0] : "", e.getMessage());
             return new AsyncResponseException(ac.getIndex(), e);
+        } catch (RuntimeException e) {
+            return unexpected(ac, e);
         }
+    }
+
+    /**
+     * A bug or a crafted file must only fail this build: an unchecked exception reaching SlaveProtocolCentral would
+     * make the master set the slave offline.
+     */
+    private static AsyncResponse unexpected(AsyncCommandArgument ac, RuntimeException e) {
+        logger.warn("SRR: {} on {} failed", ac.getName(), String.join(",", ac.getArgsArray()), e);
+        return new AsyncResponseException(ac.getIndex(),
+                new IOException("SRR " + ac.getName() + " failed: " + e.getClass().getSimpleName()));
     }
 
     static RarVolumeHeaders readRarHeaders(List<Path> roots, String vfsPath) throws IOException {

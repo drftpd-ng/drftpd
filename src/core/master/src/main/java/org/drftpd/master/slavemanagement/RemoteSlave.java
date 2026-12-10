@@ -1233,6 +1233,19 @@ public class RemoteSlave extends ExtendedTimedStats implements Runnable, Compara
     }
 
     /**
+     * Like {@link #fetchResponse(String, int, long)} with the slave timeout, but a reply that takes too long does not
+     * set the slave offline: the wait ends with a {@link RemoteIOException} caused by a
+     * {@link SlaveResponseTimeoutException} (the slave is still set offline once it owes
+     * {@link #MAX_TIMED_OUT_INDEXES} late replies). For plugin commands whose slowness says nothing about the slave.
+     *
+     * @param generation {@link #getConnectionGeneration()} read BEFORE the command was issued
+     */
+    public AsyncResponse fetchResponseKeepOnline(String index, long generation)
+            throws SlaveUnavailableException, RemoteIOException {
+        return fetchResponse(index, getActualTimeout(), generation, false);
+    }
+
+    /**
      * @param dropOnTimeout true to set the slave offline when the reply takes longer than <tt>wait</tt>; false to
      *                      give up on the index instead (it is recycled when the late reply arrives) and throw a
      *                      {@link RemoteIOException} caused by a {@link SlaveResponseTimeoutException}; the slave

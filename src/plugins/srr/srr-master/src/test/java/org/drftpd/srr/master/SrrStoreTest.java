@@ -58,4 +58,32 @@ public class SrrStoreTest {
             assertEquals(1, files.count());
         }
     }
+    @Test
+    public void windowsReservedNamesAndTrailingDotsOrSpacesAreRefusedEverywhere() {
+        Path srr = tmp.resolve("srr");
+        for (String rel : new String[]{"/CON", "/nul", "/Com1", "/LPT9.txt", "/aux.tar.gz", "/Show/PRN",
+                "/Rel.", "/Rel ", "/Show./CD1", "/a\tb"}) {
+            assertThrows(IllegalArgumentException.class, () -> SrrStore.target(srr, "MOVIES", rel), rel);
+        }
+        assertThrows(IllegalArgumentException.class, () -> SrrStore.target(srr, "NUL", "/Rel"));
+        // names that only start like a device name are fine
+        assertEquals(srr.resolve("MOVIES").resolve("Console.Wars-GRP.srr"),
+                SrrStore.target(srr, "MOVIES", "/Console.Wars-GRP"));
+        assertEquals(srr.resolve("MOVIES").resolve("COM10.srr"), SrrStore.target(srr, "MOVIES", "/COM10"));
+    }
+
+    @Test
+    public void fileInPlaceOfADirectoryGivesAClearError() throws IOException {
+        Path srr = tmp.resolve("srr");
+        Files.createDirectories(srr);
+        Files.write(srr.resolve("MOVIES"), new byte[]{1});
+        IOException e = assertThrows(IOException.class,
+                () -> SrrStore.write(SrrStore.target(srr, "MOVIES", "/Rel-GRP"), new byte[]{2}));
+        assertTrue(e.getMessage().contains("is not a directory"), e.getMessage());
+
+        Path target = SrrStore.target(srr, "TV", "/Rel-GRP");
+        Files.createDirectories(target);
+        e = assertThrows(IOException.class, () -> SrrStore.write(target, new byte[]{2}));
+        assertTrue(e.getMessage().contains("is a directory"), e.getMessage());
+    }
 }

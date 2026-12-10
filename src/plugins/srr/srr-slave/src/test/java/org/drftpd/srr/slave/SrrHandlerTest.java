@@ -136,4 +136,42 @@ public class SrrHandlerTest {
         assertThrows(IOException.class,
                 () -> SrrHandler.readStoredFile(roots, "/MOVIES/Rel-GRP/big.jpg", Integer.MAX_VALUE));
     }
+    @Test
+    public void invalidCharactersAreACleanRefusal() {
+        // '<' and '|' make Path.resolve throw InvalidPathException on Windows; elsewhere the file just does not exist
+        for (String path : new String[]{"/MOVIES/a<b.nfo", "/MOVIES/a|b.nfo"}) {
+            assertThrows(FileNotFoundException.class, () -> SrrHandler.readStoredFile(roots, path, 1024), path);
+        }
+    }
+
+    @Test
+    public void colonIsOnlyRefusedOnWindows() throws IOException {
+        if (SlavePathResolver.WINDOWS) {
+            assertThrows(FileNotFoundException.class, () -> SlavePathResolver.checkVfsPath("/MOVIES/a:b.nfo"));
+        } else {
+            Files.write(root.resolve("MOVIES/Rel-GRP/a:b.nfo"), "x".getBytes());
+            assertArrayEquals("x".getBytes(), SrrHandler.readStoredFile(roots, "/MOVIES/Rel-GRP/a:b.nfo", 10));
+        }
+    }
+
+    @Test
+    public void craftedSizesFailTheCommandWithAnIOException() throws IOException {
+        // subblock "CMT", flags 0x8000|0x0100, PACK_SIZE 0xFFFFFFFF, HIGH_PACK_SIZE 0x7FFFFFFF (review proof of concept)
+        byte[] v = volume();
+        byte[] sub = new byte[32 + 8 + 3];
+        sub[2] = 0x7a;
+        sub[3] = 0x00;
+        sub[4] = (byte) 0x81;
+        sub[5] = (byte) sub.length;
+        sub[7] = sub[8] = sub[9] = sub[10] = (byte) 0xff;
+        sub[26] = 3;
+        sub[32] = sub[33] = sub[34] = (byte) 0xff;
+        sub[35] = 0x7f;
+        System.arraycopy("CMT".getBytes(), 0, sub, 40, 3);
+        byte[] crafted = new byte[7 + 13 + sub.length];
+        System.arraycopy(v, 0, crafted, 0, 20);
+        System.arraycopy(sub, 0, crafted, 20, sub.length);
+        Files.write(root.resolve("MOVIES/Rel-GRP/bad.rar"), crafted);
+        assertThrows(IOException.class, () -> SrrHandler.readRarHeaders(roots, "/MOVIES/Rel-GRP/bad.rar"));
+    }
 }

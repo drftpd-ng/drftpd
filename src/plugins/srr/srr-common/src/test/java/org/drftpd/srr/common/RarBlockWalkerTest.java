@@ -191,4 +191,37 @@ public class RarBlockWalkerTest {
         byte[] volume = concat(MARKER, main(0), END, new byte[SrrProtocol.MAX_PADDING_BYTES + 1]);
         assertThrows(RarFormatException.class, () -> walk("x.rar", volume));
     }
+
+    /** Review finding: 64 bit ADD_SIZE near Long.MAX_VALUE used to overflow the bound checks. */
+    @Test
+    public void crafted64BitSizesAreRefusedWithoutOverflow() {
+        long[] sizes = {Long.MAX_VALUE, -1L, (0x7fffffffL << 32) | 0xffffffffL, 1L << 62};
+        for (long packSize : sizes) {
+            // non-RR subblock: its data is kept, so the walker would try to read it
+            byte[] cmt = fileLike(0x7a, 0x100, "CMT", packSize, 0);
+            RarFormatException e = assertThrows(RarFormatException.class,
+                    () -> walk("x.rar", concat(MARKER, main(0), cmt, fill((byte) 'c', 32))), Long.toHexString(packSize));
+            assertTrue(e.getMessage().contains("past the end"), e.getMessage());
+            // RR subblock and file header: data skipped, the position must not wrap around
+            byte[] rr = fileLike(0x7a, 0x100, "RR", packSize, 0);
+            assertThrows(RarFormatException.class, () -> walk("y.rar", concat(MARKER, main(0), rr, END)));
+            byte[] fh = fileLike(0x74, 0x100, "a.mkv", packSize, 0);
+            assertThrows(RarFormatException.class, () -> walk("z.rar", concat(MARKER, main(0), fh, END)));
+        }
+    }
+
+    @Test
+    public void oldRecoveryRecordWithHugeAddSizeIsRefused() {
+        byte[] rr = oldRecovery(0);
+        // ADD_SIZE = 0xFFFFFFFF
+        rr[7] = rr[8] = rr[9] = rr[10] = (byte) 0xff;
+        assertThrows(RarFormatException.class, () -> walk("x.rar", concat(MARKER, main(0), rr, END)));
+    }
+
+    @Test
+    public void reviewProofOfConceptVolume() {
+        // marker, main header, subblock "CMT" with flags 0x8000|0x0100, PACK_SIZE 0xFFFFFFFF, HIGH_PACK_SIZE 0x7FFFFFFF
+        byte[] cmt = fileLike(0x7a, 0x100, "CMT", Long.MAX_VALUE, 0);
+        assertThrows(RarFormatException.class, () -> walk("x.rar", concat(MARKER, main(0), cmt)));
+    }
 }

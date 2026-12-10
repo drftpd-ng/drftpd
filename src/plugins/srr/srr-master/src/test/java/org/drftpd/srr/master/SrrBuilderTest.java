@@ -89,7 +89,7 @@ public class SrrBuilderTest {
         for (String v : new String[]{"rel.r00", "rel.r01", "rel.rar"}) {
             s.files.put(v, new byte[100]);
             s.headers.put(v, new RarVolumeHeaders(RarVolumeHeaders.Status.OK, v, 100,
-                    ("[" + v + "]").getBytes(StandardCharsets.ISO_8859_1), false));
+                    ("[" + v + "]").getBytes(StandardCharsets.ISO_8859_1), v.equals("rel.r00")));
         }
         return s;
     }
@@ -110,9 +110,9 @@ public class SrrBuilderTest {
         byte[] expected = new SrrWriter("test")
                 .storedFile("rel.nfo", s.files.get("rel.nfo"))
                 .storedFile("rel.sfv", s.files.get("rel.sfv"))
-                .rarVolume("rel.rar", "[rel.rar]".getBytes(StandardCharsets.ISO_8859_1))
-                .rarVolume("rel.r00", "[rel.r00]".getBytes(StandardCharsets.ISO_8859_1))
-                .rarVolume("rel.r01", "[rel.r01]".getBytes(StandardCharsets.ISO_8859_1))
+                .rarVolume("rel.rar", "[rel.rar]".getBytes(StandardCharsets.ISO_8859_1), false)
+                .rarVolume("rel.r00", "[rel.r00]".getBytes(StandardCharsets.ISO_8859_1), true)
+                .rarVolume("rel.r01", "[rel.r01]".getBytes(StandardCharsets.ISO_8859_1), false)
                 .toByteArray();
         assertArrayEquals(expected, r.getSrr());
         assertFalse(s.requests.contains("stored:rel.mkv.sample"));

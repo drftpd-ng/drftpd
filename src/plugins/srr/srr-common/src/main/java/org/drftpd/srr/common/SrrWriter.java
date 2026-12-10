@@ -26,7 +26,7 @@ import java.nio.charset.StandardCharsets;
  * <pre>
  * SRR Header Block      69 69 69, flags 0x0001 (application name present), HEAD_SIZE, APP_NAME_SIZE, APP_NAME
  * SRR Stored File Block 6A 6A 6A, flags 0x8000, HEAD_SIZE, ADD_SIZE (file size), NAME_SIZE, NAME, file data
- * SRR RAR File Block    71 71 71, flags 0x0001 (recovery data removed), HEAD_SIZE, NAME_SIZE, NAME
+ * SRR RAR File Block    71 71 71, flags 0x0001 if recovery data was removed, HEAD_SIZE, NAME_SIZE, NAME
  * SRR RAR Padding Block 6C 6C 6C, flags 0x8000, HEAD_SIZE (11), ADD_SIZE, padding data
  * </pre>
  * Names are UTF-8 with "/" as path separator.
@@ -45,6 +45,8 @@ public final class SrrWriter {
     static final int PADDING_HEAD_SIZE = 11;
 
     private static final int MAX_HEAD_SIZE = 0xffff;
+    /** Upper bound of a whole SRR file built in memory. */
+    static final int MAX_SRR_BYTES = 64 * 1024 * 1024;
 
     private final ByteArrayOutputStream _out = new ByteArrayOutputStream();
 
@@ -62,6 +64,9 @@ public final class SrrWriter {
         byte[] n = encodeName(name);
         int headSize = 7 + 4 + 2 + n.length;
         checkHeadSize(headSize, name);
+        if (data.length > MAX_SRR_BYTES - _out.size() - headSize) {
+            throw new IllegalArgumentException("SRR file above " + MAX_SRR_BYTES + " bytes");
+        }
         writeBase(_out, TYPE_STORED_FILE, FLAG_LONG_BLOCK, headSize);
         writeU32(_out, data.length);
         writeU16(_out, n.length);
@@ -71,13 +76,17 @@ public final class SrrWriter {
     }
 
     /**
-     * @param blocks the bytes produced by {@link RarBlockWalker} for this volume
+     * @param blocks          the bytes produced by {@link RarBlockWalker} for this volume
+     * @param recoveryRemoved {@link RarVolumeHeaders#isRecoveryRemoved()}: sets flag 0x0001 of the block
      */
-    public SrrWriter rarVolume(String name, byte[] blocks) {
+    public SrrWriter rarVolume(String name, byte[] blocks, boolean recoveryRemoved) {
         byte[] n = encodeName(name);
         int headSize = 7 + 2 + n.length;
         checkHeadSize(headSize, name);
-        writeBase(_out, TYPE_RAR_FILE, RAR_FILE_FLAG_RECOVERY_REMOVED, headSize);
+        if (blocks.length > MAX_SRR_BYTES - _out.size() - headSize) {
+            throw new IllegalArgumentException("SRR file above " + MAX_SRR_BYTES + " bytes");
+        }
+        writeBase(_out, TYPE_RAR_FILE, recoveryRemoved ? RAR_FILE_FLAG_RECOVERY_REMOVED : 0, headSize);
         writeU16(_out, n.length);
         _out.write(n, 0, n.length);
         _out.write(blocks, 0, blocks.length);
