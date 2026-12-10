@@ -16,15 +16,19 @@ plugin org.drftpd.request.master
 class Request
 method doSITE_REQFILLED
 perms *
-help Fill a request. You need to have uploaded at least reqfilled.minsize bytes into it yourself.
+help Fill a request. The uploaders of the release get the credit.
 help.specific ${command} <nameofrequest>
-# Only a user who uploaded at least one file into the request directory can fill it
-# (a file of size 0 does not count), and the request must not be empty.
-# The user's own files there must also add up to at least reqfilled.minsize
-# (set in config/plugins/request.conf, default 1MiB). Files still being uploaded do not count.
-# Users matching request.fill.override can fill a request they did not upload to,
-# once all the files of the request directory add up to reqfilled.minsize;
+# With reqfilled.credit=uploaders (config/plugins/request.conf, the default) anyone
+# allowed here can fill a request, the users who uploaded its files get the credit.
+# The request is refused when it is empty, when an SFV in it is not complete
+# (zipscript plugin) or when its files add up to less than reqfilled.minsize
+# (default 1MiB). Files of size 0 and files still being uploaded do not count.
+# With reqfilled.credit=runner (the 4.0.12 behaviour) the user running the command
+# gets the credit and must have uploaded at least reqfilled.minsize into the request
+# directory; users matching request.fill.override can fill a request they did not
+# upload to, once all the files of the request directory add up to reqfilled.minsize;
 # nobody, siteops included, can fill an empty or smaller request.
+# request.fill.override is only used with reqfilled.credit=runner.
 # Optional, default: =siteop
 request.fill.override =siteop
 input all

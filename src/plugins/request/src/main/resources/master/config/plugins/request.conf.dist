@@ -22,9 +22,28 @@ request.weekdecrease=false
 # Deny if any non ASCII character in request name.
 request.deny.1=[^\\p{ASCII}]
 
-# Smallest size a user must have uploaded into a request directory to fill it
-# with SITE REQFILLED (only the user's own files count). Users matching
-# request.fill.override need the files of the whole directory to reach it.
+# Who gets credit (+1 REQUESTSFILLED) when a request is filled with SITE REQFILLED:
+#   uploaders: every user who owns a file that counts in the request directory
+#              (or its sub directories), whoever runs the command. Each uploader
+#              gets +1, deleted users get nothing. Any user allowed to run
+#              SITE REQFILLED can fill a request; request.fill.override is not used.
+#              The files that count (not empty, not being uploaded) must add up
+#              to reqfilled.minsize, and if the zipscript plugin is installed,
+#              every SFV in the request directory must be complete (all its files
+#              there with the right CRC). Without an SFV, or without the zipscript
+#              plugin, only reqfilled.minsize is checked.
+#   runner:    the user who runs SITE REQFILLED, as in 4.0.12 and earlier. That
+#              user must have uploaded reqfilled.minsize into the directory
+#              (see request.fill.override in the SITE REQFILLED command), SFV
+#              files are not checked.
+# Any other value is logged as a warning naming reqfilled.credit and uploaders is used.
+# Default: [uploaders]
+reqfilled.credit=uploaders
+
+# Smallest size the request directory must hold to be filled with SITE REQFILLED.
+# With reqfilled.credit=uploaders the files of all the uploaders count together.
+# With reqfilled.credit=runner only the files of the user running the command count;
+# users matching request.fill.override need the files of the whole directory to reach it.
 # Empty files and files still being uploaded do not count.
 # Digits with an optional unit: K, M, G, T (1000-based) or KiB, MiB, GiB, TiB
 # (1024-based), such as 500KiB, 10MiB or 1GB; at least 1 byte, at most 1TiB.

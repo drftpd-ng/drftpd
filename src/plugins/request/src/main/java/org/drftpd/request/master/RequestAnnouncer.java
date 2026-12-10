@@ -79,6 +79,7 @@ public class RequestAnnouncer extends AbstractAnnouncer {
             env.put("issuerGroup", event.getCommandIssuer().getGroup());
             env.put("owner", event.getRequestOwner().getName());
             env.put("ownerGroup", event.getRequestOwner().getGroup());
+            env.put("credited", event.getCredited().isEmpty() ? "nobody" : String.join(", ", event.getCredited()));
             sayOutput(ReplacerUtils.jprintf(event.getCommand(), env, _bundle), writer);
         }
     }

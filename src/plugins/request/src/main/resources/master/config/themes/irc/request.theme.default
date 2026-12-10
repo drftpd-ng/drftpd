@@ -8,6 +8,10 @@ reqfilled.root.notfound=${color}15${bold}REQUEST${bold}${coloroff} -> ${bold}${r
 reqfilled.empty=${color}15${bold}REQFILLED${bold}${coloroff} -> ${bold}${request.name}${bold} is empty, upload the release into it before filling the request
 reqfilled.toosmall=${color}15${bold}REQFILLED${bold}${coloroff} -> Not enough uploaded into ${bold}${request.name}${bold} to fill it, at least ${bold}${request.minsize}${bold} is needed
 reqfilled.notuploader=${color}15${bold}REQFILLED${bold}${coloroff} -> You did not upload anything into ${bold}${request.name}${bold}, you can't fill it
+reqfilled.incomplete=${color}15${bold}REQFILLED${bold}${coloroff} -> ${bold}${request.name}${bold} is not complete, ${bold}${request.sfvdir}${bold} has ${bold}${request.sfvpresent}${bold} of the ${bold}${request.sfvtotal}${bold} files of its SFV
+reqfilled.sfverror=${color}15${bold}REQFILLED${bold}${coloroff} -> Could not check the SFV in ${bold}${request.sfvdir}${bold}, try again later
+reqfilled.credited=${color}15${bold}REQFILLED${bold}${coloroff} -> Credited to the uploaders: ${bold}${request.credited}${bold}
+reqfilled.nocredit=${color}15${bold}REQFILLED${bold}${coloroff} -> None of the uploaders of ${bold}${request.name}${bold} is still a user, nobody was credited
 
 requests.header=${color}15${bold}REQUESTS${bold}${coloroff}:
 requests.list=${color}15[${coloroff}${num}${color}15]${coloroff} ${request.name} by ${bold}${request.user}${bold} on ${bold}${request.date}${bold}

@@ -27,6 +27,7 @@ import org.drftpd.master.commands.CommandResponse;
 import org.drftpd.master.usermanager.User;
 import org.drftpd.master.vfs.DirectoryHandle;
 import org.drftpd.master.vfs.ObjectNotValidException;
+import org.drftpd.request.master.Request;
 import org.drftpd.request.master.RequestSettings;
 import org.drftpd.request.master.metadata.RequestData;
 import org.drftpd.request.master.metadata.RequestEntry;
@@ -68,13 +69,21 @@ public class RequestPostHook {
             // Reqfilled failed, abort
             return;
         }
-        User user = request.getSession().getUserNull(request.getUser());
-        if (user == null) {
-            logger.error("[doSITE_REQUEST::doREQFILLEDIncrement][Post-hook] User {} does not exists, this should not be possible", request.getUser());
+        // Set by SITE REQFILLED: the uploaders (reqfilled.credit=uploaders) or the user who ran it (=runner)
+        List<String> credited = response.getObject(Request.REQFILLED_CREDITED, null);
+        if (credited == null) {
+            logger.warn("[doSITE_REQUEST::doREQFILLEDIncrement][Post-hook] No credited users on the response of {}, nobody is credited", request.getUser());
             return;
         }
-        user.getKeyedMap().incrementInt(RequestUserData.REQUESTSFILLED);
-        user.commit();
+        for (String name : credited) {
+            User user = request.getSession().getUserNull(name);
+            if (user == null || user.isDeleted()) {
+                logger.warn("[doSITE_REQUEST::doREQFILLEDIncrement][Post-hook] User {} does not exist, not crediting the fill", name);
+                continue;
+            }
+            user.getKeyedMap().incrementInt(RequestUserData.REQUESTSFILLED);
+            user.commit();
+        }
     }
 
     @CommandHook(commands = "doSITE_REQDELETE", priority = 10, type = HookType.POST)

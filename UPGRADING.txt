@@ -129,6 +129,35 @@ The public field XferLog.DATE_FMT changed type from SimpleDateFormat to DateTime
 Third-party plugins that use it must adapt (for example format with DATE_FMT.format(temporal)
 instead of DATE_FMT.format(date)).
 
+### SITE REQFILLED credits the uploaders (4.0.13 and later)
+
+SITE REQFILLED now gives the credit for a filled request (+1 REQUESTSFILLED) to the users who
+uploaded it instead of the user who runs the command. This is set by a new option in
+config/plugins/request.conf:
+
+    reqfilled.credit=uploaders
+
+- uploaders (the default, also used when the line is missing): every user who owns a file that
+  counts in the request directory or its sub directories gets +1, whoever runs the command. A file
+  counts when it is not empty and not being uploaded. Owners that are no longer users get nothing.
+  Any user allowed to run SITE REQFILLED can now fill a request, so request.fill.override is no
+  longer used. The fill is refused when the directory has no file that counts, when the files that
+  count add up to less than reqfilled.minsize (the uploaders' files together), or, if the zipscript
+  plugin is installed, when an SFV in the directory or a sub directory is not complete (the reply
+  names the directory and how many of the SFV files are there) or cannot be read. Without an SFV,
+  or without the zipscript plugin, only reqfilled.minsize is checked. The reply and the sitebot
+  announce list the credited users; the announce still names the user who ran the command.
+- runner: the 4.0.12 behaviour. The user who runs the command gets the credit, must own at least
+  reqfilled.minsize of the files (request.fill.override: of all the files), and SFV files are not
+  checked.
+
+Any other value is logged as a warning naming reqfilled.credit and uploaders is used.
+reqfilled.minsize keeps its meaning and default (1MiB).
+
+If you use your own theme files, the new keys are reqfilled.incomplete, reqfilled.sfverror,
+reqfilled.credited and reqfilled.nocredit (request.theme, ftp and irc), and ${credited} in the
+reqfilled line of request.announcer.theme. Missing keys are taken from the .default files.
+
 ### Log4j 2 master configuration (after 4.0.12)
 
 If you use your own copy of config/log4j2-master.xml (the build copies it to runtime/master/config
