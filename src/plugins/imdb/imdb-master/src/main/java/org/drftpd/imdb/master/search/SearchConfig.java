@@ -127,7 +127,7 @@ public final class SearchConfig {
                     c._apiKey = tmdbKey;
                 } else {
                     warn.accept(ENABLED + "=true but " + SOURCE + " is not set and neither " + OMDB_KEY
-                            + " nor " + TMDB_KEY + " is set");
+                            + " nor " + TMDB_KEY + " is set, IMDB name search stays disabled");
                     ok = false;
                 }
             }
@@ -135,7 +135,7 @@ public final class SearchConfig {
                 c._source = OmdbSource.NAME;
                 c._apiKey = omdbKey;
                 if (omdbKey == null) {
-                    warn.accept(SOURCE + "=omdb needs " + OMDB_KEY);
+                    warn.accept(SOURCE + "=omdb needs " + OMDB_KEY + ", IMDB name search stays disabled");
                     ok = false;
                 }
             }
@@ -143,7 +143,7 @@ public final class SearchConfig {
                 c._source = TmdbSource.NAME;
                 c._apiKey = tmdbKey;
                 if (tmdbKey == null) {
-                    warn.accept(SOURCE + "=tmdb needs " + TMDB_KEY);
+                    warn.accept(SOURCE + "=tmdb needs " + TMDB_KEY + ", IMDB name search stays disabled");
                     ok = false;
                 }
             }
@@ -154,7 +154,6 @@ public final class SearchConfig {
             }
         }
         if (!ok || c._apiKey == INVALID) {
-            warn.accept("IMDB name search stays disabled until imdb.conf is fixed");
             return new SearchConfig();
         }
         c._enabled = true;

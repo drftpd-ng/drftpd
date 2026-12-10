@@ -63,7 +63,8 @@ class SearchConfigTest {
     void enabledWithoutSourceOrKeyStaysOff() {
         SearchConfig c = parse(SearchConfig.ENABLED, "true");
         assertFalse(c.isEnabled());
-        assertFalse(warnings.isEmpty());
+        assertEquals(1, warnings.size());
+        assertTrue(warnings.get(0).contains("stays disabled"), warnings.get(0));
     }
 
     @Test
@@ -84,6 +85,16 @@ class SearchConfigTest {
         assertInstanceOf(TmdbSource.class, parse(SearchConfig.ENABLED, "true", SearchConfig.SOURCE, "TMDB",
                 SearchConfig.TMDB_KEY, KEY, SearchConfig.OMDB_KEY, KEY).createSource((u, h) -> ""));
         assertFalse(parse(SearchConfig.ENABLED, "true", SearchConfig.SOURCE, "omdb").isEnabled());
+        // A missing key logs exactly one warning: the one naming the key and saying the search stays disabled
+        assertEquals(1, warnings.size());
+        assertTrue(warnings.get(0).contains(SearchConfig.OMDB_KEY), warnings.get(0));
+        assertTrue(warnings.get(0).contains("stays disabled"), warnings.get(0));
+        warnings.clear();
+        assertFalse(parse(SearchConfig.ENABLED, "true", SearchConfig.SOURCE, "tmdb").isEnabled());
+        assertEquals(1, warnings.size());
+        assertTrue(warnings.get(0).contains(SearchConfig.TMDB_KEY), warnings.get(0));
+        assertTrue(warnings.get(0).contains("stays disabled"), warnings.get(0));
+        warnings.clear();
         assertFalse(parse(SearchConfig.ENABLED, "true", SearchConfig.SOURCE, "tmdb", SearchConfig.OMDB_KEY, KEY).isEnabled());
         assertFalse(parse(SearchConfig.ENABLED, "true", SearchConfig.SOURCE, "google").isEnabled());
         assertNoKeyInWarnings();
