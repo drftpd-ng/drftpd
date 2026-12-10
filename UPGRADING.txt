@@ -226,3 +226,33 @@ New optional slave.conf setting passive.listener.timeout.seconds. It is disabled
 unset), so nothing changes unless you set it. Sites with many abandoned PASV connections can set it
 to e.g. 180 (allowed: 30..3600); a client that then waits longer than that between PASV and
 STOR/RETR gets a failed transfer and has to send PASV again.
+
+## Upgrading to 5.0
+
+### SiteBot: IRC TLS certificates are verified by default (5.0)
+
+Compatibility: the sitebot now verifies the certificate of every IRC server it connects to with
+use_ssl=true. Before 5.0 any certificate was accepted (unless ssl.strictTrust=true, which checked
+the chain but never the host name), except for servers with SASL configured. The certificate must
+now chain to a CA trusted by the Java runtime (or to a certificate in config/plugins/irc/certs with
+ssl.strictTrust=true) and be valid for server.N.host. When it is not, the bot logs an ERROR naming
+the server and the reason and tries the next server, so a bot whose servers all fail no longer
+connects.
+
+- Servers with a certificate from a public CA, used with the name on the certificate (for example
+  irc.libera.chat), need no change.
+- server.N.host must be the name on the certificate: an IP address (such as the 127.0.0.1 of
+  irc.conf.dist) or another alias now fails verification, unless the certificate lists it.
+- Self-signed or otherwise untrusted certificates (private ircds, EFnet) need one of:
+  - server.N.ssl.fingerprint=SHA256:<hex> to accept exactly that certificate (recommended); or
+  - the certificate in config/plugins/irc/certs with ssl.strictTrust=true (its name must still
+    match server.N.host); or
+  - server.N.ssl.verify=false to accept any certificate, as before. A WARN is logged at startup
+    for that server, plus one more if a password (server password, SASL, NickServ) or channel keys
+    would be sent over it, and the bot logs the fingerprint of the certificate it gets at every
+    connect, ready to be pinned.
+- A server with SASL configured needs sasl.allow_insecure_tls=true (as in 4.x) to skip
+  verification: ssl.verify=false alone is ignored for it, with a WARN.
+- Any server.N.ssl.verify value other than true or false is logged and verification stays on.
+- NickServ IDENTIFY lines (PRIVMSG NickServ :IDENTIFY, NICKSERV/NS IDENTIFY, IDENTIFY) are masked
+  in the [RAW OUTPUT] debug log, like PASS and AUTHENTICATE.

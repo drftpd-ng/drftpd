@@ -18,6 +18,7 @@
 package org.drftpd.master.sitebot.config;
 
 import org.drftpd.master.network.BlindTrustManager;
+import org.drftpd.master.sitebot.PinnedCertificateTrustManager;
 import org.drftpd.master.sitebot.SiteBotSSLSocketFactory;
 
 import javax.net.SocketFactory;
@@ -28,6 +29,22 @@ import javax.net.ssl.X509TrustManager;
  * @version $Id$
  */
 public class ServerConfig {
+
+    /**
+     * How the TLS certificate of an IRC server is checked.
+     */
+    public enum TlsTrust {
+        /** use_ssl=false: no TLS at all */
+        PLAIN,
+        /** certificate chain validated (JDK trust store, or ssl.strictTrust) and host name verified */
+        VERIFIED,
+        /** only the certificate whose SHA-256 fingerprint is server.N.ssl.fingerprint is accepted */
+        PINNED,
+        /** ssl.verify=false (or sasl.allow_insecure_tls=true): the previous blind trust, no host name check */
+        UNVERIFIED
+    }
+
+    private final int _index;
 
     private final String _hostName;
 
@@ -49,6 +66,12 @@ public class ServerConfig {
 
     private final boolean _saslAllowInsecureTls;
 
+    /** server.N.ssl.verify, null when not set (verified by default) */
+    private final Boolean _verify;
+
+    /** server.N.ssl.fingerprint as configured, null or blank when no certificate is pinned */
+    private final String _fingerprint;
+
     public ServerConfig(String hostName, int port, String password, boolean ssl, X509TrustManager trustManager) {
         this(hostName, port, password, ssl, trustManager, null, null, false, false, false);
     }
@@ -56,6 +79,20 @@ public class ServerConfig {
     public ServerConfig(String hostName, int port, String password, boolean ssl, X509TrustManager trustManager,
                         String saslUsername, String saslPassword, boolean saslRequired, boolean saslAllowPlaintext,
                         boolean saslAllowInsecureTls) {
+        this(0, hostName, port, password, ssl, trustManager, saslUsername, saslPassword, saslRequired,
+                saslAllowPlaintext, saslAllowInsecureTls, null, null);
+    }
+
+    /**
+     * @param index       N of server.N in irc.conf, for log messages (0 if unknown)
+     * @param verify      server.N.ssl.verify, null when not set
+     * @param fingerprint server.N.ssl.fingerprint, null or blank when not set
+     */
+    public ServerConfig(int index, String hostName, int port, String password, boolean ssl,
+                        X509TrustManager trustManager, String saslUsername, String saslPassword,
+                        boolean saslRequired, boolean saslAllowPlaintext, boolean saslAllowInsecureTls,
+                        Boolean verify, String fingerprint) {
+        _index = index;
         _hostName = hostName;
         _port = port;
         _password = password;
@@ -66,6 +103,57 @@ public class ServerConfig {
         _saslRequired = saslRequired;
         _saslAllowPlaintext = saslAllowPlaintext;
         _saslAllowInsecureTls = saslAllowInsecureTls;
+        _verify = verify;
+        _fingerprint = fingerprint;
+    }
+
+    /**
+     * Decides how the certificate of a server is checked. Verification is the default and it fails closed:
+     * an opt-out only applies when it is explicit and not contradicted.
+     * <ul>
+     * <li>a pinned fingerprint replaces the chain and host name checks;</li>
+     * <li>with SASL the password stays protected as before: verified unless sasl.allow_insecure_tls=true,
+     * and even then verified when ssl.verify=true is set explicitly (ssl.verify=false alone does not
+     * turn verification off for a SASL server);</li>
+     * <li>without SASL: verified unless ssl.verify=false.</li>
+     * </ul>
+     *
+     * @param verify server.N.ssl.verify, null when not set
+     */
+    public static TlsTrust decideTlsTrust(boolean ssl, Boolean verify, boolean saslEnabled,
+                                          boolean saslAllowInsecureTls, boolean pinned) {
+        if (!ssl) {
+            return TlsTrust.PLAIN;
+        }
+        if (pinned) {
+            return TlsTrust.PINNED;
+        }
+        if (saslEnabled) {
+            if (!saslAllowInsecureTls) {
+                return TlsTrust.VERIFIED;
+            }
+            return Boolean.TRUE.equals(verify) ? TlsTrust.VERIFIED : TlsTrust.UNVERIFIED;
+        }
+        return verify == null || verify ? TlsTrust.VERIFIED : TlsTrust.UNVERIFIED;
+    }
+
+    public TlsTrust getTlsTrust() {
+        return decideTlsTrust(_ssl, _verify, isSaslEnabled(), _saslAllowInsecureTls, isPinned());
+    }
+
+    /**
+     * @return "server.N (host:port)", or "host:port" when N is unknown
+     */
+    public String describe() {
+        String address = _hostName + ":" + _port;
+        return _index > 0 ? "server." + _index + " (" + address + ")" : address;
+    }
+
+    /**
+     * @return N of server.N in irc.conf, 0 if unknown
+     */
+    public int getIndex() {
+        return _index;
     }
 
     public String getHostName() {
@@ -81,25 +169,47 @@ public class ServerConfig {
     }
 
     public SocketFactory getSocketFactory() {
-        if (_ssl) {
-            if (isTlsVerificationRequired()) {
-                // A SASL password is sent over this connection: the certificate chain must be validated
-                // (JDK default trust store instead of the blind trust manager used when ssl.strictTrust=false,
-                // or the configured strict trust manager) and the certificate must match the host name.
-                X509TrustManager trustManager = _trustManager instanceof BlindTrustManager ? null : _trustManager;
-                return new SiteBotSSLSocketFactory(trustManager, true);
-            }
-            return new SiteBotSSLSocketFactory(_trustManager);
-        }
-        return null;
+        return switch (getTlsTrust()) {
+            case PLAIN -> null;
+            // The pin replaces the chain and host name checks: a self-signed certificate is accepted
+            // as long as it is exactly this one.
+            case PINNED -> new SiteBotSSLSocketFactory(new PinnedCertificateTrustManager(_fingerprint), false);
+            // The certificate chain must be validated (JDK default trust store instead of the blind trust
+            // manager used when ssl.strictTrust=false, or the configured strict trust manager) and the
+            // certificate must match the host name.
+            case VERIFIED -> new SiteBotSSLSocketFactory(
+                    _trustManager instanceof BlindTrustManager ? null : _trustManager, true);
+            case UNVERIFIED -> new SiteBotSSLSocketFactory(_trustManager);
+        };
     }
 
     /**
      * @return true when the TLS certificate of this server must be fully verified (validated chain and
-     * host name): TLS with SASL configured, unless sasl.allow_insecure_tls=true
+     * host name), see {@link #decideTlsTrust}
      */
     public boolean isTlsVerificationRequired() {
-        return _ssl && isSaslEnabled() && !_saslAllowInsecureTls;
+        return getTlsTrust() == TlsTrust.VERIFIED;
+    }
+
+    /**
+     * @return server.N.ssl.verify, null when not set
+     */
+    public Boolean getVerify() {
+        return _verify;
+    }
+
+    /**
+     * @return true when server.N.ssl.fingerprint is set
+     */
+    public boolean isPinned() {
+        return _fingerprint != null && !_fingerprint.isBlank();
+    }
+
+    /**
+     * @return server.N.ssl.fingerprint as configured, null when not set
+     */
+    public String getFingerprint() {
+        return isPinned() ? _fingerprint.trim() : null;
     }
 
     /**

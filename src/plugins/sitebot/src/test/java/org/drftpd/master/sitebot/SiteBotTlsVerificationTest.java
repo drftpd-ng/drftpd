@@ -105,7 +105,7 @@ public class SiteBotTlsVerificationTest {
     public void chainOfWrongHostCertificateIsTrusted() throws Exception {
         // control for the tests above: without host name verification the same trust manager accepts it
         startServer(_wrongHost);
-        ServerConfig sc = new ServerConfig(HOST, _serverSocket.getLocalPort(), "", true, trusting(_wrongHost));
+        ServerConfig sc = noSasl(trusting(_wrongHost), false, null);
         assertDoesNotThrow(() -> handshake(sc));
     }
 
@@ -160,13 +160,74 @@ public class SiteBotTlsVerificationTest {
 
     @Test
     @Timeout(30)
-    public void withoutSaslBehaviourIsUnchanged() throws Exception {
-        // e.g. EFnet without SASL and ssl.strictTrust=false: no verification at all, as before
+    public void withoutSaslVerifyFalseKeepsBlindTrust() throws Exception {
+        // e.g. EFnet without SASL, ssl.strictTrust=false and ssl.verify=false: no verification at all, as in 4.x
         startServer(_wrongHost);
-        ServerConfig sc = new ServerConfig(HOST, _serverSocket.getLocalPort(), "", true, new BlindTrustManager());
+        ServerConfig sc = noSasl(new BlindTrustManager(), false, null);
         assertFalse(sc.isTlsVerificationRequired());
+        assertEquals(ServerConfig.TlsTrust.UNVERIFIED, sc.getTlsTrust());
         SSLParameters params = handshake(sc);
         assertNull(params.getEndpointIdentificationAlgorithm());
+    }
+
+    @Test
+    @Timeout(30)
+    public void withoutSaslSelfSignedIsRefusedByDefault() throws Exception {
+        // 5.0: ssl.verify not set means verified, the blind trust manager of ssl.strictTrust=false is not used
+        startServer(_localhost);
+        ServerConfig sc = noSasl(new BlindTrustManager(), null, null);
+        assertTrue(sc.isTlsVerificationRequired());
+        SSLException e = assertThrows(SSLException.class, () -> handshake(sc));
+        assertTrue(String.valueOf(e.getMessage()).contains("PKIX path"), String.valueOf(e));
+        // the same with the pre-5.0 constructor (no ssl.verify)
+        ServerConfig legacy = new ServerConfig(HOST, _serverSocket.getLocalPort(), "", true, new BlindTrustManager());
+        assertThrows(SSLException.class, () -> handshake(legacy));
+    }
+
+    @Test
+    @Timeout(30)
+    public void withoutSaslVerifyTrueRejectsCertificateForAnotherHost() throws Exception {
+        startServer(_wrongHost);
+        SSLException e = assertThrows(SSLException.class, () -> handshake(noSasl(trusting(_wrongHost), true, null)));
+        assertTrue(String.valueOf(e.getMessage()).contains("No subject alternative DNS name matching localhost"),
+                String.valueOf(e));
+    }
+
+    @Test
+    @Timeout(30)
+    public void withoutSaslVerifyTrueAcceptsTrustedMatchingCertificate() throws Exception {
+        startServer(_localhost);
+        SSLParameters params = handshake(noSasl(trusting(_localhost), true, null));
+        assertEquals("HTTPS", params.getEndpointIdentificationAlgorithm());
+    }
+
+    @Test
+    @Timeout(30)
+    public void pinnedFingerprintAcceptsSelfSignedCertificateForAnotherHost() throws Exception {
+        startServer(_wrongHost);
+        String fp = PinnedCertificateTrustManager.fingerprint((X509Certificate) _wrongHost.getCertificate("srv"));
+        ServerConfig sc = noSasl(new BlindTrustManager(), null, fp.toLowerCase().replace("sha256:", ""));
+        assertEquals(ServerConfig.TlsTrust.PINNED, sc.getTlsTrust());
+        assertNull(handshake(sc).getEndpointIdentificationAlgorithm());
+    }
+
+    @Test
+    @Timeout(30)
+    public void pinnedFingerprintRejectsAnotherCertificate() throws Exception {
+        startServer(_localhost);
+        String fp = PinnedCertificateTrustManager.fingerprint((X509Certificate) _wrongHost.getCertificate("srv"));
+        ServerConfig sc = noSasl(trusting(_localhost), false, fp);
+        SSLException e = assertThrows(SSLException.class, () -> handshake(sc));
+        assertTrue(String.valueOf(e.getMessage()).contains("does not match the pinned"), String.valueOf(e));
+    }
+
+    @Test
+    @Timeout(30)
+    public void invalidFingerprintRejectsEverything() throws Exception {
+        startServer(_localhost);
+        ServerConfig sc = noSasl(new BlindTrustManager(), false, "SHA256:nothex");
+        SSLException e = assertThrows(SSLException.class, () -> handshake(sc));
+        assertTrue(String.valueOf(e.getMessage()).contains("not a SHA-256 fingerprint"), String.valueOf(e));
     }
 
     @Test
@@ -184,6 +245,11 @@ public class SiteBotTlsVerificationTest {
                 assertTrue(names == null || names.isEmpty(), ip + " " + names);
             }
         }
+    }
+
+    private ServerConfig noSasl(X509TrustManager trustManager, Boolean verify, String fingerprint) {
+        return new ServerConfig(1, HOST, _serverSocket.getLocalPort(), "", true, trustManager,
+                null, null, false, false, false, verify, fingerprint);
     }
 
     private ServerConfig sasl(X509TrustManager trustManager, boolean allowInsecureTls) {
