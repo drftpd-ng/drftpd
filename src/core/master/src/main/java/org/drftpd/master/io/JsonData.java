@@ -31,6 +31,8 @@ import com.cedarsoftware.io.WriteOptionsBuilder;
 import com.cedarsoftware.io.WriterContext;
 import com.cedarsoftware.io.Writers;
 import com.cedarsoftware.util.ClassUtilities;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 import org.drftpd.common.dynamicdata.Key;
 
 import java.io.ByteArrayOutputStream;
@@ -40,6 +42,7 @@ import java.io.OutputStream;
 import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -50,9 +53,23 @@ import java.util.concurrent.atomic.AtomicInteger;
  * <p>
  * A file names the classes to create, so only DrFTPD's own classes and the JDK and library types they hold can be
  * created from one. Any other class named in a file is read as a map, as a class that is not installed (the data of a
- * removed plugin) always was: the file still loads, nothing of that class is created.
+ * removed plugin) always was: the file still loads, nothing of that class is created. A WARN names each such class
+ * once.
+ * <p>
+ * The allowed classes are all of org.drftpd.*, not only the packages that hold stored data: the data classes are spread
+ * over the core and the plugins (vfs, usermanager, slave.protocol, common.util, zipscript.common.sfv, imdb.common,
+ * request.master.metadata, ...), the owners of the stored keys are command and event classes
+ * (commands.usermanagement.UserManagement, zipscript.master.sfv.SFVAnnouncer, ...), and third party plugins use their
+ * own packages under org.drftpd. A narrower list would read the data of any package it misses as maps, which the code
+ * then cannot use: the misread data this class must prevent.
+ * <p>
+ * Creating an object of an allowed class runs code of that class: loading it runs its static initializer, and json-io
+ * may call one of its constructors (the one without arguments, or one with a single argument, then with a value from
+ * the file) before it sets the fields. Setters are not called.
  */
 public final class JsonData {
+
+    private static final Logger logger = LogManager.getLogger(JsonData.class);
 
     /** Classes outside org.drftpd. that the stored objects hold */
     private static final Set<String> ALLOWED_CLASSES = Set.of(
@@ -74,6 +91,9 @@ public final class JsonData {
 
     private static final String ALLOWED_PACKAGE = "org.drftpd.";
 
+    /** The refused classes already logged */
+    private static final Set<String> REFUSED = ConcurrentHashMap.newKeySet();
+
     /**
      * Loads the classes json-io creates from a file: refuses every class that is not allowed, which json-io then reads
      * as a map (failOnUnknownType(false)).
@@ -82,6 +102,10 @@ public final class JsonData {
         @Override
         protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
             if (!isAllowed(name)) {
+                if (REFUSED.add(name)) {
+                    logger.warn("class {} is not allowed in DrFTPD data files, read as a map; its type is lost on the"
+                            + " next write", name);
+                }
                 throw new ClassNotFoundException(name + " is not allowed in a DrFTPD json file");
             }
             return super.loadClass(name, resolve);
@@ -95,7 +119,8 @@ public final class JsonData {
             // The owner of a Key is a class name: one that is not there (removed plugin) or not allowed reads as
             // LinkedHashMap, as json-io 4.14 read it, instead of failing the whole file
             .addClassFactory(Key.class, new KeyFactory())
-            // Fields are set directly, no setter or constructor code of DrFTPD runs on them (as with json-io 4.14)
+            // Fields are set directly, setters are not called. Static initializers and constructors of the allowed
+            // classes can still run, see the class comment
             .useSetters(false)
             .closeStream(false)
             .build();

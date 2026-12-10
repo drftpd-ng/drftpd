@@ -237,4 +237,10 @@ larger (15 to 20%, more for the small slave files) and stay readable by 4.x: goi
 Only DrFTPD's own classes (org.drftpd.*) and the JDK and library types they hold can be created from
 these files. Any other class named in a file is read as a map, as a class of a removed plugin always
 was, and json-io's own list of dangerous classes is refused. A third party plugin that stores objects
-of classes outside org.drftpd.* in the VFS or in users would see them read back as maps.
+of classes outside org.drftpd.* in the VFS or in users would see them read back as maps: the master
+logs a WARN "class X is not allowed in DrFTPD data files" once per class, and the class of that data
+is lost the next time the file is written. Keep such classes under org.drftpd.
+
+Reading a file runs code of the DrFTPD classes it names: their static initializers, and the
+constructor without arguments or with one argument (then given a value from the file). Setters are
+not called. Plugin authors: keep the constructors of stored classes free of side effects.
