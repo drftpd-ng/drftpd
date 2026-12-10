@@ -51,6 +51,24 @@
                 <version>3.11.0</version>
                 <executions>
                     <execution>
+                        <!-- json-io of DrFTPD 4.0.x, for the tests that check 4.0.x reads the files 5.0 writes (JsonDowngradeTest) -->
+                        <id>copy-json-io-4.14</id>
+                        <phase>generate-test-resources</phase>
+                        <goals>
+                            <goal>copy</goal>
+                        </goals>
+                        <configuration>
+                            <artifactItems>
+                                <artifactItem>
+                                    <groupId>com.cedarsoftware</groupId>
+                                    <artifactId>json-io</artifactId>
+                                    <version>4.14.2</version>
+                                </artifactItem>
+                            </artifactItems>
+                            <outputDirectory>${project.build.directory}/json-io-4.14</outputDirectory>
+                        </configuration>
+                    </execution>
+                    <execution>
                         <id>copy-dep-master</id>
                         <phase>package</phase>
                         <goals>
