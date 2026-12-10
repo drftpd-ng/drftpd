@@ -1,0 +1,23 @@
+# SRR plugin (phase 1): builds ReScene .srr files for RAR 4 releases, on the master,
+# outside the VFS. Nothing is uploaded or looked up on srrdb.com.
+#
+# Sections where an SRR is built automatically once the race is complete (SFV finished).
+# With no section, SRRs are only built with SITE SRR <dir>.
+#section.1=MOVIES-X264
+#section.2=TV-X264
+
+# Directory on the master where SRR files are written: <srr.dir>/<section>/<release>.srr
+srr.dir=srr
+
+# Seconds to wait after the race completes, so a late NFO is included
+build.delay.seconds=30
+
+# Files of the release directory stored whole in the SRR (regex on the file name).
+# The SFV is always stored.
+stored.include=(?i).*\.(nfo|sfv|jpg|png|cue|log|m3u)$
+# Files above this size (KiB, at most 8192) are not stored
+stored.max_kb=512
+
+# When a slave holding a volume is offline: try again after this many seconds, this many times
+retry.delay.seconds=300
+retry.max=12

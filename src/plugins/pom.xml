@@ -41,6 +41,7 @@
         <module>statistics</module>
         <module>request</module>
         <module>sitebot</module>
+        <module>srr</module>
     </modules>
 
     <build>

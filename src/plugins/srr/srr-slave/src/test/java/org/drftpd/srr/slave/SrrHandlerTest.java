@@ -1,0 +1,139 @@
+/*
+ * This file is part of DrFTPD, Distributed FTP Daemon.
+ *
+ * DrFTPD is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU General Public License
+ * as published by the Free Software Foundation; either version 2
+ * of the License, or (at your option) any later version.
+ *
+ * DrFTPD is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with DrFTPD; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
+ */
+package org.drftpd.srr.slave;
+
+import org.drftpd.srr.common.RarVolumeHeaders;
+import org.drftpd.srr.common.SrrProtocol;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.ByteArrayOutputStream;
+import java.io.FileNotFoundException;
+import java.io.IOException;
+import java.io.RandomAccessFile;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
+
+public class SrrHandlerTest {
+
+    @TempDir
+    Path tmp;
+
+    private Path root;
+    private Path outside;
+    private List<Path> roots;
+
+    @BeforeEach
+    public void setUp() throws IOException {
+        root = Files.createDirectories(tmp.resolve("root"));
+        outside = Files.createDirectories(tmp.resolve("outside"));
+        Files.createDirectories(root.resolve("MOVIES/Rel-GRP"));
+        Files.write(outside.resolve("secret.nfo"), "secret".getBytes());
+        roots = List.of(root);
+    }
+
+    /** Marker, archive header, file header with 64 bytes of packed data, end of archive. */
+    private static byte[] volume() {
+        ByteArrayOutputStream o = new ByteArrayOutputStream();
+        o.writeBytes(new byte[]{0x52, 0x61, 0x72, 0x21, 0x1a, 0x07, 0x00});
+        o.writeBytes(new byte[]{0, 0, 0x73, 0, 0, 13, 0, 0, 0, 0, 0, 0, 0});
+        byte[] fh = new byte[32 + 5];
+        fh[2] = 0x74;
+        fh[4] = (byte) 0x80;
+        fh[5] = (byte) fh.length;
+        fh[7] = 64;
+        fh[26] = 5;
+        System.arraycopy("a.mkv".getBytes(), 0, fh, 32, 5);
+        o.writeBytes(fh);
+        byte[] data = new byte[64];
+        Arrays.fill(data, (byte) 0xD5);
+        o.writeBytes(data);
+        o.writeBytes(new byte[]{(byte) 0xc4, 0x3d, 0x7b, 0x00, 0x40, 0x07, 0x00});
+        return o.toByteArray();
+    }
+
+    @Test
+    public void readsRarHeadersBelowTheRoot() throws IOException {
+        byte[] v = volume();
+        Files.write(root.resolve("MOVIES/Rel-GRP/rel.rar"), v);
+        RarVolumeHeaders h = SrrHandler.readRarHeaders(roots, "/MOVIES/Rel-GRP/rel.rar");
+        assertEquals(RarVolumeHeaders.Status.OK, h.getStatus());
+        assertEquals("rel.rar", h.getName());
+        assertEquals(v.length - 64, h.getBlocks().length);
+    }
+
+    @Test
+    public void searchesEveryRoot() throws IOException {
+        Path root2 = Files.createDirectories(tmp.resolve("root2/MOVIES/Rel-GRP"));
+        Files.write(root2.resolve("rel.nfo"), "nfo".getBytes());
+        assertArrayEquals("nfo".getBytes(), SrrHandler.readStoredFile(List.of(root, tmp.resolve("root2")),
+                "/MOVIES/Rel-GRP/rel.nfo", 1024));
+    }
+
+    @Test
+    public void traversalIsRefused() {
+        for (String path : new String[]{"/../outside/secret.nfo", "/MOVIES/../../outside/secret.nfo",
+                "/MOVIES/./Rel-GRP/x", "MOVIES/x", "/", "", "/MOVIES//x", "/..\\outside\\secret.nfo",
+                "/C:/Windows/win.ini", "/a\0b"}) {
+            assertThrows(FileNotFoundException.class, () -> SrrHandler.readStoredFile(roots, path, 1024), path);
+        }
+        assertThrows(FileNotFoundException.class, () -> SrrHandler.readStoredFile(roots, null, 1024));
+    }
+
+    @Test
+    public void symlinkOutsideTheRootIsRefused() throws IOException {
+        Path link = root.resolve("MOVIES/Rel-GRP/link.nfo");
+        try {
+            Files.createSymbolicLink(link, outside.resolve("secret.nfo"));
+        } catch (IOException | UnsupportedOperationException e) {
+            assumeTrue(false, "symbolic links not available: " + e);
+        }
+        assertThrows(FileNotFoundException.class,
+                () -> SrrHandler.readStoredFile(roots, "/MOVIES/Rel-GRP/link.nfo", 1024));
+    }
+
+    @Test
+    public void directoriesAndMissingFilesAreRefused() {
+        assertThrows(FileNotFoundException.class, () -> SrrHandler.readStoredFile(roots, "/MOVIES/Rel-GRP", 1024));
+        assertThrows(FileNotFoundException.class, () -> SrrHandler.readRarHeaders(roots, "/MOVIES/Rel-GRP/no.rar"));
+    }
+
+    @Test
+    public void storedFileAboveTheRequestedSizeIsRefused() throws IOException {
+        Files.write(root.resolve("MOVIES/Rel-GRP/rel.nfo"), new byte[2048]);
+        assertThrows(IOException.class, () -> SrrHandler.readStoredFile(roots, "/MOVIES/Rel-GRP/rel.nfo", 2047));
+        assertEquals(2048, SrrHandler.readStoredFile(roots, "/MOVIES/Rel-GRP/rel.nfo", 2048).length);
+        assertThrows(IOException.class, () -> SrrHandler.readStoredFile(roots, "/MOVIES/Rel-GRP/rel.nfo", 0));
+    }
+
+    @Test
+    public void storedFileAboveTheHardCapIsRefusedWhateverTheMasterAsks() throws IOException {
+        Path big = root.resolve("MOVIES/Rel-GRP/big.jpg");
+        try (RandomAccessFile f = new RandomAccessFile(big.toFile(), "rw")) {
+            f.setLength(SrrProtocol.MAX_STORED_FILE_BYTES + 1L);
+        }
+        assertThrows(IOException.class,
+                () -> SrrHandler.readStoredFile(roots, "/MOVIES/Rel-GRP/big.jpg", Integer.MAX_VALUE));
+    }
+}

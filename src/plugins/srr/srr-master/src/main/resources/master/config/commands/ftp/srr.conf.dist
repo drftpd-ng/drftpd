@@ -1,0 +1,8 @@
+SITE SRR {
+plugin org.drftpd.srr.master
+class SrrCommands
+method doSITE_SRR
+perms =siteop
+help Build or rebuild the SRR file of a release.
+help.specific ${command} <dir>
+}
