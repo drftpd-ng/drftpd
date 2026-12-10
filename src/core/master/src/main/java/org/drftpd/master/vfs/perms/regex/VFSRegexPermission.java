@@ -34,7 +34,7 @@ import java.util.regex.Pattern;
 public class VFSRegexPermission extends VFSPermHandler {
     public void handle(String directive, StringTokenizer st) {
         Pattern p = Pattern.compile(st.nextToken(), Pattern.CASE_INSENSITIVE);
-        PermsLineAcl acl = PermsLineAcl.parse(st);
+        PermsLineAcl acl = PermsLineAcl.parse(st, directive + " " + p.pattern());
         RegexPathPermission perm = new RegexPathPermission(p, acl.users());
         perm.setDenyReason(acl.reason());
         addPermission(directive, perm);

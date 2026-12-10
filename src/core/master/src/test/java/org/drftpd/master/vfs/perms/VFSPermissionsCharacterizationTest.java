@@ -46,7 +46,7 @@ public class VFSPermissionsCharacterizationTest {
     private User _user;
     private User _user1;
 
-    static User makeUser(String name, String... groups) {
+    public static User makeUser(String name, String... groups) {
         Set<String> groupSet = Set.of(groups);
         return new DummyUser(name) {
             @Override
@@ -60,7 +60,7 @@ public class VFSPermissionsCharacterizationTest {
      * The VFS handlers register their rules through GlobalContext.getConfig().getVFSPermissions(),
      * give them a config that only knows our VFSPermissions.
      */
-    static void installConfig(VFSPermissions perms) throws Exception {
+    public static DummyGlobalContext installConfig(VFSPermissions perms) throws Exception {
         DummyGlobalContext gc = new DummyGlobalContext();
         ConfigInterface cfg = (ConfigInterface) Proxy.newProxyInstance(ConfigInterface.class.getClassLoader(),
                 new Class<?>[]{ConfigInterface.class}, (proxy, method, args) -> {
@@ -72,12 +72,13 @@ public class VFSPermissionsCharacterizationTest {
         Field f = GlobalContext.class.getDeclaredField("_config");
         f.setAccessible(true);
         f.set(gc, cfg);
+        return gc;
     }
 
     /**
      * Same tokenisation as ConfigManager.readConf(): whitespace tokens, lower cased directive.
      */
-    static void line(VFSPermissions perms, String line) {
+    public static void line(VFSPermissions perms, String line) {
         StringTokenizer st = new StringTokenizer(line);
         perms.handleLine(st.nextToken().toLowerCase(), st);
     }
@@ -230,6 +231,13 @@ public class VFSPermissionsCharacterizationTest {
         line("makedirex german =siteop reason=foo");
         assertTrue(check("makedir", _siteop, dir("/a/german")));
         assertFalse(check("makedir", _user, dir("/a/german")));
+        // an unknown token before a group does not stop the group from matching
+        line("deleteex german reason=a =siteop");
+        assertTrue(check("delete", _siteop, file("/a/german")));
+        assertFalse(check("delete", _user, file("/a/german")));
+        line("privpath /hidden/* reason=a =grp");
+        assertFalse(_perms.checkPathPermission("privpath", makeUser("g", "grp"), dir("/hidden/x"), false, true));
+        assertTrue(_perms.checkPathPermission("privpath", _user, dir("/hidden/x"), false, true));
         line("uploadex german reason=foo");
         assertFalse(check("upload", _siteop, file("/a/german")));
         assertFalse(check("upload", _user, file("/a/german")));

@@ -34,7 +34,7 @@ import java.util.regex.PatternSyntaxException;
 public class VFSDefaultPermission extends VFSPermHandler {
     public void handle(String directive, StringTokenizer st) throws PatternSyntaxException {
         String pattern = st.nextToken();
-        PermsLineAcl acl = PermsLineAcl.parse(st);
+        PermsLineAcl acl = PermsLineAcl.parse(st, directive + " " + pattern);
         GlobPathPermission perm = new GlobPathPermission(pattern, acl.users());
         perm.setDenyReason(acl.reason());
         addPermission(directive, perm);

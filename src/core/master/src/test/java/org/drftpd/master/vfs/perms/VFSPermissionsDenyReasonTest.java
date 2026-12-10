@@ -79,21 +79,44 @@ public class VFSPermissionsDenyReasonTest {
     }
 
     @Test
-    public void testParseUnquotedReasonAndSpaces() {
-        PermsLineAcl acl = acl("!*   REASON=No   nukes\there");
+    public void testParseQuotedReasonCollapsesSpacesAndIgnoresCase() {
+        PermsLineAcl acl = acl("!*   REASON=\"No   nukes\there\"");
         assertEquals(List.of("!*"), acl.users());
         assertEquals("No nukes here", acl.reason());
     }
 
     @Test
-    public void testParseReasonKeepsInnerQuotesAndAclLikeWords() {
-        PermsLineAcl acl = acl("!* reason=use \"=x\" or * not -y #z");
-        assertEquals(List.of("!*"), acl.users());
-        assertEquals("use \"=x\" or * not -y #z", acl.reason());
+    public void testParseSingleWordReason() {
+        PermsLineAcl acl = acl("=siteop !* reason=Forbidden");
+        assertEquals(List.of("=siteop", "!*"), acl.users());
+        assertEquals("Forbidden", acl.reason());
+    }
+
+    @Test
+    public void testParseQuotedReasonKeepsInnerQuotesAndHash() {
+        assertEquals("use \"x\" or #z", acl("!* reason=\"use \"x\" or #z\"").reason());
         // only one pair of surrounding quotes is removed
         assertEquals("\"a\"", acl("!* reason=\"\"a\"\"").reason());
-        // an unbalanced quote is kept
+        // a single word keeps an unbalanced quote
         assertEquals("\"a", acl("!* reason=\"a").reason());
+    }
+
+    @Test
+    public void testUnrecognisedReasonKeepsTheOldAcl() {
+        // not last and not quoted to the end of the line: the old meaning, every token stays in the ACL
+        PermsLineAcl acl = acl("reason=a =siteop");
+        assertEquals(List.of("reason=a", "=siteop"), acl.users());
+        assertNull(acl.reason());
+        acl = acl("!* reason=No nukes here");
+        assertEquals(List.of("!*", "reason=No", "nukes", "here"), acl.users());
+        assertNull(acl.reason());
+        acl = acl("!* reason=\"open quote only");
+        assertNull(acl.reason());
+        assertEquals(4, acl.users().size());
+        // a word that looks like an ACL entry inside quotes: old meaning too
+        acl = acl("=siteop reason=\"use * or -y\"");
+        assertEquals(List.of("=siteop", "reason=\"use", "*", "or", "-y\""), acl.users());
+        assertNull(acl.reason());
     }
 
     @Test
@@ -138,11 +161,15 @@ public class VFSPermissionsDenyReasonTest {
     }
 
     @Test
-    public void testFirstReasonTokenStartsTheReason() {
-        // reason= ends the ACL: tokens after it are text, even if they look like ACL entries
+    public void testUnrecognisedReasonBehavesAsBefore() {
+        // same result as before the feature (see VFSPermissionsCharacterizationTest), and no text sent
         line("makedirex german reason=a =siteop");
-        assertFalse(makedir(_siteop, "/a/german").allowed());
-        assertEquals("a =siteop", makedir(_siteop, "/a/german").denyReason());
+        assertTrue(makedir(_siteop, "/a/german").allowed());
+        assertFalse(makedir(_user, "/a/german").allowed());
+        assertNull(makedir(_user, "/a/german").denyReason());
+        line("privpath /hidden/* reason=a =grp");
+        assertFalse(_perms.checkPathPermission("privpath", makeUser("g", "grp"), new DirectoryHandle("/hidden/x"), false, true));
+        assertTrue(_perms.checkPathPermission("privpath", _user, new DirectoryHandle("/hidden/x"), false, true));
     }
 
     @Test
