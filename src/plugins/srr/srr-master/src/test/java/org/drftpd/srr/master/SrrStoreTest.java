@@ -42,10 +42,13 @@ public class SrrStoreTest {
     @Test
     public void traversalIsRefused() {
         Path srr = tmp.resolve("srr");
-        for (String rel : new String[]{"/..", "/../x", "/a/../../x", "/a//b", "/", "", "/a\\..\\b", "/c:x"}) {
+        for (String rel : new String[]{"/..", "/../x", "/a/../../x", "/a//b", "/", "", "/./x"}) {
             assertThrows(IllegalArgumentException.class, () -> SrrStore.target(srr, "MOVIES", rel), rel);
         }
         assertThrows(IllegalArgumentException.class, () -> SrrStore.target(srr, "..", "/x"));
+        // separators and drive letters inside a name are encoded, so they stay inside the section directory
+        assertEquals(srr.resolve("MOVIES").resolve("a%5C..%5Cb.srr"), SrrStore.target(srr, "MOVIES", "/a\\..\\b"));
+        assertEquals(srr.resolve("MOVIES").resolve("c%3Ax.srr"), SrrStore.target(srr, "MOVIES", "/c:x"));
     }
 
     @Test
@@ -59,17 +62,52 @@ public class SrrStoreTest {
         }
     }
     @Test
-    public void windowsReservedNamesAndTrailingDotsOrSpacesAreRefusedEverywhere() {
+    public void sceneNamesThatLookLikeWindowsDevicesAreMappedNotRefused() {
         Path srr = tmp.resolve("srr");
-        for (String rel : new String[]{"/CON", "/nul", "/Com1", "/LPT9.txt", "/aux.tar.gz", "/Show/PRN",
-                "/Rel.", "/Rel ", "/Show./CD1", "/a\tb"}) {
-            assertThrows(IllegalArgumentException.class, () -> SrrStore.target(srr, "MOVIES", rel), rel);
-        }
-        assertThrows(IllegalArgumentException.class, () -> SrrStore.target(srr, "NUL", "/Rel"));
-        // names that only start like a device name are fine
+        assertEquals(srr.resolve("MOVIES").resolve("%43on.Air.1997.1080p.BluRay.x264-GRP.srr"),
+                SrrStore.target(srr, "MOVIES", "/Con.Air.1997.1080p.BluRay.x264-GRP"));
+        assertEquals(srr.resolve("MP3").resolve("%61ux.srr"), SrrStore.target(srr, "MP3", "/aux"));
+        assertEquals(srr.resolve("%4EUL").resolve("Rel.srr"), SrrStore.target(srr, "NUL", "/Rel"));
+        assertEquals(srr.resolve("TV").resolve("%50rn.Show").resolve("%4CPT1.srr"),
+                SrrStore.target(srr, "TV", "/Prn.Show/LPT1"));
+        // names that only start like a device name are left alone
         assertEquals(srr.resolve("MOVIES").resolve("Console.Wars-GRP.srr"),
                 SrrStore.target(srr, "MOVIES", "/Console.Wars-GRP"));
         assertEquals(srr.resolve("MOVIES").resolve("COM10.srr"), SrrStore.target(srr, "MOVIES", "/COM10"));
+    }
+
+    @Test
+    public void trailingDotsAndSpacesAreMapped() {
+        assertEquals("name%2E", SrrStore.encodeSegment("name."));
+        assertEquals("name.%2E", SrrStore.encodeSegment("name.."));
+        assertEquals("name%20", SrrStore.encodeSegment("name "));
+        assertEquals("..%2E", SrrStore.encodeSegment("..."));
+        assertEquals(tmp.resolve("MOVIES").resolve("Show%2E").resolve("CD1.srr"),
+                SrrStore.target(tmp, "MOVIES", "/Show./CD1"));
+    }
+
+    @Test
+    public void mappingIsReversible() {
+        for (String name : new String[]{"Con.Air.1997.1080p.BluRay.x264-GRP", "aux", "name.", "name ", "100%_Rel",
+                "a%2Eb", "x<y>z|?*\"", "tab\tname", "LPT\u00b9.x", "Rel-GRP", "..."}) {
+            String encoded = SrrStore.encodeSegment(name);
+            assertEquals(name, SrrStore.decodeSegment(encoded), encoded);
+            assertFalse(encoded.endsWith(".") || encoded.endsWith(" "), encoded);
+            assertFalse(encoded.matches("(?i)(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])(\\..*)?"), encoded);
+            assertFalse(encoded.matches(".*[<>:\"/\\\\|?*\\x00-\\x1f].*"), encoded);
+        }
+    }
+
+    @Test
+    public void twoReleasesNeverShareAFile() {
+        // each pair would collide with a naive mapping (dropping or appending a character)
+        String[][] pairs = {{"name.", "name%2E"}, {"name.", "name"}, {"Con.Air", "%43on.Air"}, {"Con.Air", "Con.Air_"},
+                {"aux", "aux_"}, {"a%b", "a%25b"}, {"a:b", "a%3Ab"}, {"name ", "name%20"}};
+        Path srr = tmp.resolve("srr");
+        for (String[] pair : pairs) {
+            assertNotEquals(SrrStore.target(srr, "S", "/" + pair[0]), SrrStore.target(srr, "S", "/" + pair[1]),
+                    pair[0] + " / " + pair[1]);
+        }
     }
 
     @Test

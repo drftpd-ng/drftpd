@@ -237,6 +237,13 @@ a slave without the srr jars. Upgrade the slaves together with the master.
 
 - SRRs are written on the master, outside the VFS: <srr.dir>/<section>/<release>.srr (srr.dir=srr by
   default). Release directories, listings, dupe checks and statistics do not change. No slave writes.
+- File names in srr.dir are percent-encoded the same way on every OS, so the directory can be copied
+  between Windows and Unix: '%' becomes %25; control characters and < > : " / \ | ? * become %XX;
+  the first letter of a Windows device name (CON, PRN, AUX, NUL, COM0-9, LPT0-9, alone or with any
+  extension) is encoded ("Con.Air.1997.1080p.BluRay.x264-GRP" -> "%43on.Air.1997.1080p.BluRay.x264-GRP.srr");
+  a trailing dot or space is encoded ("name." -> "name%2E"). Decoding every %XX gives the release
+  name back, and two release names never give the same file. Releases whose names differ only in
+  case share a file on a case-insensitive file system (Windows, macOS).
 - Automatic builds only in the sections listed in config/plugins/srr.conf (section.1=..., none by
   default), build.delay.seconds after the race is complete (SFV finished). Without any section only
   SITE SRR <dir> (siteop, config/commands/ftp/srr.conf) builds or rebuilds an SRR.
