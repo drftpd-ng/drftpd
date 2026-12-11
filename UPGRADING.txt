@@ -280,3 +280,19 @@ naming the key and the entry and is ignored. A type that matches but is not acti
 the first-match search, so later entries are not tried for that transfer. The traffic plugin now
 builds against the zipscript plugin (as archive and autonuke already do), but only uses it when the
 key is set.
+
+### Links: sorted views (5.0)
+
+New link type SORTED in links.conf (issues #67 and #592): links to releases under a directory per
+genre, year, artist (ID3/FLAC tags from the zipscript) or audio language (mediainfo plugin), such
+as /SORTED/BY-GENRE/Techno/<release>. Nothing changes until you add an entry; see the Sorted
+part of links.conf.dist and its commented example. Keys: x.type=SORTED, x.sortby, x.dirname, the
+usual x.section, x.exclude, x.sectionexclude, x.deleteon, x.linkname, and the optional x.unknown and
+x.subdirs. x.section may list several sections (MP3,FLAC). An invalid entry, a second entry with
+the same x.dirname, or an x.dirname inside the entry's sections is skipped with a WARN in the log.
+Put the views outside every section (or in x.exclude of the other link types).
+- Links are made when the metadata arrives, so releases already on the site are not linked until
+  you run SITE FIXLINKS once in the section (it walks the tree in the background).
+- sortby=language needs the mediainfo plugin to check the audio files (mediainfo.conf extensions).
+  Most MP3/FLAC files carry no language, so expect most releases in the Unknown directory.
+- The links plugin now depends on the mediainfo plugin at build time.
