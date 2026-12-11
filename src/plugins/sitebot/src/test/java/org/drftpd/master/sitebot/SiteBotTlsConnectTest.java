@@ -157,8 +157,10 @@ public class SiteBotTlsConnectTest {
         assertTrue(sent.length > 0);
         assertEquals(0x16, sent[0]);
         String raw = new String(sent, StandardCharsets.ISO_8859_1);
+        // Only strings of 5 bytes or more: the ClientHello is mostly random bytes, and a 2-byte marker such as
+        // "\r\n" turned up in it by chance (about 1 run in 30), which made this test flaky.
         for (String forbidden : new String[]{SERVER_PASSWORD, SERVER2_PASSWORD, SASL_PASSWORD, NICKSERV_PASSWORD,
-                "PASS ", "NICK ", "USER ", "CAP LS", "AUTHENTICATE", "IDENTIFY", "\r\n"}) {
+                "PASS ", "NICK ", "USER ", "CAP LS", "AUTHENTICATE", "IDENTIFY"}) {
             assertFalse(raw.contains(forbidden), "sent in clear: " + forbidden.trim());
         }
         synchronized (_appData) {
