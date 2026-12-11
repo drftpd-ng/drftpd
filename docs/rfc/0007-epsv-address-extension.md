@@ -6,7 +6,7 @@
 
 Let the IPv6 passive-mode reply (`EPSV`) name the slave that serves a transfer, so IPv6 clients can download and upload in passive mode, not only in active mode.
 
-- **Status:** Draft
+- **Status:** Draft. Decided: ships in 5.0 together with IPv6 phase 1 (RFC 0001, #523); see Decisions.
 - **Addresses:** [issue #19](https://github.com/drftpd-ng/drftpd/issues/19), "IPv6 support". It follows option (b) of [RFC 0001](0001-ipv6-phase1.md) (IPv6 phase 1, PR #523).
 - **Scope:** a protocol extension, written up as an Internet-Draft in the same format as the PRET draft: [`drafts/draft-mackay-ftp-pret-ipv6-00.txt`](drafts/draft-mackay-ftp-pret-ipv6-00.txt). This file summarises it and lists the decisions needed for drftpd.
 
@@ -72,9 +72,13 @@ The draft gives the full rules (ABNF, client and server requirements, error repl
 - `OPTS EPSV ADDRESS` with a bad argument gives `501`, and `OFF` restores the standard reply.
 - A test client (or a patched lftp or curl) implementing the client side, to check interoperability.
 
+## Decisions
+
+- **2026-12-10: release.** The server side ships in **5.0, together with IPv6 phase 1** (RFC 0001, #523), not as a later step. A 5.0 IPv6 server therefore offers both active mode (`EPRT`) and passive mode through the extension from the start.
+
 ## Open questions
 
-1. Should drftpd implement the server side in the same release as RFC 0001 (#523), or as a second step?
+1. ~~Should drftpd implement the server side in the same release as RFC 0001 (#523), or as a second step?~~ Decided: in the same release (see Decisions).
 2. Do we submit the draft to the IETF datatracker as an individual Internet-Draft, or keep it as a drftpd document and ask client authors (lftp, curl, FileZilla, glftpd-oriented clients) to adopt it?
 3. The draft's intended status is *Experimental*. Is that acceptable, or should it aim for Informational?
 4. Should `pasv_addr` become two settings (one IPv4, one IPv6) per slave, or allow a list?
