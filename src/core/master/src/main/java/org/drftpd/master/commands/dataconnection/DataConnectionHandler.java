@@ -508,8 +508,15 @@ public class DataConnectionHandler extends CommandInterface {
                 conn.getTransferState().setSSLHandshakeClientMode(false);
             }
         }
-        return new CommandResponse(220, "SSCN:"
-                + (conn.getTransferState().getSSLHandshakeClientMode() ? "CLIENT" : "SERVER") + " METHOD");
+        return sscnReply(conn.getTransferState().getSSLHandshakeClientMode());
+    }
+
+    /**
+     * The reply to SSCN. glftpd and the clients (cbftp, FlashFXP, Indy) use 200; cbftp treats any other code as a
+     * failed SSCN, so a 220 here broke TLS FXP whenever SSCN is used instead of CPSV.
+     */
+    static CommandResponse sscnReply(boolean clientMode) {
+        return new CommandResponse(200, "SSCN:" + (clientMode ? "CLIENT" : "SERVER") + " METHOD");
     }
 
     public CommandResponse doPROT(CommandRequest request) {
