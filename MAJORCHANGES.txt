@@ -25,6 +25,9 @@
   modification date, newest first for those commands. With Lucene 3.6 that sort used a field that
   doesn't exist and the results came out in reverse full path order, so which N results are shown
   under a limit changes.
+* New SRR plugin: builds ReScene .srr files for RAR 4 releases on the master, outside the VFS, in the
+  sections listed in config/plugins/srr.conf (none by default), plus SITE SRR <dir>. Every slave must
+  run a build that contains the plugin. See UPGRADING.txt.
 
 ==== 4.0.12
 * Command configuration files (config/commands/ftp/*.conf and config/commands/irc/*.conf) now ship as
