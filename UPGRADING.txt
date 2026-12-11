@@ -244,9 +244,10 @@ STOR/RETR gets a failed transfer and has to send PASV again.
   of every such directory are lost. To go back to 4.x, restore the backup of userdata/vfs.
 - The search index is rebuilt in the Lucene 10 format (see "search index" below). A 4.x master does
   not start at all on that index: it stops with "Cannot create instance of IndexingEngine"
-  (IndexFormatTooOldException in the log). To go back to 4.x, also restore userdata/index from the
-  backup (or the userdata/index.incompatible-<date> directory that 5.0 kept) or move userdata/index
-  away and run SITE REBUILDINDEX once the 4.x master is up.
+  (IndexFormatTooOldException in the log). To go back to 4.x, also move userdata/index away, start
+  the 4.x master (it creates an empty index) and run SITE REBUILDINDEX. An old index put back instead
+  (from the backup or userdata/index.incompatible-<date>) misses every change made under 5.0, so run
+  SITE REBUILDINDEX in that case too.
 - After the upgrade, run SITE FIXSLAVECOUNT / once (from the root directory) to rewrite every
   directory in the new format.
 
@@ -344,8 +345,9 @@ to be done by hand:
   back to 4.x.
 
 Downgrading to a previous version: a 4.x master does not start on the Lucene 10 index. Move
-userdata/index away first, then either put the old index back in its place (userdata/index.incompatible-<date>
-renamed to userdata/index) or start 4.x without an index and run SITE REBUILDINDEX.
+userdata/index away first, start 4.x (it creates an empty index) and run SITE REBUILDINDEX. Putting
+the old index back (userdata/index.incompatible-<date> renamed to userdata/index) also lets 4.x
+start, but that index misses every change made under 5.0: run SITE REBUILDINDEX anyway.
 The virtual file system needs the backup too, see "Before you start" above.
 
 The -regex option of SITE SEARCH/FIND keeps the java.util.regex syntax and must still match the

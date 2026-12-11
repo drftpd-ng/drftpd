@@ -51,23 +51,19 @@ On the slaves you will need to:
   - MediaInfo (CLI): https://mediaarea.net/en/MediaInfo
 
 ## Stable version
-### Git (better way) or Release
 
-This README describes 5.0, which is not released yet. The latest stable release is 4.0.12, which needs
-Java 17 instead of Java 25: follow the README of that release (https://github.com/drftpd-ng/drftpd/blob/4.0.12/README.md).
-To try 5.0 before its release, see "Unstable version" below.
+This README describes 5.0 (Java 25), which is not released yet. The latest stable release is 4.0.12,
+which needs Java 17: to install it, follow the README of that release instead of this one:
+https://github.com/drftpd-ng/drftpd/blob/4.0.12/README.md (releases: https://github.com/drftpd-ng/drftpd/releases).
 
-Clone the project from https://github.com/drftpd-ng/drftpd.git or Download release from https://github.com/drftpd-ng/drftpd/releases
+### Git (5.0)
+
+Clone the project from https://github.com/drftpd-ng/drftpd.git
 
 Git:
 - Run `git clone https://github.com/drftpd-ng/drftpd.git`
 - Run `cd drftpd`
-- Run `git checkout tags/4.0.12`
-
-Release:
-- Run `wget https://github.com/drftpd-ng/drftpd/archive/4.0.12.tar.gz`
-- Run `tar xvzf 4.0.12.tar.gz`
-- Run `cd drftpd-4.0.12`
+- Run `git checkout 5.0`
 
 ### Compile
 
