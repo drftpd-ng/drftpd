@@ -17,10 +17,15 @@
  */
 package org.drftpd.imdb.master;
 
-import com.cedarsoftware.util.io.JsonReader;
-import com.cedarsoftware.util.io.JsonWriter;
 import org.drftpd.imdb.common.IMDBInfo;
+import org.drftpd.master.io.JsonData;
 import org.junit.jupiter.api.Test;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+
+import static java.nio.charset.StandardCharsets.UTF_8;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -90,7 +95,7 @@ class IMDBSourcePrecedenceTest {
         String old = "{\"@type\":\"org.drftpd.imdb.common.IMDBInfo\",\"_nfoFileName\":\"a.nfo\","
                 + "\"_nfoURL\":\"https://imdb.com/title/tt0133093\",\"_checksum\":1,\"_title\":\"The Matrix\","
                 + "\"_year\":1999,\"_foundMovie\":true}";
-        IMDBInfo info = (IMDBInfo) JsonReader.jsonToJava(old);
+        IMDBInfo info = JsonData.read(new ByteArrayInputStream(old.getBytes(UTF_8)), IMDBInfo.class);
         assertEquals(IMDBInfo.SOURCE_NFO, info.getSource());
         assertFalse(info.isFromSearch());
         assertNull(info.getScore());
@@ -98,8 +103,10 @@ class IMDBSourcePrecedenceTest {
     }
 
     @Test
-    void sourceSurvivesStorage() {
-        IMDBInfo info = (IMDBInfo) JsonReader.jsonToJava(JsonWriter.objectToJson(searchResult("tt0000001")));
+    void sourceSurvivesStorage() throws IOException {
+        ByteArrayOutputStream json = new ByteArrayOutputStream();
+        JsonData.write(json, searchResult("tt0000001"));
+        IMDBInfo info = JsonData.read(new ByteArrayInputStream(json.toByteArray()), IMDBInfo.class);
         assertTrue(info.isFromSearch());
         assertEquals(100, info.getScore());
     }
