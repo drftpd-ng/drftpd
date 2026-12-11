@@ -19,7 +19,6 @@ package org.drftpd.master.vfs;
 
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 
 import java.io.File;
@@ -147,10 +146,8 @@ public class JsonCompatVfsTest {
     }
 
     /**
-     * Counts stored as Integer objects, as written once #494 is merged. The AtomicInteger code of this branch cannot
-     * use them: inodeLoadCompleted() fails with a ClassCastException and the VFS deletes the file. Enable with #494.
+     * Counts stored as Integer objects, as 5.0 writes them since #494.
      */
-    @Disabled("Needs #494 (Integer slave reference counts)")
     @Test
     public void integerRefCounts() throws Exception {
         VirtualFileSystemDirectory dir = (VirtualFileSystemDirectory) read("/generated/Compat.IntegerRefCounts-GRP");
