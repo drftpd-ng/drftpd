@@ -18,6 +18,7 @@
 package org.drftpd.master.commands.dataconnection;
 
 import org.drftpd.master.commands.CommandRequest;
+import org.drftpd.master.commands.CommandResponse;
 import org.drftpd.master.network.BaseFtpConnection;
 import org.drftpd.master.network.TransferState;
 import org.drftpd.master.util.FtpRequest;
@@ -181,6 +182,15 @@ public class DataConnectionHandlerPretArgumentTest {
         assertRefused("RETR file.bin", ROOT, "STOR", "file.bin", ROOT);
         assertRefused("STOR file.bin", ROOT, "RETR", "file.bin", ROOT);
         assertRefused("LIST", ROOT, "RETR", "file.bin", ROOT);
+    }
+
+    /** PRET of a command it cannot plan (e.g. a client probing PRET SIZE) must not leave the PRET behind */
+    @Test
+    public void unsupportedPretIsForgotten() {
+        CommandResponse r = _handler.doPRET(request("PRET", "SIZE file.bin", ROOT));
+        assertEquals(504, r.getCode());
+        assertNull(_conn.getTransferState().getPretRequest());
+        assertNull(DataConnectionHandler.checkPretMatchesTransfer(_conn.getTransferState(), "RETR", ROOT, "other.bin"));
     }
 
     @Test

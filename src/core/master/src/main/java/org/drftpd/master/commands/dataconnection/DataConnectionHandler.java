@@ -428,6 +428,11 @@ public class DataConnectionHandler extends CommandInterface {
             throw new IllegalStateException("PRET was not called before setTransferFileFromPRETRequest()");
         }
         String cmd = ghostRequest.getCommand();
+        if (!cmd.equals("RETR") && !cmd.equals("STOR")) {
+            // forget the PRET, or the next RETR/STOR (e.g. after a fallback to PORT) would be refused as not matching it
+            reset(conn);
+            return StandardCommandManager.genericResponse("RESPONSE_504_COMMAND_NOT_IMPLEMENTED_FOR_PARM");
+        }
         User user = request.getSession().getUserNull(request.getUser());
         if (user == null) {
             reset(conn);
@@ -484,6 +489,7 @@ public class DataConnectionHandler extends CommandInterface {
                 return new CommandResponse(200, "OK, planning for upcoming upload");
             }
             default -> {
+                reset(conn);
                 return StandardCommandManager.genericResponse("RESPONSE_504_COMMAND_NOT_IMPLEMENTED_FOR_PARM");
             }
         }
