@@ -57,9 +57,15 @@ public class SectionOption implements OptionInterface {
      */
     static DirectoryHandle sectionBaseDirectory(SectionManagerInterface sectionManager, String name) throws ImproperUsageException {
         SectionInterface section = sectionManager.getSection(name);
-        if (section == null || !section.getName().equalsIgnoreCase(name)) {
-            throw new ImproperUsageException("Unknown section: " + name);
+        if (section != null && section.getName().equalsIgnoreCase(name)) {
+            return section.getBaseDirectory();
         }
-        return section.getBaseDirectory();
+        // the conf section manager looks names up with case: "-section movies" must still find MOVIES
+        for (SectionInterface candidate : sectionManager.getSections()) {
+            if (candidate.getName().equalsIgnoreCase(name)) {
+                return candidate.getBaseDirectory();
+            }
+        }
+        throw new ImproperUsageException("Unknown section: " + name);
     }
 }
