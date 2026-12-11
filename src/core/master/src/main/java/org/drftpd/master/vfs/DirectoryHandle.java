@@ -196,9 +196,10 @@ public class DirectoryHandle extends InodeHandle implements DirectoryHandleInter
         return getFilesUnchecked(sortedInodes);
     }
 
-    private Set<FileHandle> getFilesUnchecked(Collection<InodeHandle> inodes) throws FileNotFoundException {
+    private Set<FileHandle> getFilesUnchecked(Collection<InodeHandle> inodes) {
         Set<FileHandle> set = new LinkedHashSet<>();
-        for (InodeHandle handle : getInode().getInodes()) {
+        // only the given inodes: getFiles(user) and getSortedFiles(user) pass the visible ones, in order
+        for (InodeHandle handle : inodes) {
             if (handle instanceof FileHandle) {
                 set.add((FileHandle) handle);
             }
