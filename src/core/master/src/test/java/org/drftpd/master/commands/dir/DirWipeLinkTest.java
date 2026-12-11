@@ -196,6 +196,18 @@ public class DirWipeLinkTest {
     }
 
     @Test
+    public void nothingIsWipedWhenTheLinkCannotBeDeleted() throws Exception {
+        dir("target");
+        // the link sits below /WipeLinkTest/locked*, where nobody may delete
+        DirectoryHandle lockedLinks = dir("lockedlinks");
+        link(lockedLinks, "lnk", BASE + "/target");
+
+        assertEquals(550, wipe("lockedlinks/lnk"));
+        assertTrue(exists(BASE + "/target"), "the target was wiped although its link could not be deleted");
+        assertTrue(exists(BASE + "/lockedlinks/lnk"));
+    }
+
+    @Test
     public void recursiveWipeOfLinkInsideItsOwnTarget() throws Exception {
         DirectoryHandle self = dir("self");
         link(self, "me", BASE + "/self");

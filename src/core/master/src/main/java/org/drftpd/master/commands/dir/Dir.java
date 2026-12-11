@@ -701,6 +701,11 @@ public class Dir extends CommandInterface {
                 // a recursive wipe also removes everything below, refuse it if any of it is protected
                 wipeFile.checkWipeSubtreePermission(user);
 
+                if (link != null) {
+                    // the link goes too: refuse before anything is deleted if the user may not delete it
+                    link.checkDeletePermission(user);
+                }
+
                 wipeFile.delete(user);
             }
 
