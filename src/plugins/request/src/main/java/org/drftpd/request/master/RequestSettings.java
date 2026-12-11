@@ -44,6 +44,14 @@ public class RequestSettings {
     // one warning; a different invalid value warns again.
     private String _warnedFillMinSize;
 
+    static final String FILL_CREDIT_KEY = "reqfilled.credit";
+    static final RequestFill.CreditMode DEFAULT_FILL_CREDIT = RequestFill.CreditMode.UPLOADERS;
+
+    // Who gets REQUESTSFILLED when a request is filled
+    private RequestFill.CreditMode _requestFillCredit = DEFAULT_FILL_CREDIT;
+    // Last invalid reqfilled.credit that was warned about, see _warnedFillMinSize
+    private String _warnedFillCredit;
+
     private RequestSettings() {
         // Set defaults (just in case)
         _requestDenyRegex = new ArrayList<>();
@@ -113,6 +121,20 @@ public class RequestSettings {
         _requestFillMinSize = minSize;
         logger.debug("Minimum size of a filled request: {} bytes", _requestFillMinSize);
 
+        String fillCredit = p.getProperty(FILL_CREDIT_KEY);
+        RequestFill.CreditMode credit = readFillCredit(fillCredit);
+        if (credit == null) {
+            if (!fillCredit.equals(_warnedFillCredit)) {
+                warnFillCredit(fillCredit);
+                _warnedFillCredit = fillCredit;
+            }
+            credit = DEFAULT_FILL_CREDIT;
+        } else {
+            _warnedFillCredit = null;
+        }
+        _requestFillCredit = credit;
+        logger.debug("Filled requests are credited to: {}", _requestFillCredit);
+
         int i = 1;
         String regex;
         List<Pattern> requestDenyRegex = new ArrayList<>();
@@ -164,6 +186,47 @@ public class RequestSettings {
         logger.warn("Invalid value '{}' for {} in request.conf, it must be digits with an optional unit (such as 500KiB, 10MiB, 1GB), "
                         + "from 1 byte to 1TiB, using the default of {} bytes",
                 value, FILL_MIN_SIZE_KEY, DEFAULT_FILL_MIN_SIZE);
+    }
+
+    /**
+     * @param value the configured value of reqfilled.credit, null if not set
+     * @return UPLOADERS or RUNNER (case insensitive, surrounding spaces ignored); the default (UPLOADERS)
+     * if value is not set or blank; for any other value a warning naming reqfilled.credit is logged and
+     * the default is used
+     */
+    static RequestFill.CreditMode parseFillCredit(String value) {
+        RequestFill.CreditMode credit = readFillCredit(value);
+        if (credit == null) {
+            warnFillCredit(value);
+            return DEFAULT_FILL_CREDIT;
+        }
+        return credit;
+    }
+
+    /**
+     * @return the mode, the default if value is null or blank, or null if value is invalid; nothing is logged
+     */
+    private static RequestFill.CreditMode readFillCredit(String value) {
+        if (value == null || value.isBlank()) {
+            return DEFAULT_FILL_CREDIT;
+        }
+        switch (value.trim().toLowerCase(Locale.ROOT)) {
+            case "uploaders":
+                return RequestFill.CreditMode.UPLOADERS;
+            case "runner":
+                return RequestFill.CreditMode.RUNNER;
+            default:
+                return null;
+        }
+    }
+
+    private static void warnFillCredit(String value) {
+        logger.warn("Invalid value '{}' for {} in request.conf, it must be uploaders or runner, using {}",
+                value, FILL_CREDIT_KEY, DEFAULT_FILL_CREDIT.name().toLowerCase(Locale.ROOT));
+    }
+
+    RequestFill.CreditMode getRequestFillCredit() {
+        return _requestFillCredit;
     }
 
     public long getRequestFillMinSize() {

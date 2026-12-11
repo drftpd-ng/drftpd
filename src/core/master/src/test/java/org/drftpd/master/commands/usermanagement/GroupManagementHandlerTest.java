@@ -24,9 +24,13 @@ import org.drftpd.master.usermanager.Group;
 import org.drftpd.master.vfs.DirectoryHandle;
 import org.junit.jupiter.api.Test;
 
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Properties;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 public class GroupManagementHandlerTest {
 
@@ -43,5 +47,26 @@ public class GroupManagementHandlerTest {
                 new DirectoryHandle("/"), null, conn, new Properties());
         CommandResponse response = new GroupManagementHandler().doSITE_GRPREN(request);
         assertEquals(500, response.getCode());
+    }
+
+    @Test
+    public void ginfoLeechSlotsUsesTheLeechSlotCount() {
+        Map<String, Object> env = new HashMap<>();
+        // group has 10 slots (4 used) and 3 leech slots (1 used)
+        GroupManagementHandler.putSlotEnv(env, 10, 3, 4, 1);
+        assertEquals("10/6", env.get("slots"));
+        assertEquals("3/2", env.get("leechslots"));
+        assertEquals(10, env.get("slotstotal"));
+        assertEquals(6, env.get("slotsfree"));
+        assertEquals(3, env.get("leechtotal"));
+        assertEquals(2, env.get("leechfree"));
+    }
+
+    @Test
+    public void onlyRatioZeroCountsAsLeech() {
+        assertTrue(GroupManagementHandler.isLeecher(0F));
+        assertFalse(GroupManagementHandler.isLeecher(0.5F));
+        assertFalse(GroupManagementHandler.isLeecher(1F));
+        assertFalse(GroupManagementHandler.isLeecher(3F));
     }
 }

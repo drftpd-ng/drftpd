@@ -74,6 +74,6 @@ public class Upgrade {
             g.writeToDisk();
             i += 1;
         }
-        System.out.println("We created [" + i + "] groups");
+        System.out.println("We created [" + (i - 1) + "] groups");
     }
 }

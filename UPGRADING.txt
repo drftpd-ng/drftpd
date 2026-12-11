@@ -1,14 +1,16 @@
 ## UPGRADING
 
 To upgrade from 3.x to 4.x you will not be able to keep the virtual file system
-or slave files. Userfiles will be converted correctly if password is not encrypted.
+or slave files. User files are converted with their passwords: the password hash types of 3.x
+(none, MD2, MD5, SHA-1, SHA-256, SHA-384, SHA-512, bcrypt) are the same in 4.x.
 
 Follow the installation documentation and do a new install of version 4.x:
 
 https://github.com/drftpd-ng/drftpd/blob/master/README.md
 
-Next if you have user files that predate 4.x, they need to be converted with
-tools/upgrade/migrate-v3-v4.py. Next start the master and readd slaves.
+Next if you have user files that predate 4.x, they need to be converted with the tools in
+tools/upgrade (see tools/upgrade/README.md): migrate-v3-v4.py converts the user files, then
+contrib/Upgrade.java creates the groups. Next start the master and readd slaves.
 Themes and all .conf files have to be rebuild in 4.x. Copying over the files will
 give you alot of problems. The virtual file system will be built when slaves are
 merged for the first time.
@@ -132,6 +134,43 @@ The public field XferLog.DATE_FMT changed type from SimpleDateFormat to DateTime
 Third-party plugins that use it must adapt (for example format with DATE_FMT.format(temporal)
 instead of DATE_FMT.format(date)).
 
+### SITE REQFILLED credits the uploaders (4.0.13 and later)
+
+SITE REQFILLED now gives the credit for a filled request (+1 REQUESTSFILLED) to the users who
+uploaded it instead of the user who runs the command. This is set by a new option in
+config/plugins/request.conf:
+
+    reqfilled.credit=uploaders
+
+- uploaders (the default, also used when the line is missing): any user allowed to run
+  SITE REQFILLED can fill a request. Files that count are not empty, not being uploaded, in the
+  request directory or its sub directories. If the zipscript plugin is installed and the release
+  has .sfv files, only the files listed in an SFV with a matching CRC count, and every SFV must be
+  complete: the fill is refused when one is not (the reply names the directory and how many of
+  its files are there), when an .sfv is still being uploaded, or when an SFV cannot be read now
+  (try again later). Like the zipscript, one SFV is read per directory (the first finished .sfv).
+  The files that count must add up to reqfilled.minsize, and each uploader whose own files that
+  count add up to reqfilled.minsize gets +1; users that no longer exist get nothing. If no
+  uploader qualifies the fill is refused. Without an SFV, or without the zipscript plugin, only
+  the sizes are checked.
+  Users matching request.fill.override (SITE REQFILLED in the ftp and irc command confs) can
+  force a fill: the SFV checks are skipped and the fill is done even if no uploader qualifies
+  (nobody is credited then); reqfilled.minsize still applies to the total.
+  The reply lists the credited users. The sitebot announce uses the new theme key
+  reqfilled.uploaders, which adds ${credited} to the old line and still names the user who ran
+  the command; without that key the old reqfilled line is used.
+- runner: the 4.0.12 behaviour, reply and announce. The user who runs the command gets the
+  credit, must own at least reqfilled.minsize of the files (request.fill.override: of all the
+  files), and SFV files are not checked.
+
+Any other value is logged as a warning naming reqfilled.credit and uploaders is used.
+reqfilled.minsize keeps its meaning and default (1MiB).
+
+If you use your own theme files, the new keys are reqfilled.incomplete, reqfilled.sfvpending,
+reqfilled.sfverror, reqfilled.nouploader, reqfilled.credited and reqfilled.nocredit
+(request.theme, ftp and irc) and reqfilled.uploaders (request.announcer.theme). Missing keys are
+taken from the .default files.
+
 ### Log4j 2 master configuration (after 4.0.12)
 
 If you use your own copy of config/log4j2-master.xml (the build copies it to runtime/master/config
@@ -237,11 +276,12 @@ STOR/RETR gets a failed transfer and has to send PASV again.
 - 5.0 needs Java 25 or newer on the master and on every slave. The start scripts (master.sh, slave.sh,
   master.bat, slave.bat) refuse an older Java with a clear message; the Docker images use Java 25.
 - Back up userdata/ (users, groups, the VFS in userdata/vfs) and config/ before the first start.
-- There is no way back to 4.x without that backup. 5.0 saves the per-slave file counts of a directory
-  (.dirProperties in userdata/vfs) in a new format (#494). A 4.x master that reads a directory saved
-  by 5.0 fails to load it, deletes its .dirProperties and recreates the directory with owner and
-  group drftpd: owner, group, times and plugin data (for example zipscript and mediainfo results)
-  of every such directory are lost. To go back to 4.x, restore the backup of userdata/vfs.
+- Going back to 4.x needs 4.0.13 or later, or that backup. 5.0 saves the per-slave file counts of a
+  directory (.dirProperties in userdata/vfs) in a new format (#494). 4.0.13 and later read it (#701).
+  A master older than 4.0.13 that reads a directory saved by 5.0 fails to load it, deletes its
+  .dirProperties and recreates the directory with owner and group drftpd: owner, group, times and
+  plugin data (for example zipscript and mediainfo results) of every such directory are lost. To go
+  back to 4.0.12 or older, restore the backup of userdata/vfs.
 - The search index is rebuilt in the Lucene 10 format (see "search index" below). A 4.x master does
   not start at all on that index: it stops with "Cannot create instance of IndexingEngine"
   (IndexFormatTooOldException in the log). To go back to 4.x, also move userdata/index away, start
