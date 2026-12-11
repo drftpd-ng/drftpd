@@ -146,6 +146,20 @@ config/plugins/request.conf:
   complete: the fill is refused when one is not (the reply names the directory and how many of
   its files are there), when an .sfv is still being uploaded, or when an SFV cannot be read now
   (try again later). Like the zipscript, one SFV is read per directory (the first finished .sfv).
+  4.0.14 and later only trust an SFV whose uploader also uploaded the release: the zipscript
+  refuses a second .sfv in a directory and /REQUESTS/* is not sfv-first, so whoever uploads the
+  first .sfv of a request directory decided, and a fake .sfv could block a fill for ever or
+  narrow the credit to its uploader. An SFV is trusted when the owner of the .sfv file uploaded
+  more than half of the bytes of the files it lists that are there, and more than half of the
+  bytes of the files of its directory (.sfv files, empty files and files being uploaded left out;
+  a listed file weighs by its name, whatever its CRC). An SFV of which none of the listed files
+  is there is not trusted, and neither is one whose owner is not known (no owner, or the
+  "drftpd" owner the VFS gives to files found on a slave at remerge). An SFV that is not trusted
+  is ignored, as if its directory had no .sfv: it does not block the fill and does not narrow
+  the files that count, and the reply has one line per ignored SFV naming its directory and why
+  (not who uploaded it). A trusted SFV works as in 4.0.13.
+  Note that while the uploader of the .sfv is still uploading, someone else who uploaded more
+  into that directory makes it not trusted.
   The files that count must add up to reqfilled.minsize, and each uploader whose own files that
   count add up to reqfilled.minsize gets +1; users that no longer exist get nothing. If no
   uploader qualifies the fill is refused. Without an SFV, or without the zipscript plugin, only
@@ -165,8 +179,10 @@ reqfilled.minsize keeps its meaning and default (1MiB).
 
 If you use your own theme files, the new keys are reqfilled.incomplete, reqfilled.sfvpending,
 reqfilled.sfverror, reqfilled.nouploader, reqfilled.credited and reqfilled.nocredit
-(request.theme, ftp and irc) and reqfilled.uploaders (request.announcer.theme). Missing keys are
-taken from the .default files.
+(request.theme, ftp and irc) and reqfilled.uploaders (request.announcer.theme); 4.0.14 adds
+reqfilled.sfvignored.notuploader, reqfilled.sfvignored.nothingpresent and
+reqfilled.sfvignored.unknownowner (request.theme, ftp and irc, with ${request.sfvdir}). Missing
+keys are taken from the .default files.
 
 ### Log4j 2 master configuration (after 4.0.12)
 
