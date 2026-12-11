@@ -7,4 +7,11 @@ See [DrFTPD releases](https://github.com/drftpd-ng/drftpd/releases) for informat
 
 ## Reporting a Vulnerability
 
-Please report issues on the [bug tracker](https://github.com/drftpd-ng/drftpd/issues) or in a public IRC channel such as #drftpd / #drftpd-devel.
+Please report security issues **privately**, through GitHub: the repository's **Security** tab, then
+**Report a vulnerability** (https://github.com/drftpd-ng/drftpd/security/advisories/new).
+
+Do not open a public issue or pull request, or mention it on IRC, before a fix is released.
+Include the version, the affected setting or command, and how to reproduce it.
+The maintainers answer in the advisory, prepare the fix in a private fork, and publish the advisory with the release.
+
+Normal bugs go to the [bug tracker](https://github.com/drftpd-ng/drftpd/issues) or #drftpd / #drftpd-devel on EFnet.
