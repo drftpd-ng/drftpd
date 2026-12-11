@@ -115,11 +115,15 @@ public class ZipscriptCommands extends CommandInterface {
         if (fileOrPath != null) {
             boolean valid = false;
             try {
+                // A path hidden from the user (privpath) is treated as if it did not exist
                 if (InodeHandle.isDirectory(fileOrPath)) {
-                    dirs.add(new DirectoryHandle(fileOrPath));
-                    valid = true;
+                    DirectoryHandle startDir = new DirectoryHandle(fileOrPath);
+                    if (RescanAccess.isVisible(startDir, user)) {
+                        dirs.add(startDir);
+                        valid = true;
+                    }
                 }
-                if (InodeHandle.isFile(fileOrPath)) {
+                if (InodeHandle.isFile(fileOrPath) && RescanAccess.isVisible(new FileHandle(fileOrPath), user)) {
                     if (recursive) {
                         return new CommandResponse(500, "Not possible to recursively work on a single file");
                     }
@@ -167,7 +171,7 @@ public class ZipscriptCommands extends CommandInterface {
                             return response;
                         }
                         fileChecksum = getFileCheckSum(workingFile, forceRescan);
-                        String status = checkSingleFile(session, workingFile.getName(), workingFile, sfvChecksum, fileChecksum, deleteZeroByte, deleteBad, markBad, quiet);
+                        String status = checkSingleFile(session, user, workingFile.getName(), workingFile, sfvChecksum, fileChecksum, deleteZeroByte, deleteBad, markBad, quiet);
                         if (status != null && !status.equals("")) {
                             session.printOutput(200, workingFile.getName() + "(" + status + ")" +
                                     " SFV: " + Checksum.formatChecksum(sfvChecksum) +
@@ -249,7 +253,7 @@ public class ZipscriptCommands extends CommandInterface {
                         continue;
                     }
 
-                    String status = checkSingleFile(session, sfvEntryName, file, sfvChecksum, fileChecksum, deleteZeroByte, deleteBad, markBad, quiet);
+                    String status = checkSingleFile(session, user, sfvEntryName, file, sfvChecksum, fileChecksum, deleteZeroByte, deleteBad, markBad, quiet);
                     if (status != null && !status.equals("")) {
                         session.printOutput(200, file.getName() + "(" + status + ")" +
                                 " SFV: " + Checksum.formatChecksum(sfvChecksum) +
@@ -281,7 +285,7 @@ public class ZipscriptCommands extends CommandInterface {
         return forceRescan ? file.getCheckSumFromSlave() : file.getCheckSum();
     }
 
-    private String checkSingleFile(Session session, String sfvEntryName, FileHandle file, long sfvChecksum, long fileChecksum,
+    static String checkSingleFile(Session session, User user, String sfvEntryName, FileHandle file, long sfvChecksum, long fileChecksum,
                                    boolean deleteZeroByte, boolean deleteBad, boolean markBad, boolean quiet) {
         long fileSize;
         String status = "";
@@ -296,8 +300,8 @@ public class ZipscriptCommands extends CommandInterface {
                 status = "ZEROBYTE";
                 if (deleteZeroByte) {
                     try {
-                        file.deleteUnchecked();
-                        status += " - deleted";
+                        // same permissions as DELE, the file stays if the user may not delete it
+                        status += RescanAccess.deleteAs(file, user) ? " - deleted" : " - not deleted, permission denied";
                     } catch (FileNotFoundException e) {
                         // File already gone, all is good
                         logger.debug("Tried to delete {}, but file was already gone", file.getName(), e);
@@ -313,10 +317,12 @@ public class ZipscriptCommands extends CommandInterface {
         } else {
             status = "FAILED - checksum mismatch";
             if (markBad) {
-                status += markFileBad(file);
+                status += markFileBad(file, user);
             } else if (deleteBad) {
                 try {
-                    file.deleteUnchecked();
+                    if (!RescanAccess.deleteAs(file, user)) {
+                        status += " - not deleted, permission denied";
+                    }
                 } catch (FileNotFoundException e) {
                     // File already gone, all is good
                     logger.debug("Tried to delete {}, but file was already gone", file.getName(), e);
@@ -331,14 +337,16 @@ public class ZipscriptCommands extends CommandInterface {
      *
      * @return text to append to the status line
      */
-    private String markFileBad(FileHandle file) {
+    static String markFileBad(FileHandle file, User user) {
         String badName = file.getName() + RescanOptions.BAD_SUFFIX;
         try {
             FileHandle badFile = new FileHandle(file.getParent().getPath() + VirtualFileSystem.separator + badName);
             if (badFile.exists()) {
                 return " - not marked, " + badName + " already exists";
             }
-            file.renameToUnchecked(badFile);
+            if (!RescanAccess.renameAs(file, badFile, user)) {
+                return " - not renamed, permission denied";
+            }
             return " - renamed to " + badName;
         } catch (FileNotFoundException e) {
             // File already gone, all is good

@@ -26,9 +26,11 @@ import org.drftpd.master.exceptions.NoAvailableSlaveException;
 import org.drftpd.master.exceptions.SlaveUnavailableException;
 import org.drftpd.master.network.Session;
 import org.drftpd.master.slavemanagement.RemoteSlave;
+import org.drftpd.master.usermanager.User;
 import org.drftpd.master.vfs.DirectoryHandle;
 import org.drftpd.master.vfs.FileHandle;
 import org.drftpd.zipscript.common.zip.DizInfo;
+import org.drftpd.zipscript.master.RescanAccess;
 import org.drftpd.zipscript.master.zip.vfs.ZipscriptVFSDataZip;
 import org.drftpd.zipscript.master.zip.vfs.ZipscriptVFSDataZip.DizReadResult;
 
@@ -81,8 +83,8 @@ public class RescanPostProcessZips extends ZipTools implements RescanPostProcess
         DirectoryHandle dir = workingDirReq.getCurrentDirectory();
         boolean hasZips = false;
         try {
-            for (FileHandle file : dir.getSortedFiles(
-                    session.getUserNull(workingDirReq.getUser()))) {
+            User user = session.getUserNull(workingDirReq.getUser());
+            for (FileHandle file : dir.getSortedFiles(user)) {
                 if (file.getSize() > 0 && isZip(file.getName())) {
                     hasZips = true;
                     try {
@@ -94,9 +96,13 @@ public class RescanPostProcessZips extends ZipTools implements RescanPostProcess
                                 session.printOutput(200, file.getName() + " - Zip integrity check OK");
                             }
                         } else {
-                            session.printOutput(200, file.getName() + " - Zip integrity check failed, deleting file");
                             try {
-                                file.deleteUnchecked();
+                                // same permissions as DELE, the file stays if the user may not delete it
+                                if (RescanAccess.deleteAs(file, user)) {
+                                    session.printOutput(200, file.getName() + " - Zip integrity check failed, deleting file");
+                                } else {
+                                    session.printOutput(200, file.getName() + " - Zip integrity check failed, not deleted (permission denied)");
+                                }
                             } catch (FileNotFoundException e) {
                                 // file disappeared, not a problem as we wanted it gone anyway
                             }
