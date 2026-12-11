@@ -16,6 +16,16 @@ Also produces a groups.properties file to be run against a java tool (WIP)
 
 *  --help                        Show this message and exit.
 
+# What is converted
+* The user files (users/javabeans/*.json) of DrFTPD 3.x: the class names change to the 4.x ones, everything else
+  (password and its hash type, stats, credits, ratio, IP masks, notes, expiry date, tagline...) is kept.
+* Groups: 3.x had none. Every primary and extra group of a user becomes a 4.x group; the group slots, leech slots
+  and ratios of a group admin (a user in "gadmin") become those of their primary group, with that user as its admin.
+* The script first converts every user file in memory. If one of them holds a class it does not know (for example
+  data of a third party plugin), it lists those files and stops without writing anything, so it can be run again
+  once they are fixed. The original files are kept in users/javabeans/backups.
+* Files written by DrFTPD 2.x (XML) are not supported.
+
 # Typical use:
 * Copy this directory's contents to runtime/master/
 * Download file to your base dir (where userdata exists)

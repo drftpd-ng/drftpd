@@ -35,7 +35,31 @@ class_replacements = {
     'org.drftpd.commands.nuke.metadata.NukeUserData': 'org.drftpd.master.commands.nuke.metadata.NukeUserData',
     'org.drftpd.util.HostMask': 'org.drftpd.common.util.HostMask',
     'org.drftpd.plugins.sitebot.UserDetails': 'org.drftpd.master.sitebot.UserDetails',
+    'org.drftpd.commands.usermanagement.notes.metadata.NotesData':
+        'org.drftpd.master.commands.usermanagement.notes.metadata.NotesData',
+    'org.drftpd.commands.usermanagement.expireduser.metadata.ExpiredUserData':
+        'org.drftpd.master.commands.usermanagement.expireduser.metadata.ExpiredUserData',
 }
+v4_classes = set(class_replacements.values())
+
+
+class ConversionError(Exception):
+    pass
+
+
+def replace_class(name, what):
+    if name in class_replacements:
+        return class_replacements[name]
+    raise ConversionError('Found unknown {}: [{}]'.format(what, name))
+
+
+def convert_item(item):
+    """A value of the keyed map: rewrite the class of DrFTPD objects (e.g. NotesData), keep everything else."""
+    if isinstance(item, dict) and isinstance(item.get('@type'), str) and item['@type'].startswith('org.drftpd.') \
+            and item['@type'] not in v4_classes:
+        item = dict(item)
+        item['@type'] = replace_class(item['@type'], 'value class')
+    return item
 group_attrs = ['groupslots', 'leechslots', 'minratio', 'maxratio']
 
 
@@ -70,6 +94,86 @@ class Messages:
             message = '{} {}'.format(prepend, message)
 
             click.echo(message)
+
+
+def convert_user(json_data, msg):
+    """Returns (v4 json, primary group, extra groups, group attributes if group admin else None).
+    Raises ConversionError when the file holds something this script does not know."""
+    is_gadmin = False
+    prim_group = None
+    extra_groups = []
+    user_name = None
+    for key in list(json_data.keys()):
+        value = json_data[key]
+        msg.send_message('Key: [{}:{}]'.format(key, value), msg.DEBUG)
+
+        # The type of user manager used
+        if key == '_username':
+            user_name = value
+        if key == '@type':
+            json_data[key] = replace_class(value, 'user manager type')
+
+        # Hostmasks
+        if key == '_hostMasks':
+            new_value = []
+            for entry in value:
+                entry['@type'] = replace_class(entry['@type'], 'hostmask class')
+                new_value.append(entry)
+            json_data[key] = new_value
+
+        # The keyedmap structure ... Serialized as @keys => [{'@type': 'org.drftpd.dynamicdata.Key',
+        # '_key': 'logins', '_owner': 'org.drftpd.plugins.stats.metadata.StatsUserData'}, {'@type':
+        # 'org.drftpd.dynamicdata.Key', '_key': 'maxsimup', '_owner': 'org.drftpd.commands.UserManagement'}]
+        # @items': [{'@type': 'int', 'value': 1414}, {'@type': 'int', 'value': 3}]
+        if key == '_data':
+            if len(value['@keys']) != len(value['@items']):
+                raise ConversionError('Found incorrect serialization of the KeyedMap struct, '
+                                      'keys and items count do not match')
+            map_keys = []
+            map_items = None
+            for key2 in value:
+                if key2 == '@keys':
+                    for key3 in value[key2]:
+                        new_array_entry = {}
+                        for key4 in key3:
+                            if key4 == '@type':
+                                new_array_entry[key4] = replace_class(key3[key4], 'key class')
+                            elif key4 == '_owner':
+                                new_array_entry[key4] = replace_class(key3[key4], '_owner class')
+                            else:
+                                new_array_entry[key4] = key3[key4]
+                        map_keys.append(new_array_entry)
+                elif key2 == '@items':
+                    map_items = [convert_item(item) for item in value[key2]]
+                else:
+                    raise ConversionError('Found incompatible keyedmap format as this [{}] is unsupported'.format(key2))
+            json_data[key] = {'@keys': map_keys, '@items': map_items}
+
+        if key == '_group':
+            prim_group = value
+
+        # Check for additional groups
+        if key == '_groups':
+            for group in value:
+                if group.lower() == 'gadmin':
+                    is_gadmin = True
+                else:
+                    extra_groups.append(group)
+
+    group_data = None
+    if is_gadmin:
+        msg.send_message('Handling group admin part for group [{}]'.format(prim_group), msg.DEBUG)
+        group_data = {}
+        for i, key in enumerate(json_data['_data']['@keys']):
+            value = json_data['_data']['@items'][i]
+            if key['_key'] in group_attrs:
+                group_data[key['_key']] = value['value'] if isinstance(value, dict) else value
+                msg.send_message('[{}:{}] -> [{}]'.format(i, key['_key'], group_data[key['_key']]), msg.DEBUG)
+        if len(group_data) != len(group_attrs):
+            raise ConversionError('Did not find the correct number of required arguments for the group attributes '
+                                  '[Found:{},Expected:{}]'.format(len(group_data), len(group_attrs)))
+        group_data['admin'] = user_name
+    return json_data, prim_group, extra_groups, group_data
 
 
 @click.command()
@@ -114,21 +218,11 @@ def cli(**kwargs):
             sys.exit(1)
         else:
             msg.send_message('Groups directory [{}] is empty, good'.format(groups_dir))
-    else:
-        if dryrun:
-            msg.send_message('Would have created groups dir [{}]'.format(groups_dir))
-        else:
-            os.makedirs(groups_dir)
 
     if os.path.isdir(users_dir_backup):
         msg.send_message('Backup directory [{}] already exists, has the conversion already run?'.
                          format(users_dir_backup))
         sys.exit(1)
-
-    if dryrun:
-        msg.send_message('Would have created users backup dir [{}]'.format(users_dir_backup))
-    else:
-        os.makedirs(users_dir_backup)
 
     files = os.listdir(users_dir)
     for file in files:
@@ -155,139 +249,51 @@ def cli(**kwargs):
             msg.send_message('We are unable to read json file [{}]'.format(file))
             sys.exit(1)
 
-    # All good, let's convert user files and get a dict of groups
-    user_count = 0
+    # Convert every user file in memory first: nothing is written unless all of them convert
+    converted = []
+    errors = []
     groups = {}
-    user_name = None
     for file in files:
         src_path = os.path.join(users_dir, file)
         if os.path.isdir(src_path):
             continue
-
-        dst_path = os.path.join(users_dir_backup, file)
         with open(src_path, 'r') as rfile:
-            data = rfile.read()
-
-        json_data = json.loads(data)
-        is_gadmin = False
-        prim_group = None
-
-        for key in json_data.keys():
-            value = json_data[key]
-            msg.send_message('Key: [{}:{}]'.format(key, value), msg.DEBUG)
-
-            # The type of user manager used
-            if key == '_username':
-                user_name = value
-            if key == '@type':
-                if value in class_replacements:
-                    json_data[key] = class_replacements[value]
-                else:
-                    msg.send_message('Found unknown user manager type: [{}:{}]'.format(key, value))
-                    sys.exit(1)
-
-            # Hostmasks
-            if key == '_hostMasks':
-                new_value = []
-                for entry in value:
-                    if entry['@type'] in class_replacements:
-                        entry['@type'] = class_replacements[entry['@type']]
-                    else:
-                        msg.send_message('Found unknown hostmask class: [{}]'.format(entry['@type']))
-                        sys.exit(1)
-
-                    # Add the modified entry to the new set
-                    new_value.append(entry)
-
-                # Overwrite the json data with new set
-                json_data[key] = new_value
-
-            # The keyedmap structure ... Serialized as @keys => [{'@type': 'org.drftpd.dynamicdata.Key',
-            # '_key': 'logins', '_owner': 'org.drftpd.plugins.stats.metadata.StatsUserData'}, {'@type':
-            # 'org.drftpd.dynamicdata.Key', '_key': 'maxsimup', '_owner': 'org.drftpd.commands.UserManagement'}]
-            # @items': [{'@type': 'int', 'value': 1414}, {'@type': 'int', 'value': 3}]
-            if key == '_data':
-                if len(json_data['_data']['@keys']) != len(json_data['_data']['@items']):
-                    msg.send_message('Found incorrect serialization of the KeyedMap struct, '
-                                     'keys and items count do not match')
-                    sys.exit(1)
-
-                map_keys = []
-                map_items = None
-                for key2 in value:
-                    if key2 == '@keys':
-                        # all keys in array form
-                        for key3 in value[key2]:
-                            new_array_entry = {}
-                            # single array entry consists of a dict
-                            for key4 in key3:
-                                if key4 == '@type':
-                                    if key3[key4] in class_replacements:
-                                        new_array_entry[key4] = class_replacements[key3[key4]]
-                                    else:
-                                        msg.send_message('Found unknown key class: [{}:{}]'.
-                                                         format(key4, key3[key4]))
-                                        sys.exit(1)
-                                elif key4 == '_owner':
-                                    if key3[key4] in class_replacements:
-                                        new_array_entry[key4] = class_replacements[key3[key4]]
-                                    else:
-                                        msg.send_message('Found unknown _owner class: [{}:{}]'.
-                                                         format(key4, key3[key4]))
-                                        sys.exit(1)
-                                else:
-                                    new_array_entry[key4] = key3[key4]
-                            map_keys.append(new_array_entry)
-
-                    elif key2 == '@items':
-                        # Nothing to do
-                        map_items = value[key2]
-                    else:
-                        msg.send_message('Found incompatible keyedmap format as this [{}] is unsupported'.format(key2))
-                        sys.exit(1)
-
-                json_data[key] = {'@keys': map_keys, '@items': map_items}
-
-            # We might need to create the group
-            if key == '_group':
-                prim_group = value
-                if value not in groups:
-                    groups[value] = {}
-
-            # Check for additional groups
-            if key == '_groups':
-                for group in value:
-                    if group.lower() == 'gadmin':
-                        is_gadmin = True
-                    else:
-                        if group not in groups:
-                            groups[group] = {}
-
-        # Handle group admin stuff
-        if is_gadmin:
-            msg.send_message('Handling group admin part for group [{}]'.format(prim_group), msg.DEBUG)
-            i = 0
-            group_data = {}
-            for key in json_data['_data']['@keys']:
-                value = json_data['_data']['@items'][i]
-                if key['_key'] in group_attrs:
-                    group_data[key['_key']] = value['value']
-                    msg.send_message('[{}:{}] -> [{}]'.format(i, key['_key'], value['value']), msg.DEBUG)
-
-                i += 1
-
-            if len(group_data) != len(group_attrs):
-                msg.send_message('Did not find the correct number of required arguments for the group attributes '
-                                 '[Found:{},Expected:{}]'.format(len(group_data), len(group_attrs)))
-                sys.exit(1)
-
-            # Add the group admin user
-            group_data['admin'] = user_name
-
+            json_data = json.loads(rfile.read())
+        try:
+            json_data, prim_group, extra_groups, group_admin = convert_user(json_data, msg)
+        except ConversionError as e:
+            errors.append('{}: {}'.format(file, e))
+            continue
+        for group in [prim_group] + extra_groups:
+            if group is not None and group not in groups:
+                groups[group] = {}
+        if group_admin is not None:
             # Save group attributes
-            groups[prim_group] = group_data
+            groups[prim_group] = group_admin
+        converted.append((file, json_data))
 
-        # If we get here everything above was OK and we can write the new user file (after we create a backup)
+    if errors:
+        for error in errors:
+            msg.send_message(error)
+        msg.send_message('Nothing was converted or written: fix the files above (or add the missing classes to '
+                         'class_replacements) and run the script again')
+        sys.exit(1)
+
+    if not os.path.isdir(groups_dir):
+        if dryrun:
+            msg.send_message('Would have created groups dir [{}]'.format(groups_dir))
+        else:
+            os.makedirs(groups_dir)
+    if dryrun:
+        msg.send_message('Would have created users backup dir [{}]'.format(users_dir_backup))
+    else:
+        os.makedirs(users_dir_backup)
+
+    user_count = 0
+    for file, json_data in converted:
+        src_path = os.path.join(users_dir, file)
+        dst_path = os.path.join(users_dir_backup, file)
+        # Create a backup, then write the new user file
         if dryrun:
             msg.send_message('Would have moved {} to {} and write new json object'.format(src_path, dst_path))
 
