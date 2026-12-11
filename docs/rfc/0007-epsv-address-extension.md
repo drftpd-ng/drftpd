@@ -43,6 +43,7 @@ The draft gives the full rules (ABNF, client and server requirements, error repl
 - **`FEAT`** lists `EPSV ADDRESS`, and **`OPTS EPSV ADDRESS ON|OFF`** stores the setting in the session.
 - **`EPSV`:** when the setting is on and a slave serves the transfer, `doEPSV` asks the slave to listen, as for `PASV`, and replies with the extended tuple. The address comes from the slave's `pasv_addr` (in short RFC 5952 form for IPv6), so it uses the same per-slave setting as `PASV` today.
 - **Slaves:** they need an IPv6 `pasv_addr` (or one per address family) to serve IPv6 clients in passive mode. Without one, the reply uses net-prt 1 with the IPv4 address.
+- **Refusals and family:** an explicit `EPSV 1` or `EPSV 2` is checked against the slave's `pasv_addr` before the slave listens. The slave is chosen as for `PASV`, without looking at the family, so `EPSV 2` gets `522 (1)` when the chosen slave only has an IPv4 `pasv_addr`, even if another slave could serve the file over IPv6 (see open question 4). A refused `EPSV` keeps the `PRET`, its file, `REST` and an earlier `EPRT`/`PORT` address; a successful one replaces an earlier `EPRT`/`PORT` address. A repeated `PASV` or `EPSV` aborts the slave listen of the previous one.
 - **No change** to the master–slave protocol beyond RFC 0001: `listen` already returns the port, and the master builds the reply.
 
 ## Security considerations
