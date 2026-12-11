@@ -31,29 +31,6 @@ Before performing a upgrade of DrFTPD, make sure to delete the following folders
 
 Regarding the configuration files, check that you are using the new ones once the build is done.
 
-### perms.conf: optional deny reason (5.0)
-
-The makedir, upload, download, delete, deleteown, rename, renameown and wipe lines and their regex
-variants (makedirex, uploadex, ...) accept an optional reason at the end of the line:
-
-    makedirex [._-](german|italian)[._-] !* reason="German releases are not allowed here"
-
-When that line is the first one matching the path and denies the user, MKD, STOR/APPE, RETR, DELE/RMD,
-RNTO and SITE WIPE answer "Access denied: German releases are not allowed here" with the usual code
-(530, 550 for SITE WIPE) instead of the generic text. SITE WIPE also shows the reason of a delete or
-deleteown line that refuses the delete. The exact syntax, at the end of the line after the groups:
-
-    reason="<text>"    the double quotes close at the end of the line
-    reason=<word>      a single word, the last token of the line
-
-No word of the text may start with % * - = or !. Nothing changes for existing lines: a token starting with
-reason= was never a valid ACL entry (it never matched anybody), and any use of reason= other than the two
-forms above (e.g. "reason=a =siteop") keeps exactly its old meaning, with a WARN at load naming the line.
-Without a reason the replies are the same as before. The path pattern before the groups is not affected
-even if it contains reason=, quotes, '=' or '#'. privpath lines ignore the reason, hidden paths still
-answer "not found", and a recursive SITE WIPE refused because of a protected path inside the directory
-keeps the generic reply.
-
 ### Keystore path and password (4.0.12 and later)
 
 The keystore for TLS with FTP clients (control and data connections on the master, data transfers on
@@ -369,3 +346,26 @@ The -regex option of SITE SEARCH/FIND keeps the java.util.regex syntax and must 
 whole path. Third party plugins implementing IndexDataExtensionInterface or
 QueryTermExtensionInterface have to be ported (the in-tree zipscript, imdb and tvmaze plugins
 show how).
+
+### perms.conf: optional deny reason (5.0)
+
+The makedir, upload, download, delete, deleteown, rename, renameown and wipe lines and their regex
+variants (makedirex, uploadex, ...) accept an optional reason at the end of the line:
+
+    makedirex [._-](german|italian)[._-] !* reason="German releases are not allowed here"
+
+When that line is the first one matching the path and denies the user, MKD, STOR/APPE, RETR, DELE/RMD,
+RNTO and SITE WIPE answer "Access denied: German releases are not allowed here" with the usual code
+(530, 550 for SITE WIPE) instead of the generic text. SITE WIPE also shows the reason of a delete or
+deleteown line that refuses the delete. The exact syntax, at the end of the line after the groups:
+
+    reason="<text>"    the double quotes close at the end of the line
+    reason=<word>      a single word, the last token of the line
+
+No word of the text may start with % * - = or !. Nothing changes for existing lines: a token starting with
+reason= was never a valid ACL entry (it never matched anybody), and any use of reason= other than the two
+forms above (e.g. "reason=a =siteop") keeps exactly its old meaning, with a WARN at load naming the line.
+Without a reason the replies are the same as before. The path pattern before the groups is not affected
+even if it contains reason=, quotes, '=' or '#'. privpath lines ignore the reason, hidden paths still
+answer "not found", and a recursive SITE WIPE refused because of a protected path inside the directory
+keeps the generic reply.
