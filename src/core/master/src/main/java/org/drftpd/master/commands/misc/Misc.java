@@ -167,12 +167,16 @@ public class Misc extends CommandInterface {
             return StandardCommandManager.genericResponse("RESPONSE_504_COMMAND_NOT_IMPLEMENTED_FOR_PARM");
         }
 
-        CommandResponse response = StandardCommandManager.genericResponse("RESPONSE_200_COMMAND_OK");
-
         /* TODO maybe think of another way of doing this so as to not pull in
          * BaseFtpConnection
          */
-        BaseFtpConnection conn = (BaseFtpConnection) request.getSession();
+        // The status line describes an FTP connection; other sessions (e.g. the IRC bot, which also
+        // maps "stat" to this method) have none.
+        if (!(request.getSession() instanceof BaseFtpConnection conn)) {
+            return new CommandResponse(500, "This command is only available over FTP.");
+        }
+
+        CommandResponse response = StandardCommandManager.genericResponse("RESPONSE_200_COMMAND_OK");
         response.addComment(conn.status());
 
         return response;
