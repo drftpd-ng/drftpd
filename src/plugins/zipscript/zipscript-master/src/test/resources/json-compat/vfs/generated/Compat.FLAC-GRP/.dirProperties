@@ -1,0 +1,47 @@
+{
+  "@type":"org.drftpd.master.vfs.VirtualFileSystemDirectory",
+  "_size":30000000,
+  "_placeHolderLastModified":false,
+  "_slaveRefCounts":{
+    "@type":"java.util.TreeMap",
+    "slave1":{
+      "@type":"java.util.concurrent.atomic.AtomicInteger",
+      "value":1
+    }
+  },
+  "_username":"compatuser",
+  "_group":"compatgroup",
+  "_keyedMap":{
+    
+  },
+  "_pluginMap":{
+    "@keys":[
+      {
+        "@type":"org.drftpd.common.dynamicdata.Key",
+        "_key":"flac",
+        "_owner":"org.drftpd.zipscript.common.flac.FlacInfo"
+      }
+    ],
+    "@items":[
+      {
+        "@type":"org.drftpd.zipscript.common.flac.FlacInfo",
+        "_vorbisTag":{
+          "_artist":"Flac Artist",
+          "_album":"Flac Album",
+          "_title":"Flac Title",
+          "_year":"2001",
+          "_genre":"Electronic",
+          "_track":1
+        },
+        "_samplerate":96000,
+        "_channels":2,
+        "_runtime":241.25
+      }
+    ]
+  },
+  "_untypedPluginMap":{
+    "@type":"java.util.TreeMap"
+  },
+  "_lastModified":1796911205025,
+  "_creationTime":1700000000000
+}

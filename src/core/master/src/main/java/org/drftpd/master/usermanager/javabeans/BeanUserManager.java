@@ -17,9 +17,9 @@
  */
 package org.drftpd.master.usermanager.javabeans;
 
-import com.cedarsoftware.util.io.JsonReader;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.drftpd.master.io.JsonData;
 import org.drftpd.master.usermanager.*;
 import org.drftpd.slave.exceptions.FileExistsException;
 
@@ -186,10 +186,9 @@ public class BeanUserManager extends AbstractUserManager {
      * @throws GroupFileException, if an error (i/o) occured while loading data.
      */
     protected Group loadGroup(String groupName) throws GroupFileException {
-        try (InputStream in = new FileInputStream(getGroupFile(groupName));
-             JsonReader reader = new JsonReader(in)) {
+        try (InputStream in = new FileInputStream(getGroupFile(groupName))) {
             logger.debug("Loading '{}' Json group data from disk.", groupName);
-            BeanGroup group = (BeanGroup) reader.readObject();
+            BeanGroup group = JsonData.read(in, BeanGroup.class);
             group.setUserManager(this);
             return group;
         } catch (Exception e) {
@@ -204,10 +203,9 @@ public class BeanUserManager extends AbstractUserManager {
      * @throws UserFileException, if an error (i/o) occured while loading data.
      */
     protected User loadUser(String userName) throws UserFileException {
-        try (InputStream in = new FileInputStream(getUserFile(userName));
-             JsonReader reader = new JsonReader(in)) {
+        try (InputStream in = new FileInputStream(getUserFile(userName))) {
             logger.debug("Loading '{}' Json user data from disk.", userName);
-            BeanUser user = (BeanUser) reader.readObject();
+            BeanUser user = JsonData.read(in, BeanUser.class);
             user.setUserManager(this);
             return user;
         } catch (Exception e) {

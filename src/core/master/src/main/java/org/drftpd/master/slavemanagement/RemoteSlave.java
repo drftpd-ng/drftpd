@@ -17,8 +17,7 @@
  */
 package org.drftpd.master.slavemanagement;
 
-import com.cedarsoftware.util.io.JsonIoException;
-import com.cedarsoftware.util.io.JsonWriter;
+import com.cedarsoftware.io.JsonIoException;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.drftpd.common.dynamicdata.Key;
@@ -41,6 +40,7 @@ import org.drftpd.master.event.SlaveEvent;
 import org.drftpd.master.exceptions.FatalException;
 import org.drftpd.master.exceptions.SlaveResponseTimeoutException;
 import org.drftpd.master.exceptions.SlaveUnavailableException;
+import org.drftpd.master.io.JsonData;
 import org.drftpd.master.io.SafeFileOutputStream;
 import org.drftpd.master.network.RemoteTransfer;
 import org.drftpd.master.stats.ExtendedTimedStats;
@@ -1233,6 +1233,19 @@ public class RemoteSlave extends ExtendedTimedStats implements Runnable, Compara
     }
 
     /**
+     * Like {@link #fetchResponse(String, int, long)} with the slave timeout, but a reply that takes too long does not
+     * set the slave offline: the wait ends with a {@link RemoteIOException} caused by a
+     * {@link SlaveResponseTimeoutException} (the slave is still set offline once it owes
+     * {@link #MAX_TIMED_OUT_INDEXES} late replies). For plugin commands whose slowness says nothing about the slave.
+     *
+     * @param generation {@link #getConnectionGeneration()} read BEFORE the command was issued
+     */
+    public AsyncResponse fetchResponseKeepOnline(String index, long generation)
+            throws SlaveUnavailableException, RemoteIOException {
+        return fetchResponse(index, getActualTimeout(), generation, false);
+    }
+
+    /**
      * @param dropOnTimeout true to set the slave offline when the reply takes longer than <tt>wait</tt>; false to
      *                      give up on the index instead (it is recycled when the late reply arrives) and throw a
      *                      {@link RemoteIOException} caused by a {@link SlaveResponseTimeoutException}; the slave
@@ -2023,12 +2036,9 @@ public class RemoteSlave extends ExtendedTimedStats implements Runnable, Compara
     }
 
     public void writeToDisk() {
-        Map<String, Object> params = new HashMap<>();
-        params.put(JsonWriter.PRETTY_PRINT, true);
         try (OutputStream out = new SafeFileOutputStream(
-                getGlobalContext().getSlaveManager().getSlaveFile(this.getName()));
-             JsonWriter writer = new JsonWriter(out, params)) {
-            writer.write(this);
+                getGlobalContext().getSlaveManager().getSlaveFile(this.getName()))) {
+            JsonData.write(out, this);
             logger.debug("Wrote slavefile for {}", this.getName());
         } catch (IOException | JsonIoException e) {
             throw new RuntimeException("Error writing slavefile for "

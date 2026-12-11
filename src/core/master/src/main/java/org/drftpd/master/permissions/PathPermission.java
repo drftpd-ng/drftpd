@@ -26,8 +26,22 @@ import java.util.Collection;
  * @version $Id$
  */
 public abstract class PathPermission extends Permission {
+    /**
+     * Optional text written by the admin in perms.conf (reason=...), sent to the client when this
+     * rule denies an action. null when the line has none.
+     */
+    private String _denyReason;
+
     public PathPermission(Collection<String> users) {
         super(users);
+    }
+
+    public String getDenyReason() {
+        return _denyReason;
+    }
+
+    public void setDenyReason(String denyReason) {
+        _denyReason = denyReason;
     }
 
     public abstract boolean checkPath(InodeHandle inode);

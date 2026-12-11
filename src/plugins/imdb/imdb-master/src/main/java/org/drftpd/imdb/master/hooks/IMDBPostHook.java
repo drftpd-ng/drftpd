@@ -23,11 +23,13 @@ import org.drftpd.imdb.common.IMDBInfo;
 import org.drftpd.imdb.master.IMDBConfig;
 import org.drftpd.imdb.master.IMDBPrintThread;
 import org.drftpd.imdb.master.IMDBUtils;
+import org.drftpd.imdb.master.vfs.IMDBVFSDataNFO;
 import org.drftpd.master.GlobalContext;
 import org.drftpd.master.commands.CommandRequest;
 import org.drftpd.master.commands.CommandResponse;
 import org.drftpd.master.sections.SectionInterface;
 import org.drftpd.master.vfs.DirectoryHandle;
+import org.drftpd.master.vfs.ObjectNotValidException;
 
 import java.io.FileNotFoundException;
 
@@ -60,6 +62,23 @@ public class IMDBPostHook {
         imdb.start();
     }
 
+    /**
+     * Search IMDB by the name of a new release directory (search.enabled=true, RFC 0002).
+     */
+    @CommandHook(commands = "doMKD", priority = 1000, type = HookType.POST)
+    public void searchOnMKD(CommandRequest request, CommandResponse response) {
+        if (response.getCode() != 257 || IMDBConfig.getInstance().getNameSearch() == null) {
+            return;
+        }
+        DirectoryHandle dir;
+        try {
+            dir = request.getCurrentDirectory().getDirectoryUnchecked(request.getArgument());
+        } catch (FileNotFoundException | ObjectNotValidException e) {
+            return;
+        }
+        IMDBConfig.getInstance().queueNameSearch(dir, true);
+    }
+
     @CommandHook(commands = {"doDELE", "doSITE_WIPE"}, priority = 10, type = HookType.POST)
     public void cleanup(CommandRequest request, CommandResponse response) {
         if (response.getCode() != 250 && response.getCode() != 200) {
@@ -70,7 +89,12 @@ public class IMDBPostHook {
         deleFileName = request.getArgument().toLowerCase();
         if (deleFileName.endsWith(".nfo") && !deleFileName.endsWith("imdb.nfo")) {
             try {
-                request.getCurrentDirectory().removePluginMetaData(IMDBInfo.IMDBINFO);
+                DirectoryHandle dir = request.getCurrentDirectory();
+                IMDBInfo stored = new IMDBVFSDataNFO(dir).getIMDBInfoFromCache();
+                // Data found by name search does not depend on the NFO
+                if (stored == null || !stored.isFromSearch()) {
+                    dir.removePluginMetaData(IMDBInfo.IMDBINFO);
+                }
             } catch (FileNotFoundException e) {
                 // No inode to remove imdb info from
             }

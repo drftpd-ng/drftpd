@@ -147,6 +147,21 @@
         </dependency>
         <dependency>
             <groupId>org.drftpd</groupId>
+            <artifactId>drftpd-srr-common</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.drftpd</groupId>
+            <artifactId>drftpd-srr-master</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.drftpd</groupId>
+            <artifactId>drftpd-srr-slave</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.drftpd</groupId>
             <artifactId>drftpd-statistics-master</artifactId>
             <version>${project.version}</version>
         </dependency>

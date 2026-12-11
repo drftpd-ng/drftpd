@@ -367,3 +367,114 @@ The -regex option of SITE SEARCH/FIND keeps the java.util.regex syntax and must 
 whole path. Third party plugins implementing IndexDataExtensionInterface or
 QueryTermExtensionInterface have to be ported (the in-tree zipscript, imdb and tvmaze plugins
 show how).
+
+### Stored data: json-io 4.119 (5.0)
+
+Users, groups, slaves, the nuke log (nukebeans.json) and the VFS (.dirProperties and the file entries
+under userdata/vfs) are written with json-io 4.119 (was 4.14.2). Files written by 4.x are read as they
+are, nothing to convert. Files written by 5.0 carry the class (@type) of every object, so they are
+larger (15 to 20%, more for the small slave files). The json-io 4.14.2 of 4.x still reads them, but going back to 4.x
+still needs the backup described in "Before you start" (the directory file counts of #494).
+
+Only DrFTPD's own classes (org.drftpd.*) and the JDK and library types they hold can be created from
+these files. Any other class named in a file is read as a map, as a class of a removed plugin always
+was, and json-io's own list of dangerous classes is refused. A third party plugin that stores objects
+of classes outside org.drftpd.* in the VFS or in users would see them read back as maps: the master
+logs a WARN "class X is not allowed in DrFTPD data files" once per class, and the class of that data
+is lost the next time the file is written. Keep such classes under org.drftpd.
+
+Reading a file runs code of the DrFTPD classes it names: their static initializers, and the
+constructor without arguments or with one argument (then given a value from the file). Setters are
+not called. Plugin authors: keep the constructors of stored classes free of side effects.
+
+### IMDB: lookup by release name (5.0)
+
+The IMDB plugin can find a movie from the release directory name on MKD and SITE PRE (issue #56,
+RFC docs/rfc/0002-imdb-lookup-without-nfo.md), instead of waiting for an .nfo with an IMDB link.
+It is off by default: nothing changes until you set search.enabled=true in imdb.conf (see the new
+"Search by release name" part of imdb.conf.dist). New keys: search.enabled, search.source,
+search.omdb.apikey, search.tmdb.apikey, search.min_score, search.accept_without_year,
+search.tvmovie, search.max_per_minute, search.cache.days, search.cache.failed_minutes,
+search.timeout and tag.x; in autonuke.conf, x.imdb.search.
+
+- Sources: omdb (OMDb API) and tmdb (TMDb API) are documented APIs and need a free key; suggest
+  is the undocumented IMDb suggestion endpoint (no key; IMDb's conditions of use forbid automated
+  data collection without permission). With search.source empty, omdb or tmdb is used when its
+  key is set; otherwise a WARN is logged and the search stays off. suggest is only used when
+  search.source=suggest is set.
+- A match needs search.min_score (default 90: exact title and exact year). Names without a year
+  get no match unless search.accept_without_year=true, which accepts a single exact title hit.
+  Two hits within 5 points are both refused. TV names are skipped.
+- An IMDB link in an NFO always wins: it replaces a search result (one INFO line in the log) and
+  is announced as before; the search result itself is announced once, on MKD or PRE.
+  An NFO without a link triggers the name search if the release has no IMDB data yet.
+- Compatibility: the IMDB data stored on a directory now records its source (nfo or search) and
+  the match score. Data stored before 5.0 has no source and reads as nfo. Deleting an NFO no longer
+  removes IMDB data that was found by search.
+- Compatibility: an NFO uploaded while the same directory is still waiting in the IMDB queue is
+  merged with the waiting item (it used to be read twice); NFOs are now read before name searches,
+  and at most 1000 name searches wait in the queue (more are dropped, logged at DEBUG).
+- Compatibility: after an NFO upload the announce waits up to 120 s (was 20 s) while the NFO of
+  that directory is still queued or being read. An NFO that confirms the id found by search is not
+  announced a second time.
+- Compatibility: the IMDBInfo stored and sent by slaves keeps its pre-5.0 serialVersionUID, so 4.x
+  slaves and 5.0 masters still exchange it.
+- Compatibility: autonuke IMDB rules ignore data found by search (the release is treated as having
+  no IMDB data) unless the rule sets x.imdb.search=true. Any other value than true is false.
+- SITE IMDB is unchanged (it still scrapes url.search).
+- Any invalid search.* value or tag.x expression logs a WARN naming the key and keeps the search
+  off. API keys are never written to the log or announced.
+- Outbound requests only go to the fixed host of the chosen source (www.omdbapi.com,
+  api.themoviedb.org or v3.sg.media-imdb.com) over https, with timeouts and no redirects, plus
+  url.base for the details as before. At most search.max_per_minute searches a minute; more wait
+  in the IMDB queue. Results are cached in memory (search.cache.days, search.cache.failed_minutes).
+
+### perms.conf: optional deny reason (5.0)
+
+The makedir, upload, download, delete, deleteown, rename, renameown and wipe lines and their regex
+variants (makedirex, uploadex, ...) accept an optional reason at the end of the line:
+
+    makedirex [._-](german|italian)[._-] !* reason="German releases are not allowed here"
+
+When that line is the first one matching the path and denies the user, MKD, STOR/APPE, RETR, DELE/RMD,
+RNTO and SITE WIPE answer "Access denied: German releases are not allowed here" with the usual code
+(530, 550 for SITE WIPE) instead of the generic text. SITE WIPE also shows the reason of a delete or
+deleteown line that refuses the delete. The exact syntax, at the end of the line after the groups:
+
+    reason="<text>"    the double quotes close at the end of the line
+    reason=<word>      a single word, the last token of the line
+
+No word of the text may start with % * - = or !. Nothing changes for existing lines: a token starting with
+reason= was never a valid ACL entry (it never matched anybody), and any use of reason= other than the two
+forms above (e.g. "reason=a =siteop") keeps exactly its old meaning, with a WARN at load naming the line.
+Without a reason the replies are the same as before. The path pattern before the groups is not affected
+even if it contains reason=, quotes, '=' or '#'. privpath lines ignore the reason, hidden paths still
+answer "not found", and a recursive SITE WIPE refused because of a protected path inside the directory
+keeps the generic reply.
+
+### New SRR plugin (5.0)
+
+New plugin src/plugins/srr (jars drftpd-srr-common, -master, -slave) that builds ReScene .srr files
+for RAR 4 releases. The plugin is part of the default build, so it is in every new runtime. As with
+every plugin that has a slave part, every slave must run a build that contains it, even when no
+section is configured: the master announces the SrrProtocol extension at the handshake and refuses
+a slave without the srr jars. Upgrade the slaves together with the master.
+
+- SRRs are written on the master, outside the VFS: <srr.dir>/<section>/<release>.srr (srr.dir=srr by
+  default). Release directories, listings, dupe checks and statistics do not change. No slave writes.
+- File names in srr.dir are percent-encoded the same way on every OS, so the directory can be copied
+  between Windows and Unix: '%' becomes %25; control characters and < > : " / \ | ? * become %XX;
+  the first letter of a Windows device name (CON, PRN, AUX, NUL, COM0-9, LPT0-9, alone or with any
+  extension) is encoded ("Con.Air.1997.1080p.BluRay.x264-GRP" -> "%43on.Air.1997.1080p.BluRay.x264-GRP.srr");
+  a trailing dot or space is encoded ("name." -> "name%2E"). Decoding every %XX gives the release
+  name back, and two release names never give the same file. Releases whose names differ only in
+  case share a file on a case-insensitive file system (Windows, macOS).
+- Automatic builds only in the sections listed in config/plugins/srr.conf (section.1=..., none by
+  default), build.delay.seconds after the race is complete (SFV finished). Without any section only
+  SITE SRR <dir> (siteop, config/commands/ftp/srr.conf) builds or rebuilds an SRR.
+- Nuked releases are skipped. RAR 5 releases are skipped with one INFO line in the master log.
+- When a slave holding a volume is offline the build is retried (retry.delay.seconds=300,
+  retry.max=12), then given up with a WARN line.
+- Nothing is uploaded to or looked up on srrdb.com: there is no network code in this plugin.
+- Invalid values in srr.conf disable the plugin (ERROR line in the master log) until the file is fixed
+  and the configuration reloaded.

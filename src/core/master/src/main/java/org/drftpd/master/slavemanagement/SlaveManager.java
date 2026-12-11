@@ -17,7 +17,6 @@
  */
 package org.drftpd.master.slavemanagement;
 
-import com.cedarsoftware.util.io.JsonReader;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.drftpd.common.exceptions.SSLServiceException;
@@ -36,6 +35,7 @@ import org.drftpd.master.exceptions.FatalException;
 import org.drftpd.master.exceptions.NoAvailableSlaveException;
 import org.drftpd.master.exceptions.SlaveFileException;
 import org.drftpd.master.exceptions.SlaveUnavailableException;
+import org.drftpd.master.io.JsonData;
 import org.drftpd.master.network.RemoteTransfer;
 import org.drftpd.master.protocol.AbstractBasicIssuer;
 import org.drftpd.master.protocol.MasterProtocolCentral;
@@ -149,9 +149,9 @@ public class SlaveManager extends SslConfigurationLoader implements Runnable, Ti
         if (slaveName == null) {
             throw new NullPointerException();
         }
-        try (InputStream in = new FileInputStream(getSlaveFile(slaveName)); JsonReader reader = new JsonReader(in)) {
+        try (InputStream in = new FileInputStream(getSlaveFile(slaveName))) {
             logger.debug("Loading slave '{}' Json data from disk.", slaveName);
-            RemoteSlave rSlave = (RemoteSlave) reader.readObject();
+            RemoteSlave rSlave = JsonData.read(in, RemoteSlave.class);
             if (rSlave.getName().equals(slaveName)) {
                 _rSlaves.put(slaveName, rSlave);
                 return rSlave;

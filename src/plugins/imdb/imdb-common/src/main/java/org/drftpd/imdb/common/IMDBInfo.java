@@ -22,14 +22,28 @@ import org.drftpd.common.dynamicdata.Key;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.Serializable;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * @author lh
  */
-@SuppressWarnings("serial")
 public class IMDBInfo implements Serializable {
 
+    /**
+     * The value Java computed for the class before 5.0. Pinned so that slaves and masters of
+     * different versions can still exchange it (AsyncResponseIMDBInfo): new fields read as null.
+     */
+    private static final long serialVersionUID = 5320735947055369802L;
+
+    private static final Pattern IMDB_ID = Pattern.compile("tt\\d+");
+
     public static final Key<IMDBInfo> IMDBINFO = new Key<>(IMDBInfo.class, "imdb");
+
+    /** The IMDB id was read from an .nfo file in the release (the only source before 5.0). */
+    public static final String SOURCE_NFO = "nfo";
+    /** The IMDB id was found by searching the release name. */
+    public static final String SOURCE_SEARCH = "search";
 
     private String _nfoFileName = null;
     private String _nfoURL = null;
@@ -47,6 +61,11 @@ public class IMDBInfo implements Serializable {
     private Integer _votes;
     private Integer _runtime;
     private boolean _foundMovie = false;
+
+    /** Where the IMDB id came from, see {@link #getSource()}. Null in objects stored before 5.0. */
+    private String _source;
+    /** Match score of a name search (0-100); null for an NFO, kept when an NFO confirms the search result. */
+    private Integer _score;
 
     /**
      * Constructor for IMDBInfo
@@ -189,4 +208,36 @@ public class IMDBInfo implements Serializable {
         _foundMovie = foundMovie;
     }
 
+    /**
+     * @return {@link #SOURCE_NFO} or {@link #SOURCE_SEARCH}. Metadata stored before the field existed
+     * has no value and reads as {@link #SOURCE_NFO}, which is where it came from.
+     */
+    public String getSource() {
+        return SOURCE_SEARCH.equals(_source) ? SOURCE_SEARCH : SOURCE_NFO;
+    }
+
+    public void setSource(String source) {
+        _source = source;
+    }
+
+    public boolean isFromSearch() {
+        return SOURCE_SEARCH.equals(getSource());
+    }
+
+    public Integer getScore() {
+        return _score;
+    }
+
+    public void setScore(Integer score) {
+        _score = score;
+    }
+
+    /** @return the tt id in {@link #getURL()}, or null */
+    public String getImdbId() {
+        if (_nfoURL == null) {
+            return null;
+        }
+        Matcher m = IMDB_ID.matcher(_nfoURL);
+        return m.find() ? m.group() : null;
+    }
 }

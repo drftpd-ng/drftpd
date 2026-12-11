@@ -1,0 +1,45 @@
+{
+  "@type":"org.drftpd.master.vfs.VirtualFileSystemDirectory",
+  "_size":1400000,
+  "_placeHolderLastModified":false,
+  "_slaveRefCounts":{
+    "@type":"java.util.TreeMap",
+    "slave1":{
+      "@type":"java.util.concurrent.atomic.AtomicInteger",
+      "value":1
+    }
+  },
+  "_username":"compatuser",
+  "_group":"compatgroup",
+  "_keyedMap":{
+    
+  },
+  "_pluginMap":{
+    "@keys":[
+      {
+        "@type":"org.drftpd.common.dynamicdata.Key",
+        "_key":"zip_halfway",
+        "_owner":"org.drftpd.zipscript.master.zip.ZipAnnouncer"
+      },
+      {
+        "@type":"org.drftpd.common.dynamicdata.Key",
+        "_key":"diz",
+        "_owner":"org.drftpd.zipscript.common.zip.DizInfo"
+      }
+    ],
+    "@items":[
+      true,
+      {
+        "@type":"org.drftpd.zipscript.common.zip.DizInfo",
+        "_dizValid":true,
+        "_dizTotal":3,
+        "_dizString":"Compat [01/03]\nline 2"
+      }
+    ]
+  },
+  "_untypedPluginMap":{
+    "@type":"java.util.TreeMap"
+  },
+  "_lastModified":1796911205048,
+  "_creationTime":1700000000000
+}
