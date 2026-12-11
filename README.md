@@ -39,7 +39,7 @@ This is an advantage as it simplifies administration of the slaves.
 
 ### Requirements
 
-DrFTPD 4.x installation requires a number of steps before you can utilize the software to its full extent.
+DrFTPD 5.0 installation requires a number of steps before you can utilize the software to its full extent.
 To give an overview of the installation process the different steps are listed below in this section.
 
 On the master you will need to:
@@ -51,19 +51,19 @@ On the slaves you will need to:
   - MediaInfo (CLI): https://mediaarea.net/en/MediaInfo
 
 ## Stable version
-### Git (better way) or Release
 
-Clone the project from https://github.com/drftpd-ng/drftpd.git or Download release from https://github.com/drftpd-ng/drftpd/releases
+This README describes 5.0 (Java 25), which is not released yet. The latest stable release is 4.0.12,
+which needs Java 17: to install it, follow the README of that release instead of this one:
+https://github.com/drftpd-ng/drftpd/blob/4.0.12/README.md (releases: https://github.com/drftpd-ng/drftpd/releases).
+
+### Git (5.0)
+
+Clone the project from https://github.com/drftpd-ng/drftpd.git
 
 Git:
 - Run `git clone https://github.com/drftpd-ng/drftpd.git`
 - Run `cd drftpd`
-- Run `git checkout tags/4.0.11`
-
-Release:
-- Run `wget https://github.com/drftpd-ng/drftpd/archive/4.0.11.tar.gz`
-- Run `tar xvzf 4.0.11.tar.gz`
-- Run `cd drftpd-4.0.11`
+- Run `git checkout 5.0`
 
 ### Compile
 
@@ -100,6 +100,9 @@ Clone the project from https://github.com/drftpd-ng/drftpd.git
 Git:
 - Run `git clone https://github.com/drftpd-ng/drftpd.git`
 - Run `cd drftpd`
+- Run `git checkout 5.0` (5.0 development branch, Java 25; `master` is the 4.0.x line, Java 17)
+
+Upgrading an existing 4.x site to 5.0: read the "Upgrading to 5.0" part of [UPGRADING.txt](UPGRADING.txt) first (Java 25, backup, search index rebuild).
 
 ### Compile
 
@@ -126,7 +129,7 @@ Check generated runtime directory
 - Run `./slave.sh` for Linux or `slave.bat` for Windows
 - Optional: Create Slave Service (`systemd`, `sc.exe` ...)
 
-Pre-releases (for example `4.0.12-beta2`) are listed on https://github.com/drftpd-ng/drftpd/releases.
+Pre-releases (beta versions, for example `4.0.12-beta2`) are listed on https://github.com/drftpd-ng/drftpd/releases.
 
 ### For dev (debug only)
 ## Git
@@ -165,6 +168,8 @@ Start debug Slave
 
 ## Docker (experimental)
 Docker images are automatically built from git tags. You can view the available images here: https://github.com/drftpd-ng/drftpd/pkgs/container/drftpd
+
+`master-latest` and `slave-latest` point at the latest final release (4.0.12, Java 17, until 5.0 is released). Beta versions such as `5.0.0-beta1` only get their own tag: use that tag to run a 5.0 beta.
 
 The Docker images run in rootless mode. The mounted volumes must be writable by UID 1000.
 
