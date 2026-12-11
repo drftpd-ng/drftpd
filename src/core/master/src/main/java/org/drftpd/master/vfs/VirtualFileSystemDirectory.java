@@ -514,10 +514,27 @@ public class VirtualFileSystemDirectory extends VirtualFileSystemInode {
     /**
      * Counts that are 0 (or less) are kept in .dirProperties files written by earlier versions,
      * drop them once the directory is loaded. The on-disk format is unchanged.
+     * DrFTPD 5.0 saves the counts as plain numbers (read here as Long or Integer) instead of AtomicIntegers:
+     * they are converted, so a site going back from 5.0 keeps its directories instead of losing them as corrupt files.
      */
     @Override
     public void inodeLoadCompleted() {
         synchronized (_slaveRefCounts) {
+            // json-io fills the map with whatever the file holds, whatever its declared type
+            @SuppressWarnings("unchecked")
+            Map<String, Object> raw = (Map<String, Object>) (Map<String, ?>) _slaveRefCounts;
+            for (Map.Entry<String, Object> entry : raw.entrySet()) {
+                Object value = entry.getValue();
+                if (value != null && !(value instanceof AtomicInteger)) {
+                    if (value instanceof Number number) {
+                        entry.setValue(new AtomicInteger(number.intValue()));
+                    } else {
+                        logger.warn("Dropping ref count {} of unexpected type {} for slave {} loaded for {}", value,
+                                value.getClass().getName(), entry.getKey(), getName());
+                        entry.setValue(null);
+                    }
+                }
+            }
             _slaveRefCounts.entrySet().removeIf(entry -> {
                 AtomicInteger count = entry.getValue();
                 if (count == null || count.get() == 0) {

@@ -198,6 +198,51 @@ public class VirtualFileSystemSlaveRefCountTest {
         assertInstanceOf(AtomicInteger.class, value);
     }
 
+    // A .dirProperties as written by DrFTPD 5.0 (#494): the counts are plain numbers without a type, read here
+    // as Long, plus one typed Integer and a 0 count
+    private static final String DIR_PROPERTIES_50 = "{\n" +
+            "  \"@type\": \"org.drftpd.master.vfs.VirtualFileSystemDirectory\",\n" +
+            "  \"_size\": 682610252,\n" +
+            "  \"_placeHolderLastModified\": false,\n" +
+            "  \"_slaveRefCounts\": {\n" +
+            "    \"@type\": \"java.util.TreeMap\",\n" +
+            "    \"slave1\": 651,\n" +
+            "    \"slave2\": {\"@type\": \"java.lang.Integer\", \"value\": 554},\n" +
+            "    \"slave3\": 0\n" +
+            "  },\n" +
+            "  \"_username\": \"drftpd\",\n" +
+            "  \"_group\": \"drftpd\",\n" +
+            "  \"_lastModified\": 1611926207034,\n" +
+            "  \"_creationTime\": 1602593512394\n" +
+            "}";
+
+    @Test
+    public void testDirPropertiesWrittenBy50Loads() throws Exception {
+        // Going back from 5.0 to 4.x: the directory must load, not be deleted as a corrupt file
+        VirtualFileSystemDirectory loaded = read(DIR_PROPERTIES_50.getBytes(StandardCharsets.UTF_8));
+
+        assertEquals(682610252L, loaded.getSize());
+        assertEquals(651, loaded.getRefCountForSlave("slave1"));
+        assertEquals(554, loaded.getRefCountForSlave("slave2"));
+        Map<String, AtomicInteger> counts = loaded.getSlaveRefCounts();
+        assertFalse(counts.containsKey("slave3"));
+        assertEquals(2, counts.size());
+        for (Object value : ((Map<?, ?>) readField(loaded)).values()) {
+            assertInstanceOf(AtomicInteger.class, value);
+        }
+
+        // 4.x writes them back in its own format and reads them again
+        Map<String, Object> params = new HashMap<>();
+        params.put(JsonWriter.PRETTY_PRINT, true);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (JsonWriter writer = new JsonWriter(out, params)) {
+            writer.write(loaded);
+        }
+        VirtualFileSystemDirectory reloaded = read(out.toByteArray());
+        assertEquals(651, reloaded.getRefCountForSlave("slave1"));
+        assertEquals(554, reloaded.getRefCountForSlave("slave2"));
+    }
+
     private static VirtualFileSystemDirectory read(byte[] json) throws Exception {
         // Same json-io calls as VirtualFileSystem.loadInode
         try (JsonReader reader = new JsonReader(new ByteArrayInputStream(json))) {
