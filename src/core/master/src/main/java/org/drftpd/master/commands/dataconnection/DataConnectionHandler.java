@@ -61,6 +61,7 @@ import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.net.UnknownHostException;
 import java.util.*;
+import java.util.function.BiFunction;
 
 
 /**
@@ -205,7 +206,7 @@ public class DataConnectionHandler extends CommandInterface {
             }
             ts.setLocalPassiveConnection(pc);
         } else {
-            SlaveListen listen = listenOnSlave(conn, ts, "PASV");
+            SlaveListen listen = listenOnSlave(conn, ts, "PASV", null);
             if (listen.error() != null) {
                 reset(conn);
                 return listen.error();
@@ -255,16 +256,27 @@ public class DataConnectionHandler extends CommandInterface {
      * for the client's data connection, and records the transfer and slave in the transfer state. A
      * slave that goes offline or can't listen is skipped. Doesn't reset the transfer state on errors:
      * PASV resets it, EPSV keeps the PRET.
+     * <p>
+     * The direction comes from the PRET command itself, not from {@link TransferState#isPASVDownload()},
+     * which also needs the passive flag: EPSV only sets it once the reply is known to be good.
+     * <p>
+     * A slave still listening for an earlier PASV or EPSV of the same PRET is aborted first, so
+     * repeating the command doesn't leave ports open on the slaves.
      *
+     * @param beforeListen if not null, called with the selected slave and its resolved pasv_addr (port 0)
+     *                     before the slave is asked to listen; a non-null result is returned as the error
      * @return the slave's passive address (from its pasv_addr) and port, or the error to reply with
      */
-    private SlaveListen listenOnSlave(BaseFtpConnection conn, TransferState ts, String command) {
+    private SlaveListen listenOnSlave(BaseFtpConnection conn, TransferState ts, String command,
+                                      BiFunction<RemoteSlave, InetSocketAddress, CommandResponse> beforeListen) {
+        dropSlaveListen(ts);
         char direction;
         String what;
-        if (ts.isPASVDownload()) {
+        String pretCommand = ts.getPretRequest().getCommand();
+        if ("RETR".equalsIgnoreCase(pretCommand)) {
             direction = Transfer.TRANSFER_SENDING_DOWNLOAD;
             what = "Download";
-        } else if (ts.isPASVUpload()) {
+        } else if ("STOR".equalsIgnoreCase(pretCommand)) {
             direction = Transfer.TRANSFER_RECEIVING_UPLOAD;
             what = "Upload";
         } else {
@@ -279,12 +291,25 @@ public class DataConnectionHandler extends CommandInterface {
                 slave = conn.getGlobalContext().getSlaveSelectionManager().getASlave(conn, direction, ts.getTransferFile());
                 logger.debug("{} {} slave selected {}", command, what, slave.getName());
                 generation = slave.getConnectionGeneration();
+                // read before the listen, so a slave that is gone or announces the wrong address
+                // isn't left listening
+                String pasvIp = slave.getPASVIP();
+                InetSocketAddress announced = new InetSocketAddress(pasvIp, 0);
+                if (beforeListen != null) {
+                    CommandResponse refusal = beforeListen.apply(slave, announced);
+                    if (refusal != null) {
+                        return new SlaveListen(null, refusal);
+                    }
+                }
                 String index = SlaveManager.getBasicIssuer().issueListenToSlave(slave,
                         ts.getSendFilesEncrypted(), ts.getSSLHandshakeClientMode());
                 ConnectInfo ci = slave.fetchTransferResponseFromIndex(index, generation);
                 logger.debug("{} {} fetch connection info {}", command, what, ci);
                 ts.setTransfer(slave.getTransfer(ci.getTransferIndex()));
-                InetSocketAddress address = new InetSocketAddress(slave.getPASVIP(), ts.getAddress().getPort());
+                int port = ts.getAddress().getPort();
+                InetSocketAddress address = announced.isUnresolved()
+                        ? InetSocketAddress.createUnresolved(pasvIp, port)
+                        : new InetSocketAddress(announced.getAddress(), port);
                 logger.debug("{} {} address selected {}", command, what, address.getHostString());
                 ts.setTransferSlave(slave);
                 return new SlaveListen(address, null);
@@ -542,18 +567,24 @@ public class DataConnectionHandler extends CommandInterface {
      * @param protocol the net-prt the client asked for with "EPSV 1" or "EPSV 2", or null for any
      */
     private CommandResponse epsvOnSlave(BaseFtpConnection conn, TransferState ts, Integer protocol) {
-        SlaveListen listen = listenOnSlave(conn, ts, "EPSV");
+        // the net-prt and the slave's address are checked before the slave listens (draft 4.5 item 3)
+        SlaveListen listen = listenOnSlave(conn, ts, "EPSV", (slave, announced) -> {
+            CommandResponse check = epsvSlaveReply(announced, protocol, slave.getName());
+            return check.getCode() == 229 ? null : check;
+        });
         if (listen.error() != null) {
-            abortKeepingPret(conn);
+            undoEpsv(ts);
             return listen.error();
         }
         RemoteSlave slave = ts.getTransferSlave();
         CommandResponse response = epsvSlaveReply(listen.address(), protocol, slave.getName());
         if (response.getCode() != 229) {
-            abortKeepingPret(conn);
+            undoEpsv(ts);
             return response;
         }
         ts.setPasv(true);
+        // the last data connection command wins: RETR/STOR must use this listen, not an earlier EPRT/PORT
+        ts.setPortAddress(null);
         logger.debug("EPSV using {} at {} for the upcoming transfer", slave.getName(), listen.address());
         return response;
     }
@@ -580,16 +611,20 @@ public class DataConnectionHandler extends CommandInterface {
     }
 
     /**
-     * Drops a slave transfer that was set up for a refused EPSV, but keeps the PRET and the file it
-     * named, so the client can use PASV, EPRT or PORT for the same transfer.
+     * Undoes what a refused EPSV set up: a slave listening for it, and the passive flag. Everything
+     * else stays (the PRET and its file, REST, an EPRT/PORT address), so the client can fall back to
+     * PASV, EPRT or PORT for the same transfer (draft 4.6).
      */
-    private void abortKeepingPret(BaseFtpConnection conn) {
-        TransferState ts = conn.getTransferState();
-        FtpRequest pret = ts.getPretRequest();
-        FileHandle file = ts.getTransferFile();
-        reset(conn);
-        ts.setPreTransferRequest(pret);
-        ts.setTransferFile(file);
+    private static void undoEpsv(TransferState ts) {
+        dropSlaveListen(ts);
+        ts.setPasv(false);
+    }
+
+    /** Aborts a slave transfer set up by an earlier PASV or EPSV and forgets it and its slave. */
+    private static void dropSlaveListen(TransferState ts) {
+        ts.resetTransfer();
+        ts.setTransfer(null);
+        ts.setTransferSlave(null);
     }
 
     private static boolean isEpsvAll(BaseFtpConnection conn) {
@@ -1080,6 +1115,8 @@ public class DataConnectionHandler extends CommandInterface {
             // setup _transfer
 
             if (ts.isPort()) {
+                // a slave may still listen for a PASV/EPSV sent before the PORT/EPRT: it won't be used
+                ts.resetTransfer();
                 String index;
                 long generation = ts.getTransferSlave().getConnectionGeneration();
                 try {

@@ -304,6 +304,12 @@ IPv6 clients to reach a slave this way:
 A slave with an IPv4 pasv_addr still works for IPv6 clients that have IPv4 as well: the reply then
 carries net-prt 1 and the IPv4 address.
 
+The slave is chosen as for PASV, without looking at the address family. "EPSV 2" when the chosen
+slave's pasv_addr is IPv4 gets "522 ... use (1)", even if another slave with an IPv6 pasv_addr has
+the file. The check runs before the slave listens, and a refused EPSV keeps the PRET, REST and any
+EPRT/PORT address, so the client can send EPSV (or EPSV 1), or fall back to EPRT, without starting
+over.
+
 ### SiteBot: IRC TLS certificates are verified by default (5.0)
 
 Compatibility: the sitebot now verifies the certificate of every IRC server it connects to with
