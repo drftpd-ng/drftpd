@@ -1,0 +1,81 @@
+# RFC: Passive-mode transfers to slaves over IPv6 (EPSV ADDRESS)
+
+2026-12-10
+
+## Summary
+
+Let the IPv6 passive-mode reply (`EPSV`) name the slave that serves a transfer, so IPv6 clients can download and upload in passive mode, not only in active mode.
+
+- **Status:** Draft
+- **Addresses:** [issue #19](https://github.com/drftpd-ng/drftpd/issues/19), "IPv6 support". It follows option (b) of [RFC 0001](0001-ipv6-phase1.md) (IPv6 phase 1, PR #523).
+- **Scope:** a protocol extension, written up as an Internet-Draft in the same format as the PRET draft: [`drafts/draft-mackay-ftp-pret-ipv6-00.txt`](drafts/draft-mackay-ftp-pret-ipv6-00.txt). This file summarises it and lists the decisions needed for drftpd.
+
+## Motivation
+
+In drftpd, file data flows between the client and a slave, not the master. With IPv4 the `PASV` reply carries the slave's address, after the client has announced the transfer with `PRET`. With IPv6 the client uses `EPSV`, whose reply ([RFC 2428](https://www.rfc-editor.org/rfc/rfc2428)) carries only a port: the client always connects to the master. So [RFC 0001](0001-ipv6-phase1.md) refuses `EPSV` for file transfers and sends IPv6 clients to active mode (`EPRT`).
+
+Active mode fails for the many clients behind NAT or firewalls that don't accept incoming connections. It also affects IPv4 clients that try `EPSV` first, such as curl and lftp, and `EPSV ALL` makes file transfers impossible.
+
+## Proposal
+
+The extension is opt-in for each session, so clients that don't ask for it see exactly RFC 2428 behaviour.
+
+1. **FEAT:** the server lists ` EPSV ADDRESS`.
+2. **OPTS:** the client sends `OPTS EPSV ADDRESS ON`, and the server replies `200`.
+3. **Reply:** after `PRET`, `EPSV` may answer with the slave's protocol and address, in the tuple format `EPRT` already uses:
+
+   ```
+   C> PRET RETR movie.mkv
+   S> 200 OK, planning for upcoming download
+   C> EPSV
+   S> 229 Entering Extended Passive Mode (|2|2001:db8::20|6446|)
+   ```
+
+4. **Master transfers** (listings) keep the standard `(|||port|)` reply.
+5. **Address family:** it may differ from the control connection's: an IPv6 client can be sent to an IPv4-only slave (`|1|192.0.2.30|7001|`).
+6. **Clients without the extension** keep the RFC 0001 behaviour: `500` with a hint to use `EPRT`, and the `PRET` is kept for the fallback.
+7. **`EPSV ALL`** becomes usable on distributed servers, because file transfers no longer need `PASV` or `PORT`.
+
+The draft gives the full rules (ABNF, client and server requirements, error replies), the security considerations and the alternatives that were considered.
+
+## Changes in drftpd (after RFC 0001 / PR #523)
+
+- **`FEAT`** lists `EPSV ADDRESS`, and **`OPTS EPSV ADDRESS ON|OFF`** stores the setting in the session.
+- **`EPSV`:** when the setting is on and a slave serves the transfer, `doEPSV` asks the slave to listen, as for `PASV`, and replies with the extended tuple. The address comes from the slave's `pasv_addr` (in short RFC 5952 form for IPv6), so it uses the same per-slave setting as `PASV` today.
+- **Slaves:** they need an IPv6 `pasv_addr` (or one per address family) to serve IPv6 clients in passive mode. Without one, the reply uses net-prt 1 with the IPv4 address.
+- **No change** to the master–slave protocol beyond RFC 0001: `listen` already returns the port, and the master builds the reply.
+
+## Security considerations
+
+- **Consent.** RFC 2428 left the address out of `EPSV` partly so that servers can't direct clients to arbitrary hosts. The extension only brings this back for clients that ask for it, and `PASV` has always worked this way.
+- **Literal addresses only.** The address is always a literal, so a reply can't trigger DNS lookups.
+- **Client guidance.** The draft recommends that clients refuse loopback, link-local and unspecified addresses, and ports below 1024.
+- **TLS.** A client that requires TLS session resumption on the data connection can't resume the master's session on a slave. That's already true for `PASV` with `PRET`, and the draft documents it.
+
+## Alternatives considered
+
+| Option | Why not |
+| --- | --- |
+| `LPSV` (RFC 1639) | Experimental, an awkward byte format, no FEAT negotiation, almost no client support |
+| Always fill in the `EPSV` address | Breaks strict RFC 2428 clients, and gives every client server-chosen addresses without consent |
+| A new command (for example `DPSV`) | New reply format and client code; loses `EPSV ALL` semantics |
+| Relay data through the master | Defeats the distributed design |
+| Active mode only (RFC 0001) | Fails behind NAT and firewalls |
+
+## Test plan
+
+- An IPv6 client with the extension: `PRET RETR` and `EPSV` give an extended reply with the slave's address, and the download works. The same for `STOR`.
+- `PRET LIST` and `EPSV` give the standard `(|||port|)` reply, and the master serves the listing.
+- An IPv6 client and an IPv4-only slave: the reply has net-prt 1 and the transfer works.
+- A client without the extension: the RFC 0001 behaviour is unchanged (`500` with a hint, and the `PRET` is kept).
+- `EPSV ALL`, then the extension, then a file transfer works.
+- `OPTS EPSV ADDRESS` with a bad argument gives `501`, and `OFF` restores the standard reply.
+- A test client (or a patched lftp or curl) implementing the client side, to check interoperability.
+
+## Open questions
+
+1. Should drftpd implement the server side in the same release as RFC 0001 (#523), or as a second step?
+2. Do we submit the draft to the IETF datatracker as an individual Internet-Draft, or keep it as a drftpd document and ask client authors (lftp, curl, FileZilla, glftpd-oriented clients) to adopt it?
+3. The draft's intended status is *Experimental*. Is that acceptable, or should it aim for Informational?
+4. Should `pasv_addr` become two settings (one IPv4, one IPv6) per slave, or allow a list?
+5. Should the server accept `OPTS EPSV ADDRESS` before login, or only after?
