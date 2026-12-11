@@ -235,6 +235,18 @@ STOR/RETR gets a failed transfer and has to send PASV again.
 
 ## Upgrading to 5.0
 
+### Before you start: Java 25 and a backup (5.0)
+
+- 5.0 needs Java 25 or newer on the master and on every slave. The start scripts (master.sh, slave.sh,
+  master.bat, slave.bat) refuse an older Java with a clear message; the Docker images use Java 25.
+- Back up userdata/ (users, groups, the VFS in userdata/vfs) and config/ before the first start.
+- There is no way back to 4.x without that backup. 5.0 saves the per-slave file counts of a directory
+  (.dirProperties in userdata/vfs) in a new format (#494). A 4.x master that reads a directory saved
+  by 5.0 fails to load it, deletes its .dirProperties and recreates the directory with owner and
+  group drftpd: owner, group, times and plugin data (for example zipscript and mediainfo results)
+  of every such directory are lost. To go back to 4.x, restore the backup of userdata/vfs.
+- After the upgrade, run SITE FIXSLAVECOUNT / once to rewrite every directory in the new format.
+
 ### SiteBot: IRC TLS certificates are verified by default (5.0)
 
 Compatibility: the sitebot now verifies the certificate of every IRC server it connects to with

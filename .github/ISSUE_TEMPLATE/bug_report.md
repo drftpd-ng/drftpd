@@ -24,7 +24,7 @@ A clear and concise description of what you expected to happen.
 
 **DrFTPD**
  - DrFTPD version: [output of `SITE VERSION`, or the release/tag/commit, e.g. 4.0.11 or a commit hash]
- - Java version: [output of `java -version`, e.g. OpenJDK 17.0.9 64 bits (DrFTPD 4.x needs Java 17)]
+ - Java version: [output of `java -version`, e.g. OpenJDK 25.0.1 64 bits (DrFTPD 5.x needs Java 25, 4.x needs Java 17)]
  - OS of the master: [e.g. Debian 12, Windows 11]
  - OS of the slave(s) involved: [e.g. Ubuntu 22.04, Windows Server 2022]
 

@@ -111,4 +111,33 @@ public class SlaveManagementRemergeWaitTest {
         assertFalse(r[0]);
         assertTrue(r[1]);
     }
+
+    @Test
+    @Timeout(10)
+    public void stopsWhenTheQueuesMakeNoProgress() {
+        // A dead CRC thread never takes the last entry: the wait must give up instead of hanging forever.
+        long start = System.currentTimeMillis();
+        assertFalse(SlaveManagement.waitForRemergeQueuesToDrain(queueOf(), queueOf("stuck"), () -> true, 5, 200));
+        assertTrue(System.currentTimeMillis() - start < 5000);
+    }
+
+    @Test
+    @Timeout(10)
+    public void progressResetsTheNoProgressLimit() throws Exception {
+        Queue<String> crc = queueOf("a", "b", "c");
+        Thread drainer = new Thread(() -> {
+            try {
+                for (int i = 0; i < 3; i++) {
+                    Thread.sleep(100);
+                    crc.poll();
+                }
+            } catch (InterruptedException ignored) {
+            }
+        });
+        drainer.setDaemon(true);
+        drainer.start();
+        // each entry takes 100 ms, the limit is 250 ms without progress: the wait must still succeed
+        assertTrue(SlaveManagement.waitForRemergeQueuesToDrain(queueOf(), crc, () -> true, 5, 250));
+        drainer.join();
+    }
 }
