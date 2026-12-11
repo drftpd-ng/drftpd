@@ -3556,7 +3556,7 @@ class CommandThreadFactory implements ThreadFactory {
     @Override
     public Thread newThread(Runnable r) {
         Thread t = Executors.defaultThreadFactory().newThread(r);
-        t.setName(getIdleThreadName(t.getId()));
+        t.setName(getIdleThreadName(t.threadId()));
         return t;
     }
 }
