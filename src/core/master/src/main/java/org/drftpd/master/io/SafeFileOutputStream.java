@@ -92,6 +92,10 @@ public class SafeFileOutputStream extends OutputStream {
 
     private void closeQuietly() throws IOException {
         FileOutputStream out = _out;
+        if (out == null) {
+            // already closed, for example by deleteTempFileAfterClose() after a failed flush or sync
+            return;
+        }
         _out = null;
         out.close();
     }

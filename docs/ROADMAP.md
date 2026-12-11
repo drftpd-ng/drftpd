@@ -2,6 +2,8 @@
 
 2026-11-20 · **Status: proposal, for discussion.** Nothing here is decided until the maintainers agree.
 
+> **Update, 2026-12-10:** 4.0.12 was released on 2026-12-08. 5.0 work happens on the `5.0` branch; Java 25 (#530), Lucene 10 (#534), the VFS ref-count change (#494) and IPv6 phase 1 (#523) are merged there. The Java 17 notes below are about 4.0.12.
+
 ## Why a roadmap now
 
 - The last release is **4.0.11 (March 2023)**. Since then, more than 40 pull requests are open at the same time: bug fixes, small opt-in features, and a few changes that break compatibility.
