@@ -245,7 +245,14 @@ public abstract class AbstractUserManager implements UserManager {
         return c;
     }
 
+    /**
+     * A group admin may act on a user only when that user is a member of a group the group admin administers.
+     * A siteop is never under a group admin, even when the siteop is a member of such a group.
+     */
     public boolean isGroupAdminOfUser(User groupadminUser, User requestedUser) {
+        if (requestedUser.isAdmin()) {
+            return false;
+        }
         List<Group> groups = groupadminUser.getGroups();
         groups.add(groupadminUser.getGroup());
 
@@ -275,20 +282,34 @@ public abstract class AbstractUserManager implements UserManager {
         return false;
     }
 
+    /**
+     * The group whose limits apply when a group admin changes a user: one of the groups the group admin
+     * administers that the user is a member of. The user's primary group wins when several match.
+     * Returns null when the group admin is not a group admin of that user (see isGroupAdminOfUser).
+     */
     public Group getGroupByGroupAdminOfUser(User groupadminUser, User requestedUser) {
         List<Group> groups_admin = new ArrayList<>();
 
-        List<Group> groups = groupadminUser.getGroups();
-        groups.add(groupadminUser.getGroup());
+        if (!requestedUser.isAdmin()) {
+            List<Group> groups = groupadminUser.getGroups();
+            groups.add(groupadminUser.getGroup());
 
-        for (Group g : groups) {
-            // The primary group is null when its group file is missing or unreadable
-            if (g != null && g.isAdmin(groupadminUser)) {
-                groups_admin.add(g);
+            for (Group g : groups) {
+                // The primary group is null when its group file is missing or unreadable
+                if (g != null && g.isAdmin(groupadminUser) && requestedUser.isMemberOf(g.getName())
+                        && !groups_admin.contains(g)) {
+                    groups_admin.add(g);
+                }
             }
         }
-        // TODO: Think about if we could return more than one group here, but for now we only accept one group to match here
         if (groups_admin.size() == 1) {
+            return groups_admin.get(0);
+        }
+        if (groups_admin.size() > 1) {
+            Group primary = requestedUser.getGroup();
+            if (primary != null && groups_admin.contains(primary)) {
+                return primary;
+            }
             return groups_admin.get(0);
         }
         logger.debug("[getGroupByGroupAdminOfUser] We were unable to find a match between [user:{}]'s groups and [user:{}] as group admin. Groups found are: [{}]", requestedUser.getName(), groupadminUser.getName(), groups_admin.size());
