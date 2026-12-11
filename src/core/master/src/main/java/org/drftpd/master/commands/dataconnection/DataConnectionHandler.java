@@ -43,6 +43,7 @@ import org.drftpd.master.slavemanagement.RemoteSlave;
 import org.drftpd.master.slavemanagement.SlaveManager;
 import org.drftpd.master.usermanager.User;
 import org.drftpd.master.util.FtpRequest;
+import org.drftpd.master.vfs.DirectoryHandle;
 import org.drftpd.master.vfs.FileHandle;
 import org.drftpd.master.vfs.ListUtils;
 import org.drftpd.master.vfs.ObjectNotValidException;
@@ -437,6 +438,8 @@ public class DataConnectionHandler extends CommandInterface {
             reset(conn);
             return new CommandResponse(550, "Unable to get PretRequest Argument");
         }
+        // remembered so RETR/STOR can check they name this same path (see checkPretMatchesTransfer)
+        ts.setPretPath(pretPath(conn.getCurrentDirectory(), ts.getPretRequest().getArgument()));
 
         switch (cmd) {
             case "RETR" -> {
@@ -690,6 +693,38 @@ public class DataConnectionHandler extends CommandInterface {
     }
 
     /**
+     * The VFS path an argument names from {@code cwd}, resolved lexically the way the RETR/STOR pre-hooks resolve
+     * it ({@link DirectoryHandle#getNonExistentFileHandle(String)}), with repeated separators collapsed so that
+     * {@code x} from {@code /} and {@code /x} compare equal.
+     */
+    static String pretPath(DirectoryHandle cwd, String argument) {
+        return cwd.getNonExistentFileHandle(argument).getPath().replaceAll("/{2,}", "/");
+    }
+
+    /**
+     * After a PRET, the slave transfer is set up for the file PRET named, while the pre-hooks of RETR/STOR
+     * (download/upload permissions, credits, dupe checks...) only look at the RETR/STOR argument. Both must
+     * therefore name the same command and the same path, or a user could PRET a file they may not download
+     * (or upload to) and then RETR/STOR one they may.
+     *
+     * @return null when the transfer may go on, else the 503 to send
+     */
+    static CommandResponse checkPretMatchesTransfer(TransferState ts, String cmd, DirectoryHandle cwd,
+                                                    String argument) {
+        if (!ts.isPreTransfer()) {
+            return null;
+        }
+        if (!ts.getPretRequest().getCommand().equalsIgnoreCase(cmd)) {
+            return new CommandResponse(503, cmd.toUpperCase() + " does not match the PRET command ("
+                    + ts.getPretRequest().getCommand() + ")");
+        }
+        if (!pretPath(cwd, argument).equals(ts.getPretPath())) {
+            return new CommandResponse(503, cmd.toUpperCase() + " argument does not match PRET");
+        }
+        return null;
+    }
+
+    /**
      * {@code RETR <SP> <pathname> <CRLF>}<br>
      * <p>
      * This command causes the server-DTP to transfer a copy of the file,
@@ -747,6 +782,14 @@ public class DataConnectionHandler extends CommandInterface {
             if (!request.hasArgument()) {
                 // reset(); already done in finally block
                 return StandardCommandManager.genericResponse("RESPONSE_501_SYNTAX_ERROR");
+            }
+
+            // the transfer uses the file PRET set up, but the pre-hooks only checked this command's argument
+            CommandResponse pretMismatch = checkPretMatchesTransfer(ts, cmd,
+                    request.getCurrentDirectory(), request.getArgument());
+            if (pretMismatch != null) {
+                // reset(); already done in finally block
+                return pretMismatch;
             }
 
             // Checks maxsim up/down
