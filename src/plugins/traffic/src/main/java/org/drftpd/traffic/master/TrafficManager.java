@@ -250,6 +250,11 @@ public class TrafficManager implements PluginInterface {
                 // Check if Include/Exclude path are allowed
                 // And check perms are correct
                 if ((trafficType.checkInclude(event.getFile().getParent().getPath())) && (!trafficType.checkExclude(event.getFile().getParent().getPath())) && (trafficType.getPerms().check(event.getUser()))) {
+                    // x.activateat: this type matched but the release is not complete enough yet, so it does
+                    // nothing (and, as for any matching type, no later type is tried)
+                    if (!trafficType.isActivated(event.getFile())) {
+                        return;
+                    }
                     trafficType.doAction(event.getUser(), event.getFile(), event.isStor(), event.getMinSpeed(), event.getSpeed(), event.getTransfered(), event.getConn(), event.getSlaveName());
                     // Return since we only want one action to run
                     return;

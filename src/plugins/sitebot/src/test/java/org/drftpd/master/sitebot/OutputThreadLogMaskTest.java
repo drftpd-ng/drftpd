@@ -21,6 +21,7 @@ import org.drftpd.master.util.LogMasker;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
 public class OutputThreadLogMaskTest {
@@ -55,6 +56,45 @@ public class OutputThreadLogMaskTest {
         // other services messages are kept
         assertEquals("PRIVMSG chanserv :invite #chan", OutputThread.maskForLog("PRIVMSG chanserv :invite #chan"));
         assertEquals("PRIVMSG nickserv :info bot", OutputThread.maskForLog("PRIVMSG nickserv :info bot"));
+    }
+
+    @Test
+    public void testNickServIdentifyVariants() {
+        // the line doNickservCommands() sends, and the forms an admin may put in connected.command.N
+        assertEquals("PRIVMSG nickserv :identify " + M, OutputThread.maskForLog("PRIVMSG nickserv :identify s3cret"));
+        assertEquals("PRIVMSG NICKSERV :IdEnTiFy " + M, OutputThread.maskForLog("PRIVMSG NICKSERV :IdEnTiFy s3cret"));
+        assertEquals("PRIVMSG NickServ :IDENTIFY " + M, OutputThread.maskForLog("PRIVMSG NickServ :IDENTIFY bot s3cret"));
+        assertEquals("PRIVMSG NickServ IDENTIFY " + M, OutputThread.maskForLog("PRIVMSG NickServ IDENTIFY s3cret"));
+        assertEquals("NOTICE NickServ :identify " + M, OutputThread.maskForLog("NOTICE NickServ :identify s3cret"));
+        assertEquals("SQUERY NickServ :IDENTIFY " + M, OutputThread.maskForLog("SQUERY NickServ :IDENTIFY s3cret"));
+        assertEquals("NS IDENTIFY " + M, OutputThread.maskForLog("NS IDENTIFY s3cret"));
+        assertEquals("ns identify " + M, OutputThread.maskForLog("ns identify bot s3cret"));
+        assertEquals("NickServ Identify " + M, OutputThread.maskForLog("NickServ Identify s3cret"));
+        assertEquals("NICKSERV :IDENTIFY " + M, OutputThread.maskForLog("NICKSERV :IDENTIFY s3cret"));
+        assertEquals("NS :identify " + M, OutputThread.maskForLog("NS :identify s3cret"));
+        assertEquals("IDENTIFY " + M, OutputThread.maskForLog("IDENTIFY s3cret"));
+        assertEquals("identify " + M, OutputThread.maskForLog("identify bot s3cret"));
+        assertEquals("PRIVMSG NickServ :ID " + M, OutputThread.maskForLog("PRIVMSG NickServ :ID s3cret"));
+        for (String line : new String[]{"PRIVMSG nickserv :identify s3cret", "NS IDENTIFY s3cret", "IDENTIFY s3cret",
+                "NICKSERV :IDENTIFY bot s3cret", "SQUERY NickServ :IDENTIFY s3cret"}) {
+            assertFalse(OutputThread.maskForLog(line).contains("s3cret"), line);
+        }
+    }
+
+    @Test
+    public void testIdentifyLookalikesUnchanged() {
+        String[] lines = {
+                "PRIVMSG #chan :identify yourself please",
+                "PRIVMSG bob :IDENTIFY s3cret",
+                "PRIVMSG nickserv :identify",
+                "NS IDENTIFY",
+                "IDENTIFY",
+                "NS INFO bot",
+                "PRIVMSG nickserv :status bot",
+        };
+        for (String line : lines) {
+            assertEquals(line, OutputThread.maskForLog(line));
+        }
     }
 
     @Test

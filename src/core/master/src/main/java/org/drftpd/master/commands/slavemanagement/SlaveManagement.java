@@ -46,6 +46,7 @@ import org.drftpd.slave.network.Transfer;
 import java.io.IOException;
 import java.util.*;
 import java.util.Map.Entry;
+import java.util.function.BooleanSupplier;
 
 /**
  * @author mog
@@ -53,6 +54,10 @@ import java.util.Map.Entry;
  * @version $Id$
  */
 public class SlaveManagement extends CommandInterface {
+
+    // SITE REMERGE stops waiting when the remerge and CRC queues have not shrunk for this long
+    static final long REMERGE_DRAIN_NO_PROGRESS_MILLIS = 10 * 60 * 1000L;
+
 
     protected static final Logger logger = LogManager.getLogger(SlaveManagement.class);
 
@@ -332,11 +337,21 @@ public class SlaveManagement extends CommandInterface {
         rslave.setCRCThreadFinished();
         rslave.putRemergeQueue(new RemergeMessage(rslave));
 
-        // Wait for remerge and crc queues to drain
-        while (!rslave.getRemergeQueue().isEmpty() && !rslave.getCRCQueue().isEmpty()) {
-            try {
-                Thread.sleep(500);
-            } catch (InterruptedException ignored) {}
+        // Wait for remerge and crc queues to drain (stops early if the slave goes offline or reconnects,
+        // or when the queues make no progress for REMERGE_DRAIN_NO_PROGRESS_MILLIS)
+        boolean drained = waitForRemergeQueuesToDrain(rslave.getRemergeQueue(), rslave.getCRCQueue(),
+                () -> rslave.isOnline() && rslave.getConnectionGeneration() == generation, 500L,
+                REMERGE_DRAIN_NO_PROGRESS_MILLIS);
+        if (!drained) {
+            if (!rslave.isOnline() || rslave.getConnectionGeneration() != generation) {
+                // The slave went offline or reconnected: the remerge state now belongs to the new connection
+                // (its initial remerge sets remerging itself), so leave the flag and the resume alone.
+                return new CommandResponse(200, "Remerge stopped: the slave went offline or reconnected");
+            }
+            // Interrupted, or the queues stopped draining (for example a dead CRC thread): give up so that a
+            // later SITE REMERGE is possible, and say so instead of reporting success.
+            rslave.setRemerging(false);
+            return new CommandResponse(200, "Remerge did not finish: the remerge or CRC queue made no progress");
         }
 
         if (rslave._remergePaused.get()) {
@@ -356,6 +371,52 @@ public class SlaveManagement extends CommandInterface {
         rslave.setRemerging(false);
 
         return StandardCommandManager.genericResponse("RESPONSE_200_COMMAND_OK");
+    }
+
+    /**
+     * Blocks until both queues are empty.
+     *
+     * @param stillCurrent returns false once waiting no longer makes sense (slave offline or reconnected)
+     * @return true if both queues drained, false if stopped early (no longer current, or interrupted;
+     * the interrupt flag is restored in that case)
+     */
+    static boolean waitForRemergeQueuesToDrain(Queue<?> remerge, Queue<?> crc, BooleanSupplier stillCurrent,
+                                               long pollMillis) {
+        return waitForRemergeQueuesToDrain(remerge, crc, stillCurrent, pollMillis, 0L);
+    }
+
+    /**
+     * @param noProgressMillis give up (return false) when the total size of both queues has not gone down for
+     *                         this long; 0 waits as long as the slave stays current
+     * @return true when both queues are empty, false when the slave is no longer current, the thread was
+     * interrupted or the queues made no progress for noProgressMillis
+     */
+    static boolean waitForRemergeQueuesToDrain(Queue<?> remerge, Queue<?> crc, BooleanSupplier stillCurrent,
+                                               long pollMillis, long noProgressMillis) {
+        int lowest = Integer.MAX_VALUE;
+        long lastProgress = System.currentTimeMillis();
+        while (!remerge.isEmpty() || !crc.isEmpty()) {
+            if (!stillCurrent.getAsBoolean()) {
+                return false;
+            }
+            int size = remerge.size() + crc.size();
+            long now = System.currentTimeMillis();
+            if (size < lowest) {
+                lowest = size;
+                lastProgress = now;
+            } else if (noProgressMillis > 0 && now - lastProgress >= noProgressMillis) {
+                logger.warn("Remerge queues made no progress for {} ms ({} entries left), giving up the wait",
+                        noProgressMillis, size);
+                return false;
+            }
+            try {
+                Thread.sleep(pollMillis);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        }
+        return true;
     }
 
     /**
