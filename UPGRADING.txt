@@ -1,14 +1,16 @@
 ## UPGRADING
 
 To upgrade from 3.x to 4.x you will not be able to keep the virtual file system
-or slave files. Userfiles will be converted correctly if password is not encrypted.
+or slave files. User files are converted with their passwords: the password hash types of 3.x
+(none, MD2, MD5, SHA-1, SHA-256, SHA-384, SHA-512, bcrypt) are the same in 4.x.
 
-Follow the installation documentation and do now install into the version 4.x:
+Follow the installation documentation and do a new install of version 4.x:
 
 https://github.com/drftpd-ng/drftpd/blob/master/README.md
 
-Next if you have user files that predate 4.x, they need to be converted. There is a script in "TODO"
-that is called "TODO: Migrate-v3-to-v4.sh". Next start the master and readd slaves.
+Next if you have user files that predate 4.x, they need to be converted with the tools in
+tools/upgrade (see tools/upgrade/README.md): migrate-v3-v4.py converts the user files, then
+contrib/Upgrade.java creates the groups. Next start the master and readd slaves.
 Themes and all .conf files have to be rebuild in 4.x. Copying over the files will
 give you alot of problems. The virtual file system will be built when slaves are
 merged for the first time.
