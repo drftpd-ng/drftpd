@@ -266,3 +266,17 @@ connects.
   clear text.
 - NickServ IDENTIFY lines (PRIVMSG NickServ :IDENTIFY, NICKSERV/NS IDENTIFY, IDENTIFY) are masked
   in the [RAW OUTPUT] debug log, like PASS and AUTHENTICATE.
+
+### Traffic: optional x.activateat (5.0)
+
+New optional key x.activateat=<percent> (1-100) for the Default, Kick and Ban types of traffic.conf.
+The type then only acts on a slow transfer once at least that percent of the release (the parent
+directory of the transferred file) is complete, i.e. that share of its SFV entries is present (not empty,
+not still being uploaded, and never the file of the slow transfer itself; offline files count as
+present)
+according to the zipscript plugin. Without the key nothing changes. If the directory has no SFV, or
+completeness cannot be determined, the type acts as before. An invalid value is logged as a WARN
+naming the key and the entry and is ignored. A type that matches but is not activated yet still ends
+the first-match search, so later entries are not tried for that transfer. The traffic plugin now
+builds against the zipscript plugin (as archive and autonuke already do), but only uses it when the
+key is set.
