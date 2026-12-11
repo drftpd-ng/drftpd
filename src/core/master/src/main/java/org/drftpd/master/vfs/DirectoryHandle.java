@@ -24,6 +24,8 @@ import org.drftpd.common.slave.LightRemoteInode;
 import org.drftpd.master.GlobalContext;
 import org.drftpd.master.slavemanagement.RemoteSlave;
 import org.drftpd.master.usermanager.User;
+import org.drftpd.master.vfs.perms.PathPermissionDeniedException;
+import org.drftpd.master.vfs.perms.PermissionDecision;
 import org.drftpd.slave.exceptions.FileExistsException;
 
 import java.io.FileNotFoundException;
@@ -1006,8 +1008,9 @@ public class DirectoryHandle extends InodeHandle implements DirectoryHandleInter
 
         checkHiddenPath(newDir, user);
 
-        if (!getVFSPermissions().checkPathPermission("makedir", user, newDir)) {
-            throw new PermissionDeniedException("You are not allowed to create a directory at " + newDir.getParent());
+        PermissionDecision decision = getVFSPermissions().checkPathPermissionDecision("makedir", user, newDir);
+        if (!decision.allowed()) {
+            throw new PathPermissionDeniedException("You are not allowed to create a directory at " + newDir.getParent(), decision);
         }
 
         return createDirectoryUnchecked(name, user.getName(), user.getGroup().getName());
@@ -1076,8 +1079,9 @@ public class DirectoryHandle extends InodeHandle implements DirectoryHandleInter
 
         checkHiddenPath(this, user);
 
-        if (!getVFSPermissions().checkPathPermission("upload", user, getNonExistentFileHandle(name))) {
-            throw new PermissionDeniedException("You are not allowed to upload to " + getPath());
+        PermissionDecision decision = getVFSPermissions().checkPathPermissionDecision("upload", user, getNonExistentFileHandle(name));
+        if (!decision.allowed()) {
+            throw new PathPermissionDeniedException("You are not allowed to upload to " + getPath(), decision);
         }
 
         return createFileUnchecked(name, user.getName(), user.getGroup().getName(), initialSlave);

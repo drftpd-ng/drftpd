@@ -29,6 +29,7 @@ import org.drftpd.master.commands.StandardCommandManager;
 import org.drftpd.master.commands.usermanagement.UserManagementHandler;
 import org.drftpd.master.config.ConfigInterface;
 import org.drftpd.master.network.BaseFtpConnection;
+import org.drftpd.master.vfs.perms.PermissionDecision;
 import org.drftpd.master.vfs.perms.VFSPermissions;
 
 import java.util.List;
@@ -64,9 +65,10 @@ public class DefaultConfigPreHook {
         }
         VFSPermissions vfsPerms = GlobalContext.getConfig().getVFSPermissions();
 
-        if (!vfsPerms.checkPathPermission("download", request.getSession().getUserNull(request.getUser()), request.getCurrentDirectory().getNonExistentFileHandle(request.getArgument()))) {
+        PermissionDecision decision = vfsPerms.checkPathPermissionDecision("download", request.getSession().getUserNull(request.getUser()), request.getCurrentDirectory().getNonExistentFileHandle(request.getArgument()));
+        if (!decision.allowed()) {
             request.setAllowed(false);
-            request.setDeniedResponse(StandardCommandManager.genericResponse("RESPONSE_530_ACCESS_DENIED"));
+            request.setDeniedResponse(StandardCommandManager.deniedResponse("RESPONSE_530_ACCESS_DENIED", decision.denyReason()));
         }
 
         return request;

@@ -428,3 +428,26 @@ search.timeout and tag.x; in autonuke.conf, x.imdb.search.
   api.themoviedb.org or v3.sg.media-imdb.com) over https, with timeouts and no redirects, plus
   url.base for the details as before. At most search.max_per_minute searches a minute; more wait
   in the IMDB queue. Results are cached in memory (search.cache.days, search.cache.failed_minutes).
+
+### perms.conf: optional deny reason (5.0)
+
+The makedir, upload, download, delete, deleteown, rename, renameown and wipe lines and their regex
+variants (makedirex, uploadex, ...) accept an optional reason at the end of the line:
+
+    makedirex [._-](german|italian)[._-] !* reason="German releases are not allowed here"
+
+When that line is the first one matching the path and denies the user, MKD, STOR/APPE, RETR, DELE/RMD,
+RNTO and SITE WIPE answer "Access denied: German releases are not allowed here" with the usual code
+(530, 550 for SITE WIPE) instead of the generic text. SITE WIPE also shows the reason of a delete or
+deleteown line that refuses the delete. The exact syntax, at the end of the line after the groups:
+
+    reason="<text>"    the double quotes close at the end of the line
+    reason=<word>      a single word, the last token of the line
+
+No word of the text may start with % * - = or !. Nothing changes for existing lines: a token starting with
+reason= was never a valid ACL entry (it never matched anybody), and any use of reason= other than the two
+forms above (e.g. "reason=a =siteop") keeps exactly its old meaning, with a WARN at load naming the line.
+Without a reason the replies are the same as before. The path pattern before the groups is not affected
+even if it contains reason=, quotes, '=' or '#'. privpath lines ignore the reason, hidden paths still
+answer "not found", and a recursive SITE WIPE refused because of a protected path inside the directory
+keeps the generic reply.

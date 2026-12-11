@@ -175,7 +175,7 @@ public class Dir extends CommandInterface {
             // It is too much (potentially unsafe) information for all users
             // If the logging is set to debug we can see the underlying exception which helps troubleshooting
             logger.debug(e);
-            return StandardCommandManager.genericResponse("RESPONSE_530_ACCESS_DENIED");
+            return StandardCommandManager.deniedResponse("RESPONSE_530_ACCESS_DENIED", e);
         }
         if (victim.isFile() || victim.isLink()) { // link or file
             GlobalContext.getEventService().publishAsync(
@@ -279,7 +279,7 @@ public class Dir extends CommandInterface {
                 // It is too much (potentially unsafe) information for all users
                 // If the logging is set to debug we can see the underlying exception which helps troubleshooting
                 logger.debug(e);
-                return StandardCommandManager.genericResponse("RESPONSE_530_ACCESS_DENIED");
+                return StandardCommandManager.deniedResponse("RESPONSE_530_ACCESS_DENIED", e);
             }
 
             DirectoryFtpEvent event = new DirectoryFtpEvent(
@@ -487,7 +487,7 @@ public class Dir extends CommandInterface {
             // It is too much (potentially unsafe) information for all users
             // If the logging is set to debug we can see the underlying exception which helps troubleshooting
             logger.debug(e);
-            return StandardCommandManager.genericResponse("RESPONSE_530_ACCESS_DENIED");
+            return StandardCommandManager.deniedResponse("RESPONSE_530_ACCESS_DENIED", e);
         } catch (FileNotFoundException e) {
             logger.info("FileNotFoundException on renameTo()", e);
             return new CommandResponse(500, "FileNotFound - " + e.getMessage());
@@ -705,7 +705,7 @@ public class Dir extends CommandInterface {
             // It is too much (potentially unsafe) information for all users
             // If the logging is set to debug we can see the underlying exception which helps troubleshooting
             logger.debug(e);
-            return StandardCommandManager.genericResponse("RESPONSE_550_REQUESTED_ACTION_NOT_TAKEN");
+            return StandardCommandManager.deniedResponse("RESPONSE_550_REQUESTED_ACTION_NOT_TAKEN", e);
         }
 
         return response;
