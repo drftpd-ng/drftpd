@@ -15,6 +15,12 @@ merged for the first time.
 
 ## To upgrade from 4.x to the latest:
 
+Upgrading to 5.0 changes how the virtual file system stores per-slave file counts.
+Once the master has saved the file system with the new version, an older version cannot read it
+anymore, so back up userdata/vfs before upgrading if you may need to go back.
+After the first start of the new version, run SITE FIXSLAVECOUNT from the root directory (CWD /)
+to rebuild the counts.
+
 Before performing a upgrade of DrFTPD, make sure to delete the following folders:
 - src
 
@@ -226,3 +232,117 @@ New optional slave.conf setting passive.listener.timeout.seconds. It is disabled
 unset), so nothing changes unless you set it. Sites with many abandoned PASV connections can set it
 to e.g. 180 (allowed: 30..3600); a client that then waits longer than that between PASV and
 STOR/RETR gets a failed transfer and has to send PASV again.
+
+## Upgrading to 5.0
+
+### Before you start: Java 25 and a backup (5.0)
+
+- 5.0 needs Java 25 or newer on the master and on every slave. The start scripts (master.sh, slave.sh,
+  master.bat, slave.bat) refuse an older Java with a clear message; the Docker images use Java 25.
+- Back up userdata/ (users, groups, the VFS in userdata/vfs) and config/ before the first start.
+- There is no way back to 4.x without that backup. 5.0 saves the per-slave file counts of a directory
+  (.dirProperties in userdata/vfs) in a new format (#494). A 4.x master that reads a directory saved
+  by 5.0 fails to load it, deletes its .dirProperties and recreates the directory with owner and
+  group drftpd: owner, group, times and plugin data (for example zipscript and mediainfo results)
+  of every such directory are lost. To go back to 4.x, restore the backup of userdata/vfs.
+- After the upgrade, run SITE FIXSLAVECOUNT / once to rewrite every directory in the new format.
+
+### SiteBot: IRC TLS certificates are verified by default (5.0)
+
+Compatibility: the sitebot now verifies the certificate of every IRC server it connects to with
+use_ssl=true. Before 5.0 any certificate was accepted (unless ssl.strictTrust=true, which checked
+the chain but never the host name), except for servers with SASL configured. The certificate must
+now chain to a CA trusted by the Java runtime (or to a certificate in config/plugins/irc/certs with
+ssl.strictTrust=true) and be valid for server.N.host. When it is not, the bot logs an ERROR naming
+the server and the reason and tries the next server, so a bot whose servers all fail no longer
+connects.
+
+- Servers with a certificate from a public CA, used with the name on the certificate (for example
+  irc.libera.chat), need no change.
+- server.N.host must be the name on the certificate: an IP address (such as the 127.0.0.1 that
+  irc.conf.dist shipped before 5.0) or another alias now fails verification, unless the
+  certificate lists it. irc.conf.dist now ships the placeholder irc.example.net.
+- Self-signed or otherwise untrusted certificates (private ircds, EFnet) need one of:
+  - server.N.ssl.fingerprint=SHA256:<hex> to accept exactly that certificate (recommended); or
+  - the certificate in config/plugins/irc/certs with ssl.strictTrust=true (its name must still
+    match server.N.host); or
+  - server.N.ssl.verify=false to accept any certificate, as before. A WARN is logged at startup
+    for that server, plus one more if a password (server password, SASL, NickServ) or channel keys
+    would be sent over it, and the bot logs the fingerprint of the certificate it gets at every
+    connect, ready to be pinned.
+- A server with SASL configured needs sasl.allow_insecure_tls=true (as in 4.x) to skip
+  verification: ssl.verify=false alone is ignored for it, with a WARN.
+- Any server.N.ssl.verify value other than true or false is logged and verification stays on.
+- A WARN is also logged at startup for a server with use_ssl=false when a password (server
+  password, SASL with sasl.allow_plaintext=true, NickServ) or channel keys would be sent to it in
+  clear text.
+- NickServ IDENTIFY lines (PRIVMSG NickServ :IDENTIFY, NICKSERV/NS IDENTIFY, IDENTIFY) are masked
+  in the [RAW OUTPUT] debug log, like PASS and AUTHENTICATE.
+
+### Traffic: optional x.activateat (5.0)
+
+New optional key x.activateat=<percent> (1-100) for the Default, Kick and Ban types of traffic.conf.
+The type then only acts on a slow transfer once at least that percent of the release (the parent
+directory of the transferred file) is complete, i.e. that share of its SFV entries is present (not empty,
+not still being uploaded, and never the file of the slow transfer itself; offline files count as
+present)
+according to the zipscript plugin. Without the key nothing changes. If the directory has no SFV, or
+completeness cannot be determined, the type acts as before. An invalid value is logged as a WARN
+naming the key and the entry and is ignored. A type that matches but is not activated yet still ends
+the first-match search, so later entries are not tried for that transfer. The traffic plugin now
+builds against the zipscript plugin (as archive and autonuke already do), but only uses it when the
+key is set.
+
+### Links: sorted views (5.0)
+
+New link type SORTED in links.conf (issues #67 and #592): links to releases under a directory per
+genre, year, artist (ID3/FLAC tags from the zipscript) or audio language (mediainfo plugin), such
+as /SORTED/BY-GENRE/Techno/<release>. Nothing changes until you add an entry; see the Sorted
+part of links.conf.dist and its commented example. Keys: x.type=SORTED, x.sortby, x.dirname, the
+usual x.section, x.exclude, x.sectionexclude, x.deleteon, x.linkname, and the optional x.unknown and
+x.subdirs. x.section may list several sections (MP3,FLAC). An invalid entry, a second entry with
+the same x.dirname, or an x.dirname inside the entry's sections is skipped with a WARN in the log.
+Put the views outside every section (or in x.exclude of the other link types).
+- Links are made when the metadata arrives, so releases already on the site are not linked until
+  you run SITE FIXLINKS once in the section (it walks the tree in the background).
+- sortby=language needs the mediainfo plugin to check the audio files (mediainfo.conf extensions).
+  Most MP3/FLAC files carry no language, so expect most releases in the Unknown directory.
+- The links plugin now depends on the mediainfo plugin at build time.
+
+### Upgrading to 5.0: search index (Lucene 3.6 -> Lucene 10)
+
+Build with "mvn clean install" (not just "mvn install"): the clean step removes the old
+lucene-core/lucene-queries 3.6.2 jars from runtime/master/lib, they must not stay next to
+lucene-core 10.
+
+The search index (userdata/index) written by previous versions can't be read anymore. Nothing has
+to be done by hand:
+- On the first start the master logs a warning, renames userdata/index to
+  userdata/index.incompatible-<date> (nothing is deleted) and creates a new index.
+- Once the plugins are loaded, it rebuilds the index from the virtual file system in the
+  background, like SITE REBUILDINDEX does. Until it is done, SITE SEARCH/FIND, the dupe checks
+  (dupecheck plugin) and the IMDB/TvMaze listings built from the index only see part of the site.
+  SITE INDEXSTATUS FULL shows "rebuild: in progress" with the progress meanwhile.
+- How long it takes: the rebuild walks the whole VFS (userdata/vfs) and indexes every file and
+  directory, reading the inode of each one from its JSON file on disk. The time is roughly
+  proportional to the number of inodes, and depends mostly on the disk of the master (and on its
+  file cache: a second rebuild is faster than the first one). There is no fixed figure; to get an
+  estimate for your site, look at the master log: every 30 seconds it logs a line such as
+  "Index rebuild in progress: 120000 inodes indexed in 0h01m00s (2000 inodes/s)". Divide the
+  number of files and directories of your site ("find userdata/vfs | wc -l" gives an upper bound)
+  by the rate shown after the first minute or two. The end is logged as "Index rebuild done: ...".
+  The master serves clients meanwhile, but the rebuild causes disk I/O on the master.
+- If the master is stopped before the rebuild is done, the index is flagged as incomplete and the
+  rebuild starts again on the next start. The same goes for an interrupted SITE REBUILDINDEX.
+- No index backup is made while a rebuild is required or running.
+- If the automatic rebuild fails (see the master log), run SITE REBUILDINDEX.
+- Once the new index is complete, the userdata/index.incompatible-<date> directory and the old
+  backups in index.bkp (also Lucene 3.6 indexes) can be deleted.
+
+Downgrading to a previous version after that requires restoring the old index directory (or
+running SITE REBUILDINDEX with the old version).
+
+The -regex option of SITE SEARCH/FIND keeps the java.util.regex syntax and must still match the
+whole path. Third party plugins implementing IndexDataExtensionInterface or
+QueryTermExtensionInterface have to be ported (the in-tree zipscript, imdb and tvmaze plugins
+show how).

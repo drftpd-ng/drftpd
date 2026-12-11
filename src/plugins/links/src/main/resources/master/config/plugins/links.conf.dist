@@ -144,5 +144,89 @@
 # x.linkname=(incomplete)-${dirname}                                                               #
 # x.addparentdir=^/(.*)/((cd|dvd|dis[ck])[1-9])$                                                   #
 #                                                                                                  #
+# Sorted:                                                                                          #
+#                                                                                                  #
+# This will place links to releases under a directory named after a metadata value, giving         #
+#  browsable views such as /SORTED/BY-GENRE/Techno/<release>. Off unless configured.               #
+# One entry makes one view: add one entry per sortby value you want. Two entries cannot use the    #
+#  same x.dirname (the second is skipped); one entry can cover several sections (x.section list).  #
+# Only metadata DrFTPD already has is used, nothing is looked up elsewhere:                        #
+#  genre, year, artist = ID3 tag (MP3) or Vorbis comment (FLAC) read by the zipscript, from the    #
+#   release or, for multi-disc releases, from its first CD dir. The link is made when the          #
+#   zipscript stores the tag.                                                                      #
+#  language = audio language(s) of the files mediainfo checked in the release or its Sample dir    #
+#   (mediainfo.conf extensions must list them). One link per language, at most 5.                  #
+# The link goes to x.dirname/<value>/<x.linkname>. The value is cleaned to one directory name:     #
+#  / \ < > : " | ? * become -, control characters dropped, no leading/trailing dot, dash or        #
+#  space, no .., at most 200 UTF-8 bytes, Windows reserved names (CON, NUL.txt...) get a _.        #
+#  A missing or empty tag goes to the x.unknown directory.                                         #
+#  Values differing only by case (Rock, rock) share one directory, named as first created: the     #
+#  VFS is stored as files on the master, whose file system may ignore case.                        #
+# x.dirname must be outside the entry's sections (an entry inside one is skipped). Keep it         #
+#  outside every section, or add it to x.exclude of the other link types, otherwise they treat     #
+#  the value directories as releases.                                                              #
+# Links are removed on wipe/rmd (x.deleteon) and on nuke when x.deleteon has NUKE (or *); unnuke   #
+#  makes them again. A renamed or moved (archived) release gets its link made again for the new    #
+#  path, if the new path is still in x.section. Empty value directories are removed.               #
+# SITE FIXLINKS creates missing links for releases with metadata (run it once after enabling)      #
+#  and, run in a view directory, removes links whose release is gone.                              #
+# x.exclude is matched against the release path; x.addparentdir is not used.                       #
+# ${section} and ${dirname} (the release name) work in x.linkname.                                 #
+#                                                                                                  #
+# x.sortby = genre, year, artist or language (required; an invalid value skips the entry).         #
+# x.dirname = Base directory of the view (required, absolute path, % is not allowed).              #
+# x.section = * or one or more sections separated by commas (MP3,FLAC).                            #
+# x.unknown = (optional) Directory for releases without the tag. Default: Unknown                  #
+# x.subdirs = (optional) Regex of subdirectory names that belong to their parent release.          #
+#  Default: (?i)(sample|(cd|dvd|dis[ck])[0-9]+)                                                    #
+#                                                                                                  #
+# x.type=SORTED                                                                                    #
+# x.sortby=genre                                                                                   #
+# x.dirname=/SORTED/BY-GENRE                                                                       #
+# x.section=MP3,FLAC                                                                               #
+# x.exclude=                                                                                       #
+# x.sectionexclude=                                                                                #
+# x.deleteon=*                                                                                     #
+# x.linkname=${dirname}                                                                            #
+# x.unknown=Unknown                                                                                #
+#                                                                                                  #
 ####################################################################################################
 
+# Sorted views example (remove the leading # to enable). Entries are numbered from 1 with no gap:
+# renumber these after your own entries. The views are outside the MP3 and FLAC sections.
+#1.type=SORTED
+#1.sortby=genre
+#1.dirname=/SORTED/BY-GENRE
+#1.section=MP3,FLAC
+#1.exclude=
+#1.sectionexclude=
+#1.deleteon=*
+#1.linkname=${dirname}
+#
+#2.type=SORTED
+#2.sortby=year
+#2.dirname=/SORTED/BY-YEAR
+#2.section=MP3,FLAC
+#2.exclude=
+#2.sectionexclude=
+#2.deleteon=*
+#2.linkname=${dirname}
+#
+#3.type=SORTED
+#3.sortby=artist
+#3.dirname=/SORTED/BY-ARTIST
+#3.section=MP3,FLAC
+#3.exclude=
+#3.sectionexclude=
+#3.deleteon=*
+#3.linkname=${dirname}
+#
+#4.type=SORTED
+#4.sortby=language
+#4.dirname=/SORTED/BY-LANGUAGE
+#4.section=MP3,FLAC
+#4.exclude=
+#4.sectionexclude=
+#4.deleteon=*
+#4.linkname=${dirname}
+#4.unknown=Unknown

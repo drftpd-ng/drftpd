@@ -6,7 +6,8 @@
 
 A new link type in the existing links plugin creates symlinks to completed releases under directories named after a metadata value, such as `/MP3/SORTED/BY-GENRE/Techno/`, using data the zipscript, IMDB and TvMaze plugins already store.
 
-- **Status:** Draft, for discussion
+- **Status:** Accepted in a reduced form, implemented for 5.0 (see [Decisions](#decisions)); the rest of this document is the original proposal
+- **Also addresses:** [issue #592](https://github.com/drftpd-ng/drftpd/issues/592), BY-LANGUAGE view
 - **Addresses:** [issue #67](https://github.com/drftpd-ng/drftpd/issues/67), "Plugin: Genre, Crew, Year..."
 - **Scope:** a `SORTED` link type in `src/plugins/links`, its configuration, the events that create and remove links, and a rebuild command. No change to the VFS itself.
 
@@ -129,3 +130,14 @@ New entries in `links.conf.dist`, documented like the existing types, plus the e
 3. Which value sources should ship in phase 1: MP3 genre and year and group only, or IMDB and TvMaze genres too?
 4. Should plugins publish an event when they remove metadata (for example `IMDBPostHook.cleanup()` on NFO delete), so links follow, or is the rebuild enough?
 5. How should value directory names be normalised: spaces kept, replaced with `_`, or case-folded?
+
+## Decisions
+
+Agreed with the maintainer and implemented (`links/master/types/sorted/`):
+
+1. **Symlinks**, as proposed: a `SORTED` link type in the links plugin, no VFS change (open question 1).
+2. **Configuration:** `x.sortby=genre|year|artist|language` (one per entry) instead of `x.by`; `x.dirname` is the base directory and the link goes to `<dirname>/<value>/<linkname>` (no `${value}` placeholder). `x.section` takes a comma list, so one entry covers MP3 and FLAC; two entries may not share a `dirname`, and a `dirname` inside one of the entry's sections is refused. Optional `x.unknown` (bucket for a missing tag, default `Unknown`) and `x.subdirs` (CD1/Sample dirs belong to their parent; tags are read from the first CD dir of a multi-disc release). An invalid entry logs a WARN and is skipped. No `when`, no value map.
+3. **Sources (open question 3):** only metadata DrFTPD already has: genre, year and artist from the zipscript's ID3 (MP3) or Vorbis (FLAC) info on the release directory; language from the mediainfo plugin's audio streams (#592), mapped to English names with the table of the audio-language nuke rule. No IMDB, TvMaze, release-name parsing or external lookup.
+4. **Lifecycle (open question 2):** links are made when the metadata is stored (`MP3Event`, `FlacEvent`, `MediaInfoEvent`), not on race completion. Removed on wipe/rmd through `LinkManager`, on nuke when `deleteon` has `NUKE` (made again on unnuke). On rename or move (archive) the old links are removed and made again from the release's metadata at its new path, if it is still in `x.section`. Empty value directories are removed.
+5. **Rebuild (open question 4):** no `SITE SORTEDLINKS REBUILD`; `SITE FIXLINKS` creates missing links and, in a view directory, removes dangling ones. Metadata removal is not tracked.
+6. **Value names (open question 5):** spaces and the tagged case kept, but values differing only by case (after NFC) share the first-created directory, since the VFS is stored as files on the master, whose file system may ignore case; NFC, control/format characters dropped, `/ \ < > : " | ? *` replaced with `-`, no `..`, no leading or trailing dot, dash or space, 200 UTF-8 bytes at most, Windows reserved names (`CON`, `NUL.txt`...) get a `_`. At most 5 values (links) per release per view.

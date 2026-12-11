@@ -101,12 +101,13 @@ public class SiteBotConfigSaslTest {
     }
 
     @Test
-    public void noTlsVerificationWithoutSaslOrWithoutTls() {
+    public void tlsVerificationWithoutSaslIsTheDefaultSince50() {
+        // 5.0: TLS servers without SASL are verified too (4.x: not verified); no TLS, nothing to verify
         Properties p = SiteBotSaslConnectTest.baseProperties(6697, false);
         p.setProperty("server.1.use_ssl", "true");
         p.setProperty("server.1.sasl.username", "");
         p.setProperty("server.1.sasl.password", "");
-        assertFalse(server(p).isTlsVerificationRequired());
+        assertTrue(server(p).isTlsVerificationRequired());
         assertFalse(server(SiteBotSaslConnectTest.baseProperties(6667, false)).isTlsVerificationRequired());
     }
 }
