@@ -57,6 +57,8 @@ search.enabled=false
 # API keys (https://www.omdbapi.com/apikey.aspx, https://www.themoviedb.org/settings/api).
 # TMDb accepts the v3 API key or the v4 read access token. Keys are never logged or announced;
 # keep this file readable by the site admin only.
+# The OMDb key and the TMDb v3 key are sent in the request URL (that is how both APIs work), so a proxy
+# that inspects HTTPS traffic may log them. The TMDb v4 read access token is sent in a header instead.
 #search.omdb.apikey=
 #search.tmdb.apikey=
 
