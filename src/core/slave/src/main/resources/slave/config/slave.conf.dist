@@ -133,6 +133,9 @@ master.ssl.cipher_suites.3=TLS_CHACHA20_POLY1305_SHA256
 #   master.ssl.certificate_authorities.1=config/master.pem
 # The slave then refuses a master that presents another certificate. Export the file again whenever the
 # master's key is replaced.
+# verification_mode=full checks the same as certificate on this connection in 4.x: the host name of the
+# master (master.host) is not checked, and the slave logs a warning at startup. 5.0 checks it, the
+# certificate of the master must then be valid for master.host (genkey.sh -n <host>).
 master.ssl.verification_mode=none
 master.ssl.client_authentication=optional
 # Keystore holding the certificate this slave presents to the master. Use a key unique to this slave

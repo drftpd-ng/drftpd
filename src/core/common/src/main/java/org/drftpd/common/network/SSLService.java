@@ -72,6 +72,82 @@ public class SSLService {
         return !configuration.getVerificationMode().isCertificateVerificationEnabled();
     }
 
+    /**
+     * @return true when certificates are checked against certificate authorities or a truststore set in the
+     * configuration (certificate_authorities or truststore.path), not against the default trust store of the
+     * Java runtime, and verification_mode is not none
+     */
+    public static boolean hasConfiguredTrust(SslConfiguration configuration) {
+        return !isCertificateVerificationDisabled(configuration)
+                && !configuration.getTrustConfig().getDependentFiles().isEmpty();
+    }
+
+    /**
+     * @return true when a server with this configuration accepts a client that sends no certificate, although
+     * client certificates are checked against configured certificate authorities: client_authentication is
+     * optional, certificate_authorities or truststore.path is set and verification_mode is not none
+     */
+    public static boolean acceptsClientWithoutCertificate(SslConfiguration configuration) {
+        return configuration.getClientAuth() == SslClientAuthenticationMode.OPTIONAL
+                && hasConfiguredTrust(configuration);
+    }
+
+    /**
+     * Startup note for the server side of a configuration (the master listening for slaves): a server has no
+     * host name to check the certificate of a client against, so verification_mode=full checks the same as
+     * certificate there.
+     *
+     * @param prefix setting prefix, e.g. "slavemanager.ssl."
+     * @return the message to log, or null when verification_mode is not full
+     */
+    public static String serverHostnameNote(String prefix, SslConfiguration configuration) {
+        if (!configuration.getVerificationMode().isHostnameVerificationEnabled()) {
+            return null;
+        }
+        return prefix + "verification_mode is full: the master has no host name to check the certificate of a "
+                + "slave against, so it only checks that the certificate is trusted, like certificate";
+    }
+
+    /**
+     * Startup warning for the server side of a configuration: a client without a certificate is accepted
+     * although client certificates are checked against configured certificate authorities.
+     *
+     * @param prefix setting prefix, e.g. "slavemanager.ssl."
+     * @return the message to log, or null when {@link #acceptsClientWithoutCertificate} is false
+     */
+    public static String serverClientAuthWarning(String prefix, SslConfiguration configuration) {
+        if (!acceptsClientWithoutCertificate(configuration)) {
+            return null;
+        }
+        return prefix + "client_authentication is optional: a slave that sends no certificate is accepted, "
+                + "although " + prefix + "verification_mode is "
+                + configuration.getVerificationMode().name().toLowerCase(Locale.ROOT)
+                + " and certificate authorities are configured. Set " + prefix
+                + "client_authentication=required to refuse slaves without a certificate";
+    }
+
+    /**
+     * Startup warning for the client side of a configuration (a slave connecting to the master):
+     * verification_mode=full does not check the host name of the server on these connections, only that its
+     * certificate is trusted, like certificate. Checking it could refuse masters whose certificate does not
+     * name the configured host (genkey creates CN=drftpd without a host name unless -n is given), so this
+     * version keeps the old behaviour and says so.
+     *
+     * @param prefix setting prefix, e.g. "master.ssl."
+     * @param host   the host name or address the client connects to
+     * @return the message to log, or null when verification_mode is not full
+     */
+    public static String clientHostnameWarning(String prefix, SslConfiguration configuration, String host) {
+        if (!configuration.getVerificationMode().isHostnameVerificationEnabled()) {
+            return null;
+        }
+        return prefix + "verification_mode is full, but the host name of the master is not checked: the slave "
+                + "only checks that the certificate of the master is trusted, like certificate. A certificate "
+                + "issued for another host is accepted. Use certificate to keep this behaviour without this "
+                + "warning. DrFTPD 5.0 checks that the certificate of the master is valid for " + host
+                + " when full is set";
+    }
+
     public void setTrustExceptionsDiagnose(boolean state) {
         _diagnoseTrustExceptions = state;
     }

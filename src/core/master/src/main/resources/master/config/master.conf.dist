@@ -172,6 +172,11 @@ slavemanager.ssl.verification_mode=none
 # The fingerprint is validated when set (64 hex characters, colons allowed). If the slave is online, its
 # current certificate is checked right away and the slave is disconnected if it does not match.
 # Remove the pin with: SITE SLAVE <slavename> UNSET fingerprint
+# To only accept slaves with a certificate from your own CA, set verification_mode=certificate,
+# certificate_authorities (or truststore.path) and client_authentication=required. With optional a slave
+# that sends no certificate is still accepted, and the master logs a warning at startup.
+# verification_mode=full checks the same as certificate here: the master has no host name to check a
+# slave certificate against.
 slavemanager.ssl.client_authentication=optional
 # slavemanager.ssl.certificate_authorities=(empty)
 # slavemanager.ssl.truststore.path=(empty)

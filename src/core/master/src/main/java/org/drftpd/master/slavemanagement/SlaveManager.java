@@ -90,6 +90,14 @@ public class SlaveManager extends SslConfigurationLoader implements Runnable, Ti
         loadSlaves();
         _certificateWarning = new SlaveCertificateWarning(SSLService.isCertificateVerificationDisabled(_sslConfig));
         _certificateWarning.logStartup(getSlaves());
+        String hostnameNote = SSLService.serverHostnameNote(SETTING_PREFIX, _sslConfig);
+        if (hostnameNote != null) {
+            logger.info(hostnameNote);
+        }
+        String clientAuthWarning = SSLService.serverClientAuthWarning(SETTING_PREFIX, _sslConfig);
+        if (clientAuthWarning != null) {
+            logger.warn(clientAuthWarning);
+        }
     }
 
     /**
