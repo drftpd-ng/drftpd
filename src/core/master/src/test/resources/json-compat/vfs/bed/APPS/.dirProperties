@@ -1,0 +1,29 @@
+{
+  "@type":"org.drftpd.master.vfs.VirtualFileSystemDirectory",
+  "_size":427308,
+  "_placeHolderLastModified":false,
+  "_slaveRefCounts":{
+    "@type":"java.util.TreeMap",
+    "slave1":{
+      "@type":"java.util.concurrent.atomic.AtomicInteger",
+      "value":108
+    },
+    "slave2":{
+      "@type":"java.util.concurrent.atomic.AtomicInteger",
+      "value":104
+    }
+  },
+  "_username":"drftpd",
+  "_group":"drftpd",
+  "_keyedMap":{
+    
+  },
+  "_pluginMap":{
+    
+  },
+  "_untypedPluginMap":{
+    "@type":"java.util.TreeMap"
+  },
+  "_lastModified":1796902291882,
+  "_creationTime":1796860044502
+}

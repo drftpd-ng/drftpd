@@ -17,9 +17,8 @@
  */
 package org.drftpd.master.vfs;
 
-import com.cedarsoftware.util.io.JsonReader;
-import com.cedarsoftware.util.io.JsonWriter;
 import org.apache.commons.io.FileUtils;
+import org.drftpd.master.io.JsonData;
 import org.drftpd.slave.exceptions.FileExistsException;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -30,7 +29,6 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileNotFoundException;
 import java.lang.reflect.Field;
-import java.util.HashMap;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -165,15 +163,11 @@ public class VirtualFileSystemTest {
     }
 
     private static VirtualFileSystemDirectory roundTrip(VirtualFileSystemDirectory dir) throws Exception {
-        // Same json-io calls as VirtualFileSystem.writeInode / loadInode
-        Map<String, Object> params = new HashMap<>();
-        params.put(JsonWriter.PRETTY_PRINT, true);
+        // Same calls as VirtualFileSystem.writeInode / loadInode
         ByteArrayOutputStream out = new ByteArrayOutputStream();
-        try (JsonWriter writer = new JsonWriter(out, params)) {
-            writer.write(dir);
-        }
-        try (JsonReader reader = new JsonReader(new ByteArrayInputStream(out.toByteArray()))) {
-            VirtualFileSystemDirectory loaded = (VirtualFileSystemDirectory) reader.readObject();
+        JsonData.write(out, dir);
+        try (ByteArrayInputStream in = new ByteArrayInputStream(out.toByteArray())) {
+            VirtualFileSystemDirectory loaded = JsonData.read(in, VirtualFileSystemDirectory.class);
             loaded.inodeLoadCompleted();
             return loaded;
         }
