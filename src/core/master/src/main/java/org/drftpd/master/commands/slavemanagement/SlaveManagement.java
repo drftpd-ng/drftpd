@@ -46,6 +46,7 @@ import org.drftpd.slave.network.Transfer;
 import java.io.IOException;
 import java.util.*;
 import java.util.Map.Entry;
+import java.util.function.BooleanSupplier;
 
 /**
  * @author mog
@@ -332,12 +333,9 @@ public class SlaveManagement extends CommandInterface {
         rslave.setCRCThreadFinished();
         rslave.putRemergeQueue(new RemergeMessage(rslave));
 
-        // Wait for remerge and crc queues to drain
-        while (!rslave.getRemergeQueue().isEmpty() && !rslave.getCRCQueue().isEmpty()) {
-            try {
-                Thread.sleep(500);
-            } catch (InterruptedException ignored) {}
-        }
+        // Wait for remerge and crc queues to drain (stops early if the slave goes offline or reconnects)
+        waitForRemergeQueuesToDrain(rslave.getRemergeQueue(), rslave.getCRCQueue(),
+                () -> rslave.isOnline() && rslave.getConnectionGeneration() == generation, 500L);
 
         if (rslave._remergePaused.get()) {
             String message = "Remerge was paused on slave after completion, issuing resume so not to break manual remerges";
@@ -356,6 +354,29 @@ public class SlaveManagement extends CommandInterface {
         rslave.setRemerging(false);
 
         return StandardCommandManager.genericResponse("RESPONSE_200_COMMAND_OK");
+    }
+
+    /**
+     * Blocks until both queues are empty.
+     *
+     * @param stillCurrent returns false once waiting no longer makes sense (slave offline or reconnected)
+     * @return true if both queues drained, false if stopped early (no longer current, or interrupted;
+     * the interrupt flag is restored in that case)
+     */
+    static boolean waitForRemergeQueuesToDrain(Queue<?> remerge, Queue<?> crc, BooleanSupplier stillCurrent,
+                                               long pollMillis) {
+        while (!remerge.isEmpty() || !crc.isEmpty()) {
+            if (!stillCurrent.getAsBoolean()) {
+                return false;
+            }
+            try {
+                Thread.sleep(pollMillis);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        }
+        return true;
     }
 
     /**
