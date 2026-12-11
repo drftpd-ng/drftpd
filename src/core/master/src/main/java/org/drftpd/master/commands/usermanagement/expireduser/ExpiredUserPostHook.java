@@ -21,9 +21,9 @@ import org.drftpd.common.dynamicdata.KeyNotFoundException;
 import org.drftpd.common.extensibility.CommandHook;
 import org.drftpd.common.extensibility.HookType;
 import org.drftpd.master.GlobalContext;
+import org.drftpd.master.commands.CommandManagerInterface;
 import org.drftpd.master.commands.CommandRequest;
 import org.drftpd.master.commands.CommandResponse;
-import org.drftpd.master.commands.StandardCommandManager;
 import org.drftpd.master.commands.usermanagement.expireduser.metadata.ExpiredUserData;
 import org.drftpd.master.usermanager.NoSuchUserException;
 import org.drftpd.master.usermanager.User;
@@ -39,11 +39,10 @@ import java.util.ResourceBundle;
  */
 public class ExpiredUserPostHook {
 
-    private ResourceBundle _bundle;
+    private final ResourceBundle _bundle;
 
-    public void initialize(StandardCommandManager manager) {
+    public ExpiredUserPostHook(CommandManagerInterface manager) {
         _bundle = manager.getResourceBundle();
-
     }
 
     @CommandHook(commands = "doSITE_USER", priority = 1000, type = HookType.POST)
