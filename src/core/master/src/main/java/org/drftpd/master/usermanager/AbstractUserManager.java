@@ -247,10 +247,15 @@ public abstract class AbstractUserManager implements UserManager {
 
     /**
      * A group admin may act on a user only when that user is a member of a group the group admin administers.
-     * A siteop is never under a group admin, even when the siteop is a member of such a group.
+     * A siteop is never under a group admin, even when the siteop is a member of such a group, and neither is
+     * another group admin (of any group): otherwise a group admin could take over a co-admin or the admin of
+     * another group. A group admin stays a group admin of themselves.
      */
     public boolean isGroupAdminOfUser(User groupadminUser, User requestedUser) {
         if (requestedUser.isAdmin()) {
+            return false;
+        }
+        if (!requestedUser.getName().equals(groupadminUser.getName()) && isGroupAdmin(requestedUser)) {
             return false;
         }
         List<Group> groups = groupadminUser.getGroups();
@@ -310,6 +315,8 @@ public abstract class AbstractUserManager implements UserManager {
             if (primary != null && groups_admin.contains(primary)) {
                 return primary;
             }
+            // not the primary group: take the first by name, so the same group always applies
+            groups_admin.sort(Comparator.comparing(Group::getName));
             return groups_admin.get(0);
         }
         logger.debug("[getGroupByGroupAdminOfUser] We were unable to find a match between [user:{}]'s groups and [user:{}] as group admin. Groups found are: [{}]", requestedUser.getName(), groupadminUser.getName(), groups_admin.size());
