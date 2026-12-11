@@ -107,6 +107,33 @@ public class SafeFileOutputStreamTest {
     }
 
     @Test
+    public void testMaximumLengthTargetNameCanBeWritten() throws Exception {
+        // 255 is the file name limit of Windows and Linux: the temp file must not need a longer name
+        File target = new File(_dir, "a".repeat(255));
+        for (int i = 0; i < 2; i++) {
+            // the second round replaces the first
+            try (SafeFileOutputStream out = new SafeFileOutputStream(target)) {
+                out.write(("v" + i).getBytes());
+            }
+            assertEquals("v" + i, Files.readString(target.toPath()));
+        }
+        assertEquals(List.of(target.getName()), List.of(_dir.list()));
+    }
+
+    @Test
+    public void testTempFileNameIsIndependentOfTargetName() throws Exception {
+        File target = new File(_dir, "a".repeat(255));
+        try (SafeFileOutputStream out = new SafeFileOutputStream(target)) {
+            out.write('x');
+            for (String name : _dir.list()) {
+                if (!name.equals(target.getName())) {
+                    assertTrue(name.length() < 32, name);
+                }
+            }
+        }
+    }
+
+    @Test
     public void testFailedFlushThrowsTheIOExceptionNotAnNPE() throws Exception {
         // A flush or fsync that fails (for example SyncFailedException on some network mounts) must reach
         // the caller as that IOException; closing the stream a second time used to turn it into an NPE.
