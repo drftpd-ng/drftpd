@@ -275,6 +275,9 @@ public class MirrorHooks {
                 MirrorUtils.unMirrorDir(_dir, null, MirrorSettings.getSettings().getUnmirrorExcludePaths());
             } catch (FileNotFoundException e) {
                 logger.error("Unmirror error:", e);
+            } catch (RuntimeException e) {
+                // an escaping exception would cancel the shared Timer
+                logger.warn("Unexpected error in PRETask for {}", _dir, e);
             }
         }
     }
