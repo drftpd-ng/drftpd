@@ -170,6 +170,10 @@ exclude.subdirs=^(?i)(Approved.by).*$
 # Could be either a regular expression(if string comparison) or                                    #
 # a digit value.                                                                                   #
 #                                                                                                  #
+# x.imdb.search                                                                                    #
+# Also use IMDB data found by name search (imdb.conf search.enabled), not only data from an NFO.   #
+# A name match can be wrong, so the default is false: such releases are not nuked by this entry.   #
+#                                                                                                  #
 # Example configuration, nuke release if it has an IMDB rating below 7.0:                          #
 #                                                                                                  #
 # x.type=IMDB                                                                                      #

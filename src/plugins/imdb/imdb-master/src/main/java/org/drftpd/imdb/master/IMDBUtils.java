@@ -23,6 +23,7 @@ import org.drftpd.common.dynamicdata.KeyNotFoundException;
 import org.drftpd.imdb.common.IMDBInfo;
 import org.drftpd.imdb.master.event.IMDBEvent;
 import org.drftpd.imdb.master.index.IMDBQueryParams;
+import org.drftpd.imdb.master.search.ImdbNameSearch;
 import org.drftpd.imdb.master.vfs.IMDBVFSDataNFO;
 import org.drftpd.master.GlobalContext;
 import org.drftpd.master.exceptions.NoAvailableSlaveException;
@@ -138,6 +139,56 @@ public class IMDBUtils {
                 logger.error("Failed to add IMDB metadata", e);
             }
         }
+    }
+
+    /**
+     * Runs a queued name search for a directory, then stores and (if asked) announces the result.
+     * Details come from the title page, as for an NFO.
+     *
+     * @return false when search.max_per_minute was reached and the search must stay queued
+     */
+    public static boolean searchByName(DirectoryHandle dir, boolean announce) {
+        ImdbNameSearch nameSearch = IMDBConfig.getInstance().getNameSearch();
+        if (nameSearch == null || !dir.exists()) {
+            return true;
+        }
+        if (new IMDBVFSDataNFO(dir).getIMDBInfoFromCache() != null) {
+            // An NFO (or an earlier search) was faster
+            return true;
+        }
+        ImdbNameSearch.Outcome outcome = nameSearch.search(dir.getName());
+        if (outcome.status() == ImdbNameSearch.Status.RATE_LIMITED) {
+            logger.debug("IMDB name search rate limit reached, {} stays queued", dir.getPath());
+            return false;
+        }
+        if (outcome.status() != ImdbNameSearch.Status.FOUND) {
+            logger.debug("IMDB name search found nothing for {} ({})", dir.getPath(), outcome.status());
+            return true;
+        }
+        IMDBInfo imdbInfo = new IMDBInfo();
+        imdbInfo.setURL(IMDBParser.toTitleUrl(IMDBConfig.getInstance().getBaseUrl(), "/title/" + outcome.imdbId()));
+        imdbInfo.setSource(IMDBInfo.SOURCE_SEARCH);
+        imdbInfo.setScore(outcome.score());
+        populateIMDBInfo(imdbInfo);
+        if (!imdbInfo.getMovieFound()) {
+            logger.debug("No IMDB details for {} found by name search for {}", outcome.imdbId(), dir.getPath());
+            return true;
+        }
+        if (new IMDBVFSDataNFO(dir).getIMDBInfoFromCache() != null) {
+            return true;
+        }
+        try {
+            dir.addPluginMetaData(IMDBInfo.IMDBINFO, imdbInfo);
+        } catch (FileNotFoundException e) {
+            // Directory removed meanwhile
+            return true;
+        }
+        logger.debug("IMDB {} found by name search for {} (score {})", outcome.imdbId(), dir.getPath(), outcome.score());
+        if (announce) {
+            SectionInterface section = GlobalContext.getGlobalContext().getSectionManager().lookup(dir);
+            publishEvent(imdbInfo, dir, section);
+        }
+        return true;
     }
 
     public static void populateIMDBInfo(IMDBInfo imdbInfo) {
