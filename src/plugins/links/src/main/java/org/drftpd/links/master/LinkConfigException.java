@@ -15,27 +15,15 @@
  * along with DrFTPD; if not, write to the Free Software
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
-
-package org.drftpd.master.indexation;
-
-import org.apache.lucene.document.FieldSelector;
-import org.apache.lucene.document.FieldSelectorResult;
+package org.drftpd.links.master;
 
 /**
- * This field selector helps advanced searches to be faster,
- * loading only the path and inode type from the Index,
- * making the other options to be loaded lazily.
- *
- * @author scitz0
- * @version $Id$
+ * Thrown by a {@link LinkType} constructor when its links.conf entry is invalid.
+ * {@link LinkManager} logs the message as a warning (no stack trace) and skips the entry.
  */
-@SuppressWarnings("serial")
-public class AdvancedSearchFieldSelector implements FieldSelector {
-    public FieldSelectorResult accept(String fieldName) {
-        if (fieldName.equals("type") || fieldName.equals("fullPath")) {
-            return FieldSelectorResult.LOAD;
-        }
+public class LinkConfigException extends IllegalArgumentException {
 
-        return FieldSelectorResult.LAZY_LOAD;
+    public LinkConfigException(String message) {
+        super(message);
     }
 }

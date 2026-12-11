@@ -73,8 +73,8 @@
 # The java used is $JAVA_HOME/bin/java when it is new enough, else the first java found in the PATH.
 # the first java found in the PATH.
 
-# Minimum Java major version, keep in sync with maven.compiler.release in the root pom.xml.
-MIN_JAVA=17
+# Minimum Java major version, keep in sync with <release> of maven-compiler-plugin in the root pom.xml.
+MIN_JAVA=25
 
 CLASSPATH="lib/*:build/*"
 # Add JVM Options here however you see fit and please check if the max memory Xmx is good enough for your master.

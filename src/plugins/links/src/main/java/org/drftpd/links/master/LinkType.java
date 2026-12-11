@@ -133,6 +133,14 @@ public abstract class LinkType {
     }
 
     /*
+     * A directory only this entry may manage, or null (default) when entries may share theirs.
+     * LinkManager skips a second entry claiming the same directory (case-insensitive).
+     */
+    public String getExclusiveDir() {
+        return null;
+    }
+
+    /*
      * Recursively Create parent directories
      */
     protected boolean createDirectories(DirectoryHandle dir) {

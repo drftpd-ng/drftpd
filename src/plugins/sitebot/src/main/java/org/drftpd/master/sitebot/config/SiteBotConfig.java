@@ -21,10 +21,12 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.drftpd.master.network.BlindTrustManager;
 import org.drftpd.master.sitebot.PartialTrustManager;
+import org.drftpd.master.sitebot.PinnedCertificateTrustManager;
 
 import javax.net.ssl.X509TrustManager;
 import java.util.ArrayList;
 import java.util.LinkedList;
+import java.util.List;
 import java.util.Properties;
 
 /**
@@ -111,6 +113,8 @@ public class SiteBotConfig {
 
     private long _delayAfterNickserv;
 
+    private final List<String> _tlsWarnings = new ArrayList<>();
+
     public SiteBotConfig(Properties cfg) {
         readProperties(cfg);
     }
@@ -133,8 +137,15 @@ public class SiteBotConfig {
             boolean saslRequired = cfg.getProperty("server." + i + ".sasl.required", "false").trim().equalsIgnoreCase("true");
             boolean saslAllowPlaintext = cfg.getProperty("server." + i + ".sasl.allow_plaintext", "false").trim().equalsIgnoreCase("true");
             boolean saslAllowInsecureTls = cfg.getProperty("server." + i + ".sasl.allow_insecure_tls", "false").trim().equalsIgnoreCase("true");
-            _servers.add(new ServerConfig(hostName, port, password, ssl, trustManager,
-                    saslUsername, saslPassword, saslRequired, saslAllowPlaintext, saslAllowInsecureTls));
+            Boolean verify = parseVerify("server." + i + ".ssl.verify", cfg.getProperty("server." + i + ".ssl.verify"));
+            String fingerprint = cfg.getProperty("server." + i + ".ssl.fingerprint", "").trim();
+            if (!fingerprint.isEmpty() && PinnedCertificateTrustManager.canonical(fingerprint) == null) {
+                logger.error("server.{}.ssl.fingerprint [{}] is not a SHA-256 fingerprint: the bot will refuse"
+                        + " every certificate of {}:{}", i, fingerprint, hostName, port);
+            }
+            _servers.add(new ServerConfig(i, hostName, port, password, ssl, trustManager,
+                    saslUsername, saslPassword, saslRequired, saslAllowPlaintext, saslAllowInsecureTls,
+                    verify, fingerprint));
         }
         _connectDelay = Long.parseLong(cfg.getProperty("connect.delay", "30").trim()) * 1000;
         _messageDelay = Long.parseLong(cfg.getProperty("message.sendDelay", "300").trim());
@@ -210,6 +221,95 @@ public class SiteBotConfig {
             _commandsQueue = true;
         }
         _maxLineLength = Integer.parseInt(cfg.getProperty("line.length.max", "512"));
+        _tlsWarnings.addAll(tlsWarnings());
+        for (String warning : _tlsWarnings) {
+            logger.warn(warning);
+        }
+    }
+
+    /**
+     * Parses server.N.ssl.verify: true when not set, true or false, and true (with a warning) for any
+     * other value so that a typo never turns verification off.
+     *
+     * @return null when not set, otherwise the value
+     */
+    static Boolean parseVerify(String key, String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        String v = value.trim();
+        if (v.equalsIgnoreCase("true")) {
+            return Boolean.TRUE;
+        }
+        if (v.equalsIgnoreCase("false")) {
+            return Boolean.FALSE;
+        }
+        logger.warn("Invalid value [{}] for {}, expected true or false: verifying the certificate", v, key);
+        return Boolean.TRUE;
+    }
+
+    /**
+     * @return the warnings about TLS servers whose certificate is not verified, and the secrets that would
+     * be sent over them or over a connection without TLS, in server order
+     */
+    private List<String> tlsWarnings() {
+        List<String> warnings = new ArrayList<>();
+        for (ServerConfig server : _servers) {
+            String key = "server." + server.getIndex();
+            ServerConfig.TlsTrust trust = server.getTlsTrust();
+            if (trust == ServerConfig.TlsTrust.PINNED && Boolean.FALSE.equals(server.getVerify())) {
+                warnings.add(key + ".ssl.verify=false is ignored for " + server.describe() + ": " + key
+                        + ".ssl.fingerprint is set, so only the pinned certificate is accepted");
+            }
+            if (trust == ServerConfig.TlsTrust.VERIFIED && server.isSaslEnabled()) {
+                if (Boolean.FALSE.equals(server.getVerify())) {
+                    warnings.add(key + ".ssl.verify=false is ignored for " + server.describe() + ": SASL is"
+                            + " configured, so the certificate is still verified (set " + key
+                            + ".sasl.allow_insecure_tls=true as well to skip verification)");
+                } else if (server.isSaslInsecureTlsAllowed()) {
+                    warnings.add(key + ".sasl.allow_insecure_tls=true is ignored for " + server.describe() + ": "
+                            + key + ".ssl.verify=true, so the certificate is verified");
+                }
+            }
+            boolean plain = trust == ServerConfig.TlsTrust.PLAIN;
+            if (trust != ServerConfig.TlsTrust.UNVERIFIED && !plain) {
+                continue;
+            }
+            if (!plain) {
+                warnings.add("The TLS certificate of " + server.describe() + " is not verified ("
+                        + (server.isSaslEnabled() ? key + ".sasl.allow_insecure_tls=true" : key + ".ssl.verify=false")
+                        + "): anyone able to intercept the connection can impersonate this IRC server. Set "
+                        + key + ".ssl.fingerprint to pin a self-signed certificate instead");
+            }
+            List<String> secrets = new ArrayList<>();
+            if (server.getPassword() != null && !server.getPassword().isEmpty()) {
+                secrets.add("the server password (" + key + ".password)");
+            }
+            // without TLS the SASL password is only sent with sasl.allow_plaintext=true (refused otherwise)
+            if (server.isSaslEnabled() && (!plain || server.isSaslPlaintextAllowed())) {
+                secrets.add("the SASL password (" + key + ".sasl.password)");
+            }
+            if (_nickservEnabled && _nickservRegPassword != null && !_nickservRegPassword.isEmpty()) {
+                secrets.add("the NickServ password (services.nickserv.register.password)");
+            }
+            if (_channels.stream().anyMatch(c -> c.getChanKey() != null && !c.getChanKey().isEmpty())) {
+                secrets.add("channel keys (channel.N.chankey)");
+            }
+            if (!secrets.isEmpty()) {
+                warnings.add(String.join(", ", secrets) + " would be sent to " + server.describe()
+                        + (plain ? " in clear text (" + key + ".use_ssl=false), and could be read by anyone on the"
+                                + " network path. Set " + key + ".use_ssl=true"
+                                : " over a connection whose certificate is not verified, and could be intercepted"));
+            }
+        }
+        return warnings;
+    }
+
+    /**
+     * @return the TLS warnings logged when this configuration was read
+     */
+    public List<String> getTlsWarnings() {
+        return _tlsWarnings;
     }
 
     private static String requireProperty(Properties cfg, String key) {

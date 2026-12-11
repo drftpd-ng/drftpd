@@ -30,7 +30,6 @@ import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -101,8 +100,8 @@ public class VirtualFileSystemSlaveRefCountTest {
         b.createFile("f3", "drftpd", "drftpd", "slave1");
         b.createFile("f4", "drftpd", "drftpd", "slave2");
         // A stale slave that no file references any more
-        Map<String, AtomicInteger> stale = parent.getSlaveRefCounts();
-        stale.put("ARCHiVES", new AtomicInteger(17));
+        Map<String, Integer> stale = parent.getSlaveRefCounts();
+        stale.put("ARCHiVES", 17);
         parent.setSlaveRefCounts(stale);
 
         parent.recalcSlaveRefCounts();
@@ -127,7 +126,7 @@ public class VirtualFileSystemSlaveRefCountTest {
         VirtualFileSystemDirectory dir = createDir(vfs.getRoot(), "RefCountCopy");
         dir.createFile("f1", "drftpd", "drftpd", "slave1");
 
-        dir.getSlaveRefCounts().get("slave1").addAndGet(10);
+        dir.getSlaveRefCounts().put("slave1", 11);
 
         assertEquals(1, dir.getRefCountForSlave("slave1"));
     }
@@ -174,13 +173,15 @@ public class VirtualFileSystemSlaveRefCountTest {
         VirtualFileSystemDirectory loaded = read(DIR_PROPERTIES.getBytes(StandardCharsets.UTF_8));
 
         assertEquals(682610252L, loaded.getSize());
-        Map<String, AtomicInteger> counts = loaded.getSlaveRefCounts();
+        Map<String, Integer> counts = loaded.getSlaveRefCounts();
         assertEquals(17, loaded.getRefCountForSlave("ARCHiVES"));
+        // The AtomicInteger read from the old file is converted to an Integer on load
+        assertInstanceOf(Integer.class, ((Map<?, ?>) readField(loaded)).get("ARCHiVES"));
         // The 0 count is dropped on load
         assertFalse(counts.containsKey("slave_1"));
         assertEquals(1, counts.size());
 
-        // Write it back as VirtualFileSystem.writeInode does: the counts are still AtomicIntegers
+        // Write it back as VirtualFileSystem.writeInode does: the counts are now saved as plain Integers
         Map<String, Object> params = new HashMap<>();
         params.put(JsonWriter.PRETTY_PRINT, true);
         ByteArrayOutputStream out = new ByteArrayOutputStream();
@@ -189,13 +190,13 @@ public class VirtualFileSystemSlaveRefCountTest {
         }
         String json = out.toString(StandardCharsets.UTF_8);
         assertTrue(json.contains("\"_slaveRefCounts\""), json);
-        assertTrue(json.contains("\"@type\":\"java.util.concurrent.atomic.AtomicInteger\""), json);
+        assertFalse(json.contains("java.util.concurrent.atomic.AtomicInteger"), json);
 
         VirtualFileSystemDirectory reloaded = read(out.toByteArray());
         assertEquals(17, reloaded.getRefCountForSlave("ARCHiVES"));
         assertEquals(682610252L, reloaded.getSize());
         Object value = ((Map<?, ?>) readField(reloaded)).get("ARCHiVES");
-        assertInstanceOf(AtomicInteger.class, value);
+        assertInstanceOf(Integer.class, value);
     }
 
     private static VirtualFileSystemDirectory read(byte[] json) throws Exception {

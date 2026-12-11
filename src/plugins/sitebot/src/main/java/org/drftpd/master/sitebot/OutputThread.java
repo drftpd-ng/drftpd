@@ -103,23 +103,32 @@ public class OutputThread extends Thread {
             return masked;
         }
         String[] parts = line.split(" ", 3);
+        if (parts.length == 2 && parts[0].equalsIgnoreCase("IDENTIFY")) {
+            // IDENTIFY <password>, an alias for NickServ on some ircds
+            return parts[0] + " " + LogMasker.MASK;
+        }
         if (parts.length < 3) {
             return line;
         }
         String command = parts[0].toUpperCase(Locale.ROOT);
         switch (command) {
+            case "IDENTIFY" -> {
+                // IDENTIFY <account> <password>
+                return parts[0] + " " + LogMasker.MASK;
+            }
             case "JOIN", "OPER" -> {
                 // JOIN <channels> <keys>, OPER <name> <password>
                 return parts[0] + " " + parts[1] + " " + LogMasker.MASK;
             }
             case "NICKSERV", "NS", "AUTHSERV" -> {
-                // NICKSERV IDENTIFY <password> ...
-                if (SERVICES_AUTH_VERBS.contains(parts[1].toUpperCase(Locale.ROOT))) {
+                // NICKSERV IDENTIFY <password> ..., also written NICKSERV :IDENTIFY <password>
+                String verb = parts[1].startsWith(":") ? parts[1].substring(1) : parts[1];
+                if (SERVICES_AUTH_VERBS.contains(verb.toUpperCase(Locale.ROOT))) {
                     return parts[0] + " " + parts[1] + " " + LogMasker.MASK;
                 }
                 return line;
             }
-            case "PRIVMSG", "NOTICE" -> {
+            case "PRIVMSG", "NOTICE", "SQUERY" -> {
                 String text = parts[2].startsWith(":") ? parts[2].substring(1) : parts[2];
                 String prefix = line.substring(0, line.length() - text.length());
                 if (isServices(parts[1])) {

@@ -21,6 +21,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.lang.reflect.Field;
 import java.nio.file.Files;
 import java.util.List;
 
@@ -60,6 +63,75 @@ public class SafeFileOutputStreamTest {
         SafeFileOutputStream out = new SafeFileOutputStream(target);
         out.write('x');
         assertThrows(java.io.IOException.class, out::close);
+        assertEquals(List.of("bob.json"), List.of(_dir.list()));
+    }
+
+    @Test
+    public void testTargetDoesNotExistYet() throws Exception {
+        File target = new File(_dir, "new.json");
+        try (SafeFileOutputStream out = new SafeFileOutputStream(target)) {
+            out.write("fresh".getBytes());
+        }
+        assertEquals("fresh", Files.readString(target.toPath()));
+        assertEquals(List.of("new.json"), List.of(_dir.list()));
+    }
+
+    @Test
+    public void testFailedMoveKeepsOldFile() throws Exception {
+        File target = new File(_dir, "bob.json");
+        Files.writeString(target.toPath(), "old");
+        File missingTemp = new File(_dir, "does-not-exist.tmp");
+        assertThrows(java.io.IOException.class, () -> AtomicFiles.replace(missingTemp.toPath(), target.toPath()));
+        assertEquals("old", Files.readString(target.toPath()));
+    }
+
+    @Test
+    public void testReplaceOverwritesWithoutDeleting() throws Exception {
+        File target = new File(_dir, "bob.json");
+        File temp = new File(_dir, "bob.tmp");
+        Files.writeString(target.toPath(), "old");
+        Files.writeString(temp.toPath(), "new");
+        AtomicFiles.replace(temp.toPath(), target.toPath());
+        assertEquals("new", Files.readString(target.toPath()));
+        assertFalse(temp.exists());
+    }
+
+    @Test
+    public void testFailedStreamKeepsOldFileAndLeavesNoTemp() throws Exception {
+        File target = new File(_dir, "bob.json");
+        Files.writeString(target.toPath(), "old");
+        SafeFileOutputStream out = new SafeFileOutputStream(target);
+        out.close();
+        assertEquals("old", Files.readString(target.toPath()));
+        assertEquals(List.of("bob.json"), List.of(_dir.list()));
+    }
+
+    @Test
+    public void testFailedFlushThrowsTheIOExceptionNotAnNPE() throws Exception {
+        // A flush or fsync that fails (for example SyncFailedException on some network mounts) must reach
+        // the caller as that IOException; closing the stream a second time used to turn it into an NPE.
+        File target = new File(_dir, "bob.json");
+        Files.writeString(target.toPath(), "old");
+        SafeFileOutputStream out = new SafeFileOutputStream(target);
+        out.write("new".getBytes());
+
+        Field field = SafeFileOutputStream.class.getDeclaredField("_out");
+        field.setAccessible(true);
+        FileOutputStream real = (FileOutputStream) field.get(out);
+        File other = new File(_dir, "failing.tmp");
+        FileOutputStream failing = new FileOutputStream(other) {
+            @Override
+            public void flush() throws IOException {
+                throw new IOException("simulated flush failure");
+            }
+        };
+        real.close();
+        field.set(out, failing);
+
+        IOException e = assertThrows(IOException.class, out::close);
+        assertEquals("simulated flush failure", e.getMessage());
+        assertEquals("old", Files.readString(target.toPath()));
+        assertTrue(other.delete());
         assertEquals(List.of("bob.json"), List.of(_dir.list()));
     }
 }

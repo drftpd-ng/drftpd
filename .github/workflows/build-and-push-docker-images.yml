@@ -4,9 +4,12 @@ on:
   push:
     tags:
       - 4.*
+      - 5.*
   # Run by hand (Actions > Build and push Docker images > Run workflow) to test that the images
   # still build, for example after an update of the Docker actions. A manual run only builds:
-  # images are published only for a pushed 4.* tag, so -latest never points at a SNAPSHOT build.
+  # images are published only for a pushed 4.* or 5.* tag, so -latest never points at a SNAPSHOT build.
+  # -latest only moves for a final release (a tag without '-'): betas like 5.0.0-beta1 only get their
+  # own tag, so sites pulling -latest are not moved to a beta or to a new major version by accident.
   workflow_dispatch:
   
 jobs:
@@ -81,7 +84,7 @@ jobs:
           cache-to: type=gha,mode=max
           target: drftpd-master
           tags: |
-            ghcr.io/${{ github.repository_owner }}/drftpd:master-latest
+            ${{ !contains(github.ref_name, '-') && format('ghcr.io/{0}/drftpd:master-latest', github.repository_owner) || '' }}
             ghcr.io/${{ github.repository_owner }}/drftpd:master-${{ github.ref_name }}
 #            tags for pushing to Docker Hub
 #            docker.io/${{ env.DOCKERHUB_USERNAME }}/drftpd:master-latest
@@ -99,7 +102,7 @@ jobs:
           cache-to: type=gha,mode=max
           target: drftpd-slave
           tags: |
-            ghcr.io/${{ github.repository_owner }}/drftpd:slave-latest
+            ${{ !contains(github.ref_name, '-') && format('ghcr.io/{0}/drftpd:slave-latest', github.repository_owner) || '' }}
             ghcr.io/${{ github.repository_owner }}/drftpd:slave-${{ github.ref_name }}
 #            tags for pushing to Docker Hub
 #            docker.io/${{ env.DOCKERHUB_USERNAME }}/drftpd:slave-latest

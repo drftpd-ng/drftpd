@@ -14,10 +14,48 @@ activated=false
 # Each server is defined by host (the hostname or IP of the server), the port to
 #  connect to, the password for the server (if required) and whether to connect
 #  using ssl or not.
-server.1.host=127.0.0.1
+# TLS certificate verification (server.N.ssl.verify), on by default since 5.0:
+#  with use_ssl=true the server certificate must chain to a CA trusted by the
+#  Java runtime (or, with ssl.strictTrust=true, to one of those or a certificate
+#  in config/plugins/irc/certs) AND be valid for server.N.host (host name
+#  verification). So server.N.host must be the name on the certificate (e.g.
+#  irc.libera.chat), not an IP address or another alias. If verification fails
+#  an error naming the server and the reason is logged and the bot tries the
+#  next server.
+# server.N.ssl.verify: set to false to accept any certificate, as before 5.0
+#  (e.g. EFnet, or a private ircd with a self-signed certificate). A warning is
+#  logged at startup, and another one if a password (server password, SASL,
+#  NickServ) or channel keys would be sent over that connection: anyone able to
+#  intercept it can impersonate the server and collect them. The same warning is
+#  logged for a server with use_ssl=false, where they are sent in clear text.
+#  Any value other than true or false is logged as invalid and verification
+#  stays on.
+#  For a server with SASL configured, ssl.verify=false is not enough: also set
+#  server.N.sasl.allow_insecure_tls=true (see below).
+# Default for server.N.ssl.verify: [true]
+# server.N.ssl.fingerprint: pin the certificate of the server instead, a safer
+#  opt-out for a self-signed certificate: only the certificate with this SHA-256
+#  fingerprint is accepted, whoever signed it and whatever name it has. Format
+#  SHA256:<64 hex digits>, colons or spaces between bytes are accepted, e.g. the
+#  output of: openssl x509 -in server.pem -noout -fingerprint -sha256
+#  With ssl.verify=false the bot logs the fingerprint of the certificate it got
+#  at every connect. A value that is not a SHA-256 fingerprint is logged as an
+#  error and every certificate of that server is refused. With a fingerprint set,
+#  server.N.ssl.verify=false is ignored (a warning is logged): the pin wins.
+#  A pinned certificate must still meet the algorithm constraints of the Java
+#  runtime (jdk.certpath.disabledAlgorithms in java.security, e.g. no MD5
+#  signature, RSA keys of at least 1024 bits), otherwise the handshake fails.
+# Default for server.N.ssl.fingerprint: [empty, no pinning]
+# Replace irc.example.net with the real host name of your IRC server, the one on
+#  its certificate: with use_ssl=true the certificate is verified against it.
+# A private ircd with a self-signed certificate: pin it with ssl.fingerprint
+#  (recommended), or turn verification off with ssl.verify=false (see above).
+server.1.host=irc.example.net
 server.1.port=6697
 server.1.password=
 server.1.use_ssl=true
+#server.1.ssl.fingerprint=SHA256:<64 hex digits of your ircd certificate>
+#server.1.ssl.verify=false
 
 # IRCv3 SASL PLAIN authentication (optional, per server).
 # When both server.N.sasl.username and server.N.sasl.password are set the bot
@@ -38,20 +76,14 @@ server.1.use_ssl=true
 #  SASL. Set it to true only if you accept sending the password in clear text.
 # Default for server.N.sasl.allow_plaintext: [false]
 # Certificate verification: when SASL is configured for a server with use_ssl=true
-#  the server certificate is fully verified before the password is sent: its chain
-#  must lead to a CA trusted by the Java runtime (or, with ssl.strictTrust=true, to
-#  one of those or a certificate in config/plugins/irc/certs) AND it must be valid
-#  for server.N.host (host name verification). So server.N.host must be the name
-#  on the certificate (e.g. irc.libera.chat), not an IP address or another alias.
-#  If verification fails the bot does not connect to that server.
+#  the server certificate is always verified (see server.N.ssl.verify above), even
+#  with server.N.ssl.verify=false, before the password is sent.
 # server.N.sasl.allow_insecure_tls: set to true to skip this verification (e.g. a
 #  private ircd with a self-signed certificate not in config/plugins/irc/certs);
 #  a warning is logged at every connect as the password could then be captured by
-#  a man in the middle.
+#  a man in the middle. It is ignored (with a warning) if server.N.ssl.verify=true
+#  is set explicitly. server.N.ssl.fingerprint is the safer choice.
 # Default for server.N.sasl.allow_insecure_tls: [false]
-# Servers without SASL keep the previous TLS behaviour (see ssl.strictTrust below,
-#  no host name verification); enabling verification for them too would be a
-#  separate change.
 # Networks with SASL support include Libera.Chat and most IRCv3 networks.
 #  EFnet does not support SASL: leave sasl.* empty there (or required=false).
 # Example (Libera.Chat, the username is your NickServ account name):
@@ -247,10 +279,11 @@ line.length.max=512
 #  certificate in a config/plugins/irc/certs directory. The certificates should be
 #  in base64 encoded PEM format and contain nothing more than the base64 data block
 #  delimited by "-----BEGIN CERTIFICATE----- and -----END CERTIFICATE-----".
-# With this disabled the certificate is not checked at all, except for servers with
-#  SASL configured, which are always verified (see server.N.sasl.allow_insecure_tls).
-#  Note that this setting checks the certificate chain only: host name verification
-#  is done for servers with SASL only.
+# With this disabled verified servers (server.N.ssl.verify=true, the default) are
+#  checked against the CAs trusted by the Java runtime only.
+#  With server.N.ssl.verify=false this setting checks the certificate chain only
+#  (no host name verification), and with this disabled too the certificate is not
+#  checked at all.
 # Default: [false]
 ssl.strictTrust=false
 
