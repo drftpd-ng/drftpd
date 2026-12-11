@@ -3,6 +3,9 @@
 ## Supported Versions
 * The latest *stable* release of the 4.x branch
 
+When a new major line has its first stable release, the previous major line gets bug fixes and security fixes only,
+for 12 months, and is then end of life. The 2.x and 3.x lines are end of life.
+
 See [DrFTPD releases](https://github.com/drftpd-ng/drftpd/releases) for information on older versions.
 
 ## Reporting a Vulnerability
