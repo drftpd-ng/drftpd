@@ -2,6 +2,19 @@
 * Going back from 5.0: directories whose .dirProperties were saved by 5.0 now load instead of being
   deleted as corrupt files (the per-slave file counts that 5.0 saves as plain numbers are converted).
   The 5.0 search index still has to be moved away (userdata/index) and rebuilt with SITE REBUILDINDEX.
+* SITE REQFILLED now credits the users who uploaded the request (+1 REQUESTSFILLED) instead of the
+  user running the command, and checks that the release is complete when the zipscript plugin has
+  its SFV (#686). reqfilled.credit=runner in config/plugins/request.conf keeps the old behaviour.
+  See UPGRADING.txt.
+* SSCN now answers 200, like glftpd, instead of 220 (#711). cbftp treated 220 as a failure, so TLS FXP
+  with SSCN failed.
+* X-DUPE checks the file an upload targets, including names with spaces, instead of the first word
+  of the argument (#712).
+* SITE NUKE refuses negative multipliers, which gave credits instead of taking them (#707).
+* SITE FIND/SEARCH -section refuses an unknown section name instead of searching the whole site (#706).
+* Other fixes: SITE GDAYUP/GWKUP/GMONTHUP showed all-time stats (#705), SITE GINFO leech slots (#708),
+  SITE STAT from IRC (#709), the top/cut toptrial lines with a quota of 0 (#710), SITE USER notes and
+  expiry lines (#704), and the 3.x to 4.x user migration tool (#703).
 
 ==== 4.0.12
 * Command configuration files (config/commands/ftp/*.conf and config/commands/irc/*.conf) now ship as
