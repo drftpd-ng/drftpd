@@ -1,3 +1,6 @@
+This file is no longer maintained since 2007 and is kept for history. The changes of each release
+are in MAJORCHANGES.txt, and the steps needed to upgrade are in UPGRADING.txt.
+
 2007/05/21 fr0w <fr0w@users.sourceforge.net>
 * Making DiskSelection a plugin and SlaveSelection even more pluggable.
 * Added these commands: slave-uptime / slaves-uptime / master-uptime / status to both ftp and irc.

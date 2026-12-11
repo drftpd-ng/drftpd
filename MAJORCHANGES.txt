@@ -25,6 +25,18 @@
   modification date, newest first for those commands. With Lucene 3.6 that sort used a field that
   doesn't exist and the results came out in reverse full path order, so which N results are shown
   under a limit changes.
+* The virtual file system saves the per-slave file counts of a directory (.dirProperties) as plain
+  numbers (#494). A 4.x master cannot load directories saved this way and deletes them as corrupt
+  files: back up userdata/ before upgrading, and run SITE FIXSLAVECOUNT / once after the upgrade.
+  See "Before you start" in UPGRADING.txt.
+* SiteBot: the certificate of an IRC server used with use_ssl=true is now verified (CA chain and host
+  name). Self-signed servers need server.N.ssl.fingerprint, a certificate in config/plugins/irc/certs
+  or server.N.ssl.verify=false. See UPGRADING.txt.
+* Traffic: new optional x.activateat=<percent> for the Default, Kick and Ban types: the type only acts
+  once that share of the release (SFV entries) is complete. Without the key nothing changes.
+* Links: new SORTED link type (issues #67 and #592) for views by genre, year, artist or audio
+  language, such as /SORTED/BY-GENRE/Techno/<release>. Nothing changes until an entry is added to
+  links.conf; run SITE FIXLINKS once for the releases already on the site.
 
 ==== 4.0.12
 * Command configuration files (config/commands/ftp/*.conf and config/commands/irc/*.conf) now ship as

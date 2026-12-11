@@ -3,23 +3,20 @@
 To upgrade from 3.x to 4.x you will not be able to keep the virtual file system
 or slave files. Userfiles will be converted correctly if password is not encrypted.
 
-Follow the installation documentation and do now install into the version 4.x:
+Follow the installation documentation and do a new install of version 4.x:
 
 https://github.com/drftpd-ng/drftpd/blob/master/README.md
 
-Next if you have user files that predate 4.x, they need to be converted. There is a script in "TODO"
-that is called "TODO: Migrate-v3-to-v4.sh". Next start the master and readd slaves.
+Next if you have user files that predate 4.x, they need to be converted with
+tools/upgrade/migrate-v3-v4.py. Next start the master and readd slaves.
 Themes and all .conf files have to be rebuild in 4.x. Copying over the files will
 give you alot of problems. The virtual file system will be built when slaves are
 merged for the first time.
 
 ## To upgrade from 4.x to the latest:
 
-Upgrading to 5.0 changes how the virtual file system stores per-slave file counts.
-Once the master has saved the file system with the new version, an older version cannot read it
-anymore, so back up userdata/vfs before upgrading if you may need to go back.
-After the first start of the new version, run SITE FIXSLAVECOUNT from the root directory (CWD /)
-to rebuild the counts.
+Upgrading to 5.0: read "Upgrading to 5.0" below before you start (Java 25, backup, and the changes to
+the virtual file system and to the search index that an older version cannot read).
 
 Before performing a upgrade of DrFTPD, make sure to delete the following folders:
 - src
@@ -245,7 +242,13 @@ STOR/RETR gets a failed transfer and has to send PASV again.
   by 5.0 fails to load it, deletes its .dirProperties and recreates the directory with owner and
   group drftpd: owner, group, times and plugin data (for example zipscript and mediainfo results)
   of every such directory are lost. To go back to 4.x, restore the backup of userdata/vfs.
-- After the upgrade, run SITE FIXSLAVECOUNT / once to rewrite every directory in the new format.
+- The search index is rebuilt in the Lucene 10 format (see "search index" below). A 4.x master does
+  not start at all on that index: it stops with "Cannot create instance of IndexingEngine"
+  (IndexFormatTooOldException in the log). To go back to 4.x, also restore userdata/index from the
+  backup (or the userdata/index.incompatible-<date> directory that 5.0 kept) or move userdata/index
+  away and run SITE REBUILDINDEX once the 4.x master is up.
+- After the upgrade, run SITE FIXSLAVECOUNT / once (from the root directory) to rewrite every
+  directory in the new format.
 
 ### SiteBot: IRC TLS certificates are verified by default (5.0)
 
@@ -337,10 +340,13 @@ to be done by hand:
 - No index backup is made while a rebuild is required or running.
 - If the automatic rebuild fails (see the master log), run SITE REBUILDINDEX.
 - Once the new index is complete, the userdata/index.incompatible-<date> directory and the old
-  backups in index.bkp (also Lucene 3.6 indexes) can be deleted.
+  backups in index.bkp (also Lucene 3.6 indexes) can be deleted. Keep them as long as you may go
+  back to 4.x.
 
-Downgrading to a previous version after that requires restoring the old index directory (or
-running SITE REBUILDINDEX with the old version).
+Downgrading to a previous version: a 4.x master does not start on the Lucene 10 index. Move
+userdata/index away first, then either put the old index back in its place (userdata/index.incompatible-<date>
+renamed to userdata/index) or start 4.x without an index and run SITE REBUILDINDEX.
+The virtual file system needs the backup too, see "Before you start" above.
 
 The -regex option of SITE SEARCH/FIND keeps the java.util.regex syntax and must still match the
 whole path. Third party plugins implementing IndexDataExtensionInterface or
