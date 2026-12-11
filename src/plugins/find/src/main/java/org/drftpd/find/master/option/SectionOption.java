@@ -21,6 +21,9 @@ import org.drftpd.find.master.FindSettings;
 import org.drftpd.master.GlobalContext;
 import org.drftpd.master.commands.ImproperUsageException;
 import org.drftpd.master.indexation.AdvancedSearchParams;
+import org.drftpd.master.sections.SectionInterface;
+import org.drftpd.master.sections.SectionManagerInterface;
+import org.drftpd.master.vfs.DirectoryHandle;
 
 import java.util.Map;
 
@@ -44,6 +47,19 @@ public class SectionOption implements OptionInterface {
         if (args == null) {
             throw new ImproperUsageException("Missing argument for " + option + " option");
         }
-        settings.setDirectoryHandle(GlobalContext.getGlobalContext().getSectionManager().getSection(args[0]).getBaseDirectory());
+        settings.setDirectoryHandle(sectionBaseDirectory(GlobalContext.getGlobalContext().getSectionManager(), args[0]));
+    }
+
+    /**
+     * Both section managers answer an unknown name with a section whose base directory is the site root
+     * (conf: an unnamed placeholder, def: the root directory itself, named "/"), which would silently widen the
+     * search (and any -wipe/-nuke action) to the whole site. Reject a section whose name is not the one asked for.
+     */
+    static DirectoryHandle sectionBaseDirectory(SectionManagerInterface sectionManager, String name) throws ImproperUsageException {
+        SectionInterface section = sectionManager.getSection(name);
+        if (section == null || !section.getName().equalsIgnoreCase(name)) {
+            throw new ImproperUsageException("Unknown section: " + name);
+        }
+        return section.getBaseDirectory();
     }
 }

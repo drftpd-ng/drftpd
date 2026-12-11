@@ -587,7 +587,7 @@ public class GroupManagementHandler extends CommandInterface {
 
             // update totals
             numUsers++;
-            if (user.getKeyedMap().getObjectFloat(UserManagement.RATIO).intValue() == 0) {
+            if (isLeecher(user.getKeyedMap().getObjectFloat(UserManagement.RATIO))) {
                 numLeechUsers++;
             }
             allfup += user.getUploadedFiles();
@@ -601,15 +601,10 @@ public class GroupManagementHandler extends CommandInterface {
         env.put("allmbup", Bytes.formatBytes(allmbup));
         env.put("allfdn", "" + allfdn);
         env.put("allmbdn", Bytes.formatBytes(allmbdn));
-        env.put("slotstotal", g.getGroupSlots());
-        env.put("slotsfree", g.getGroupSlots() - numUsers);
-        env.put("leechtotal", g.getLeechSlots());
-        env.put("leechfree", g.getLeechSlots() - numLeechUsers);
+        putSlotEnv(env, g.getGroupSlots(), g.getLeechSlots(), numUsers, numLeechUsers);
         env.put("minratio", g.getMinRatio());
         env.put("maxratio", g.getMaxRatio());
         env.put("groupratio", g.getMinRatio()+"/"+g.getMaxRatio());
-        env.put("slots", g.getGroupSlots()+"/"+(g.getGroupSlots() - numUsers));
-        env.put("leechslots", g.getGroupSlots()+"/"+(g.getLeechSlots() - numLeechUsers));
         env.put("created", new SimpleDateFormat("d MMM yyyy HH:mm:ss").format(g.getCreated()));
 
         String tail = _bundle.getString("ginfo.tail");
@@ -621,6 +616,23 @@ public class GroupManagementHandler extends CommandInterface {
         }
 
         return response;
+    }
+
+    /**
+     * Same rule as SITE CHANGE uses for "leech": only a ratio of exactly 0 takes a leech slot, a ratio of
+     * 0.5 does not.
+     */
+    static boolean isLeecher(float ratio) {
+        return ratio == 0F;
+    }
+
+    static void putSlotEnv(Map<String, Object> env, int groupSlots, int leechSlots, int numUsers, int numLeechUsers) {
+        env.put("slotstotal", groupSlots);
+        env.put("slotsfree", groupSlots - numUsers);
+        env.put("leechtotal", leechSlots);
+        env.put("leechfree", leechSlots - numLeechUsers);
+        env.put("slots", groupSlots + "/" + (groupSlots - numUsers));
+        env.put("leechslots", leechSlots + "/" + (leechSlots - numLeechUsers));
     }
 
     public CommandResponse doSITE_GROUPS(CommandRequest request) {

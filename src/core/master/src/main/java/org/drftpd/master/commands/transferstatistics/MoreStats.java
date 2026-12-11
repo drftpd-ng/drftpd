@@ -52,6 +52,8 @@ public class MoreStats extends CommandInterface {
 
     public static int getPeriod(String strperiod) {
         int period = PERIOD_ALL;
+        // doGroupStats passes lowercase names ("dayup"), the user commands uppercase ones
+        strperiod = strperiod.toUpperCase(Locale.ROOT);
 
         /*
         if (strperiod.equals("AL")) {

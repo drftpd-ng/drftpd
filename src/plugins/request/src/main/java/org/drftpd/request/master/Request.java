@@ -21,6 +21,7 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.bushe.swing.event.annotation.AnnotationProcessor;
 import org.bushe.swing.event.annotation.EventSubscriber;
+import org.drftpd.common.dynamicdata.Key;
 import org.drftpd.common.dynamicdata.KeyNotFoundException;
 import org.drftpd.common.util.Bytes;
 import org.drftpd.master.GlobalContext;
@@ -53,6 +54,16 @@ import java.util.regex.Pattern;
 public class Request extends CommandInterface {
 
     private static final Logger logger = LogManager.getLogger(Request.class);
+
+    /**
+     * Set on the response of a successful SITE REQFILLED: the names of the users who get +1 REQUESTSFILLED
+     * (see {@link org.drftpd.request.master.hook.RequestPostHook}).
+     */
+    public static final Key<List<String>> REQFILLED_CREDITED = new Key<>(Request.class, "reqfilledCredited");
+
+    // The zipscript plugin missing (info) or failing (warn) is only logged once
+    private static volatile boolean _zipscriptMissingLogged;
+    private static volatile boolean _zipscriptFailedLogged;
 
     private ResourceBundle _bundle;
 
@@ -188,22 +199,61 @@ public class Request extends CommandInterface {
         }
         env.put("request.owner", reqEntry.getUser());
 
-        // Only someone who uploaded at least reqfilled.minsize bytes into the request dir may fill it;
-        // the override perm (siteop by default) only needs the whole dir to hold that much
-        Permission fillOverridePerm = new Permission(request.getProperties().getProperty("request.fill.override", "=siteop"));
-        List<Map.Entry<String, Long>> files = countedFiles(reqEntryDirHandle.getAllFilesRecursiveUnchecked());
+        RequestFill.CreditMode creditMode = getSettings().getRequestFillCredit();
         long minSize = getSettings().getRequestFillMinSize();
-        FillCheck check = checkFill(user.getName(), fillOverridePerm.check(user), files, minSize);
-        if (check != FillCheck.ALLOWED) {
-            logger.debug("{} is not allowed to fill {}: {}", user.getName(), reqEntry.getName(), check);
-            env.put("request.minsize", Bytes.formatBytes(minSize));
-            String key = switch (check) {
-                case EMPTY -> "reqfilled.empty";
-                case TOO_SMALL -> "reqfilled.toosmall";
-                default -> "reqfilled.notuploader";
-            };
-            return new CommandResponse(550, session.jprintf(_bundle, key, env, request.getUser()));
+        env.put("request.minsize", Bytes.formatBytes(minSize));
+        Permission fillOverridePerm = new Permission(request.getProperties().getProperty("request.fill.override", "=siteop"));
+        List<String> credited;
+        if (creditMode == RequestFill.CreditMode.RUNNER) {
+            // reqfilled.credit=runner, the 4.0.12 rule: only someone who uploaded at least reqfilled.minsize
+            // bytes into the request dir may fill it; the override perm (siteop by default) only needs the
+            // whole dir to hold that much
+            List<Map.Entry<String, Long>> files = countedFiles(reqEntryDirHandle.getAllFilesRecursiveUnchecked());
+            FillCheck check = checkFill(user.getName(), fillOverridePerm.check(user), files, minSize);
+            if (check != FillCheck.ALLOWED) {
+                logger.debug("{} is not allowed to fill {}: {}", user.getName(), reqEntry.getName(), check);
+                String key = switch (check) {
+                    case EMPTY -> "reqfilled.empty";
+                    case TOO_SMALL -> "reqfilled.toosmall";
+                    default -> "reqfilled.notuploader";
+                };
+                return new CommandResponse(550, session.jprintf(_bundle, key, env, request.getUser()));
+            }
+            credited = List.of(user.getName());
+        } else {
+            // reqfilled.credit=uploaders: whoever runs the command, the release must be complete according
+            // to its SFV files (if any; request.fill.override skips this) and hold reqfilled.minsize; the
+            // uploaders of at least reqfilled.minsize of it get the credit
+            DirectoryHandle fillDir = reqEntryDirHandle;
+            RequestFill.Decision decision = RequestFill.decide(
+                    countedFileList(reqEntryDirHandle.getAllFilesRecursiveUnchecked()),
+                    () -> completeness(fillDir), minSize, fillOverridePerm.check(user), name -> {
+                        User u = session.getUserNull(name);
+                        return u != null && !u.isDeleted();
+                    });
+            RequestFill.Completeness sfv = decision.completeness();
+            if (decision.status() != RequestFill.Status.ALLOWED) {
+                logger.debug("{} can not be filled by {}: {} {}", reqEntry.getName(), user.getName(), decision.status(), sfv);
+                env.put("request.sfvdir", sfv.dir() == null ? reqEntryDirHandle.getPath() : sfv.dir());
+                env.put("request.sfvpresent", Integer.toString(sfv.present()));
+                env.put("request.sfvtotal", Integer.toString(sfv.total()));
+                String key = switch (decision.status()) {
+                    case EMPTY -> "reqfilled.empty";
+                    case INCOMPLETE -> "reqfilled.incomplete";
+                    case SFV_PENDING -> "reqfilled.sfvpending";
+                    case SFV_ERROR -> "reqfilled.sfverror";
+                    case NO_UPLOADER -> "reqfilled.nouploader";
+                    default -> "reqfilled.toosmall";
+                };
+                return new CommandResponse(550, session.jprintf(_bundle, key, env, request.getUser()));
+            }
+            if (sfv.state() == RequestFill.SfvState.INCOMPLETE || sfv.state() == RequestFill.SfvState.PENDING
+                    || sfv.state() == RequestFill.SfvState.ERROR) {
+                logger.info("{} forced the fill of {} although its SFV is {} in {}", user.getName(), reqEntry.getName(), sfv.state(), sfv.dir());
+            }
+            credited = decision.credited();
         }
+        env.put("request.credited", String.join(", ", credited));
 
         String filledDirectoryName = reqEntry.getFilledDirectoryName(getSettings().getRequestFilledPrefix());
         logger.debug("Request {} is being filled. Moving directory from {} to {}", reqEntry.getName(), reqEntryDirHandle.getName(), filledDirectoryName);
@@ -219,15 +269,66 @@ public class Request extends CommandInterface {
             return new CommandResponse(500, session.jprintf(_bundle, "reqfilled.error", env, request.getUser()));
         }
 
-        GlobalContext.getEventService().publishAsync(new RequestEvent("reqfilled", user, requestDir, session.getUserNull(reqEntry.getUser()), requestName));
+        logger.info("Request {} filled by {}, credited to {}", reqEntry.getName(), user.getName(), credited);
+        GlobalContext.getEventService().publishAsync(new RequestEvent("reqfilled", user, requestDir, session.getUserNull(reqEntry.getUser()), requestName,
+                creditMode == RequestFill.CreditMode.UPLOADERS ? credited : null));
 
+        CommandResponse response;
         if (session instanceof BaseFtpConnection) {
-            return new CommandResponse(200, session.jprintf(_bundle, "reqfilled.success", env, request.getUser()));
+            response = new CommandResponse(200, session.jprintf(_bundle, "reqfilled.success", env, request.getUser()));
+        } else {
+            // Return ok status to IRC so we know the command was successful
+            response = StandardCommandManager.genericResponse("RESPONSE_200_COMMAND_OK");
         }
+        if (creditMode == RequestFill.CreditMode.UPLOADERS) {
+            // reqfilled.credit=runner keeps the 4.0.12 reply
+            response.addComment(session.jprintf(_bundle, credited.isEmpty() ? "reqfilled.nocredit" : "reqfilled.credited", env, request.getUser()));
+        }
+        // The post hook gives REQUESTSFILLED to these users
+        response.setObject(REQFILLED_CREDITED, credited);
+        return response;
+    }
 
-        // Return ok status to IRC so we know the command was successful
-        return StandardCommandManager.genericResponse("RESPONSE_200_COMMAND_OK");
+    /**
+     * @return the SFV completeness of dir and its sub directories, UNKNOWN if the zipscript plugin is missing
+     */
+    private static RequestFill.Completeness completeness(DirectoryHandle dir) {
+        RequestFill.Completeness c = RequestFill.completenessOrUnknown(() -> new ZipscriptSfvDir(dir));
+        if (c.state() == RequestFill.SfvState.UNKNOWN) {
+            if (c.cause() instanceof LinkageError) {
+                if (!_zipscriptMissingLogged) {
+                    _zipscriptMissingLogged = true;
+                    logger.info("The zipscript plugin is not available, SITE REQFILLED only checks reqfilled.minsize");
+                }
+            } else if (!_zipscriptFailedLogged) {
+                _zipscriptFailedLogged = true;
+                logger.warn("The zipscript plugin failed while checking the SFV files of {}, SITE REQFILLED only checks "
+                        + "reqfilled.minsize when this happens", dir.getPath(), c.cause());
+            } else {
+                logger.debug("The zipscript plugin failed while checking the SFV files of {}", dir.getPath(), c.cause());
+            }
+        }
+        return c;
+    }
 
+    /**
+     * @param handles the files of the request directory (recursively)
+     * @return the files that count for filling with reqfilled.credit=uploaders: files still being uploaded
+     * and files that vanished meanwhile are left out
+     */
+    static List<RequestFill.CountedFile> countedFileList(Collection<FileHandle> handles) {
+        List<RequestFill.CountedFile> files = new ArrayList<>();
+        for (FileHandle file : handles) {
+            try {
+                if (file.isUploading()) {
+                    continue;
+                }
+                files.add(new RequestFill.CountedFile(file.getPath(), file.getUsername(), file.getSize()));
+            } catch (FileNotFoundException e) {
+                // file vanished meanwhile, it does not count
+            }
+        }
+        return files;
     }
 
     enum FillCheck {

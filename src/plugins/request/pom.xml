@@ -27,5 +27,18 @@
             <version>${project.version}</version>
             <scope>provided</scope>
         </dependency>
+        <!-- Optional at runtime: only ZipscriptSfvDir uses it, SITE REQFILLED falls back to the size check without it -->
+        <dependency>
+            <groupId>org.drftpd</groupId>
+            <artifactId>drftpd-zipscript-common</artifactId>
+            <version>${project.version}</version>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.drftpd</groupId>
+            <artifactId>drftpd-zipscript-master</artifactId>
+            <version>${project.version}</version>
+            <scope>provided</scope>
+        </dependency>
     </dependencies>
 </project>

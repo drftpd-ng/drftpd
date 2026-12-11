@@ -172,7 +172,7 @@ public class Nuke extends CommandInterface {
         }
 
         try {
-            multiplier = Integer.parseInt(st.nextToken());
+            multiplier = NukeUtils.parseMultiplier(st.nextToken());
         } catch (NumberFormatException ex) {
             logger.warn(ex, ex);
             return new CommandResponse(501, "Invalid multiplier: " + ex.getMessage());

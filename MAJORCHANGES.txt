@@ -31,8 +31,9 @@
   doesn't exist and the results came out in reverse full path order, so which N results are shown
   under a limit changes.
 * The virtual file system saves the per-slave file counts of a directory (.dirProperties) as plain
-  numbers (#494). A 4.x master cannot load directories saved this way and deletes them as corrupt
-  files: back up userdata/ before upgrading, and run SITE FIXSLAVECOUNT / once after the upgrade.
+  numbers (#494). Masters older than 4.0.13 cannot load directories saved this way and delete them as
+  corrupt files (4.0.13 reads them, #701): back up userdata/ before upgrading, and run
+  SITE FIXSLAVECOUNT / once after the upgrade.
   See "Before you start" in UPGRADING.txt.
 * SiteBot: the certificate of an IRC server used with use_ssl=true is now verified (CA chain and host
   name). Self-signed servers need server.N.ssl.fingerprint, a certificate in config/plugins/irc/certs
@@ -55,6 +56,11 @@
 * New SRR plugin: builds ReScene .srr files for RAR 4 releases on the master, outside the VFS, in the
   sections listed in config/plugins/srr.conf (none by default), plus SITE SRR <dir>. Every slave must
   run a build that contains the plugin. See UPGRADING.txt.
+
+==== 4.0.13
+* Going back from 5.0: directories whose .dirProperties were saved by 5.0 now load instead of being
+  deleted as corrupt files (the per-slave file counts that 5.0 saves as plain numbers are converted).
+  The 5.0 search index still has to be moved away (userdata/index) and rebuilt with SITE REBUILDINDEX.
 
 ==== 4.0.12
 * Command configuration files (config/commands/ftp/*.conf and config/commands/irc/*.conf) now ship as
