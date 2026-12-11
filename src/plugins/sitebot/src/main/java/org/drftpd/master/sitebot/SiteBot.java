@@ -335,6 +335,40 @@ public class SiteBot implements ReplyConstants, Runnable {
     }
 
     /**
+     * @return what to check after a failed TLS handshake with a server whose certificate is verified or
+     * pinned, null when the certificate is not checked (the failure is then not a verification failure)
+     */
+    static String tlsFailureHint(ServerConfig serverConfig, ServerConfig.TlsTrust trust) {
+        String key = serverConfig.getIndex() > 0 ? "server." + serverConfig.getIndex() : "server.N";
+        return switch (trust) {
+            case VERIFIED -> "The certificate must chain to a CA trusted by the Java runtime (or be in"
+                    + " config/plugins/irc/certs with ssl.strictTrust=true) and be valid for the configured host name "
+                    + serverConfig.getHostName() + ". For a self-signed certificate set " + key
+                    + ".ssl.fingerprint, or " + key + ".ssl.verify=false"
+                    + (serverConfig.isSaslEnabled() ? " and " + key + ".sasl.allow_insecure_tls=true" : "")
+                    + " to skip verification. Trying the next server";
+            case PINNED -> "Only the certificate pinned with " + key + ".ssl.fingerprint is accepted. Trying the next server";
+            default -> null;
+        };
+    }
+
+    /**
+     * Logs the fingerprint of the certificate of a server that is not verified, so that it can be pinned.
+     */
+    private static void logPeerFingerprint(ServerConfig serverConfig, SSLSocket socket) {
+        try {
+            java.security.cert.Certificate[] certs = socket.getSession().getPeerCertificates();
+            if (certs.length > 0 && certs[0] instanceof java.security.cert.X509Certificate x509) {
+                String key = serverConfig.getIndex() > 0 ? "server." + serverConfig.getIndex() : "server.N";
+                logger.info("{} presented a certificate that is not verified, to accept only this one set {}.ssl.fingerprint={}",
+                        serverConfig.describe(), key, PinnedCertificateTrustManager.fingerprint(x509));
+            }
+        } catch (Exception e) {
+            logger.debug("Unable to read the certificate of {}", serverConfig.describe(), e);
+        }
+    }
+
+    /**
      * A single connection attempt to the next server in the list.
      *
      * @return CONNECTED on success, otherwise why the attempt failed so that {@link #connect()} retries
@@ -400,27 +434,30 @@ public class SiteBot implements ReplyConstants, Runnable {
                         ((SSLSocket) socket).getRemoteSocketAddress(),
                         Arrays.toString(((SSLSocket) socket).getEnabledProtocols()));
                 ((SSLSocket) socket).setUseClientMode(true);
-                if (serverConfig.isTlsVerificationRequired()) {
-                    // set by the socket factory, never send the SASL password without it
+                ServerConfig.TlsTrust trust = serverConfig.getTlsTrust();
+                if (trust == ServerConfig.TlsTrust.VERIFIED) {
+                    // set by the socket factory, never send a password without it
                     if (!"HTTPS".equals(((SSLSocket) socket).getSSLParameters().getEndpointIdentificationAlgorithm())) {
                         socket.close();
                         throw new IOException("TLS host name verification is not enabled on the socket, refusing to connect");
                     }
-                } else if (useSasl) {
-                    logger.warn("sasl.allow_insecure_tls=true for {}:{}: the server certificate is not fully verified,"
-                            + " a man in the middle could capture the SASL password", _server, _port);
+                } else if (trust == ServerConfig.TlsTrust.UNVERIFIED && useSasl) {
+                    logger.warn("sasl.allow_insecure_tls=true for {}: the server certificate is not verified,"
+                            + " a man in the middle could capture the SASL password", serverConfig.describe());
                 }
                 try {
                     ((SSLSocket) socket).startHandshake();
                 } catch (SSLException e) {
-                    if (serverConfig.isTlsVerificationRequired()) {
-                        logger.error("TLS certificate verification of {}:{} failed: {}. SASL is configured, so the certificate"
-                                + " must chain to a trusted CA (or be in config/plugins/irc/certs with ssl.strictTrust=true)"
-                                + " and match the configured host name (or set sasl.allow_insecure_tls=true)",
-                                _server, _port, e.getMessage());
+                    String reason = tlsFailureHint(serverConfig, trust);
+                    if (reason != null) {
+                        logger.error("TLS certificate verification of {} failed: {}. {}",
+                                serverConfig.describe(), e.getMessage(), reason);
                     }
                     socket.close();
                     throw e;
+                }
+                if (trust == ServerConfig.TlsTrust.UNVERIFIED) {
+                    logPeerFingerprint(serverConfig, (SSLSocket) socket);
                 }
             }
             logger.info("*** Connected to server [{}:{}]", _server, _port);

@@ -42,6 +42,9 @@ public class SiteBotSSLSocketFactory extends SSLSocketFactory {
 
     private SSLSocketFactory _factory;
 
+    /** why the factory could not be created, null when it was */
+    private Exception _initFailure;
+
     private final boolean _verifyHostName;
 
     public SiteBotSSLSocketFactory(TrustManager trustManager) {
@@ -54,41 +57,58 @@ public class SiteBotSSLSocketFactory extends SSLSocketFactory {
      *                       every socket created by this factory, before its handshake
      */
     public SiteBotSSLSocketFactory(TrustManager trustManager, boolean verifyHostName) {
+        this(trustManager, verifyHostName, "TLSv1.3");
+    }
+
+    /**
+     * @param protocol the SSLContext protocol. If the context cannot be created the error is logged and
+     *                 every createSocket call throws an IOException with it as the cause, so that the bot
+     *                 handles it as a failed connection
+     */
+    SiteBotSSLSocketFactory(TrustManager trustManager, boolean verifyHostName, String protocol) {
         _verifyHostName = verifyHostName;
         try {
-            SSLContext sslcontext = SSLContext.getInstance("TLSv1.3");
+            SSLContext sslcontext = SSLContext.getInstance(protocol);
             sslcontext.init(null, trustManager == null ? null : new TrustManager[]{trustManager}, null);
             logger.debug("Globally supported ciphers on this host are as follows: '{}'", Arrays.toString(sslcontext.createSSLEngine().getSupportedCipherSuites()));
             logger.debug("Globally supported protocols on this host are as follows: '{}'", Arrays.toString(sslcontext.createSSLEngine().getSupportedProtocols()));
             _factory = sslcontext.getSocketFactory();
         } catch (Exception e) {
+            _initFailure = e;
             logger.error("Exception creating socket factory", e);
         }
     }
 
+    private SSLSocketFactory factory() throws IOException {
+        if (_factory == null) {
+            throw new IOException("The TLS socket factory could not be created: " + _initFailure, _initFailure);
+        }
+        return _factory;
+    }
+
     @Override
     public Socket createSocket(Socket socket, String s, int i, boolean flag) throws IOException {
-        return configure(_factory.createSocket(socket, s, i, flag), s);
+        return configure(factory().createSocket(socket, s, i, flag), s);
     }
 
     @Override
     public Socket createSocket(InetAddress inaddr, int i, InetAddress inaddr1, int j) throws IOException {
-        return configure(_factory.createSocket(inaddr, i, inaddr1, j), null);
+        return configure(factory().createSocket(inaddr, i, inaddr1, j), null);
     }
 
     @Override
     public Socket createSocket(InetAddress inaddr, int i) throws IOException {
-        return configure(_factory.createSocket(inaddr, i), null);
+        return configure(factory().createSocket(inaddr, i), null);
     }
 
     @Override
     public Socket createSocket(String s, int i, InetAddress inaddr, int j) throws IOException {
-        return configure(_factory.createSocket(s, i, inaddr, j), s);
+        return configure(factory().createSocket(s, i, inaddr, j), s);
     }
 
     @Override
     public Socket createSocket(String s, int i) throws IOException {
-        return configure(_factory.createSocket(s, i), s);
+        return configure(factory().createSocket(s, i), s);
     }
 
     private Socket configure(Socket socket, String host) {
@@ -122,12 +142,12 @@ public class SiteBotSSLSocketFactory extends SSLSocketFactory {
 
     @Override
     public String[] getDefaultCipherSuites() {
-        return _factory.getSupportedCipherSuites();
+        return _factory == null ? new String[0] : _factory.getSupportedCipherSuites();
     }
 
     @Override
     public String[] getSupportedCipherSuites() {
-        return _factory.getSupportedCipherSuites();
+        return _factory == null ? new String[0] : _factory.getSupportedCipherSuites();
     }
 }
 
