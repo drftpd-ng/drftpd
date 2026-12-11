@@ -110,7 +110,7 @@ These features are opt-in and additive, so they can come in minor releases (5.1,
 
 | Feature | Issue | State |
 | --- | --- | --- |
-| IPv6, phase 1 (EPRT/EPSV, IPv6 masks) | #19 | Draft PR #523, RFC 0001 (#524). Could also be in 5.0 if ready |
+| IPv6, phase 1 (EPRT/EPSV, IPv6 masks) and EPSV ADDRESS | #19 | In 5.0: #523 (via #691), RFC 0001; EPSV ADDRESS #713, RFC 0007. Phase 2 next |
 | IPv6, phases 2 and 3 | #19 | Outlined in RFC 0001 |
 | FXP between sites, with SSCN | — | WIP PR #512 |
 | FTP client certificate authentication | #136 | RFC 0003 (#544) |
