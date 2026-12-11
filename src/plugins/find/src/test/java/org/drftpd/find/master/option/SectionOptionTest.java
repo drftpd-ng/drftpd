@@ -89,4 +89,11 @@ public class SectionOptionTest {
         };
         assertEquals("/MOVIES", SectionOption.sectionBaseDirectory(m, "movies").getPath());
     }
+
+    /** The conf SectionManager looks names up by exact key: "movies" must still find MOVIES, not fail */
+    @Test
+    public void sectionNameIsMatchedWithoutCaseByAnExactKeyManager() throws ImproperUsageException {
+        assertEquals("/MOVIES", SectionOption.sectionBaseDirectory(manager(), "movies").getPath());
+        assertEquals("/MOVIES", SectionOption.sectionBaseDirectory(manager(new StubSection("/", new DirectoryHandle("/"))), "Movies").getPath());
+    }
 }
