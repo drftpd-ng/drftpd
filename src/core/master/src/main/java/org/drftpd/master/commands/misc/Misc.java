@@ -21,7 +21,9 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.drftpd.master.GlobalContext;
 import org.drftpd.master.commands.*;
+import org.drftpd.master.commands.dataconnection.DataConnectionHandler;
 import org.drftpd.master.network.BaseFtpConnection;
+import org.drftpd.master.network.Session;
 import org.drftpd.master.util.ReplacerUtils;
 
 import java.util.*;
@@ -66,23 +68,41 @@ public class Misc extends CommandInterface {
 
     /**
      * {@code OPTS <SP> <command-name> [<SP> <command-options>] <CRLF>} (RFC 2389)<br>
-     * Only {@code OPTS UTF8 ON} (RFC 2640 practice) is recognised.<br>
-     * The control connection is byte transparent (ISO-8859-1 in, ISO-8859-1 out, no transcoding), so
-     * UTF-8 encoded pathnames sent by a client are passed through and returned unchanged.
-     * Because of that UTF8 is intentionally not advertised in FEAT and it can not be switched off.
+     * Recognised:
+     * <ul>
+     * <li>{@code OPTS UTF8 ON} (RFC 2640 practice). The control connection is byte transparent
+     * (ISO-8859-1 in, ISO-8859-1 out, no transcoding), so UTF-8 encoded pathnames sent by a client are
+     * passed through and returned unchanged. Because of that UTF8 is intentionally not advertised in
+     * FEAT and it can not be switched off.</li>
+     * <li>{@code OPTS EPSV ADDRESS [ON|OFF]} (docs/rfc/0007-epsv-address-extension.md): lets EPSV name
+     * the slave that serves a file transfer, for the rest of the session. Accepted before and after
+     * login, and after EPSV ALL.</li>
+     * </ul>
      */
     public CommandResponse doOPTS(CommandRequest request) {
-        return optsResponse(request.hasArgument() ? request.getArgument() : null);
+        return optsResponse(request.hasArgument() ? request.getArgument() : null, request.getSession());
     }
 
     /**
-     * Builds the reply for an OPTS command with the given argument string (may be null).
+     * Builds the reply for an OPTS command with the given argument string (may be null), without a
+     * session to change. For tests.
      */
     static CommandResponse optsResponse(String argument) {
+        return optsResponse(argument, null);
+    }
+
+    /**
+     * Builds the reply for an OPTS command with the given argument string (may be null), and applies
+     * a session setting to the session, if there is one.
+     */
+    static CommandResponse optsResponse(String argument, Session session) {
         if (argument == null || argument.trim().isEmpty()) {
             return new CommandResponse(501, "Syntax error in parameters or arguments");
         }
         String[] parts = argument.trim().split("[ \\t]+");
+        if (parts[0].equalsIgnoreCase("EPSV")) {
+            return optsEpsv(parts, session);
+        }
         if (!parts[0].equalsIgnoreCase("UTF8")) {
             return new CommandResponse(501, "OPTS is not implemented for " + parts[0].toUpperCase());
         }
@@ -93,6 +113,25 @@ public class Misc extends CommandInterface {
             return new CommandResponse(504, "UTF8 can not be turned off, pathnames are passed through unchanged");
         }
         return new CommandResponse(501, "Syntax error in parameters or arguments");
+    }
+
+    /** {@code OPTS EPSV ADDRESS [ON|OFF]}, ON when the argument is left out. */
+    private static CommandResponse optsEpsv(String[] parts, Session session) {
+        if (parts.length < 2 || parts.length > 3 || !parts[1].equalsIgnoreCase("ADDRESS")) {
+            return new CommandResponse(501, "Syntax: OPTS EPSV ADDRESS [ON|OFF]");
+        }
+        boolean on;
+        if (parts.length == 2 || parts[2].equalsIgnoreCase("ON")) {
+            on = true;
+        } else if (parts[2].equalsIgnoreCase("OFF")) {
+            on = false;
+        } else {
+            return new CommandResponse(501, "Syntax: OPTS EPSV ADDRESS [ON|OFF]");
+        }
+        if (session != null) {
+            session.setObject(DataConnectionHandler.EPSV_ADDRESS, on);
+        }
+        return new CommandResponse(200, on ? "EPSV ADDRESS enabled" : "EPSV ADDRESS disabled");
     }
 
     // LIST;NLST;RETR;STOR

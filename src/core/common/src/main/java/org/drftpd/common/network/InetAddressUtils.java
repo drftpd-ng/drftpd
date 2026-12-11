@@ -228,4 +228,21 @@ public class InetAddressUtils {
     public static String formatEpsvReply(int port) {
         return "Entering Extended Passive Mode (|||" + port + "|)";
     }
+
+    /**
+     * The EPSV reply text with an address, for clients that enabled the EPSV ADDRESS extension
+     * (docs/rfc/0007-epsv-address-extension.md): {@code (|2|2001:db8::20|6446|)} or
+     * {@code (|1|192.0.2.30|7001|)}. The address is always a literal, IPv6 in the RFC 5952 short
+     * form and without a zone id, in the same tuple format as EPRT.
+     *
+     * @throws IllegalArgumentException if the address is unresolved
+     */
+    public static String formatEpsvReply(InetSocketAddress address) {
+        InetAddress inet = address.getAddress();
+        if (inet == null) {
+            throw new IllegalArgumentException("Unresolved address " + address.getHostString());
+        }
+        return "Entering Extended Passive Mode (|" + getAddressFamily(inet) + "|" + toShortString(inet) + "|"
+                + address.getPort() + "|)";
+    }
 }

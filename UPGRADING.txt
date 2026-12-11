@@ -251,6 +251,19 @@ STOR/RETR gets a failed transfer and has to send PASV again.
 - After the upgrade, run SITE FIXSLAVECOUNT / once (from the root directory) to rewrite every
   directory in the new format.
 
+### IPv6: passive transfers with EPSV ADDRESS (5.0)
+
+Clients that support the EPSV ADDRESS extension (docs/rfc/0007-epsv-address-extension.md) can
+download and upload in passive mode over IPv6: the EPSV reply names the slave. No new command
+entries are needed, EPSV and OPTS are already in core.conf.dist.
+
+The reply uses each slave's pasv_addr, or the address the slave connects to the master from. For
+IPv6 clients to reach a slave this way:
+- set pasv_addr to the slave's public IPv6 address, if the master sees it under another one;
+- leave the slave's bind address unset (or set it to an IPv6 address), so it listens on IPv6.
+A slave with an IPv4 pasv_addr still works for IPv6 clients that have IPv4 as well: the reply then
+carries net-prt 1 and the IPv4 address.
+
 ### SiteBot: IRC TLS certificates are verified by default (5.0)
 
 Compatibility: the sitebot now verifies the certificate of every IRC server it connects to with

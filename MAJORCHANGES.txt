@@ -3,8 +3,13 @@
   - New FTP commands EPRT and EPSV (RFC 2428). Add the EPRT and EPSV entries from
     config/commands/ftp/core.conf.dist to your config/commands/ftp/core.conf, otherwise they
     stay "not implemented".
-  - Over IPv6, file transfers need active mode (EPRT): the slaves connect to the client. EPSV only
-    works for directory listings, because its reply can't point the client at a slave.
+  - Over IPv6, file transfers need active mode (EPRT): the slaves connect to the client. A plain
+    EPSV reply can't point the client at a slave, so EPSV only works for directory listings, except
+    with the EPSV ADDRESS extension below.
+  - EPSV ADDRESS extension (docs/rfc/0007-epsv-address-extension.md): clients that send
+    "OPTS EPSV ADDRESS ON" get passive file transfers over EPSV too. After PRET RETR/STOR the reply
+    names the slave, e.g. (|2|2001:db8::20|6446|), using its pasv_addr. FEAT lists "EPSV ADDRESS".
+    Other clients see the RFC 2428 behaviour unchanged.
   - PASV now answers with an error instead of a broken reply when it would have to report an
     IPv6 address.
   - IP masks match IPv6 addresses in the short form (*@2001:db8::1, *@::1) as well as the long

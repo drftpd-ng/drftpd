@@ -122,4 +122,18 @@ public class InetAddressUtilsTest {
         assertEquals(InetAddressUtils.AF_INET, InetAddressUtils.getAddressFamily(InetAddress.getByName("192.0.2.1")));
         assertEquals(InetAddressUtils.AF_INET6, InetAddressUtils.getAddressFamily(InetAddress.getByName("::1")));
     }
+
+    @Test
+    public void testEpsvReplyWithAddress() throws Exception {
+        assertEquals("Entering Extended Passive Mode (|2|2001:db8::20|6446|)", InetAddressUtils.formatEpsvReply(
+                new InetSocketAddress(InetAddress.getByName("2001:0db8:0:0:0:0:0:0020"), 6446)));
+        assertEquals("Entering Extended Passive Mode (|1|192.0.2.30|7001|)", InetAddressUtils.formatEpsvReply(
+                new InetSocketAddress(InetAddress.getByName("192.0.2.30"), 7001)));
+        // no zone id in the reply
+        assertEquals("Entering Extended Passive Mode (|2|fe80::1|7002|)", InetAddressUtils.formatEpsvReply(
+                new InetSocketAddress(Inet6Address.getByAddress(null,
+                        InetAddress.getByName("fe80::1").getAddress(), 3), 7002)));
+        assertThrows(IllegalArgumentException.class, () -> InetAddressUtils.formatEpsvReply(
+                InetSocketAddress.createUnresolved("slave.example", 7003)));
+    }
 }
