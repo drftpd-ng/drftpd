@@ -164,6 +164,33 @@ public class GroupAdminTargetTest {
         assertTrue(_member.checkPassword("newpass"));
     }
 
+    /** A co-admin of the same group, or the admin of another group who is a member of this one, is out of reach */
+    @Test
+    public void groupAdminCannotTakeOverAnotherGroupAdmin() throws Exception {
+        User coAdmin = user("coadmin", _staff, null);
+        _staff.addAdmin(coAdmin);
+        _staff.commit();
+        User otherAdmin = user("otheradmin", _other, _staff);
+        _other.addAdmin(otherAdmin);
+        _other.commit();
+
+        assertFalse(_um.isGroupAdminOfUser(_gadmin, coAdmin));
+        assertFalse(_um.isGroupAdminOfUser(_gadmin, otherAdmin));
+        assertEquals(530, chpass("gadmin", "coadmin newpass").getCode());
+        assertTrue(coAdmin.checkPassword("oldpass"));
+        assertEquals(530, chpass("gadmin", "otheradmin newpass").getCode());
+        assertTrue(otherAdmin.checkPassword("oldpass"));
+        assertEquals(530, change("gadmin", "coadmin ratio 0").getCode());
+        assertEquals(3F, ratio(coAdmin));
+    }
+
+    @Test
+    public void groupAdminIsStillGroupAdminOfThemselves() throws Exception {
+        assertTrue(_um.isGroupAdminOfUser(_gadmin, _gadmin));
+        assertEquals(200, change("gadmin", "gadmin ratio 2").getCode());
+        assertEquals(2F, ratio(_gadmin));
+    }
+
     @Test
     public void groupAdminChpassOutsiderDenied() throws Exception {
         assertEquals(530, chpass("gadmin", "outsider newpass").getCode());
