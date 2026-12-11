@@ -41,10 +41,14 @@ public class SectionOptionTest {
         public String getColor() { return "0"; }
     }
 
-    /** Behaves like SectionManager: unknown names get the unnamed placeholder rooted at "/". */
+    /** Behaves like the conf SectionManager: unknown names get the unnamed placeholder rooted at "/". */
     private static SectionManagerInterface manager() {
+        return manager(new StubSection("", new DirectoryHandle("/")));
+    }
+
+    /** placeholder: what getSection() answers for an unknown name */
+    private static SectionManagerInterface manager(SectionInterface placeholder) {
         SectionInterface movies = new StubSection("MOVIES", new DirectoryHandle("/MOVIES"));
-        SectionInterface placeholder = new StubSection("", new DirectoryHandle("/"));
         return new SectionManagerInterface() {
             public Collection<SectionInterface> getSections() { return Set.of(movies); }
             public Map<String, SectionInterface> getSectionsMap() { return Map.of("MOVIES", movies); }
@@ -64,5 +68,25 @@ public class SectionOptionTest {
         ImproperUsageException e = assertThrows(ImproperUsageException.class,
                 () -> SectionOption.sectionBaseDirectory(manager(), "TYPO"));
         assertTrue(e.getMessage().contains("TYPO"), e.getMessage());
+    }
+
+    /** The def SectionManager answers an unknown name with the root directory itself, named "/" */
+    @Test
+    public void unknownSectionOfTheDefSectionManagerIsRejected() {
+        SectionInterface root = new StubSection("/", new DirectoryHandle("/"));
+        assertThrows(ImproperUsageException.class, () -> SectionOption.sectionBaseDirectory(manager(root), "TYPO"));
+    }
+
+    @Test
+    public void sectionNameIsMatchedWithoutCase() throws ImproperUsageException {
+        SectionInterface movies = new StubSection("MOVIES", new DirectoryHandle("/MOVIES"));
+        SectionManagerInterface m = new SectionManagerInterface() {
+            public Collection<SectionInterface> getSections() { return Set.of(movies); }
+            public Map<String, SectionInterface> getSectionsMap() { return Map.of("MOVIES", movies); }
+            public SectionInterface getSection(String s) { return movies; }
+            public void reload() { }
+            public SectionInterface lookup(DirectoryHandle dir) { return movies; }
+        };
+        assertEquals("/MOVIES", SectionOption.sectionBaseDirectory(m, "movies").getPath());
     }
 }

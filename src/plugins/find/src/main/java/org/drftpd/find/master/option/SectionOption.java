@@ -51,13 +51,13 @@ public class SectionOption implements OptionInterface {
     }
 
     /**
-     * SectionManager.getSection() answers an unknown name with an unnamed placeholder section whose base
-     * directory is the site root, which would silently widen the search (and any -wipe/-nuke action) to the
-     * whole site. Reject unknown names instead.
+     * Both section managers answer an unknown name with a section whose base directory is the site root
+     * (conf: an unnamed placeholder, def: the root directory itself, named "/"), which would silently widen the
+     * search (and any -wipe/-nuke action) to the whole site. Reject a section whose name is not the one asked for.
      */
     static DirectoryHandle sectionBaseDirectory(SectionManagerInterface sectionManager, String name) throws ImproperUsageException {
         SectionInterface section = sectionManager.getSection(name);
-        if (section == null || section.getName().isEmpty()) {
+        if (section == null || !section.getName().equalsIgnoreCase(name)) {
             throw new ImproperUsageException("Unknown section: " + name);
         }
         return section.getBaseDirectory();
