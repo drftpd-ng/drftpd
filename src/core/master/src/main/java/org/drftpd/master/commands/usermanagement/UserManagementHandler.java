@@ -333,6 +333,47 @@ public class UserManagementHandler extends CommandInterface {
     }
 
     /**
+     * Checks that a group admin may set this ratio on every one of these users: each must be a user the group admin
+     * administers (never a siteop), and the ratio must fit the leech slots or the min/max ratio of that user's group.
+     * Users set to 0 earlier in the batch count against the leech slots, as when the batch is applied one by one.
+     *
+     * @return null when every user may be changed, the response to send otherwise
+     */
+    private CommandResponse checkGroupAdminRatio(Session session, CommandRequest request, User currentUser,
+                                                 Collection<User> users, float ratio, Map<String, Object> env) {
+        UserManager um = GlobalContext.getGlobalContext().getUserManager();
+        Set<User> newLeeches = new HashSet<>();
+        for (User target : users) {
+            if (!um.isGroupAdminOfUser(currentUser, target)) {
+                return StandardCommandManager.genericResponse("RESPONSE_530_ACCESS_DENIED");
+            }
+            Group g = um.getGroupByGroupAdminOfUser(currentUser, target);
+            if (g == null) {
+                return StandardCommandManager.genericResponse("RESPONSE_530_ACCESS_DENIED");
+            }
+            if (ratio == 0F) {
+                int usedleechslots = 0;
+                for (User user : um.getAllUsersByGroup(g)) {
+                    if (user.getKeyedMap().getObjectFloat(UserManagement.RATIO) == 0F || newLeeches.contains(user)) {
+                        usedleechslots++;
+                    }
+                }
+                if (usedleechslots >= g.getLeechSlots()) {
+                    return new CommandResponse(452, session.jprintf(_bundle, "changeratio.nomoreslots", request.getUser()));
+                }
+                if (target.getKeyedMap().getObjectFloat(UserManagement.RATIO) != 0F) {
+                    newLeeches.add(target);
+                }
+            } else if (ratio < g.getMinRatio() || ratio > g.getMaxRatio()) {
+                env.put("minratio", g.getMinRatio());
+                env.put("maxratio", g.getMaxRatio());
+                return new CommandResponse(452, session.jprintf(_bundle, "changeratio.invalidratio", env, request.getUser()));
+            }
+        }
+        return null;
+    }
+
+    /**
      * USAGE: site change <user><field><value>- change a field for a user site
      * change =<group><field><value>- change a field for each member of group
      * <group>site change {<user1><user2>.. }<field><value>- change a field
@@ -437,47 +478,6 @@ public class UserManagementHandler extends CommandInterface {
      *
      * @throws ImproperUsageException
      */
-    /**
-     * Checks that a group admin may set this ratio on every one of these users: each must be a user the group admin
-     * administers (never a siteop), and the ratio must fit the leech slots or the min/max ratio of that user's group.
-     * Users set to 0 earlier in the batch count against the leech slots, as when the batch is applied one by one.
-     *
-     * @return null when every user may be changed, the response to send otherwise
-     */
-    private CommandResponse checkGroupAdminRatio(Session session, CommandRequest request, User currentUser,
-                                                 Collection<User> users, float ratio, Map<String, Object> env) {
-        UserManager um = GlobalContext.getGlobalContext().getUserManager();
-        Set<User> newLeeches = new HashSet<>();
-        for (User target : users) {
-            if (!um.isGroupAdminOfUser(currentUser, target)) {
-                return StandardCommandManager.genericResponse("RESPONSE_530_ACCESS_DENIED");
-            }
-            Group g = um.getGroupByGroupAdminOfUser(currentUser, target);
-            if (g == null) {
-                return StandardCommandManager.genericResponse("RESPONSE_530_ACCESS_DENIED");
-            }
-            if (ratio == 0F) {
-                int usedleechslots = 0;
-                for (User user : um.getAllUsersByGroup(g)) {
-                    if (user.getKeyedMap().getObjectFloat(UserManagement.RATIO) == 0F || newLeeches.contains(user)) {
-                        usedleechslots++;
-                    }
-                }
-                if (usedleechslots >= g.getLeechSlots()) {
-                    return new CommandResponse(452, session.jprintf(_bundle, "changeratio.nomoreslots", request.getUser()));
-                }
-                if (target.getKeyedMap().getObjectFloat(UserManagement.RATIO) != 0F) {
-                    newLeeches.add(target);
-                }
-            } else if (ratio < g.getMinRatio() || ratio > g.getMaxRatio()) {
-                env.put("minratio", g.getMinRatio());
-                env.put("maxratio", g.getMaxRatio());
-                return new CommandResponse(452, session.jprintf(_bundle, "changeratio.invalidratio", env, request.getUser()));
-            }
-        }
-        return null;
-    }
-
     public CommandResponse doSITE_CHANGEUSER(CommandRequest request) throws ImproperUsageException {
 
         if (!request.hasArgument()) {
