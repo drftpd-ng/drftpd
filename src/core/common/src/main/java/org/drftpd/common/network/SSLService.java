@@ -72,6 +72,70 @@ public class SSLService {
         return !configuration.getVerificationMode().isCertificateVerificationEnabled();
     }
 
+    /**
+     * @return true when certificates are checked against certificate authorities or a truststore set in the
+     * configuration (certificate_authorities or truststore.path), not against the default trust store of the
+     * Java runtime, and verification_mode is not none
+     */
+    public static boolean hasConfiguredTrust(SslConfiguration configuration) {
+        return !isCertificateVerificationDisabled(configuration)
+                && !configuration.getTrustConfig().getDependentFiles().isEmpty();
+    }
+
+    /**
+     * @return true when client_authentication=optional is treated as required: certificate_authorities or
+     * truststore.path is set and verification_mode is not none, so client certificates are checked against
+     * certificate authorities the admin chose. With optional alone a client that sends no certificate would
+     * pass that check without a certificate.
+     */
+    public static boolean isOptionalClientAuthRequired(SslConfiguration configuration) {
+        return configuration.getClientAuth() == SslClientAuthenticationMode.OPTIONAL
+                && hasConfiguredTrust(configuration);
+    }
+
+    /**
+     * @return the client authentication a server with this configuration applies: required instead of optional
+     * when {@link #isOptionalClientAuthRequired}, otherwise client_authentication as configured
+     */
+    public static SslClientAuthenticationMode effectiveClientAuth(SslConfiguration configuration) {
+        return isOptionalClientAuthRequired(configuration)
+                ? SslClientAuthenticationMode.REQUIRED : configuration.getClientAuth();
+    }
+
+    /**
+     * Startup note for the server side of a configuration (the master listening for slaves): a server has no
+     * host name to check the certificate of a client against, so verification_mode=full checks the same as
+     * certificate there.
+     *
+     * @param prefix setting prefix, e.g. "slavemanager.ssl."
+     * @return the message to log, or null when verification_mode is not full
+     */
+    public static String serverHostnameNote(String prefix, SslConfiguration configuration) {
+        if (!configuration.getVerificationMode().isHostnameVerificationEnabled()) {
+            return null;
+        }
+        return prefix + "verification_mode is full: the master has no host name to check the certificate of a "
+                + "slave against, so it only checks that the certificate is trusted, like certificate";
+    }
+
+    /**
+     * Startup note for the server side of a configuration when client_authentication=optional is treated as
+     * required (see {@link #isOptionalClientAuthRequired}).
+     *
+     * @param prefix setting prefix, e.g. "slavemanager.ssl."
+     * @return the message to log, or null when client_authentication is applied as configured
+     */
+    public static String serverClientAuthNote(String prefix, SslConfiguration configuration) {
+        if (!isOptionalClientAuthRequired(configuration)) {
+            return null;
+        }
+        return prefix + "client_authentication is optional, but certificate authorities are configured and "
+                + prefix + "verification_mode is "
+                + configuration.getVerificationMode().name().toLowerCase(Locale.ROOT)
+                + ": treated as required, a slave that sends no certificate is refused. Set " + prefix
+                + "client_authentication=required to keep this behaviour without this message";
+    }
+
     public void setTrustExceptionsDiagnose(boolean state) {
         _diagnoseTrustExceptions = state;
     }
@@ -86,7 +150,10 @@ public class SSLService {
 
     /**
      * Create a new {@link SSLSocketFactory} based on the provided configuration.
-     * The socket factory will also properly configure the ciphers and protocols on each socket that is created
+     * The socket factory will also properly configure the ciphers and protocols on each socket that is created.
+     * With verification_mode=full the sockets check that the certificate of the server is valid for the host
+     * they connect to (HTTPS endpoint identification): the host given to
+     * {@link SSLSocketFactory#createSocket(Socket, String, int, boolean)}, or the address connected to.
      * @param configuration The SSL configuration to use. Typically obtained from {@link #getSSLConfiguration(String)}
      * @return Never {@code null}.
      */
@@ -94,12 +161,14 @@ public class SSLService {
         SSLContext context = sslContext(configuration);
         SSLSocketFactory socketFactory = context.getSocketFactory();
         return new SecuritySSLSocketFactory(context::getSocketFactory, configuration.getSupportedProtocols().toArray(new String[0]),
-                supportedCiphers(socketFactory.getSupportedCipherSuites(), configuration.getCipherSuites(), false), configuration.getClientAuth());
+                supportedCiphers(socketFactory.getSupportedCipherSuites(), configuration.getCipherSuites(), false), configuration.getClientAuth(),
+                configuration.getVerificationMode().isHostnameVerificationEnabled());
     }
 
     /**
      * Create a new {@link SSLServerSocketFactory} based on the provided configuration.
-     * The socket factory will also properly configure the ciphers and protocols on each socket that is created
+     * The socket factory will also properly configure the ciphers and protocols on each socket that is created,
+     * and client authentication as {@link #effectiveClientAuth} says.
      * @param configuration The SSL configuration to use. Typically obtained from {@link #getSSLConfiguration(String)}
      * @return Never {@code null}.
      */
@@ -107,7 +176,7 @@ public class SSLService {
         SSLContext context = sslContext(configuration);
         SSLServerSocketFactory socketFactory = context.getServerSocketFactory();
         return new SecuritySSLServerSocketFactory(context::getServerSocketFactory, configuration.getSupportedProtocols().toArray(new String[0]),
-                supportedCiphers(socketFactory.getSupportedCipherSuites(), configuration.getCipherSuites(), false), configuration.getClientAuth());
+                supportedCiphers(socketFactory.getSupportedCipherSuites(), configuration.getCipherSuites(), false), effectiveClientAuth(configuration));
     }
 
     /**
@@ -136,7 +205,7 @@ public class SSLService {
         }
         // we use the cipher suite order so that we can prefer the ciphers we set first in the list
         parameters.setUseCipherSuitesOrder(true);
-        configuration.getClientAuth().configure(parameters);
+        effectiveClientAuth(configuration).configure(parameters);
 
         // many SSLEngine options can be configured using either SSLParameters or direct methods on the engine itself, but there is one
         // tricky aspect; if you set a value directly on the engine and then later set the SSLParameters the value set directly on the
@@ -279,15 +348,18 @@ public class SSLService {
         private final String[] _supportedProtocols;
         private final String[] _ciphers;
         private final SslClientAuthenticationMode _clientAuthMode;
+        private final boolean _hostnameVerification;
 
         private volatile SSLSocketFactory _delegate;
 
-        SecuritySSLSocketFactory(Supplier<SSLSocketFactory> delegateSupplier, String[] supportedProtocols, String[] ciphers, SslClientAuthenticationMode clientAuthMode) {
+        SecuritySSLSocketFactory(Supplier<SSLSocketFactory> delegateSupplier, String[] supportedProtocols, String[] ciphers,
+                                 SslClientAuthenticationMode clientAuthMode, boolean hostnameVerification) {
             _delegateSupplier = delegateSupplier;
             _delegate = _delegateSupplier.get();
             _supportedProtocols = supportedProtocols;
             _ciphers = ciphers;
             _clientAuthMode = clientAuthMode;
+            _hostnameVerification = hostnameVerification;
         }
 
         @Override
@@ -352,6 +424,11 @@ public class SSLService {
             // we use the cipher suite order so that we can prefer the ciphers we set first in the list
             parameters.setUseCipherSuitesOrder(true);
             _clientAuthMode.configure(parameters);
+            if (_hostnameVerification) {
+                // verification_mode=full: like createSSLEngine(), check that the certificate of the server is
+                // valid for the host connected to. Without it full would only check the chain, like certificate.
+                parameters.setEndpointIdentificationAlgorithm("HTTPS");
+            }
             logger.debug("Socket SSLParameters have been setup as {}", SSLParametersToString(parameters));
             socket.setSSLParameters(parameters);
         }

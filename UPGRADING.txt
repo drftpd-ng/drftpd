@@ -342,6 +342,28 @@ connects.
 - NickServ IDENTIFY lines (PRIVMSG NickServ :IDENTIFY, NICKSERV/NS IDENTIFY, IDENTIFY) are masked
   in the [RAW OUTPUT] debug log, like PASS and AUTHENTICATE.
 
+### Master <-> slave TLS: full checks the host name, a configured CA requires a certificate (5.0)
+
+Compatibility: two settings now check what they say. With the shipped verification_mode=none on both
+sides nothing changes.
+
+- Slave, master.ssl.verification_mode=full: the slave now checks that the certificate of the master
+  is valid for master.host in slave.conf (a DNS name in the certificate, or an IP address listed in it).
+  Before 5.0 full only checked that the certificate was trusted, like certificate. The default genkey
+  certificate (CN=drftpd) names no host, so a slave using full with it no longer connects; the slave
+  logs "Handshake failure" with the reason. Either create the master key with ./genkey.sh -n <host>
+  (the name the slaves use as master.host) and export it again for the slaves, or set
+  master.ssl.verification_mode=certificate, which keeps checking the certificate but not the name.
+- Master, slavemanager.ssl.client_authentication=optional with certificate_authorities (or
+  truststore.path) set and verification_mode certificate or full: optional is now treated as required,
+  and logged at startup. Before 5.0 a slave that sent no certificate was accepted in that configuration.
+  Give every slave a key whose certificate comes from that CA (master.ssl.keystore.* in slave.conf), or
+  remove certificate_authorities / truststore.path. Set client_authentication=required to keep the
+  new behaviour without the startup line.
+- Master, slavemanager.ssl.verification_mode=full: an INFO line at startup says it checks the same as
+  certificate, the master has no host name to check a slave certificate against.
+- Fingerprint pinning (SITE SLAVE <name> SET fingerprint) is not affected.
+
 ### Traffic: optional x.activateat (5.0)
 
 New optional key x.activateat=<percent> (1-100) for the Default, Kick and Ban types of traffic.conf.

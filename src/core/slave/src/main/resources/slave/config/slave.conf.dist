@@ -133,6 +133,9 @@ master.ssl.cipher_suites.3=TLS_CHACHA20_POLY1305_SHA256
 #   master.ssl.certificate_authorities.1=config/master.pem
 # The slave then refuses a master that presents another certificate. Export the file again whenever the
 # master's key is replaced.
+# verification_mode=full also checks that the certificate of the master is valid for master.host (a DNS
+# name, or an IP address listed in the certificate). The default genkey certificate (CN=drftpd) names no
+# host: create the master key with ./genkey.sh -n <master.host> to use full, or use certificate.
 master.ssl.verification_mode=none
 master.ssl.client_authentication=optional
 # Keystore holding the certificate this slave presents to the master. Use a key unique to this slave
