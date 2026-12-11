@@ -37,6 +37,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -153,14 +155,23 @@ public class SrrManager implements PluginInterface {
     /**
      * Builds (or rebuilds) the SRR of a directory on the worker thread.
      *
-     * @return null when srr.conf is invalid
+     * @return null when srr.conf is invalid; a FAILED result when the plugin is stopped or stopping
      */
     public Future<BuildResult> submitManual(DirectoryHandle dir) {
         SrrConfig config = _config;
         if (config == null) {
             return null;
         }
-        return _executor.submit(() -> buildAndStore(dir, config));
+        ScheduledExecutorService executor = _executor;
+        if (executor == null) {
+            return CompletableFuture.completedFuture(BuildResult.of(BuildResult.Status.FAILED, "the SRR plugin is not running"));
+        }
+        try {
+            return executor.submit(() -> buildAndStore(dir, config));
+        } catch (RejectedExecutionException e) {
+            // stopPlugin() shut the worker down
+            return CompletableFuture.completedFuture(BuildResult.of(BuildResult.Status.FAILED, "the SRR plugin is stopping"));
+        }
     }
 
     private BuildResult buildAndStore(DirectoryHandle dir, SrrConfig config) {

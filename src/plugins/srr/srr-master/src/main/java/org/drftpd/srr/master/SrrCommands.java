@@ -33,7 +33,7 @@ import java.util.concurrent.TimeoutException;
  */
 public class SrrCommands extends CommandInterface {
 
-    private static final long WAIT_SECONDS = 120;
+    private static final long WAIT_SECONDS = 30;
 
     public CommandResponse doSITE_SRR(CommandRequest request) throws ImproperUsageException {
         if (!request.hasArgument()) {
