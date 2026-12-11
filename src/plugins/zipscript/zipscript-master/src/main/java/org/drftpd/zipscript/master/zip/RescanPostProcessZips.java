@@ -85,6 +85,10 @@ public class RescanPostProcessZips extends ZipTools implements RescanPostProcess
         try {
             User user = session.getUserNull(workingDirReq.getUser());
             for (FileHandle file : dir.getSortedFiles(user)) {
+                // getSortedFiles(user) does not filter files hidden on their own (DirectoryHandle.getFilesUnchecked)
+                if (!RescanAccess.isVisible(file, user)) {
+                    continue;
+                }
                 if (file.getSize() > 0 && isZip(file.getName())) {
                     hasZips = true;
                     try {

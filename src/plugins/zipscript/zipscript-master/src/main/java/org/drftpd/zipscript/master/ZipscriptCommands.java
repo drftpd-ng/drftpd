@@ -94,12 +94,9 @@ public class ZipscriptCommands extends CommandInterface {
         boolean singleFile = false;
 
         String fileOrPath = options.fileOrPath;
-        if (fileOrPath != null && !fileOrPath.startsWith(VirtualFileSystem.separator)) {
-            if (session instanceof BaseFtpConnection) {
-                fileOrPath = ((BaseFtpConnection) session).getCurrentDirectory().getPath() + VirtualFileSystem.separator + fileOrPath;
-            } else {
-                throw new ImproperUsageException();
-            }
+        if (fileOrPath != null && !fileOrPath.startsWith(VirtualFileSystem.separator)
+                && !(session instanceof BaseFtpConnection)) {
+            throw new ImproperUsageException();
         }
 
         if (!deleteBad && !deleteZeroByte && !markBad) {
@@ -114,19 +111,21 @@ public class ZipscriptCommands extends CommandInterface {
         LinkedList<DirectoryHandle> dirs = new LinkedList<>();
         if (fileOrPath != null) {
             boolean valid = false;
+            String typedPath = fileOrPath;
             try {
-                // A path hidden from the user (privpath) is treated as if it did not exist
-                if (InodeHandle.isDirectory(fileOrPath)) {
-                    DirectoryHandle startDir = new DirectoryHandle(fileOrPath);
-                    if (RescanAccess.isVisible(startDir, user)) {
-                        dirs.add(startDir);
-                        valid = true;
-                    }
+                // Resolved the way the VFS does ("..", case, links) for this user: a path hidden from the user
+                // (privpath) is treated as if it did not exist, and only the real path is worked on below
+                InodeHandle target = RescanAccess.resolve(request.getCurrentDirectory(), fileOrPath, user);
+                if (target != null && target.isDirectory()) {
+                    dirs.add((DirectoryHandle) target);
+                    fileOrPath = target.getPath();
+                    valid = true;
                 }
-                if (InodeHandle.isFile(fileOrPath) && RescanAccess.isVisible(new FileHandle(fileOrPath), user)) {
+                if (target != null && target.isFile()) {
                     if (recursive) {
                         return new CommandResponse(500, "Not possible to recursively work on a single file");
                     }
+                    fileOrPath = target.getPath();
                     singleFile = true;
                     valid = true;
                 }
@@ -135,7 +134,7 @@ public class ZipscriptCommands extends CommandInterface {
                 // Do nothing, the valid path check will deal with this
             }
             if (!valid) {
-                return new CommandResponse(500, fileOrPath + " is not a valid file or directory");
+                return new CommandResponse(500, typedPath + " is not a valid file or directory");
             }
         } else {
             logger.debug("Adding current working directory ({}) for rescan", request.getCurrentDirectory());
@@ -230,6 +229,10 @@ public class ZipscriptCommands extends CommandInterface {
                     String sfvEntryName = sfvEntry.getKey();
                     try {
                         file = workingDir.getFile(sfvEntryName, user);
+                        if (!RescanAccess.isVisible(file, user)) {
+                            // getFile only checks the directory, a file hidden on its own is not ours to check
+                            throw new FileNotFoundException(sfvEntryName);
+                        }
                     } catch (FileNotFoundException e) {
                         session.printOutput(200, "SFV: " + Checksum.formatChecksum(sfvChecksum) + " SLAVE: " + sfvEntryName + " MISSING");
                         continue;
@@ -361,15 +364,25 @@ public class ZipscriptCommands extends CommandInterface {
      * Creates <dirname>.sfv from the CRCs of the files in a directory which has no .sfv file at all.
      */
     private void createMissingSFV(Session session, User user, DirectoryHandle dir, boolean forceRescan) {
-        if (dir.isRoot()) {
+        if (dir.isRoot() || user == null) {
             return;
         }
         String sfvName = dir.getName() + ".sfv";
+        // writing the sfv is an upload into this directory: same permission as STOR
+        if (!GlobalContext.getConfig().getVFSPermissions().checkPathPermission("upload", user, dir.getNonExistentFileHandle(sfvName))) {
+            session.printOutput(200, "Not creating " + sfvName + ", no upload permission in " + dir.getPath());
+            return;
+        }
         try {
             Map<String, Long> entries = new HashMap<>();
             FileHandle source = null;
             for (FileHandle file : dir.getFilesUnchecked()) {
                 String name = file.getName();
+                if (!RescanAccess.isVisible(file, user)) {
+                    // an sfv listing files the user cannot see would show their names and CRCs
+                    session.printOutput(200, "Not creating " + sfvName + " in " + dir.getPath());
+                    return;
+                }
                 if (name.toLowerCase().endsWith(".sfv")) {
                     // There is an sfv, just not a readable one, leave it alone
                     return;
