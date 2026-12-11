@@ -53,12 +53,17 @@ def replace_class(name, what):
     raise ConversionError('Found unknown {}: [{}]'.format(what, name))
 
 
-def convert_item(item):
-    """A value of the keyed map: rewrite the class of DrFTPD objects (e.g. NotesData), keep everything else."""
+def convert_item(item, msg):
+    """A value of the keyed map: rewrite the class of known DrFTPD objects (e.g. NotesData), keep everything else.
+    An unknown class is kept as it is, as before, with a warning."""
     if isinstance(item, dict) and isinstance(item.get('@type'), str) and item['@type'].startswith('org.drftpd.') \
             and item['@type'] not in v4_classes:
-        item = dict(item)
-        item['@type'] = replace_class(item['@type'], 'value class')
+        if item['@type'] in class_replacements:
+            item = dict(item)
+            item['@type'] = class_replacements[item['@type']]
+        else:
+            msg.send_message('Keeping value of unknown class [{}] as it is: 4.x may not be able to read it'.
+                             format(item['@type']), msg.WARN)
     return item
 group_attrs = ['groupslots', 'leechslots', 'minratio', 'maxratio']
 
@@ -97,11 +102,11 @@ class Messages:
 
 
 def convert_user(json_data, msg):
-    """Returns (v4 json, primary group, extra groups, group attributes if group admin else None).
+    """Returns (v4 json, primary group, groups in the order of the file, group attributes if group admin else None).
     Raises ConversionError when the file holds something this script does not know."""
     is_gadmin = False
     prim_group = None
-    extra_groups = []
+    user_groups = []
     user_name = None
     for key in list(json_data.keys()):
         value = json_data[key]
@@ -144,13 +149,14 @@ def convert_user(json_data, msg):
                                 new_array_entry[key4] = key3[key4]
                         map_keys.append(new_array_entry)
                 elif key2 == '@items':
-                    map_items = [convert_item(item) for item in value[key2]]
+                    map_items = [convert_item(item, msg) for item in value[key2]]
                 else:
                     raise ConversionError('Found incompatible keyedmap format as this [{}] is unsupported'.format(key2))
             json_data[key] = {'@keys': map_keys, '@items': map_items}
 
         if key == '_group':
             prim_group = value
+            user_groups.append(value)
 
         # Check for additional groups
         if key == '_groups':
@@ -158,7 +164,7 @@ def convert_user(json_data, msg):
                 if group.lower() == 'gadmin':
                     is_gadmin = True
                 else:
-                    extra_groups.append(group)
+                    user_groups.append(group)
 
     group_data = None
     if is_gadmin:
@@ -173,7 +179,7 @@ def convert_user(json_data, msg):
             raise ConversionError('Did not find the correct number of required arguments for the group attributes '
                                   '[Found:{},Expected:{}]'.format(len(group_data), len(group_attrs)))
         group_data['admin'] = user_name
-    return json_data, prim_group, extra_groups, group_data
+    return json_data, prim_group, user_groups, group_data
 
 
 @click.command()
@@ -260,11 +266,14 @@ def cli(**kwargs):
         with open(src_path, 'r') as rfile:
             json_data = json.loads(rfile.read())
         try:
-            json_data, prim_group, extra_groups, group_admin = convert_user(json_data, msg)
+            json_data, prim_group, user_groups, group_admin = convert_user(json_data, msg)
         except ConversionError as e:
             errors.append('{}: {}'.format(file, e))
             continue
-        for group in [prim_group] + extra_groups:
+        except (KeyError, TypeError, AttributeError, IndexError) as e:
+            errors.append('{}: unexpected file structure ({}: {})'.format(file, type(e).__name__, e))
+            continue
+        for group in user_groups:
             if group is not None and group not in groups:
                 groups[group] = {}
         if group_admin is not None:
