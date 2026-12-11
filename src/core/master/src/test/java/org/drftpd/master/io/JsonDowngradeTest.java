@@ -125,8 +125,9 @@ public class JsonDowngradeTest {
             }
             return;
         }
-        // The slave file counts of a directory (#494) are written without a type: json-io 4.14.2 reads them as
-        // Long, and VirtualFileSystemDirectory converts any Number to Integer when it loads them (normalizeSlaveRefCounts)
+        // The slave file counts of a directory (#494) are written as {"@type":"int","value":n}. They are compared as
+        // numbers: the two json-io versions may not give the same Number class, and VirtualFileSystemDirectory converts
+        // any Number to Integer when it loads them (normalizeSlaveRefCounts)
         if (path.contains("._slaveRefCounts{") && a instanceof Number na && b instanceof Number nb) {
             if (na.longValue() != nb.longValue()) {
                 diffs.add(path + ": " + a + " != " + b);
