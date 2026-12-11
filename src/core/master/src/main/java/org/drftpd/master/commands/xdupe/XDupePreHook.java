@@ -24,12 +24,12 @@ import org.drftpd.master.commands.CommandRequestInterface;
 import org.drftpd.master.commands.CommandResponse;
 import org.drftpd.master.commands.StandardCommandManager;
 import org.drftpd.master.usermanager.User;
+import org.drftpd.master.util.FtpRequest;
 import org.drftpd.master.vfs.DirectoryHandle;
 import org.drftpd.master.vfs.FileHandle;
 
 import java.io.FileNotFoundException;
 import java.util.Set;
-import java.util.StringTokenizer;
 
 public class XDupePreHook {
     @CommandHook(commands = {"doSTOR", "doPRET"}, priority = 10, type = HookType.PRE)
@@ -40,17 +40,9 @@ public class XDupePreHook {
             // Syntax error, let the command handle it
             return request;
         }
-        StringTokenizer st = new StringTokenizer(request.getArgument());
-        if (!st.hasMoreTokens()) {
+        String fileName = uploadTarget(request.getCommand(), request.getArgument());
+        if (fileName == null) {
             return request;
-        }
-        String arg = st.nextToken();
-        String fileName = arg;
-        if (arg.equalsIgnoreCase("STOR")) {
-            if (!st.hasMoreTokens()) {
-                return request;
-            }
-            fileName = st.nextToken();
         }
 
         FileHandle f = dir.getNonExistentFileHandle(fileName);
@@ -109,5 +101,24 @@ public class XDupePreHook {
         request.setAllowed(false);
 
         return request;
+    }
+
+    /**
+     * The file an upload command targets: the whole argument of STOR, the rest of the line after "STOR" for
+     * PRET STOR, null for anything else (PRET RETR, PRET LIST...: there is nothing to dupe-check). Names may
+     * contain spaces, so the argument is not split on them.
+     */
+    static String uploadTarget(String command, String argument) {
+        if (argument == null || argument.isBlank()) {
+            return null;
+        }
+        if ("PRET".equalsIgnoreCase(command)) {
+            FtpRequest pret = new FtpRequest(argument);
+            if (!pret.getCommand().equals("STOR") || !pret.hasArgument()) {
+                return null;
+            }
+            return pret.getArgument();
+        }
+        return argument;
     }
 }
