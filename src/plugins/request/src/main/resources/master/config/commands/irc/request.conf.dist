@@ -24,7 +24,8 @@ help.specific ${command} <nameofrequest>
 # not complete (zipscript plugin), when its files add up to less than
 # reqfilled.minsize (default 1MiB) or when no uploader reaches reqfilled.minsize.
 # Files of size 0 and files still being uploaded do not count; with an SFV only the
-# files listed in it count. Users matching request.fill.override can force the fill
+# files listed in it count. An SFV whose uploader did not upload most of what it lists
+# and of its directory is ignored (see config/plugins/request.conf). Users matching request.fill.override can force the fill
 # of an incomplete release or one nobody qualifies for (reqfilled.minsize still
 # applies to the total, only qualifying uploaders are credited).
 # With reqfilled.credit=runner (the 4.0.12 behaviour) the user running the command
