@@ -164,6 +164,8 @@ Create new Application via Run -> Edit Configurations
 Start debug Slave
 
 ## Docker (experimental)
+The images are built for `linux/amd64` and `linux/arm64`. For a step by step guide with Docker Compose, see [docs/docker.md](docs/docker.md).
+
 Docker images are automatically built from git tags. You can view the available images here: https://github.com/drftpd-ng/drftpd/pkgs/container/drftpd
 
 The Docker images run in rootless mode. The mounted volumes must be writable by UID 1000.

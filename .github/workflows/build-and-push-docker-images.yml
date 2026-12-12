@@ -39,6 +39,10 @@ jobs:
           fi
           echo "Tag $TAG matches <revision> in pom.xml"
 
+      # QEMU is needed to run the arm64 runtime stages of the image on the amd64 runner.
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
@@ -64,7 +68,7 @@ jobs:
         with:
           context: .
           file: 'drftpd-source/Dockerfile'
-          platforms: linux/amd64
+          platforms: linux/amd64,linux/arm64
           push: false
           cache-from: type=gha
           cache-to: type=gha,mode=max
@@ -75,7 +79,7 @@ jobs:
         with:
           context: .
           file: 'drftpd-source/Dockerfile'
-          platforms: linux/amd64
+          platforms: linux/amd64,linux/arm64
           push: true
           cache-from: type=gha
           cache-to: type=gha,mode=max
@@ -93,7 +97,7 @@ jobs:
         with:
           context: .
           file: 'drftpd-source/Dockerfile'
-          platforms: linux/amd64
+          platforms: linux/amd64,linux/arm64
           push: true
           cache-from: type=gha
           cache-to: type=gha,mode=max

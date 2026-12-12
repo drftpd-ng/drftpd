@@ -1,0 +1,47 @@
+# Example for one master and one slave on the same host. See docs/docker.md.
+# To pin a version, use master-4.0.x and slave-4.0.x instead of master-latest and slave-latest.
+services:
+  drftpd-master:
+    image: ghcr.io/drftpd-ng/drftpd:master-latest
+    restart: unless-stopped
+    # The image default is -Xms3G -Xmx3G. Uncomment and lower it on a small NAS.
+    #environment:
+    #  - JAVA_TOOL_OPTIONS=-Djdk.tls.acknowledgeCloseNotify=true -Xms1G -Xmx1G -XX:+UseG1GC -Dlog4j.configurationFile=config/log4j2-master.xml
+    ports:
+      - "2121:2121/tcp"          # FTP control connection (master.port)
+      - "50000-50100:50000-50100/tcp"  # passive ports of the master (pasv_ports in perms.conf)
+      #- "1099:1099/tcp"         # slave connections (master.bindport), only for slaves on other hosts
+    # UID 1000 must be able to write to these folders.
+    volumes:
+      - ./data/master/config:/home/drftpd/master/config
+      - ./data/master/index.bkp:/home/drftpd/master/index.bkp
+      - ./data/master/logs:/home/drftpd/master/logs
+      - ./data/master/userdata:/home/drftpd/master/userdata
+    networks:
+      drftpd:
+        ipv4_address: 172.30.77.2
+
+  drftpd-slave:
+    image: ghcr.io/drftpd-ng/drftpd:slave-latest
+    restart: unless-stopped
+    depends_on:
+      - drftpd-master
+    # The image default is -Xms1G -Xmx1G.
+    #environment:
+    #  - JAVA_TOOL_OPTIONS=-Djdk.tls.acknowledgeCloseNotify=true -Xms512M -Xmx512M -XX:+UseG1GC -Dlog4j.configurationFile=config/log4j2-slave.xml
+    ports:
+      - "30000-30100:30000-30100/tcp"  # passive ports of the slave (slave.portfrom/slave.portto in slave.conf)
+    # UID 1000 must be able to write to these folders.
+    volumes:
+      - ./data/slave/config:/home/drftpd/slave/config
+      - ./data/slave/logs:/home/drftpd/slave/logs
+      - ./data/slave/site:/home/drftpd/slave/site
+    networks:
+      drftpd:
+        ipv4_address: 172.30.77.3
+
+networks:
+  drftpd:
+    ipam:
+      config:
+        - subnet: 172.30.77.0/24
