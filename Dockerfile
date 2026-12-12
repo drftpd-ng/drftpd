@@ -1,10 +1,14 @@
+# The jars are platform independent, so the build stage always runs on the machine that runs the
+# build (no QEMU emulation). Only the runtime stages below are built for each target platform.
+ARG BUILDPLATFORM
+
 FROM amazoncorretto:17-alpine3.19 AS baseimage
 RUN set -ux \
     && adduser drftpd -u 1000 -D -h /home/drftpd
 
 
 # build drftpd from ./drftpd-source
-FROM baseimage AS drftpd-build
+FROM --platform=$BUILDPLATFORM amazoncorretto:17-alpine3.19 AS drftpd-build
 RUN mkdir /drftpd-source
 COPY drftpd-source /drftpd-source/
 RUN set -ux \
