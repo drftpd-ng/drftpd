@@ -168,7 +168,17 @@ networks:
    docker compose logs -f
    ```
 
-6. Connect with an FTP client with TLS to your host, port 2121, user `drftpd`, password `drftpd`.
+6. The first start creates the user `drftpd`, which may only log in from `127.0.0.1`. Through Docker the
+   master sees connections from the gateway of the network (`172.30.77.1` in the example), so allow that
+   address once, with the master stopped:
+
+   ```sh
+   docker compose stop drftpd-master
+   sed -i 's/"_hostMask":"127.0.0.1"/"_hostMask":"172.30.77.1"/' data/master/userdata/users/javabeans/drftpd.json
+   docker compose start drftpd-master
+   ```
+
+   Then connect with an FTP client with TLS to your host, port 2121, user `drftpd`, password `drftpd`.
    **Change this password and the user right away** (`SITE PASSWD`, `SITE ADDUSER`, see
    [commands.txt](commands.txt)).
 
