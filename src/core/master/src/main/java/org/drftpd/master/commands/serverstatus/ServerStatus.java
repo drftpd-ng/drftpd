@@ -21,6 +21,7 @@ import org.drftpd.common.dynamicdata.Key;
 import org.drftpd.common.slave.SystemInfo;
 import org.drftpd.common.util.Bytes;
 import org.drftpd.master.GlobalContext;
+import org.drftpd.master.Master;
 import org.drftpd.master.commands.*;
 import org.drftpd.master.network.BaseFtpConnection;
 import org.drftpd.master.network.Session;
@@ -31,6 +32,7 @@ import org.drftpd.master.vfs.CommitManager;
 import org.drftpd.slave.exceptions.ObjectNotFoundException;
 
 import java.lang.management.*;
+import java.net.InetAddress;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -235,7 +237,8 @@ public class ServerStatus extends CommandInterface {
                 Properties props = GlobalContext.getConfig().getMainProperties();
                 // The bind address is only shown on FTP: IRC output can go to a public channel
                 if (session instanceof BaseFtpConnection) {
-                    env.put("net.bindip", props.getProperty("master.ip", "0.0.0.0"));
+                    InetAddress bindIP = Master.getBindIP();
+                    env.put("net.bindip", bindIP == null ? "0.0.0.0" : bindIP.getHostAddress());
                 }
                 env.put("net.port", props.getProperty("master.port", "?"));
 

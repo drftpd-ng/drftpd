@@ -239,7 +239,12 @@ public class GlobalContext {
     }
 
     public String reloadFtpConfig() {
-        return _config.reload();
+        try {
+            return _config.reload();
+        } finally {
+            // master.conf is applied even when perms.conf is rejected: master.ip is only read at startup
+            Master.checkBindIPOnReload(_config.getMainProperties());
+        }
     }
 
     private void loadSlaveSelectionManager(Properties cfg) {
@@ -422,6 +427,8 @@ public class GlobalContext {
 
         _config = new ConfigManager();
         _config.reload();
+        // resolve master.ip once, before any listener uses it: an invalid value stops the master here
+        Master.getBindIP();
 
         CommitManager.getCommitManager().start();
         _timeManager = new TimeManager();
