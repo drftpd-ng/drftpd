@@ -1,0 +1,620 @@
+
+
+
+
+Network Working Group                                          C. MacKay
+Internet-Draft                                                drftpd-ng
+Updates: 2428 (if approved)                             10 December 2026
+Intended status: Experimental
+Expires: 13 June 2027
+
+
+        Distributed Transfer Support for FTP over IPv6 (EPSV Address)
+                     draft-mackay-ftp-pret-ipv6-00
+
+Abstract
+
+   Distributed FTP servers serve a session's control connection from
+   one host and its data connections from other hosts.  With IPv4 they
+   direct a passive-mode client to the right host through the address
+   in the PASV reply, after the client has announced the transfer with
+   the PRET command.  The IPv6 passive command, EPSV, has no address in
+   its reply, so a client can only connect back to the host that
+   carries the control connection.  As a result, distributed servers
+   cannot offer passive-mode file transfers over IPv6.
+
+   This document defines an optional extension, negotiated with FEAT
+   and OPTS, that lets a server return a network protocol and address
+   in the EPSV reply.  It also specifies how the extension is used
+   together with PRET.  Clients that do not request the extension see
+   no change.
+
+Status of This Memo
+
+   This Internet-Draft is submitted in full conformance with the
+   provisions of BCP 78 and BCP 79.
+
+   Internet-Drafts are working documents of the Internet Engineering
+   Task Force (IETF).  Note that other groups may also distribute
+   working documents as Internet-Drafts.  The list of current
+   Internet-Drafts is at https://datatracker.ietf.org/drafts/current/.
+
+   Internet-Drafts are draft documents valid for a maximum of six
+   months and may be updated, replaced, or obsoleted by other documents
+   at any time.  It is inappropriate to use Internet-Drafts as
+   reference material or to cite them other than as "work in
+   progress."
+
+   This Internet-Draft will expire on 13 June 2027.
+
+Copyright Notice
+
+   Copyright (c) 2026 IETF Trust and the persons identified as the
+   document authors.  All rights reserved.
+
+   This document is subject to BCP 78 and the IETF Trust's Legal
+   Provisions Relating to IETF Documents
+   (https://trustee.ietf.org/license-info) in effect on the date of
+   publication of this document.  Please review these documents
+   carefully, as they describe your rights and restrictions with
+   respect to this document.  Code Components extracted from this
+   document must include Revised BSD License text as described in
+   Section 4.e of the Trust Legal Provisions and are provided without
+   warranty as described in the Revised BSD License.
+
+Table of Contents
+
+   1.  Introduction
+   2.  Conventions and Terminology
+   3.  Background
+     3.1.  Distributed FTP Servers and PRET
+     3.2.  Why EPSV Cannot Name a Data Host
+   4.  The EPSV ADDRESS Extension
+     4.1.  FEAT Response
+     4.2.  Enabling the Extension with OPTS
+     4.3.  The Extended 229 Reply
+     4.4.  Client Behaviour
+     4.5.  Server Behaviour
+     4.6.  Interaction with PRET
+     4.7.  Interaction with EPSV ALL
+     4.8.  Error Replies
+     4.9.  Examples
+   5.  Impact on Other FTP Commands
+   6.  Implementation Status
+   7.  Security Considerations
+   8.  IANA Considerations
+   9.  References
+     9.1.  Normative References
+     9.2.  Informative References
+   Appendix A.  Alternatives Considered
+   Appendix B.  Summary of the PRET Command
+   Author's Address
+
+1.  Introduction
+
+   A distributed FTP server, as described in [PRET], keeps the control
+   connection on one host (the "master") and stores files on other
+   hosts (the "data hosts", also called slaves).  For efficiency, file
+   data flows directly between the client and the data host that holds
+   or will receive the file; it does not pass through the master.
+
+   For this to work in passive mode, the server must tell the client
+   which host to connect to.  With IPv4 the PASV reply [RFC959] carries
+   a host address, and the PRET command [PRET] lets the master choose
+   the right data host before it answers PASV.
+
+   IPv6 clients use EPSV [RFC2428].  The EPSV reply carries only a TCP
+   port; the client connects to the address of the control connection.
+   That is the master, which does not hold the file.  Today such
+   servers can offer IPv6 file transfers only in active mode (EPRT), in
+   which the data host connects to the client.  Active mode fails for
+   the many clients behind firewalls or NAT that do not accept incoming
+   connections.
+
+   This document defines an extension that lets the EPSV reply carry a
+   network protocol and a network address, using the same tuple format
+   that EPRT [RFC2428] already uses.  The extension is only used when
+   the client asks for it, so existing clients are unaffected and the
+   rules of [RFC2428] continue to apply to them.
+
+2.  Conventions and Terminology
+
+   The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT",
+   "SHOULD", "SHOULD NOT", "RECOMMENDED", "NOT RECOMMENDED", "MAY", and
+   "OPTIONAL" in this document are to be interpreted as described in
+   BCP 14 [RFC2119] [RFC8174] when, and only when, they appear in all
+   capitals, as shown here.
+
+   Syntax is given in ABNF [RFC5234].  The rules <SP>, <CRLF> and
+   <DIGIT> are taken from [RFC5234].  Command, reply and FEAT
+   conventions follow [RFC959] and [RFC2389].
+
+   Master:  The host that carries the control connection.
+
+   Data host:  A host, other than the master or including it, that
+      accepts or makes the data connection for a transfer.
+
+   Extended reply:  A 229 reply to EPSV that contains a network
+      protocol and a network address, as defined in Section 4.3.
+
+3.  Background
+
+3.1.  Distributed FTP Servers and PRET
+
+   In a distributed server, different files live on different data
+   hosts.  A plain PASV reply is sent before the server knows which file
+   the next transfer command will name, so the master cannot know which
+   data host to point the client at.  [PRET] solves this by letting the
+   client announce the transfer first:
+
+      C> PRET RETR movie.mkv
+      S> 200 OK, planning for upcoming download
+      C> PASV
+      S> 227 Entering Passive Mode (192,0,2,20,25,100)
+      C> RETR movie.mkv
+      S> 150 File status okay; about to open data connection.
+      S> 226 Transfer complete.
+
+   Here 192.0.2.20 is the data host holding movie.mkv; the master's own
+   address does not appear.  Appendix B summarises PRET.
+
+3.2.  Why EPSV Cannot Name a Data Host
+
+   Section 3 of [RFC2428] defines the EPSV reply as
+
+      229 <text> (<d><d><d><tcp-port><d>)
+
+   The first two fields, for the network protocol and the network
+   address, are left empty, and the data connection goes to the network
+   address of the control connection.  The rule was chosen deliberately:
+   it keeps passive mode working through network address translators,
+   and it stops a server from directing clients at third-party hosts.
+
+   For a distributed server, the same rule makes passive mode impossible
+   whenever the data host is not the master.  Over IPv6 PASV is not an
+   option either, because its reply format only holds an IPv4 address.
+
+   Several existing clients already try EPSV before PASV on IPv4 as
+   well.  On a distributed server such clients either lose passive file
+   transfers or need a per-server workaround.
+
+4.  The EPSV ADDRESS Extension
+
+   The extension changes only the 229 reply to EPSV, and only after the
+   client has enabled it.  It defines no new command.
+
+4.1.  FEAT Response
+
+   A server that implements this extension MUST include the following
+   feature line in its FEAT response [RFC2389]:
+
+      feat-line = SP "EPSV" SP "ADDRESS" CRLF
+
+   The feature name is case-insensitive; servers SHOULD send it in upper
+   case.  A server that also implements [PRET] SHOULD list " PRET" as
+   well, since the extension is most useful together with it.
+
+   Example:
+
+      C> FEAT
+      S> 211-Extensions supported:
+      S>  EPRT
+      S>  EPSV
+      S>  EPSV ADDRESS
+      S>  PRET
+      S> 211 End
+
+4.2.  Enabling the Extension with OPTS
+
+   The client enables the extension for the rest of the session with
+   OPTS [RFC2389]:
+
+      opts-epsv  = "OPTS" SP "EPSV" SP "ADDRESS" [ SP on-off ] CRLF
+      on-off     = "ON" / "OFF"
+
+   Without an argument, "ON" is assumed.  The keywords are
+   case-insensitive.  The server replies 200 when the setting is
+   accepted.  "OFF" restores the behaviour of [RFC2428].
+
+   The setting applies to the current session only.  It survives REIN
+   only if the server keeps other OPTS settings across REIN; clients
+   SHOULD send it again after REIN or a new USER.
+
+   A client MAY enable the extension before or after login.  A server
+   MAY refuse it before login with 530.
+
+4.3.  The Extended 229 Reply
+
+   When the extension is enabled, the server MAY reply to EPSV with an
+   extended reply:
+
+      epsv-reply   = "229" SP text SP "(" tuple ")" CRLF
+      tuple        = d net-prt d net-addr d tcp-port d
+      d            = %x21-7E   ; same character in all four positions
+      net-prt      = "1" / "2"
+      net-addr     = IPv4address / IPv6address
+      tcp-port     = 1*5DIGIT  ; 1 to 65535
+
+   IPv4address and IPv6address are defined in [RFC3986].  The address
+   MUST be a literal: host names MUST NOT be used.  IPv6 addresses
+   SHOULD be sent in the canonical text form of [RFC5952] and MUST NOT
+   include a zone identifier.  The delimiter MUST NOT occur in the
+   address or the port; "|" is RECOMMENDED, as in [RFC2428].
+
+   net-prt is "1" for IPv4 and "2" for IPv6, as for EPRT.  The address
+   family MAY differ from the control connection's: an IPv6 control
+   connection can be given an IPv4 data host, and the other way round.
+
+   The server MAY still send the standard reply "(|||port|)" when the
+   data host is the master itself.  A client that has enabled the
+   extension MUST accept both forms.
+
+4.4.  Client Behaviour
+
+   A client that supports this extension:
+
+   1.  SHOULD enable it only when the server lists "EPSV ADDRESS" in
+       FEAT.
+
+   2.  MUST connect to the address in an extended reply, using the
+       given protocol.  If the reply is the standard form, it uses the
+       control connection's address as in [RFC2428].
+
+   3.  SHOULD treat a connection failure to the given address like a
+       failed passive connection: report it, and MAY fall back to
+       active mode (EPRT or PORT), after sending PRET again if the
+       server requires it.
+
+   4.  MAY refuse to connect to an address it considers unsafe, for
+       example a loopback, link-local or private address when the
+       control connection uses a global address.  In that case it
+       SHOULD abort the transfer and MAY retry in active mode.  See
+       Section 7.
+
+   A client that does not support this extension never sends the OPTS
+   command and is not affected by this document.
+
+4.5.  Server Behaviour
+
+   A server that implements this extension:
+
+   1.  MUST NOT send an extended reply unless the client has enabled the
+       extension in the current session.
+
+   2.  SHOULD send an extended reply whenever the data host for the
+       transfer is not reachable at the control connection's address.
+
+   3.  MUST send an address of the family given in net-prt, and SHOULD
+       choose a data host address of the same family as the control
+       connection when one is available.
+
+   4.  SHOULD send an address that is reachable from the client's
+       network.  A server behind a translator, or with data hosts that
+       have several addresses, SHOULD let the operator configure the
+       address to announce for each data host, as for PASV.
+
+   5.  MUST keep the rules of [RFC2428] for clients that have not
+       enabled the extension.  For those clients, when the data host is
+       not the master, it SHOULD refuse EPSV with a reply that suggests
+       active mode, rather than send a port on the master that does not
+       lead to the file.
+
+4.6.  Interaction with PRET
+
+   A distributed server usually needs [PRET] before EPSV, for the same
+   reason as before PASV: to choose the data host.  When it does:
+
+   o  EPSV without a preceding PRET SHOULD be refused with 503 ("Bad
+      sequence of commands"), as for PASV.
+
+   o  PRET followed by EPSV MUST produce an extended reply naming the
+      data host chosen for the announced command, when the extension is
+      enabled and that host is not the master.
+
+   o  A refused EPSV MUST NOT clear a pending PRET, so that a client can
+      fall back to PASV, EPRT or PORT for the same transfer without
+      sending PRET again.
+
+   A server that can serve every transfer from the master MAY implement
+   this extension without PRET; it then always sends the standard
+   reply.
+
+4.7.  Interaction with EPSV ALL
+
+   [RFC2428] lets a client send "EPSV ALL" to promise that it will use
+   only EPSV for the rest of the session, which helps middleboxes.  The
+   extension is compatible with EPSV ALL: an extended reply is still an
+   EPSV reply.
+
+   A distributed server that does not implement this extension cannot
+   serve file transfers after EPSV ALL, because every other data
+   connection command is then forbidden.  With the extension it can.  A
+   server SHOULD therefore accept "OPTS EPSV ADDRESS ON" after EPSV ALL.
+
+4.8.  Error Replies
+
+   +=======+==================================================+
+   | Reply | Meaning                                          |
+   +=======+==================================================+
+   | 200   | OPTS EPSV ADDRESS accepted                       |
+   | 501   | OPTS EPSV ADDRESS with an unknown argument       |
+   | 503   | EPSV needs PRET first (servers requiring PRET)   |
+   | 522   | EPSV with an unsupported net-prt, as [RFC2428]   |
+   | 425   | No data host can be reached for this transfer    |
+   | 500   | EPSV refused for a client without the extension, |
+   |       | because the data host is not the master          |
+   |       | (Section 4.5, item 5)                            |
+   | 530   | OPTS EPSV ADDRESS refused before login           |
+   |       | (optional)                                       |
+   +-------+--------------------------------------------------+
+
+4.9.  Examples
+
+   In the examples, 2001:db8::1 is the master, 2001:db8::20 the data
+   host holding the file, and 2001:db8::21 a data host with free space.
+
+   Download over IPv6:
+
+      C> FEAT
+      S> 211-Extensions supported:
+      S>  EPSV ADDRESS
+      S>  PRET
+      S> 211 End
+      C> OPTS EPSV ADDRESS ON
+      S> 200 EPSV ADDRESS enabled
+      C> PRET RETR movie.mkv
+      S> 200 OK, planning for upcoming download
+      C> EPSV
+      S> 229 Entering Extended Passive Mode (|2|2001:db8::20|6446|)
+      C> RETR movie.mkv
+      S> 150 File status okay; about to open data connection.
+      S> 226 Transfer complete.
+
+   Upload; the server picks the data host:
+
+      C> PRET STOR upload.zip
+      S> 200 OK, planning for upcoming upload
+      C> EPSV
+      S> 229 Entering Extended Passive Mode (|2|2001:db8::21|6512|)
+      C> STOR upload.zip
+      S> 150 File status okay; about to open data connection.
+      S> 226 Transfer complete.
+
+   Directory listing served by the master; the standard form is used:
+
+      C> PRET LIST
+      S> 200 OK, planning to use master for upcoming LIST transfer
+      C> EPSV
+      S> 229 Entering Extended Passive Mode (|||6600|)
+      C> LIST
+      S> 150 File status okay; about to open data connection.
+      S> 226 Transfer complete.
+
+   IPv6 client, IPv4-only data host:
+
+      C> PRET RETR old.rar
+      S> 200 OK, planning for upcoming download
+      C> EPSV
+      S> 229 Entering Extended Passive Mode (|1|192.0.2.30|7001|)
+
+   Client without the extension; the server suggests active mode and
+   keeps the PRET:
+
+      C> PRET RETR movie.mkv
+      S> 200 OK, planning for upcoming download
+      C> EPSV
+      S> 500 EPSV can't be used for file transfers on this site, they
+         go directly to a data host.  Use active mode (EPRT).
+      C> EPRT |2|2001:db8::99|5282|
+      S> 200 EPRT command successful
+      C> RETR movie.mkv
+      S> 150 File status okay; about to open data connection.
+      S> 226 Transfer complete.
+
+5.  Impact on Other FTP Commands
+
+   o  EPSV: the reply may be extended once the client enables the
+      extension (Section 4.3).  Nothing else changes.
+
+   o  PASV, PORT, EPRT: unchanged.  [PRET] continues to apply to them.
+
+   o  OPTS: gains the "EPSV ADDRESS" option (Section 4.2).
+
+   o  FEAT: gains the "EPSV ADDRESS" feature line (Section 4.1).
+
+   o  REIN, USER: see Section 4.2.
+
+   o  Data connection security [RFC4217]: when a client requires the
+      TLS session of a data connection to resume the control
+      connection's TLS session, a data connection to another host can
+      only meet that requirement if the data host shares the master's
+      TLS session state.  Servers SHOULD document whether they do.  This
+      issue already exists for PASV with [PRET] and is not introduced
+      by this extension.
+
+6.  Implementation Status
+
+   [Note to the RFC Editor: please remove this section before
+   publication, as described in [RFC7942].]
+
+   o  DrFTPD (https://github.com/drftpd-ng/drftpd) implements PRET and,
+      in its IPv6 work, EPRT and EPSV with the behaviour of Section 4.5,
+      item 5.  The extension in this document is proposed as the next
+      step and is not implemented yet.
+
+   Known client support for PRET includes several FTP clients aimed at
+   distributed servers.  No client supports the extension yet.
+
+7.  Security Considerations
+
+   [RFC2428] omits the address from the EPSV reply partly to stop a
+   server from directing a client to connect to arbitrary hosts.  This
+   extension reintroduces that ability, but only for clients that
+   explicitly ask for it.  PASV [RFC959] has always had it, so the risk
+   is the same as for PASV and is described in [RFC2577].
+
+   A malicious or compromised server could use extended replies to make
+   a client connect to a third party, for example to scan a network
+   inside the client's firewall or to send data to a service that
+   misinterprets it.  To limit this:
+
+   o  Clients SHOULD enable the extension only for servers they trust
+      to the same degree as for PASV.
+
+   o  Clients MAY refuse addresses in loopback (127.0.0.0/8, ::1),
+      link-local (169.254.0.0/16, fe80::/10) and unspecified
+      (0.0.0.0, ::) ranges, and SHOULD refuse them when the control
+      connection uses a global address.
+
+   o  Clients SHOULD refuse port numbers below 1024 in an extended
+      reply, unless configured otherwise.
+
+   o  The address MUST be a literal (Section 4.3), so a reply cannot
+      trigger DNS lookups chosen by the server.
+
+   Data connections to data hosts SHOULD be protected with TLS as
+   described in [RFC4217].  A client SHOULD check that the data host
+   presents a certificate valid for the server it connected to, or for
+   a name the operator has documented.  Where the data host's
+   certificate differs from the master's, clients and operators need a
+   way to establish trust in it; this document does not define one.
+
+   Servers MUST continue to apply the checks of [RFC2577] to the
+   PORT and EPRT addresses sent by clients.  This extension does not
+   change them.
+
+8.  IANA Considerations
+
+   IANA is requested to add the following entry to the "FTP Commands
+   and Extensions" registry [RFC5797]:
+
+      Command Name:  EPSV ADDRESS (feature name; also an OPTS option)
+      Extension Name:  EPSV address extension
+      Description:  EPSV reply carrying a network protocol and address
+      Type:  o (optional)
+      Conformance Requirements:  o
+      Reference:  this document
+
+   [PRET] did not request a registry entry.  If this document advances,
+   the authors suggest that PRET be registered as well.
+
+9.  References
+
+9.1.  Normative References
+
+   [RFC959]   Postel, J. and J. Reynolds, "File Transfer Protocol",
+              STD 9, RFC 959, DOI 10.17487/RFC0959, October 1985,
+              <https://www.rfc-editor.org/info/rfc959>.
+
+   [RFC2119]  Bradner, S., "Key words for use in RFCs to Indicate
+              Requirement Levels", BCP 14, RFC 2119,
+              DOI 10.17487/RFC2119, March 1997,
+              <https://www.rfc-editor.org/info/rfc2119>.
+
+   [RFC2389]  Hethmon, P. and R. Elz, "Feature negotiation mechanism for
+              the File Transfer Protocol", RFC 2389,
+              DOI 10.17487/RFC2389, August 1998,
+              <https://www.rfc-editor.org/info/rfc2389>.
+
+   [RFC2428]  Allman, M., Ostermann, S., and C. Metz, "FTP Extensions
+              for IPv6 and NATs", RFC 2428, DOI 10.17487/RFC2428,
+              September 1998, <https://www.rfc-editor.org/info/rfc2428>.
+
+   [RFC3986]  Berners-Lee, T., Fielding, R., and L. Masinter, "Uniform
+              Resource Identifier (URI): Generic Syntax", STD 66,
+              RFC 3986, DOI 10.17487/RFC3986, January 2005,
+              <https://www.rfc-editor.org/info/rfc3986>.
+
+   [RFC5234]  Crocker, D., Ed. and P. Overell, "Augmented BNF for Syntax
+              Specifications: ABNF", STD 68, RFC 5234,
+              DOI 10.17487/RFC5234, January 2008,
+              <https://www.rfc-editor.org/info/rfc5234>.
+
+   [RFC5952]  Kawamura, S. and M. Kawashima, "A Recommendation for IPv6
+              Address Text Representation", RFC 5952,
+              DOI 10.17487/RFC5952, August 2010,
+              <https://www.rfc-editor.org/info/rfc5952>.
+
+   [RFC8174]  Leiba, B., "Ambiguity of Uppercase vs Lowercase in RFC
+              2119 Key Words", BCP 14, RFC 8174, DOI 10.17487/RFC8174,
+              May 2017, <https://www.rfc-editor.org/info/rfc8174>.
+
+   [PRET]     Daster, D., "Distributed Transfer Support for FTP", Work
+              in Progress, Internet-Draft, draft-dd-pret-00, 8 November
+              2010, <https://datatracker.ietf.org/doc/html/
+              draft-dd-pret-00>.
+
+9.2.  Informative References
+
+   [RFC1639]  Piscitello, D., "FTP Operation Over Big Address Records
+              (FOOBAR)", RFC 1639, DOI 10.17487/RFC1639, June 1994,
+              <https://www.rfc-editor.org/info/rfc1639>.
+
+   [RFC2577]  Allman, M. and S. Ostermann, "FTP Security
+              Considerations", RFC 2577, DOI 10.17487/RFC2577, May 1999,
+              <https://www.rfc-editor.org/info/rfc2577>.
+
+   [RFC4217]  Ford-Hutchinson, P., "Securing FTP with TLS", RFC 4217,
+              DOI 10.17487/RFC4217, October 2005,
+              <https://www.rfc-editor.org/info/rfc4217>.
+
+   [RFC5797]  Klensin, J. and A. Hoenes, "FTP Command and Extension
+              Registry", RFC 5797, DOI 10.17487/RFC5797, March 2010,
+              <https://www.rfc-editor.org/info/rfc5797>.
+
+   [RFC7942]  Sheffer, Y. and A. Farrel, "Improving Awareness of Running
+              Code: The Implementation Status Section", BCP 205,
+              RFC 7942, DOI 10.17487/RFC7942, July 2016,
+              <https://www.rfc-editor.org/info/rfc7942>.
+
+Appendix A.  Alternatives Considered
+
+   A.1.  LPSV [RFC1639].  The long passive command carries any address
+      family, including IPv6.  It is experimental, encodes addresses as
+      comma-separated bytes, has no FEAT negotiation and is supported by
+      very few clients.  Extending EPSV reuses a format that clients
+      already parse for EPRT.
+
+   A.2.  Always filling in the EPSV address, without negotiation.  This
+      breaks clients that follow [RFC2428] strictly and reject a
+      non-empty address, and it gives every client server-directed
+      connections without consent.  Negotiation avoids both.
+
+   A.3.  A new command, for example "DPSV".  It would need a new reply
+      code or format and new client code paths.  An option on EPSV keeps
+      the EPSV ALL semantics and the existing 229 parsing.
+
+   A.4.  Relaying data through the master.  It works with every client
+      but defeats the purpose of a distributed server: all file data
+      would cross the master.
+
+   A.5.  Active mode only (EPRT).  It works today but fails for clients
+      that cannot accept incoming connections, which is common behind
+      NAT and firewalls.
+
+Appendix B.  Summary of the PRET Command
+
+   This appendix restates [PRET], which has expired as an
+   Internet-Draft, so that this document can be read on its own.  It
+   uses ABNF, which [PRET] did not.
+
+      pret    = "PRET" SP intent CRLF
+      intent  = transfer-command [ SP argument ]
+      transfer-command = "RETR" / "STOR" / "STOU" / "APPE" / "LIST" /
+                         "NLST" / "MLSD"
+      argument = 1*( %x20-7E / %x80-FF )
+
+   The command name is case-insensitive.  The client sends PRET before
+   the data connection command (PASV, EPSV, PORT or EPRT) that precedes
+   the announced transfer command.  The server replies 200 if it can
+   prepare the transfer, and 550 if the intent is invalid or cannot be
+   served, for example because the file does not exist.  A server that
+   supports PRET lists " PRET" in its FEAT response.  The announced
+   transfer command SHOULD be the next transfer command the client
+   sends; a server MAY refuse a different one.
+
+Author's Address
+
+   Chris MacKay
+   drftpd-ng
+   Email: [to be added]

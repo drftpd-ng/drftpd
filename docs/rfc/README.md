@@ -18,9 +18,10 @@ Sections used so far: Summary (Status, Addresses, Scope), Motivation, Background
 
 | RFC | Title | Issue | Status |
 | --- | --- | --- | --- |
-| [0001](https://github.com/drftpd-ng/drftpd/pull/524) | IPv6 support, phase 1 (in PR #524; the file `0001-ipv6-phase1.md` lands with it) | [#19](https://github.com/drftpd-ng/drftpd/issues/19) | Draft |
+| [0001](0001-ipv6-phase1.md) | IPv6 support, phase 1 | [#19](https://github.com/drftpd-ng/drftpd/issues/19) | Draft |
 | [0002](0002-imdb-lookup-without-nfo.md) | IMDB lookup from the release name, without an NFO | [#56](https://github.com/drftpd-ng/drftpd/issues/56) | Draft |
 | [0003](0003-ftp-client-certificate-auth.md) | FTP client certificate authentication | [#136](https://github.com/drftpd-ng/drftpd/issues/136) | Draft |
 | [0004](0004-srrdb-plugin.md) | srrDB plugin (building SRR files for releases) | [#137](https://github.com/drftpd-ng/drftpd/issues/137) | Draft |
 | [0005](0005-sorted-symlink-views.md) | Sorted symlink views (genre, year, group, …) | [#67](https://github.com/drftpd-ng/drftpd/issues/67) | Draft |
 | [0006](0006-pzs-ng-parity.md) | Feature parity with pzs-ng (gap analysis) | [#67](https://github.com/drftpd-ng/drftpd/issues/67) (related) | Draft |
+| [0007](0007-epsv-address-extension.md) | Passive-mode transfers to slaves over IPv6 (EPSV ADDRESS); Internet-Draft in [`drafts/`](drafts/draft-mackay-ftp-pret-ipv6-00.txt) | [#19](https://github.com/drftpd-ng/drftpd/issues/19) | Draft |
