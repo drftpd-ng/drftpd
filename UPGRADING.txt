@@ -259,6 +259,17 @@ archive, where it used to archive to the slaves it found. Check that each rule l
 numofslaves slaves. The destinations are picked once per release, and a release that is on
 numofslaves slaves of the pool counts as archived even if they are no longer the most free.
 
+### Invalid master.ip / bind.ip stop the master / slave (4.0.14 and later)
+
+master.ip (master.conf) and bind.ip (slave.conf) used to fall back silently to every interface when
+the value could not be resolved (a typo for example): the FTP port, the slave port and the data
+connections were then open on all interfaces while the admin thought they were restricted.
+Now a value that is set but cannot be resolved stops the master (or the slave) at startup, with an
+error that names the key and the value. Fix the value, or comment the line out (or leave it empty) to
+use all interfaces as before. An unset or empty value, or a valid address, works as before.
+master.ip is read once at startup: a change made in master.conf and reloaded with SITE RELOAD is
+logged as needing a restart, the master keeps the startup address until then.
+
 ### Slave: optional expiry of unused PASV listeners
 
 New optional slave.conf setting passive.listener.timeout.seconds. It is disabled by default (0 or

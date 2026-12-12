@@ -64,7 +64,8 @@ public class ActiveConnection extends Connection {
             }
 
             if (_bindIP != null) {
-                sslSock.bind(new InetSocketAddress(_bindIP, sslSock.getPort()));
+                // local port 0: any free port (getPort() of an unconnected socket is the remote port, 0)
+                sslSock.bind(new InetSocketAddress(_bindIP, 0));
             }
 
             sslSock.connect(_addr, TIMEOUT);
@@ -89,7 +90,7 @@ public class ActiveConnection extends Connection {
             }
 
             if (_bindIP != null) {
-                _sock.bind(new InetSocketAddress(_bindIP, _sock.getPort()));
+                _sock.bind(new InetSocketAddress(_bindIP, 0));
             }
 
             _sock.connect(_addr, TIMEOUT);

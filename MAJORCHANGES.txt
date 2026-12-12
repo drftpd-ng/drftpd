@@ -1,3 +1,8 @@
+==== 4.0.14
+* An invalid master.ip (master.conf) or bind.ip (slave.conf) now stops the master or the slave at
+  startup with an error naming the key and the value, instead of silently listening on every
+  interface. master.ip is resolved once at startup. See UPGRADING.txt.
+
 ==== 4.0.13
 * Going back from 5.0: directories whose .dirProperties were saved by 5.0 now load instead of being
   deleted as corrupt files (the per-slave file counts that 5.0 saves as plain numbers are converted).

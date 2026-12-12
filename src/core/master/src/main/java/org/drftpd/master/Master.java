@@ -22,6 +22,7 @@ import org.apache.logging.log4j.Logger;
 import org.bushe.swing.event.annotation.AnnotationProcessor;
 import org.bushe.swing.event.annotation.EventSubscriber;
 import org.drftpd.common.socks.Ident;
+import org.drftpd.common.util.BindAddress;
 import org.drftpd.common.util.HostMask;
 import org.drftpd.common.util.HostMaskCollection;
 import org.drftpd.common.util.PropertyHelper;
@@ -83,19 +84,51 @@ public class Master {
         return _master;
     }
 
+    /** master.ip as resolved at startup, see {@link #getBindIP()} */
+    private static volatile InetAddress _bindIP;
+
+    /** the master.ip value _bindIP was resolved from, null until it is resolved */
+    private static volatile String _bindIPSetting;
+
+    /**
+     * The address of master.ip, used for the FTP listener, the slave listener (master.bindport) and the
+     * master's own data connections (PASV listeners and active connections).
+     * It is resolved once, the first time it is needed (at startup), and the same address is returned
+     * afterwards: a reload of master.conf does not change it, see {@link #checkBindIPOnReload(Properties)}.
+     *
+     * @return the address to bind to, or null for all interfaces when master.ip is unset or empty
+     * @throws IllegalArgumentException when master.ip is set but cannot be resolved; the master refuses to start
+     */
     public static InetAddress getBindIP() {
-        try {
-            String bindIP = PropertyHelper.getProperty(GlobalContext.getConfig().getMainProperties(), "master.ip", "");
-            logger.debug("'master.ip' has been resolved to {}", bindIP);
-            if (bindIP.length() > 0) {
-                return InetAddress.getByName(bindIP);
+        if (_bindIPSetting == null) {
+            synchronized (Master.class) {
+                if (_bindIPSetting == null) {
+                    Properties cfg = GlobalContext.getConfig().getMainProperties();
+                    InetAddress bindIP = BindAddress.resolve(cfg, "master.ip", "master.conf");
+                    _bindIP = bindIP;
+                    _bindIPSetting = cfg.getProperty("master.ip", "").trim();
+                    logger.info("'master.ip' is {}", bindIP == null ? "not set, listening on all interfaces"
+                            : "'" + _bindIPSetting + "', using " + bindIP.getHostAddress());
+                }
             }
-        } catch(UnknownHostException e) {
-            logger.warn("'master.ip' is not a valid ip address");
-        } catch(Exception e) {
-            logger.error("Unknown error occurred trying to get 'master.ip' config", e);
         }
-        return null;
+        return _bindIP;
+    }
+
+    /**
+     * Called after master.conf was read again: master.ip is only read at startup, say so when it changed.
+     */
+    public static void checkBindIPOnReload(Properties cfg) {
+        String startup = _bindIPSetting;
+        if (startup == null || cfg == null) {
+            return;
+        }
+        String now = cfg.getProperty("master.ip", "").trim();
+        if (!now.equals(startup)) {
+            logger.warn("'master.ip' changed in master.conf from '{}' to '{}': this needs a restart of the master,"
+                    + " it keeps using {} until then", startup, now,
+                    _bindIP == null ? "all interfaces" : _bindIP.getHostAddress());
+        }
     }
 
     public static void boot() {
@@ -122,9 +155,10 @@ public class Master {
             // listen for connections
             ServerSocket server;
 
-            if (getBindIP() != null) {
+            InetAddress bindIP = getBindIP();
+            if (bindIP != null) {
                 server = new ServerSocket();
-                server.bind(new InetSocketAddress(getBindIP(), Integer.parseInt(PropertyHelper.getProperty(cfg, "master.port"))));
+                server.bind(new InetSocketAddress(bindIP, Integer.parseInt(PropertyHelper.getProperty(cfg, "master.port"))));
                 logger.info("Listening on {}:{}", server.getInetAddress(), server.getLocalPort());
             } else {
                 server = new ServerSocket(Integer.parseInt(PropertyHelper.getProperty(cfg, "master.port")));
