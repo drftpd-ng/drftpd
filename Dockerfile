@@ -32,6 +32,7 @@ RUN set -ux \
     && cp -r config config.dist \
     && mkdir index.bkp \
     && mkdir userdata \
+    && echo '#!/bin/sh' > initconfig \
     && echo 'cp -rn config.dist/* config/' >> initconfig \
     && echo 'if [ ! -f "config/drftpd.key" ] ; then keytool -genkeypair -keyalg EC -groupname secp384r1 -alias drftpd -dname CN=drftpd -keypass drftpd -keystore "config/drftpd.key" -storetype pkcs12 -storepass drftpd -validity 365 ; fi' >> initconfig \
     && chmod a+x initconfig
@@ -56,6 +57,7 @@ WORKDIR /home/drftpd/slave
 RUN set -ux \
     && cp -r config config.dist \
     && mkdir site \
+    && echo "#!/bin/sh" > initconfig \
     && echo "cp -rn config.dist/* config/" >> initconfig \
     && chmod a+x initconfig
 
