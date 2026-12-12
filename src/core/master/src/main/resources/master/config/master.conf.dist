@@ -7,8 +7,14 @@
 master.bindport=1099
 
 # The IP and Port where master will listen for FTP connections.
-# If you want to listen on all interfaces, leave the 'master.ip' field commented,
-#  otherwise enter a VALID IP ADDRESS!
+# 'master.ip' is the local address the master uses for:
+#  - FTP clients (master.port),
+#  - slave connections (master.bindport above),
+#  - the master's own data connections (its PASV listeners and its active connections).
+# If you want to listen on all interfaces, leave the 'master.ip' field commented (or empty),
+#  otherwise enter a VALID IP ADDRESS of this host (a host name is resolved once, at startup).
+# A value that cannot be resolved stops the master at startup, with an error naming 'master.ip'.
+# It is read at startup only: a change needs a restart of the master.
 # Default: [2121]
 #master.ip=xxx.xxx.xxx.xxx
 master.port=2121

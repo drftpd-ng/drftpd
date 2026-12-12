@@ -3,6 +3,9 @@
   directory), or whose uploader is not known: a fake .sfv uploaded first into a request directory no
   longer blocks the fill or narrows the credit to its uploader. The reply says which SFV was ignored.
   See UPGRADING.txt.
+* An invalid master.ip (master.conf) or bind.ip (slave.conf) now stops the master or the slave at
+  startup with an error naming the key and the value, instead of silently listening on every
+  interface. master.ip is resolved once at startup. See UPGRADING.txt.
 
 ==== 4.0.13
 * Going back from 5.0: directories whose .dirProperties were saved by 5.0 now load instead of being
