@@ -10,6 +10,8 @@
     "OPTS EPSV ADDRESS ON" get passive file transfers over EPSV too. After PRET RETR/STOR the reply
     names the slave, e.g. (|2|2001:db8::20|6446|), using its pasv_addr. FEAT lists "EPSV ADDRESS".
     Other clients see the RFC 2428 behaviour unchanged.
+    EPSV errors use the codes of the draft (503 without PRET, 425 when no slave can serve the
+    transfer); PASV keeps its codes. See UPGRADING.txt.
   - PASV now answers with an error instead of a broken reply when it would have to report an
     IPv6 address.
   - IP masks match IPv6 addresses in the short form (*@2001:db8::1, *@::1) as well as the long

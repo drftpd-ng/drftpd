@@ -310,6 +310,13 @@ the file. The check runs before the slave listens, and a refused EPSV keeps the 
 EPRT/PORT address, so the client can send EPSV (or EPSV 1), or fall back to EPRT, without starting
 over.
 
+EPSV error replies follow the table of the EPSV ADDRESS draft (section 4.8), so they differ from
+PASV in three cases. Scripts or clients that check the codes may need updating:
+- EPSV without PRET: 503 (PASV: 500).
+- No slave can serve the transfer, or the slave can't do the TLS data connection the client asked
+  for with PROT P: 425 (PASV: 450 and 421).
+- EPSV after a PRET of another command than RETR/STOR (refused with 504): 503 (PASV: 502).
+
 ### SiteBot: IRC TLS certificates are verified by default (5.0)
 
 Compatibility: the sitebot now verifies the certificate of every IRC server it connects to with
