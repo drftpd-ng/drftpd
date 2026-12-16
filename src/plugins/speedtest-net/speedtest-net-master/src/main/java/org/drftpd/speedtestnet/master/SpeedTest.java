@@ -176,8 +176,9 @@ public class SpeedTest extends CommandInterface {
 
             // Preferred: let the slave ask speedtest.net for the servers closest to it
             List<SpeedTestServer> slaveServers = null;
-            if (SpeedTestSelection.decide(_slaveSelection, selectionSetting, testServerID)
-                    == SpeedTestSelection.Source.SLAVE_NEAREST) {
+            boolean askedSlave = SpeedTestSelection.decide(_slaveSelection, selectionSetting, testServerID)
+                    == SpeedTestSelection.Source.SLAVE_NEAREST;
+            if (askedSlave) {
                 slaveServers = SpeedTestUtils.getServersFromSlave(rslave, SLAVE_SERVER_LIMIT);
                 if (slaveServers == null) {
                     logger.warn("Falling back to geolocation based server selection for slave {}", rslave.getName());
@@ -215,6 +216,17 @@ public class SpeedTest extends CommandInterface {
                 if (updateLocation || (slaveLocation.getLatitude() == 0 && slaveLocation.getLongitude() == 0)) {
                     // Location not set yet, let's find it
                     slaveLocation = SpeedTestUtils.getSlaveLocation(rslave);
+                    if (slaveLocation.getLatitude() == 0 && slaveLocation.getLongitude() == 0 && !askedSlave) {
+                        // Typically a slave behind NAT: its address is private, so ipinfo.io can't place it.
+                        // speedtest.net picks the servers nearest to the public IP the slave calls from,
+                        // so the nearest one gives the slave's area, without touching pasv_addr.
+                        slaveLocation = SpeedTestUtils.locationFromNearestServer(
+                                SpeedTestUtils.getServersFromSlave(rslave, 1));
+                        if (slaveLocation.getLatitude() != 0 || slaveLocation.getLongitude() != 0) {
+                            logger.info("Located slave {} from its nearest speedtest.net server [{}]",
+                                    rslave.getName(), slaveLocation);
+                        }
+                    }
                 }
                 if (slaveLocation.getLatitude() == 0 && slaveLocation.getLongitude() == 0) {
                     logger.warn("Slave location not found [{}]", slaveLocation);

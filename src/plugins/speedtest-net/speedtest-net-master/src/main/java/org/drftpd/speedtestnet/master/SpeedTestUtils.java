@@ -223,6 +223,21 @@ public class SpeedTestUtils {
         return e.getAsString();
     }
 
+    /**
+     * The location of the first server of a list ordered by proximity, as returned by
+     * {@link #getServersFromSlave}: speedtest.net orders it from the public IP of the slave, so the
+     * first server is in the slave's area. Used when the slave's own address can't be geolocated.
+     *
+     * @return the location, or 0/0 (unknown) if the list is null, empty or the server has no position
+     */
+    static SlaveLocation locationFromNearestServer(List<SpeedTestServer> servers) {
+        if (servers == null || servers.isEmpty()) {
+            return new SlaveLocation();
+        }
+        SpeedTestServer nearest = servers.get(0);
+        return new SlaveLocation(nearest.getLatitude(), nearest.getLongitude());
+    }
+
     public static SlaveLocation getSlaveLocation(RemoteSlave rslave) {
         SlaveLocation slaveLocation = new SlaveLocation();
         try {

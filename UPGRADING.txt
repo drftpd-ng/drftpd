@@ -184,6 +184,16 @@ reqfilled.sfvignored.notuploader, reqfilled.sfvignored.nothingpresent and
 reqfilled.sfvignored.unknownowner (request.theme, ftp and irc, with ${request.sfvdir}). Missing
 keys are taken from the .default files.
 
+### SITE SPEEDTEST and slaves behind NAT (4.0.14 and later)
+
+Before 4.0.14, SITE SPEEDTEST could not locate a slave with a private address and advised to set
+its pasv_addr to the public IP. If you did that only for the speed test, remove it again
+(SITE SLAVE <name> UNSET pasv_addr), or set it back to what your clients need: clients connect to
+pasv_addr for passive transfers. The slave is now located from its nearest speedtest.net server;
+to set its position by hand instead:
+  SITE SLAVE <name> SET lat 48.8566
+  SITE SLAVE <name> SET lon 2.3522
+
 ### Log4j 2 master configuration (after 4.0.12)
 
 If you use your own copy of config/log4j2-master.xml (the build copies it to runtime/master/config
