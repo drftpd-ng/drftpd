@@ -69,11 +69,22 @@ public class DataConnectionHandlerSlaveListenTest {
         final List<AsyncCommandArgument> _sent = new ArrayList<>();
         final Map<TransferIndex, RemoteTransfer> _transfers = new HashMap<>();
         final String _pasvAddr;
+        final String _pasvAddr6;
         int _nextIndex = 1;
 
         ListeningSlave(String name, String pasvAddr) {
+            this(name, pasvAddr, null);
+        }
+
+        ListeningSlave(String name, String pasvAddr, String pasvAddr6) {
             super(name);
             _pasvAddr = pasvAddr;
+            _pasvAddr6 = pasvAddr6;
+        }
+
+        @Override
+        public String getProperty(String name, String def) {
+            return "pasv_addr6".equals(name) ? (_pasvAddr6 != null ? _pasvAddr6 : def) : super.getProperty(name, def);
         }
 
         @Override
@@ -171,6 +182,8 @@ public class DataConnectionHandlerSlaveListenTest {
     private Object _previousIssuer;
     private DataConnectionHandler _handler;
     private TestConnection _conn;
+    private User _user;
+    private DirectoryHandle _dir;
     private ListeningSlave _slave;
     /** null: getASlave throws NoAvailableSlaveException */
     private RemoteSlave _selected;
@@ -226,7 +239,8 @@ public class DataConnectionHandlerSlaveListenTest {
                 return InetAddress.ofLiteral("198.51.100.7");
             }
         };
-        User user = new DummyUser("user1");
+        _user = new DummyUser("user1");
+        User user = _user;
         DirectoryHandle dir = new DirectoryHandle("/") {
             @Override
             public FileHandle getFile(String name, User u) throws FileNotFoundException {
@@ -236,6 +250,7 @@ public class DataConnectionHandlerSlaveListenTest {
                 throw new FileNotFoundException(name);
             }
         };
+        _dir = dir;
         _conn = new TestConnection(control, user, dir);
     }
 
@@ -435,6 +450,113 @@ public class DataConnectionHandlerSlaveListenTest {
         assertEquals(100, ts().getResumePosition());
         assertTrue(ts().isPort());
         assertFalse(ts().isPasv());
+    }
+
+    // ---- two passive addresses per slave: pasv_addr + pasv_addr6 (RFC 0007, open question 4) ----
+
+    /** Replaces the control connection by one to the master's IPv6 address, from an IPv6 client. */
+    private void ipv6Control() {
+        Socket control = new Socket() {
+            @Override
+            public InetAddress getLocalAddress() {
+                return InetAddress.ofLiteral("2001:db8::1");
+            }
+
+            @Override
+            public InetAddress getInetAddress() {
+                return InetAddress.ofLiteral("2001:db8::7");
+            }
+        };
+        _conn = new TestConnection(control, _user, _dir);
+    }
+
+    private ListeningSlave dualSlave() {
+        ListeningSlave dual = new ListeningSlave("dual", "192.0.2.30", "2001:db8::20");
+        _selected = dual;
+        return dual;
+    }
+
+    @Test
+    public void pasvUsesTheIpv4AddressOfADualSlave() {
+        dualSlave();
+        assertCode(200, send("PRET", "RETR file.bin"));
+        CommandResponse r = send("PASV", null);
+        assertCode(227, r);
+        assertEquals("Entering Passive Mode (192,0,2,30,27,89).", r.getMessage());
+    }
+
+    @Test
+    public void epsvFromIpv4ClientUsesTheIpv4Address() {
+        enableExtension();
+        dualSlave();
+        assertCode(200, send("PRET", "RETR file.bin"));
+        CommandResponse r = send("EPSV", null);
+        assertCode(229, r);
+        assertEquals("Entering Extended Passive Mode (|1|192.0.2.30|7001|)", r.getMessage());
+    }
+
+    @Test
+    public void epsvFromIpv6ClientUsesTheIpv6Address() {
+        ipv6Control();
+        enableExtension();
+        dualSlave();
+        assertCode(200, send("PRET", "RETR file.bin"));
+        CommandResponse r = send("EPSV", null);
+        assertCode(229, r);
+        assertEquals("Entering Extended Passive Mode (|2|2001:db8::20|7001|)", r.getMessage());
+    }
+
+    @Test
+    public void explicitEpsvProtocolPicksThatAddress() {
+        enableExtension();
+        ListeningSlave dual = dualSlave();
+        assertCode(200, send("PRET", "RETR file.bin"));
+        assertEquals("Entering Extended Passive Mode (|2|2001:db8::20|7001|)", send("EPSV", "2").getMessage());
+        assertEquals("Entering Extended Passive Mode (|1|192.0.2.30|7002|)", send("EPSV", "1").getMessage());
+        // the second EPSV aborted the first listen
+        assertEquals(1, dual.sent("abort").size(), dual._sent.toString());
+    }
+
+    @Test
+    public void ipv6ClientAndIpv4OnlySlaveStillGetsTheIpv4Address() {
+        // characterization: without pasv_addr6 nothing changes for an IPv6 client
+        ipv6Control();
+        enableExtension();
+        assertCode(200, send("PRET", "RETR file.bin"));
+        CommandResponse r = send("EPSV", null);
+        assertCode(229, r);
+        assertEquals("Entering Extended Passive Mode (|1|192.0.2.30|7001|)", r.getMessage());
+    }
+
+    @Test
+    public void pasvAddr6ThatIsNotIpv6IsIgnoredAndEpsv2Refused() {
+        enableExtension();
+        ListeningSlave bad = new ListeningSlave("bad6", "192.0.2.30", "192.0.2.99");
+        _selected = bad;
+        assertCode(200, send("PRET", "RETR file.bin"));
+        CommandResponse r = send("EPSV", "2");
+        assertCode(522, r);
+        assertEquals("Network protocol not supported for this transfer, use (1)", r.getMessage());
+        assertEquals(List.of(), bad.sent("listen"));
+        assertTrue(ts().isPreTransfer());
+    }
+
+    @Test
+    public void cpsvUsesTheIpv4AddressOfADualSlave() {
+        dualSlave();
+        assertCode(200, send("PRET", "STOR new.bin"));
+        CommandResponse r = send("CPSV", null);
+        assertCode(227, r);
+        assertEquals("Entering Passive Mode (192,0,2,30,27,89).", r.getMessage());
+    }
+
+    @Test
+    public void ipv6OnlySlaveWithPasvAddr6StillRefusesPasv() {
+        // characterization: an IPv6 pasv_addr gives PASV the existing 500, pasv_addr6 doesn't change that
+        ListeningSlave only6 = new ListeningSlave("only6", "2001:db8::1", "2001:db8::20");
+        _selected = only6;
+        assertCode(200, send("PRET", "RETR file.bin"));
+        assertCode(500, send("PASV", null));
     }
 
     // ---- reply codes of the EPSV ADDRESS draft, section 4.8 (PASV keeps its own codes) ----

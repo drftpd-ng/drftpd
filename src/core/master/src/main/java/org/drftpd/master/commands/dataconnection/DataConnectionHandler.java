@@ -40,6 +40,7 @@ import org.drftpd.master.network.Checksum;
 import org.drftpd.common.network.InetAddressUtils;
 import org.drftpd.master.network.FtpReply;
 import org.drftpd.master.network.TransferState;
+import org.drftpd.master.slavemanagement.PassiveAddresses;
 import org.drftpd.master.slavemanagement.RemoteSlave;
 import org.drftpd.master.slavemanagement.SlaveManager;
 import org.drftpd.master.usermanager.User;
@@ -62,6 +63,7 @@ import java.net.Socket;
 import java.net.UnknownHostException;
 import java.util.*;
 import java.util.function.BiFunction;
+import java.util.function.Function;
 
 
 /**
@@ -206,7 +208,9 @@ public class DataConnectionHandler extends CommandInterface {
             }
             ts.setLocalPassiveConnection(pc);
         } else {
-            SlaveListen listen = listenOnSlave(conn, ts, "PASV", null);
+            // a 227 reply can only hold IPv4: use the slave's IPv4 address when it has one
+            SlaveListen listen = listenOnSlave(conn, ts, "PASV",
+                    addresses -> addresses.preferring(InetAddressUtils.AF_INET), null);
             if (listen.error() != null) {
                 reset(conn);
                 return listen.error();
@@ -263,11 +267,14 @@ public class DataConnectionHandler extends CommandInterface {
      * A slave still listening for an earlier PASV or EPSV of the same PRET is aborted first, so
      * repeating the command doesn't leave ports open on the slaves.
      *
-     * @param beforeListen if not null, called with the selected slave and its resolved pasv_addr (port 0)
+     * @param chooser      picks which of the slave's passive addresses (pasv_addr, pasv_addr6) to announce;
+     *                     null when the slave has none that resolves
+     * @param beforeListen if not null, called with the selected slave and the chosen address (port 0)
      *                     before the slave is asked to listen; a non-null result is returned as the error
      * @return the slave's passive address (from its pasv_addr) and port, or the error to reply with
      */
     private SlaveListen listenOnSlave(BaseFtpConnection conn, TransferState ts, String command,
+                                      Function<PassiveAddresses, InetAddress> chooser,
                                       BiFunction<RemoteSlave, InetSocketAddress, CommandResponse> beforeListen) {
         dropSlaveListen(ts);
         // EPSV replies follow the error table of the EPSV ADDRESS draft (section 4.8); PASV keeps its old codes
@@ -298,8 +305,12 @@ public class DataConnectionHandler extends CommandInterface {
                 generation = slave.getConnectionGeneration();
                 // read before the listen, so a slave that is gone or announces the wrong address
                 // isn't left listening
-                String pasvIp = slave.getPASVIP();
-                InetSocketAddress announced = new InetSocketAddress(pasvIp, 0);
+                PassiveAddresses addresses = slave.getPassiveAddresses();
+                InetAddress chosen = chooser.apply(addresses);
+                String pasvIp = chosen != null ? chosen.getHostAddress() : addresses.name();
+                InetSocketAddress announced = chosen != null
+                        ? new InetSocketAddress(chosen, 0)
+                        : InetSocketAddress.createUnresolved(addresses.name(), 0);
                 if (beforeListen != null) {
                     CommandResponse refusal = beforeListen.apply(slave, announced);
                     if (refusal != null) {
@@ -575,8 +586,12 @@ public class DataConnectionHandler extends CommandInterface {
      * @param protocol the net-prt the client asked for with "EPSV 1" or "EPSV 2", or null for any
      */
     private CommandResponse epsvOnSlave(BaseFtpConnection conn, TransferState ts, Integer protocol) {
-        // the net-prt and the slave's address are checked before the slave listens (draft 4.5 item 3)
-        SlaveListen listen = listenOnSlave(conn, ts, "EPSV", (slave, announced) -> {
+        // the net-prt and the slave's address are checked before the slave listens (draft 4.5 item 3).
+        // The address is of the family the client asked for, else of the control connection's; a slave
+        // without an address of the asked family gets the other one, which epsvSlaveReply refuses with 522
+        int controlFamily = InetAddressUtils.getAddressFamily(conn.getControlSocket().getLocalAddress());
+        int wanted = protocol != null ? protocol : controlFamily;
+        SlaveListen listen = listenOnSlave(conn, ts, "EPSV", addresses -> addresses.preferring(wanted), (slave, announced) -> {
             CommandResponse check = epsvSlaveReply(announced, protocol, slave.getName());
             return check.getCode() == 229 ? null : check;
         });
@@ -612,7 +627,7 @@ public class DataConnectionHandler extends CommandInterface {
         }
         int family = InetAddressUtils.getAddressFamily(address.getAddress());
         if (protocol != null && protocol != family) {
-            // a slave has one pasv_addr, of one protocol
+            // the slave has no passive address of that protocol (pasv_addr / pasv_addr6)
             return new CommandResponse(522, "Network protocol not supported for this transfer, use (" + family + ")");
         }
         return new CommandResponse(229, InetAddressUtils.formatEpsvReply(address));

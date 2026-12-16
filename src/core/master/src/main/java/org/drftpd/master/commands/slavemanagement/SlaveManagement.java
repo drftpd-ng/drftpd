@@ -22,6 +22,7 @@ import org.apache.logging.log4j.Logger;
 import org.drftpd.common.dynamicdata.KeyNotFoundException;
 import org.drftpd.common.exceptions.DuplicateElementException;
 import org.drftpd.common.exceptions.RemoteIOException;
+import org.drftpd.common.network.InetAddressUtils;
 import org.drftpd.common.util.Bytes;
 import org.drftpd.master.GlobalContext;
 import org.drftpd.master.commands.*;
@@ -29,6 +30,7 @@ import org.drftpd.master.event.SlaveEvent;
 import org.drftpd.master.exceptions.NoAvailableSlaveException;
 import org.drftpd.master.exceptions.SlaveUnavailableException;
 import org.drftpd.master.network.Session;
+import org.drftpd.master.slavemanagement.PassiveAddresses;
 import org.drftpd.master.slavemanagement.RemergeMessage;
 import org.drftpd.master.slavemanagement.RemoteSlave;
 import org.drftpd.master.slavemanagement.SlaveCertificatePin;
@@ -44,6 +46,7 @@ import org.drftpd.slave.exceptions.ObjectNotFoundException;
 import org.drftpd.slave.network.Transfer;
 
 import java.io.IOException;
+import java.net.InetAddress;
 import java.util.*;
 import java.util.Map.Entry;
 import java.util.function.BooleanSupplier;
@@ -496,6 +499,17 @@ public class SlaveManagement extends CommandInterface {
                 }
                 key = SlaveCertificatePin.PROPERTY;
                 value = canonical;
+            }
+            if (key.equalsIgnoreCase(PassiveAddresses.PASV_ADDR6)) {
+                // an IPv6 literal only: a wrong value is refused now, not ignored later at PASV time
+                InetAddress address6 = PassiveAddresses.parsePasvAddr6(value);
+                if (address6 == null) {
+                    response.addComment("Invalid " + PassiveAddresses.PASV_ADDR6 + " " + value
+                            + ": expected an IPv6 address, such as 2001:db8::5");
+                    return response;
+                }
+                key = PassiveAddresses.PASV_ADDR6;
+                value = InetAddressUtils.toShortString(address6);
             }
             rslave.setProperty(key, value);
             env.put("key", key);
