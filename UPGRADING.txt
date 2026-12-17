@@ -550,3 +550,25 @@ handshake. Nothing to configure.
   and each value is cut to 64 characters.
 - Log lines that name a slave keep the old "name:address=[...]port=[...]" form.
 - SITE STATUS HW <slave> still asks the slave for its full system information as before.
+
+### Slaves filter what they read from the master (5.0)
+
+The slave now reads only the classes of the master/slave protocol from the master connection: the list
+of protocol extensions at the handshake, and command objects (AsyncCommandArgument and AsyncCommand,
+which hold strings). Any other class, nesting deeper than 8 levels, an array of more than 10000
+elements or more than 20000 objects in one message is refused before the object is created. The slave
+logs "Refused ... from the master connection: not part of the master/slave protocol" at ERROR and stops,
+as for any other protocol error. A class the slave does not have at all ends it with a
+ClassNotFoundException instead.
+
+- Nothing to configure. A master and slaves of the same version never send anything else.
+- A third-party plugin whose master part sends its own command class (a subclass of
+  AsyncCommandArgument) is refused: send an AsyncCommandArgument with string arguments instead. No
+  plugin shipped with DrFTPD does this.
+- A JVM-wide filter set with -Djdk.serialFilter still applies on top: it can refuse more, not less.
+- A slave whose protocol handshake fails (a plugin the master has is missing on the slave) now stops
+  right away with "Protocol handshake with the master failed". Before, it went on and failed at the
+  next read, once the master had dropped it.
+- This limits what a fake master could make the slave build. It does not replace checking the master's
+  certificate: set master.ssl.verification_mode=certificate in slave.conf (see slave.conf.dist) so a
+  slave only talks to its own master.

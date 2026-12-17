@@ -42,6 +42,7 @@ import org.drftpd.common.util.SSLConfigParser;
 import org.drftpd.slave.diskselection.DiskSelectionInterface;
 import org.drftpd.slave.exceptions.FileExistsException;
 import org.drftpd.slave.network.AsyncResponseDiskStatus;
+import org.drftpd.slave.network.MasterStreamFilter;
 import org.drftpd.slave.network.AsyncResponseTransferStatus;
 import org.drftpd.slave.network.Transfer;
 import org.drftpd.slave.protocol.SlaveProtocolCentral;
@@ -272,6 +273,8 @@ public class Slave extends SslConfigurationLoader {
         _sout = new ObjectOutputStream(new BufferedOutputStream(_socket.getOutputStream()));
         _sout.flush();
         _sin = new ObjectInputStream(new BufferedInputStream(_socket.getInputStream()));
+        // Only the classes of the master/slave protocol, nothing else is built from what the master sends
+        _sin.setObjectInputFilter(MasterStreamFilter.create());
 
         _sout.writeObject(slaveName);
         _sout.flush();

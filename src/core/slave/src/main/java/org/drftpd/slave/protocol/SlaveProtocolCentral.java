@@ -123,6 +123,10 @@ public class SlaveProtocolCentral {
         } catch (IOException e) {
             throw new RuntimeException(e);
         }
+        if (!hw.pluginStatus()) {
+            // the master drops the connection on a failed handshake, stop now instead of going online on it
+            throw new RuntimeException("Protocol handshake with the master failed, see the error above, Slave stopping");
+        }
     }
 
     /**

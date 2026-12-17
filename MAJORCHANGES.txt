@@ -61,6 +61,9 @@
   master log warns when a slave runs another DrFTPD version than the master. Old and new slaves and
   masters still connect to each other. SITE SLAVES MORE used to answer "No slaves are currently
   loaded" (it took "more" as a slave name prefix); it now lists the slaves. See UPGRADING.txt.
+* Slaves only accept the classes of the master/slave protocol from the master connection (a Java
+  deserialization filter); anything else ends the connection with an ERROR naming the class. Master
+  and slaves must run the same version. See UPGRADING.txt.
 
 ==== 4.0.13
 * Going back from 5.0: directories whose .dirProperties were saved by 5.0 now load instead of being
