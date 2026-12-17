@@ -56,6 +56,11 @@
 * New SRR plugin: builds ReScene .srr files for RAR 4 releases on the master, outside the VFS, in the
   sections listed in config/plugins/srr.conf (none by default), plus SITE SRR <dir>. Every slave must
   run a build that contains the plugin. See UPGRADING.txt.
+* Slaves send their DrFTPD and Java versions when they connect. SITE SLAVES MORE (and the IRC
+  "slave <name> more" command) shows them, "unknown" for a slave older than this change, and the
+  master log warns when a slave runs another DrFTPD version than the master. Old and new slaves and
+  masters still connect to each other. SITE SLAVES MORE used to answer "No slaves are currently
+  loaded" (it took "more" as a slave name prefix); it now lists the slaves. See UPGRADING.txt.
 
 ==== 4.0.13
 * Going back from 5.0: directories whose .dirProperties were saved by 5.0 now load instead of being

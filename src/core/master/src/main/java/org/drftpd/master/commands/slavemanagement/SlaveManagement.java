@@ -184,6 +184,21 @@ public class SlaveManagement extends CommandInterface {
     }
 
     /**
+     * The name prefix SITE SLAVES lists, or "all".
+     * "MORE" is the option that adds the address and versions, not a name prefix: it lists the same
+     * slaves as SITE SLAVES without argument (it used to look for slaves named "more*" and found none).
+     *
+     * @param argument      the command argument, or null
+     * @param defaultOutput default.slave.output from master.conf, or null
+     */
+    static String slaveFilter(String argument, String defaultOutput) {
+        if (argument != null && !argument.equalsIgnoreCase("more")) {
+            return argument.toLowerCase();
+        }
+        return defaultOutput != null ? defaultOutput : "all";
+    }
+
+    /**
      * Lists all slaves used by the master
      * USAGE: SITE SLAVES
      */
@@ -196,12 +211,7 @@ public class SlaveManagement extends CommandInterface {
 
         String slavestofind = GlobalContext.getConfig().getMainProperties().getProperty("default.slave.output");
         int slavesFound = 0;
-        String slave = "all";
-        if (request.hasArgument()) {
-            slave = request.getArgument().toLowerCase();
-        } else if (slavestofind != null) {
-            slave = slavestofind;
-        }
+        String slave = slaveFilter(request.hasArgument() ? request.getArgument() : null, slavestofind);
 
         for (RemoteSlave rslave : GlobalContext.getGlobalContext().getSlaveManager().getSlaves()) {
             String name = rslave.getName().toLowerCase();
@@ -268,6 +278,9 @@ public class SlaveManagement extends CommandInterface {
 
         Map<String, Object> env = new HashMap<>();
         env.put("slavename", rslave.getName());
+        // Not used by the default themes, available to custom slave.online/offline/remerging lines
+        env.put("slaveversion", rslave.getReportedVersion());
+        env.put("slavejava", rslave.getReportedJava());
         try {
             env.put("slaveip", rslave.getPASVIP());
         } catch (SlaveUnavailableException e) {

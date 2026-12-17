@@ -23,13 +23,27 @@ import java.io.Serializable;
  * HandshakeWrapper is the object which is serialized by the slave and
  * unserialized by master in order to check if the handshake was successful or not.
  *
+ * <p>
+ * It also carries the DrFTPD and Java versions of the slave, so the master knows them as soon
+ * as the slave connects. A slave older than these fields sends none of them: the master then
+ * reads {@code null} and reports the version as unknown.
+ *
  * @author fr0w
  * @version $Id$
  */
-@SuppressWarnings("serial")
 public class HandshakeWrapper implements Serializable {
+    /**
+     * The value Java computed for this class before the version fields were added. Keeping it
+     * lets an old slave talk to a new master and a new slave talk to an old master: adding
+     * fields is a compatible change as long as the serialVersionUID stays the same.
+     */
+    private static final long serialVersionUID = 1132945343705718899L;
+
     private boolean _status;
     private Exception _exception;
+    private String _drftpdVersion;
+    private String _drftpdCommit;
+    private String _javaVersion;
 
     /**
      * @return true if *all* plugins were found on the slave-side
@@ -70,6 +84,34 @@ public class HandshakeWrapper implements Serializable {
      */
     public void setPluginStatus(boolean status) {
         _status = status;
+    }
+
+    /**
+     * Fills in the versions of the running slave.
+     *
+     * @param drftpdVersion the DrFTPD version, for example {@code 5.0.0-SNAPSHOT}
+     * @param drftpdCommit  the abbreviated git commit, or an empty string if unknown
+     * @param javaVersion   the Java version, for example {@code 25.0.1}
+     */
+    public void setVersions(String drftpdVersion, String drftpdCommit, String javaVersion) {
+        _drftpdVersion = drftpdVersion;
+        _drftpdCommit = drftpdCommit;
+        _javaVersion = javaVersion;
+    }
+
+    /** @return the DrFTPD version of the slave, or null if the slave did not send it */
+    public String getDrftpdVersion() {
+        return _drftpdVersion;
+    }
+
+    /** @return the git commit of the slave build, or null if the slave did not send it */
+    public String getDrftpdCommit() {
+        return _drftpdCommit;
+    }
+
+    /** @return the Java version of the slave, or null if the slave did not send it */
+    public String getJavaVersion() {
+        return _javaVersion;
     }
 
     public String toString() {

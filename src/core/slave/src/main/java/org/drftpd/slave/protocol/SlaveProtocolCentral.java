@@ -24,6 +24,7 @@ import org.drftpd.common.network.AsyncCommandArgument;
 import org.drftpd.common.network.AsyncResponse;
 import org.drftpd.common.protocol.HandshakeWrapper;
 import org.drftpd.common.protocol.ProtocolException;
+import org.drftpd.common.util.Version;
 import org.drftpd.slave.Slave;
 import org.reflections.Reflections;
 
@@ -87,6 +88,7 @@ public class SlaveProtocolCentral {
     public void handshakeWithMaster() {
         HandshakeWrapper hw = new HandshakeWrapper();
         hw.setPluginStatus(true);
+        hw.setVersions(Version.getVersion(), Version.getCommit(), System.getProperty("java.version"));
 
         try {
             // reading the plugin list from the socket

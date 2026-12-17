@@ -524,3 +524,29 @@ a slave without the srr jars. Upgrade the slaves together with the master.
 - Nothing is uploaded to or looked up on srrdb.com: there is no network code in this plugin.
 - Invalid values in srr.conf disable the plugin (ERROR line in the master log) until the file is fixed
   and the configuration reloaded.
+
+### Slave versions in SITE SLAVES MORE (5.0)
+
+A slave now sends its DrFTPD version (with the git commit when known) and its Java version in the
+handshake. Nothing to configure.
+
+- SITE SLAVES MORE (and the IRC commands "slaves more" and "slave <name> more") add them to the
+  existing line:
+  slave1:address=[192.0.2.10]port=[1099]version=[5.0.0 (abc1234)]java=[25.0.1]. The default
+  slave.online, slave.offline and slave.remerging lines of SITE SLAVES do not change; custom themes
+  can use ${slaveversion} and ${slavejava} in them. An offline slave still shows "name:offline".
+- A slave older than this change shows version=[unknown]java=[unknown] and the master logs at WARN
+  "Slave <name> did not report its DrFTPD version, ...". It keeps working: the handshake object
+  keeps the serialVersionUID of older builds, so old slaves can connect to a new master and new
+  slaves to an old master.
+- When a slave reports another DrFTPD version than the master, the master logs at WARN
+  "Slave <name> runs DrFTPD <slave version> but the master runs <master version>". The connection is
+  not refused. Builds that differ only by git commit are not reported.
+- SITE SLAVES MORE used to answer "No slaves are currently loaded": "more" was also taken as a slave
+  name prefix. It now lists the same slaves as SITE SLAVES without argument (default.slave.output if
+  set, otherwise all). A slave whose name starts with "more" is no longer listed alone by
+  SITE SLAVES MORE; SITE SLAVES <prefix> is unchanged.
+- The texts a slave sends are cleaned before use: control characters (CR, LF, ...) become spaces
+  and each value is cut to 64 characters.
+- Log lines that name a slave keep the old "name:address=[...]port=[...]" form.
+- SITE STATUS HW <slave> still asks the slave for its full system information as before.
