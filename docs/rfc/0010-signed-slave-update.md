@@ -4,7 +4,13 @@
 
 ## Summary
 
-Let the master hand new slave builds to its slaves, as the old `URLBootStrap` did, but with one rule: a slave runs only code signed by keys its owner installed by hand. Neither a compromised master, a network attacker, a tampered download, nor a bug in the slave itself can change that.
+Let the master hand new slave builds to its slaves, as the old `URLBootStrap` did, with **zero-touch provisioning (ZTP)**:
+- a new slave box goes from a bare OS to serving files with one installer run and no per-slave configuration;
+- every later update installs itself with no human action.
+
+One rule holds throughout: a slave runs only code signed by the keys anchored in the installer it came from. Neither a compromised master, a network attacker, a tampered download, nor a bug in the slave itself can change that.
+
+The design follows Secure Zero Touch Provisioning for network devices ([RFC 8572](https://www.rfc-editor.org/rfc/rfc8572)): the device ships with a trust anchor, finds its server, and pulls its configuration and code, trusting neither the network nor the server, only signatures.
 
 - **Status:** Draft.
 - **Addresses:** the old `URLBootStrap`, removed in the 2020 reorganisation (5236f340f). Chris asked for it back (IRC, 2026-12-17).
@@ -23,7 +29,14 @@ Today, upgrading a site means copying the new jars to every slave by hand and re
 - the master refuses a slave that lacks one of its plugins (`SrrProtocol`, for example);
 - mixed versions fail in ways that are hard to read.
 
-PR #736 makes the versions visible. This RFC makes them easy to align.
+Adding a slave is just as manual. Someone has to:
+- copy the jars;
+- write `slave.conf`;
+- generate a key;
+- run `SITE ADDSLAVE` and `SITE SLAVE ... ADDMASK`;
+- export and copy the master's certificate.
+
+PR #736 makes the versions visible. This RFC removes the manual steps: adding a slave becomes "run the site installer", and upgrading becomes "put the new bundle on the master".
 
 The old `URLBootStrap` solved the convenience problem and nothing else, which is why this RFC puts security first.
 
@@ -58,6 +71,8 @@ At each start, the slave loaded its classes straight from a URL, usually plain `
 | A correctly signed bundle that crashes at start | Leave the slave down |
 | Code running inside the slave process (a slave bug, a malicious jar that was signed by mistake) | Change what the slave will run at its next start |
 | A compromised slave | Affect the master or other slaves through this feature |
+| Someone who steals an enrollment token | Join more than one slave, join under another name, or join after the token expired |
+| Someone who gets a copy of the site installer | Join the site (the installer holds no secret) |
 
 These attackers are out of scope:
 - **Holders of signing keys at or above the threshold.** Offline keys and k-of-n thresholds reduce this risk; they do not prevent it.
@@ -70,12 +85,11 @@ The design is defence in depth. **Each layer must hold even when the others have
 
 ## Prerequisites
 
-The launcher refuses `update.enabled=true` unless both of these hold. Neither is needed for the signatures to be sound; together they shrink what an attacker can reach in the first place.
+The launcher refuses to enable updates unless all three of these hold. The site installer sets them up, so nobody has to do it by hand. None of them is needed for the signatures to be sound; together they shrink what an attacker can reach in the first place.
 
-1. **The slave checks the master's certificate** (`master.ssl.verification_mode=certificate`).
-2. **The install is split between two accounts** (see 3).
-
-The hardening of the master-to-slave connection itself is tracked separately, and it is part of the security review required before phase 2 (see Phases).
+1. **The slave checks the master's certificate.** The installer writes `master.ssl.verification_mode=certificate` and the master's certificate from the signed site profile.
+2. **The install is split between two accounts** (see 3). The installer creates them.
+3. **The slave filters what it reads from the master** to the classes of the protocol (PR #736).
 
 ## Proposal
 
@@ -83,15 +97,88 @@ The hardening of the master-to-slave connection itself is tracked separately, an
 
 The master is only a **mirror**: it stores bundles and copies them to slaves. It is never trusted to say what is valid.
 
-Each slave lists in `slave.conf` the public keys it trusts, in **key groups**. Each group has its own threshold and its own sequence counter.
-
-The operator installs the keys **by hand**, the same way they install the slave, and no key ever arrives over the slave connection.
-
-Signing keys stay **offline**, on a machine that is neither the master nor a slave. Two kinds of group are expected, and a slave may trust both:
-- **`project`**: the maintainers sign official builds, and the public keys are published in the repository and on the website.
-- **`site`**: an operator who builds from source creates their own key pair and signs their own bundles.
+The slave trusts **key groups**, and each group has its own keys, threshold and sequence counter. Two kinds are expected, and a slave may trust both:
+- **`project`**: the maintainers sign official builds.
+- **`site`**: an operator who builds from source signs their own bundles and their site profile.
 
 A bundle is accepted when the signatures of **one** trusted group reach that group's threshold. Groups do not mix: a project key and a site key never add up to a threshold of 2.
+
+#### Where the trust comes from: anchors embedded at build time, rotated automatically
+
+Nobody pastes keys into `slave.conf`.
+
+- **Each group has a root key.** It is kept offline and used only to sign that group's **key list** (`keys.json`). Root public keys are **embedded in the launcher jar when it is built**, as apt keyrings and OS update clients do:
+  - the project root comes with every official build;
+  - the `site` root is added by the site installer (see 1a).
+- **Release keys sign bundles.** They are listed in the group's `keys.json`, which is signed by the root with its own threshold, sequence and expiry.
+- **Rotation is automatic.** A new `keys.json` travels with bundles. The launcher accepts it only when it is signed by the root and its sequence is higher, then uses the new key list. Adding, replacing or revoking a release key needs no action on any slave.
+- **Rotating a root key** is the one rare event that needs a new launcher. The new root is signed by the old one, so slaves still pick it up automatically. Only a lost or stolen root key means reinstalling.
+
+Signing keys stay **offline**, on a machine that is neither the master nor a slave. No key ever comes from the master: the master only relays `keys.json`, and its signatures are checked against the embedded roots.
+
+### 1a. Zero-touch provisioning of a new slave
+
+This works like SZTP (RFC 8572):
+- the **site installer** plays the role of the device's factory trust anchor;
+- the **site profile** plays the role of the signed "onboarding information";
+- the **enrollment token** is the one-time proof that this box may join.
+
+**The site installer.** It is built once per site, on the offline signing machine, with `tools/make-site-installer`. It is one file, `drftpd-slave-installer-<site>.sh` (a `.zip` with a PowerShell script on Windows), and contains:
+- the launcher, with the project root and the site root embedded;
+- the current signed bundle and the current `keys.json` files;
+- the **site profile**, signed by the site group:
+  - master host and port, and the master's TLS certificate fingerprint;
+  - the update channel;
+  - the root directory pattern (default `/srv/drftpd/<slave>`);
+  - the update policy (see 8a).
+
+It holds **no secret**. It can be stored on a web server, in an Ansible role or in a cloud-init file. A copy lets nobody join the site, which needs a token.
+
+**The enrollment token.** It is the only per-slave value. The master issues it:
+- `SITE SLAVE TOKEN <name> [hours]` gives one token;
+- `SITE SLAVE TOKENS <prefix> <count> [hours]` gives a batch for automation, with names `<prefix>01`, `<prefix>02`, and so on.
+
+A token is:
+- random (256 bits);
+- **single use**;
+- **bound to one slave name**;
+- **short-lived** (default 24 hours);
+- stored on the master only as a hash.
+
+It authorizes joining this master. It says nothing about which code runs: that is the signatures' job. Provisioning tools pass it in the environment (`DRFTPD_ENROLL=<token>`) or in a file that is deleted after use.
+
+**First boot.** One command, run as root or administrator once:
+
+```
+DRFTPD_ENROLL=<token> sh drftpd-slave-installer-<site>.sh
+```
+
+The installer then:
+1. **Checks the installer itself:**
+   - the site profile's signature, against the embedded site root;
+   - the bundle's signatures, against the group's `keys.json`, itself checked against the roots.
+
+   If any check fails, it stops before changing anything.
+2. Creates the two accounts and the directory layout with the right owners and permissions (see 3), and installs the launcher and the bundle as the owner account.
+3. Writes `slave.conf` from the profile. It **pins the master's certificate** from the profile, so there is no trust on first use, and sets the slave name from the token.
+4. Generates the slave's own TLS key pair on the box. The private key never leaves the box.
+5. Installs and starts the service (systemd unit, or a Windows service), then wipes the token from the environment and from disk.
+
+**The slave's first connection.**
+- The slave presents its token over TLS. The master has pinned its certificate from the profile; the slave presents its new certificate.
+- If the token is valid, the master:
+  - creates the slave (as `SITE ADDSLAVE` does);
+  - **pins the slave's certificate fingerprint**;
+  - adds a mask for the address it connects from;
+  - burns the token;
+  - logs it, and announces it if the sitebot is on.
+- From then on, the slave is identified by its pinned certificate. The token is never needed again.
+
+**What the master refuses:**
+- a token that was already used, has expired, or is bound to another name;
+- a slave name that already exists with another pinned certificate.
+
+Each refusal is logged with the reason, and the token is not burned by a refused attempt from another name.
 
 ### 2. The bundle
 
@@ -299,6 +386,21 @@ What happens next depends only on **local** evidence:
 | The master is unreachable, refuses the handshake, or restarts the slave during the trial | **Not** a reason to roll back. A compromised or upgrading master could otherwise force a good release back, or get it marked bad forever. The new version stays, and the slave keeps retrying as it does today. |
 | The slave stays connected for `update.trial_seconds` (default 300) | The launcher records the version as healthy in `state.json`. |
 
+### 8a. Automatic updates (zero touch after install)
+
+The signed site profile sets the policy. The default is `auto`:
+
+1. **Master first.** The operator puts a new bundle in `updates/` on the master, or a scheduled job on the signing machine pushes it there. The master offers it to its slaves only once the master itself runs the same version, so the master never refuses its own updated slaves.
+2. **Rolling, a few slaves at a time** (`update.parallel`, default 1):
+   - the master stages the bundle on a slave;
+   - it **drains** the slave: no new transfers are sent to it, and running transfers may finish (up to `update.drain_seconds`, default 600);
+   - it tells the slave to restart. The launcher installs the staged bundle (see 5) and runs the trial (see 8);
+   - the master waits for the slave to come back healthy and report the new version (#736) before moving to the next slave.
+3. **The rollout stops by itself** when a slave rolls back. The master logs and announces which slave failed and why, and leaves the other slaves on the version they run.
+4. **An update window** (`update.window`, for example `03:00-06:00`) restricts when the steps above may start.
+
+With the policy `manual`, a bundle is staged but the restart waits for `SITE SLAVE <name> RESTART` or `SITE UPDATE SLAVES`.
+
 ### 9. Clocks and expiry
 
 `expires` is checked when a bundle is **offered**, never when an installed version **starts**. An installed version past its date runs normally: the slave logs a WARN and reports "running bundle expired" in `SITE SLAVES MORE`.
@@ -321,7 +423,13 @@ The sitebot can announce updates. This is off by default, and announcements neve
 
 ## Configuration
 
-`slave.conf` (everything is off by default):
+With the site installer, **nothing is configured by hand**:
+- `slave.conf` is written from the signed site profile;
+- the trust anchors are inside the launcher.
+
+The keys below exist so that sites that install by hand can still use the mechanism (phase 1), and so that the result of the installer can be checked.
+
+`slave.conf`. Everything is off by default when the slave is installed by hand:
 
 ```
 # Remote updates (RFC 0010). Off unless set to true; also needs
@@ -383,7 +491,9 @@ update.enabled=false
   - `channel` blocks bundles from another branch.
 - **Key compromise:**
   - Groups with `threshold=2` and keys held by different people survive one stolen key.
-  - Revoking a key means removing it from `slave.conf` by hand. This is deliberate, because a remote revocation channel would need a higher key (open question 4).
+  - Revoking a release key is a new `keys.json` signed by the group root; slaves pick it up with the next bundle, with no action on any slave.
+  - Root keys sign only key lists, are used rarely and stay offline. Losing a root key at its threshold means reinstalling the slaves with a new installer.
+  - An enrollment token only lets one named slave join the master once. It never decides which code runs.
 - **Bundle contents:** jars only, in fixed directories, with no `Class-Path`. There are no scripts, configuration, JVM options or keys, so a signed bundle cannot widen its own permissions or change what the launcher trusts.
 - **Resource use:**
   - Size and free disk space are checked before any data is accepted.
@@ -474,17 +584,18 @@ update.enabled=false
 ## Phases
 
 1. **Launcher and local install only.** `launcher install bundle.zip`, the two accounts, `run`, `rollback`. Useful on its own: copy a signed bundle over SSH, and the slave checks it. This tests all the checking code with no network part.
-2. **Distribution by the master.** The `SITE` commands, the transfer, and the reports. The slave connection hardening and the private security review come first.
-3. **Project-signed releases.** The maintainers' keys, the signing procedure, and ideally reproducible builds.
+2. **Distribution by the master and automatic updates.** The transfer, the rolling update, the drain, and the reports. A private security review comes first.
+3. **Zero-touch provisioning.** The site installer, the signed site profile, enrollment tokens, and certificate pinning on first join.
+4. **Project-signed releases.** The project root and release keys, the signing procedure, and ideally reproducible builds.
 
 Each phase is a separate PR, with tests and a test bed run.
 
 ## Open questions
 
-1. **Project keys.** Who holds the project signing keys, and with what threshold? For example two maintainers with `threshold=2`.
+1. **Project keys.** Who holds the project root and release keys, and with what thresholds? For example a root at 2-of-3 and release keys at 2-of-2.
 2. **Timing of project releases.** Should project-signed releases be part of 5.0, or only `site` groups (own builds) at first?
-3. **Automatic install.** Should a slave ever install automatically once a bundle is offered (a policy flag)? The alternative is to always wait for a restart that the operator triggers.
-4. **Key rotation.** Should rotation stay a manual edit of `slave.conf`, as proposed? The alternative is an offline root key per group that signs that group's list of release keys, as in TUF.
+3. **Joining without a token.** Should a site profile be able to allow auto-registration by address mask, for example `10.0.0.0/24` on a private network, instead of a token? This is more zero-touch, but anyone on that network could join.
+4. **Disk discovery.** Should the installer discover data disks (for example every mount under `/mnt/` with more than N GB free) and use them as roots, or only use the profile's root pattern?
 5. **Freeze detection.** Should a short-lived signed "latest release" notice (TUF's timestamp role) let slaves warn when the master withholds an update?
 6. **Windows.** Should the launcher support Windows slaves from phase 1, with a service account, a separate install step and ACL checks, or start with Linux?
 7. **Reproducible builds.** Should they be required before any project-signed release?
