@@ -315,6 +315,15 @@ it still gives its first address only, for every client: an IPv6 client is not s
 record of a dual-stack name unless that address is set in pasv_addr6. Transfer logs and events
 still name the slave by its pasv_addr, also for transfers made over pasv_addr6.
 
+To announce the IPv6 address first, also to clients on an IPv4 control connection, set in
+master.conf:
+  prioritize_ipv6=1
+Then a bare EPSV (with the extension) gets the slave's pasv_addr6 (or IPv6 pasv_addr) when it has
+one, else its IPv4 address. "EPSV 1", "EPSV 2", PASV and CPSV are not affected. Default 0: the
+address follows the control connection, as above. Any other value counts as 0 and logs a warning.
+Only turn it on if your clients have working IPv6 routes: a client without one that sends a bare
+EPSV gets an address it can't reach, and must retry with "EPSV 1".
+
 The slave is chosen as for PASV, without looking at the address family. "EPSV 2" when the chosen
 slave has no IPv6 address (pasv_addr6, or an IPv6 pasv_addr) gets "522 ... use (1)", even if another
 slave with one has the file. The check runs before the slave listens, and a refused EPSV keeps the PRET, REST and any

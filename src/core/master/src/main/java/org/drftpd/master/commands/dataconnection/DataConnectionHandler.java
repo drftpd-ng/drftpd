@@ -27,6 +27,7 @@ import org.drftpd.common.slave.ConnectInfo;
 import org.drftpd.common.slave.TransferStatus;
 import org.drftpd.common.util.Bytes;
 import org.drftpd.master.GlobalContext;
+import org.drftpd.master.config.ConfigInterface;
 import org.drftpd.master.Master;
 import org.drftpd.master.commands.CommandInterface;
 import org.drftpd.master.commands.CommandRequest;
@@ -62,6 +63,7 @@ import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.net.UnknownHostException;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 
@@ -587,10 +589,12 @@ public class DataConnectionHandler extends CommandInterface {
      */
     private CommandResponse epsvOnSlave(BaseFtpConnection conn, TransferState ts, Integer protocol) {
         // the net-prt and the slave's address are checked before the slave listens (draft 4.5 item 3).
-        // The address is of the family the client asked for, else of the control connection's; a slave
-        // without an address of the asked family gets the other one, which epsvSlaveReply refuses with 522
+        // The address is of the family the client asked for, else IPv6 with prioritize_ipv6=1, else of
+        // the control connection's; a slave without an address of the wanted family gets the other one,
+        // which epsvSlaveReply refuses with 522 only when the client asked for a protocol
         int controlFamily = InetAddressUtils.getAddressFamily(conn.getControlSocket().getLocalAddress());
-        int wanted = protocol != null ? protocol : controlFamily;
+        int wanted = protocol != null ? protocol
+                : prioritizeIpv6() ? InetAddressUtils.AF_INET6 : controlFamily;
         SlaveListen listen = listenOnSlave(conn, ts, "EPSV", addresses -> addresses.preferring(wanted), (slave, announced) -> {
             CommandResponse check = epsvSlaveReply(announced, protocol, slave.getName());
             return check.getCode() == 229 ? null : check;
@@ -610,6 +614,35 @@ public class DataConnectionHandler extends CommandInterface {
         ts.setPortAddress(null);
         logger.debug("EPSV using {} at {} for the upcoming transfer", slave.getName(), listen.address());
         return response;
+    }
+
+    /** master.conf key: 1 makes a bare EPSV (with EPSV ADDRESS) announce the slave's IPv6 address first. */
+    static final String PRIORITIZE_IPV6 = "prioritize_ipv6";
+
+    private static final Set<String> WARNED_PRIORITIZE_IPV6 = ConcurrentHashMap.newKeySet();
+
+    /** Whether prioritize_ipv6 is on in master.conf. Package-private so tests can override it. */
+    boolean prioritizeIpv6() {
+        ConfigInterface config = GlobalContext.getConfig();
+        return config != null && parsePrioritizeIpv6(config.getMainProperties().getProperty(PRIORITIZE_IPV6));
+    }
+
+    /**
+     * Parses prioritize_ipv6: 1/true on, missing/0/false off. Anything else is off, with a warning
+     * logged once per value, so a typo keeps the old behaviour.
+     */
+    static boolean parsePrioritizeIpv6(String value) {
+        if (value == null || value.isBlank()) {
+            return false;
+        }
+        String v = value.trim();
+        if (v.equals("1") || v.equalsIgnoreCase("true")) {
+            return true;
+        }
+        if (!v.equals("0") && !v.equalsIgnoreCase("false") && WARNED_PRIORITIZE_IPV6.add(v)) {
+            logger.warn("Invalid {}={} in master.conf: expected 0 or 1, using 0", PRIORITIZE_IPV6, v);
+        }
+        return false;
     }
 
     /**

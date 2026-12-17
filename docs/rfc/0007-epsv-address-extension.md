@@ -78,6 +78,7 @@ The draft gives the full rules (ABNF, client and server requirements, error repl
 
 - **2026-12-10: release.** The server side ships in **5.0, together with IPv6 phase 1** (RFC 0001, #523), not as a later step. A 5.0 IPv6 server therefore offers both active mode (`EPRT`) and passive mode through the extension from the start.
 - **2026-12-16: two addresses per slave.** A slave has at most one passive address per family: `pasv_addr` as today, plus an optional `pasv_addr6` for IPv6. Condition from the maintainer: it must be tested so that it does not break transfers, so `pasv_addr` keeps its exact meaning and nothing changes for sites that don't set `pasv_addr6`.
+- **2026-12-17: IPv6 first, as an option.** `prioritize_ipv6` in master.conf (0 or 1, default 0). With 1, a bare `EPSV` announces the slave's IPv6 address when it has one, else its IPv4 one; explicit `EPSV 1`/`EPSV 2`, `PASV` and `CPSV` are unchanged. It is a switch and off by default because IPv6 routes are not always the better ones. Slave selection still ignores the address family: the slave is chosen at `PRET`, before the client says which protocol it wants.
 - **2026-12-16: IETF.** The draft will be filed as an individual Internet-Draft with two co-authors, intended status **Informational**, once the extension is proven end to end (a real client, an IPv6 slave). Until then it stays in the repository.
 
 ## Open questions
@@ -85,5 +86,5 @@ The draft gives the full rules (ABNF, client and server requirements, error repl
 1. ~~Should drftpd implement the server side in the same release as RFC 0001 (#523), or as a second step?~~ Decided: in the same release (see Decisions).
 2. ~~Do we submit the draft to the IETF datatracker as an individual Internet-Draft, or keep it as a drftpd document?~~ Decided: submit, later (see Decisions).
 3. ~~Experimental or Informational?~~ Decided: Informational (see Decisions).
-4. ~~Should `pasv_addr` become two settings (one IPv4, one IPv6) per slave, or allow a list?~~ Decided: two settings, `pasv_addr` and `pasv_addr6` (see Decisions). Still open: should `EPSV 2` prefer a slave that has an IPv6 address, instead of refusing when the chosen one has none?
+4. ~~Should `pasv_addr` become two settings (one IPv4, one IPv6) per slave, or allow a list?~~ Decided: two settings, `pasv_addr` and `pasv_addr6` (see Decisions). Follow-up decided 2026-12-17: no family-aware slave selection; instead a `prioritize_ipv6` switch for the address of a bare `EPSV` (see Decisions).
 5. Should the server accept `OPTS EPSV ADDRESS` before login, or only after?

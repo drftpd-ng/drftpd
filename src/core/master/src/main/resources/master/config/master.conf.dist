@@ -95,6 +95,16 @@ partial.remerge.mode=off
 # Default: [false]
 delete.upload.on.abort=false
 
+# EPSV ADDRESS (OPTS EPSV ADDRESS ON): which passive address of a slave
+#  a bare EPSV announces when the slave has both an IPv4 and an IPv6 one
+#  (pasv_addr and pasv_addr6).
+# 0 = the family of the client's control connection
+# 1 = IPv6 first, also for clients connected over IPv4
+# EPSV 1, EPSV 2, PASV and CPSV are not affected. Only use 1 if your
+#  clients have working IPv6 routes.
+# Default: [0]
+prioritize_ipv6=0
+
 # This sets the first day of the week for reset days.
 # true = Monday for the first day of the week
 # false = Sunday for the first day of the week

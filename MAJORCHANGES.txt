@@ -13,6 +13,8 @@
   - Two passive addresses per slave: SITE SLAVE <name> SET pasv_addr6 <IPv6 address> adds the
     address announced to IPv6 clients by EPSV ADDRESS; pasv_addr stays the IPv4 one used by PASV.
     Without pasv_addr6 nothing changes. See UPGRADING.txt.
+  - prioritize_ipv6=1 in master.conf makes a bare EPSV announce the slave's IPv6 address first,
+    whatever the control connection's family. Default 0 (follow the control connection).
     EPSV errors use the codes of the draft (503 without PRET, 425 when no slave can serve the
     transfer); PASV keeps its codes. See UPGRADING.txt.
   - PASV now answers with an error instead of a broken reply when it would have to report an

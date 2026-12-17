@@ -674,4 +674,77 @@ public class DataConnectionHandlerSlaveListenTest {
         assertFalse(ts().isPort());
         assertTrue(ts().isPASVDownload());
     }
+
+    // prioritize_ipv6=1 in master.conf
+
+    private void prioritizeIpv6() {
+        _handler = new DataConnectionHandler() {
+            @Override
+            boolean prioritizeIpv6() {
+                return true;
+            }
+        };
+    }
+
+    @Test
+    public void prioritizeIpv6GivesAnIpv4ClientTheIpv6Address() {
+        prioritizeIpv6();
+        enableExtension();
+        dualSlave();
+        assertCode(200, send("PRET", "RETR file.bin"));
+        CommandResponse r = send("EPSV", null);
+        assertCode(229, r);
+        assertEquals("Entering Extended Passive Mode (|2|2001:db8::20|7001|)", r.getMessage());
+    }
+
+    @Test
+    public void prioritizeIpv6FallsBackToIpv4WhenTheSlaveHasNoIpv6() {
+        prioritizeIpv6();
+        enableExtension();
+        assertCode(200, send("PRET", "RETR file.bin"));
+        CommandResponse r = send("EPSV", null);
+        assertCode(229, r);
+        assertEquals("Entering Extended Passive Mode (|1|192.0.2.30|7001|)", r.getMessage());
+    }
+
+    @Test
+    public void prioritizeIpv6KeepsAnExplicitEpsv1() {
+        prioritizeIpv6();
+        enableExtension();
+        dualSlave();
+        assertCode(200, send("PRET", "RETR file.bin"));
+        assertEquals("Entering Extended Passive Mode (|1|192.0.2.30|7001|)", send("EPSV", "1").getMessage());
+    }
+
+    @Test
+    public void prioritizeIpv6LeavesPasvOnIpv4() {
+        prioritizeIpv6();
+        dualSlave();
+        assertCode(200, send("PRET", "RETR file.bin"));
+        CommandResponse r = send("PASV", null);
+        assertCode(227, r);
+        assertEquals("Entering Passive Mode (192,0,2,30,27,89).", r.getMessage());
+    }
+
+    @Test
+    public void prioritizeIpv6WithoutTheExtensionStillRefusesEpsv() {
+        prioritizeIpv6();
+        dualSlave();
+        assertCode(200, send("PRET", "RETR file.bin"));
+        assertCode(500, send("EPSV", null));
+    }
+
+    @Test
+    public void parsePrioritizeIpv6() {
+        assertFalse(DataConnectionHandler.parsePrioritizeIpv6(null));
+        assertFalse(DataConnectionHandler.parsePrioritizeIpv6(""));
+        assertFalse(DataConnectionHandler.parsePrioritizeIpv6("0"));
+        assertFalse(DataConnectionHandler.parsePrioritizeIpv6("false"));
+        assertTrue(DataConnectionHandler.parsePrioritizeIpv6("1"));
+        assertTrue(DataConnectionHandler.parsePrioritizeIpv6(" 1 "));
+        assertTrue(DataConnectionHandler.parsePrioritizeIpv6("TRUE"));
+        // a typo keeps the old behaviour
+        assertFalse(DataConnectionHandler.parsePrioritizeIpv6("yes"));
+        assertFalse(DataConnectionHandler.parsePrioritizeIpv6("2"));
+    }
 }
