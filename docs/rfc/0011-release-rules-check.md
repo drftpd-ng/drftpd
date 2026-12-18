@@ -80,7 +80,8 @@ Plugins store per-directory metadata with `dir.addPluginMetaData(Key, value)` (`
 - One file per rule set under `config/plugins/rulescheck/`, extension `.rules`. Each file declares a **name** and a **version** (for example `tv-hd` / `2026-1`). Both appear in every report and nuke reason.
 - `rulescheck.conf` lists the active files in order (`ruleset.1=...`, `ruleset.2=...`). Each rule set binds itself to path globs (`bind.N=/TV-HD/*`) using the same glob syntax as `perms.conf` (`GlobPattern`). A release directory is checked against **the first rule set whose binding matches**, in `rulescheck.conf` order. This is the same "first match wins" rule as path permissions, and the order is visible in one file.
 - Files are read at plugin start and on `ReloadEvent` (`SITE RELOAD`).
-- **Fail closed.** Any error in a file (unknown key, unknown check type, duplicate key, missing `id`, invalid glob or regex, a value out of range) disables **that whole rule set**. The plugin logs a WARN naming `file:line` and the problem. A partial rule set is never loaded, because it would silently pass releases that the admin meant to check. Other rule sets are unaffected. `SITE RULES -status` lists disabled sets and the first error.
+- **A broken file is never loaded.** Any error in a file (unknown key, unknown check type, duplicate key, missing `id`, invalid glob or regex, a value out of range) rejects **that whole file**. The plugin logs a WARN naming `file:line` and the problem. A partial rule set is never loaded, because it would silently pass releases that the admin meant to check. Other rule sets are unaffected.
+- **On reload, the last good version stays.** If the new file is rejected, the version that was loaded before keeps running, and the WARN says so; it is replaced once the file is fixed and reloaded. At startup there is no earlier version, so a broken file leaves its set disabled. `SITE RULES -status` lists for each set the loaded version, whether a newer file was rejected, and its first error.
 
 ### 2. Rule file format
 
@@ -119,10 +120,7 @@ Name check types:
 | `name.group` | group suffix present and shaped | `pattern` |
 | `name.regex` | escape hatch: must (or must not) match | `pattern`, `mode=match|reject` |
 
-When to act on a bad name:
-
-- **Flag** (default). The `MKD` succeeds; a `doMKD` post hook stores and announces the result. A bad name can usually be fixed later (a `DIRFIX`), so flagging is the safe default.
-- **Refuse**, only for rules with `action=refuse`. A `doMKD` **pre** hook, as in `DupeCheckHooks`, rejects with a 5xx reply citing the rule (`Rules check tv-hd/2026-1 N3: resolution tag must come before source tag`); the same on `doSITE_PRE`. A wrong rule would block a group during a race, so this is opt-in and capped by `actions.max` (see 5).
+A bad name is **never refused**. The `MKD` succeeds; a `doMKD` post hook stores and announces the result, and a rule with `action=nuke` nukes it later through autonuke (see 5). A bad name can often be fixed in time (a `DIRFIX`), and a wrong rule must not block a group during a race. Refusing an `MKD` stays the job of `dupecheck`, which refuses dupes as today.
 
 `SITE PRE` moves an existing directory. The post hook re-checks the name with the rule set bound to the destination, because the destination section may have a different set.
 
@@ -181,14 +179,13 @@ Each rule has one action. Unknown values fail the rule set.
 | --- | --- |
 | `info` (default) | stored and logged in the audit log; announced only if the announce type is configured |
 | `warn` | as `info`, plus a comment in the FTP reply of the command that triggered the check (`MKD`, or the `STOR` that completed the race), and the announce uses the warning theme key |
-| `refuse` | stage 1 only: `MKD` / `SITE PRE` rejected (see 3). Fails the rule set if used on another stage |
 | `nuke` | release queued for a delayed nuke through autonuke (below). Never immediate |
 
-A site-wide ceiling, `actions.max=info|warn|refuse|nuke` (default `warn`), downgrades stronger actions and logs what would have happened. This is the rollout switch: load a full rule set, watch the audit log, then raise the ceiling. Nothing nukes unless both the rule and the ceiling say so.
+A site-wide ceiling, `actions.max=info|warn|nuke` (default `warn`), downgrades stronger actions and logs what would have happened. This is the rollout switch: load a full rule set, watch the audit log, then raise the ceiling. Nothing nukes unless both the rule and the ceiling say so.
 
 **Nukes go through autonuke.** The plugin provides an autonuke type `RulesCheckConfig` (`x.type=RulesCheck`), found by the existing reflection scan. Its `process()` fails a directory whose stored result has a non-overridden `nuke` violation. This reuses the delay, `x.minage`, `x.nuke.mult`, exclusions, `Approve.isApproved()`, debug mode, `SITE AUTONUKES`, and `NukeTask`'s re-check, so a release fixed, overridden or approved meanwhile is not nuked.
 
-One small additive autonuke change is needed, because the reason is fixed per entry: a protected `reasonFor(ConfigData, DirectoryHandle)` in `Config`, defaulting to `x.nuke.reason`, lets `RulesCheckConfig` give `rules tv-hd/2026-1 P2: archive volume sizes differ`. If autonuke is not loaded, `nuke` is downgraded to `warn` with a WARN.
+This was agreed on review: no timer of its own. One small additive autonuke change is needed, because the reason is fixed per entry: a protected `reasonFor(ConfigData, DirectoryHandle)` in `Config`, defaulting to `x.nuke.reason`, lets `RulesCheckConfig` give `rules tv-hd/2026-1 P2: archive volume sizes differ`. If autonuke is not loaded, `nuke` is downgraded to `warn` with a WARN.
 
 **nukefilter** is left alone; sites can keep it or move `enforce.regex` lines into rule sets. If both act, the first nuke wins: the rules check skips `[NUKED]-` directories and autonuke's re-check sees the nuke.
 
@@ -217,7 +214,7 @@ Reloading uses the existing `SITE RELOAD`. The command definitions live in `conf
 
 ### 9. Announces
 
-A `RulesCheckAnnouncer` with types `rules.fail` (a stage failed), `rules.refused` (a refused `MKD` or pre) and `rules.nuke` (nuke queued). They are only active when configured in `irc.announce.conf`, like `store.bad`. The theme is `rulescheck.announcer.theme.default`, with variables `${ruleset}`, `${version}`, `${ruleid}`, `${stage}`, `${action}`, `${message}`, `${path}`, `${section}`, `${sectioncolor}`, `${user}`, `${group}`. User and group go through `RaceNameMasker`, so `hideuser.*` applies as it does for `BadFileAnnouncer`. Several violations of one stage are grouped into one line (up to `announce.max.rules`, default 3, then "+N more") to avoid flooding.
+A `RulesCheckAnnouncer` with types `rules.fail` (a stage failed) and `rules.nuke` (nuke queued). They are only active when configured in `irc.announce.conf`, like `store.bad`. The theme is `rulescheck.announcer.theme.default`, with variables `${ruleset}`, `${version}`, `${ruleid}`, `${stage}`, `${action}`, `${message}`, `${path}`, `${section}`, `${sectioncolor}`, `${user}`, `${group}`. User and group go through `RaceNameMasker`, so `hideuser.*` applies as it does for `BadFileAnnouncer`. Several violations of one stage are grouped into one line (up to `announce.max.rules`, default 3, then "+N more") to avoid flooding.
 
 ### 10. Performance
 
@@ -245,7 +242,7 @@ A `RulesCheckAnnouncer` with types `rules.fail` (a stage failed), `rules.refused
 enabled=false
 # Rule set files in config/plugins/rulescheck/, first matching binding wins
 #ruleset.1=example-tv-hd.rules
-# Strongest action actually taken: info, warn, refuse, nuke
+# Strongest action actually taken: info, warn, nuke
 actions.max=warn
 # Minutes after race completion before the packaging result is final
 pack.settle=10
@@ -358,13 +355,13 @@ Why this format: it is what admins already edit (`autonuke.conf`, `nukefilter.co
 | Scripting (JavaScript, exec hooks) for rules | Powerful but unbounded: security, performance and support cost. Data-only rules cover the common cases; exec hooks can cover the rest separately |
 | YAML or JSON rule files | New dependency and a second config style; the numbered properties form is enough (see Configuration) |
 | Own nuke timer, like `NukeFilterNukeTask` | Would duplicate autonuke's delay, re-check before nuke, debug mode and queue view |
-| Refuse bad names at MKD by default | One wrong rule would block uploads during races. Flag first, refuse only per rule |
+| Refuse bad names at MKD (`action=refuse`) | Dropped on review: one wrong rule would block uploads during races. Bad names are flagged and nuked later; `dupecheck` keeps refusing dupes at MKD |
 
 ## Test plan
 
 Unit tests (no VFS, no slave, as for `AudioRules` and `ReleaseRules`):
 
-- **Rule file reader:** each error class (unknown key, duplicate key, unknown check, bad regex, `refuse` on a non-name rule, limits exceeded) disables the set with the right `file:line`; literal backslashes.
+- **Rule file reader:** each error class (unknown key, duplicate key, unknown check, unknown action, bad regex, limits exceeded) rejects the file with the right `file:line`, keeps the last good version on reload, and leaves the set disabled at startup; literal backslashes.
 - **Name parser:** episode, season pack, dated episode, year anchor, title words equal to vocabulary words, `H.264`/`WEB-DL`, no group.
 - **Each check type**, including `unknown` paths; binding order; `actions.max` downgrades.
 - **Regex limit:** a catastrophic pattern on a long name ends as `unknown` within the limit.
@@ -374,7 +371,7 @@ Unit tests (no VFS, no slave, as for `AudioRules` and `ReleaseRules`):
 Integration on the test bed (master, Linux and Windows slaves, JDK 25):
 
 1. `MKD` good and bad names in a bound section, a `Sample` subdir and an unbound section (not checked); check replies, announce, stored result, `SITE RULES`, `SITE RULESCHECK -name`.
-2. Broken rule file plus `SITE RELOAD`: set disabled, WARN names `file:line`, other sets work.
+2. Break a loaded rule file and `SITE RELOAD`: the previous version keeps checking, WARN names `file:line`, other sets work; fix it and reload: the new version is used. Restart with the broken file: that set is disabled.
 3. Fake release (SFV, dummy RAR volumes, NFO last): provisional at completion, final after `pack.settle`.
 4. `extensions=mkv` on a slave with mediainfo: matching and mismatching synthetic samples.
 5. Nuke with autonuke `debug=true`, then for real; override or `SITE APPROVE` before the delay: no nuke.
@@ -385,17 +382,22 @@ Integration on the test bed (master, Linux and Windows slaves, JDK 25):
 1. **Name check, report only:** rule file reader, stage 1, metadata, audit log, announcer, `SITE RULES` and `SITE RULESCHECK` (including `-name`), actions `info` and `warn`. Shared tokenizer if open question 6 is accepted.
 2. **Packaging:** stage 2 with the settle timer, listing status entry.
 3. **Media:** `MediaInfoValues` in mediainfo-common, stage 3.
-4. **Enforcement:** `refuse` at `MKD` and `SITE PRE`, `RulesCheckConfig` for autonuke plus the reason hook, `rulescheckexempt`, overrides.
+4. **Enforcement:** `RulesCheckConfig` for autonuke plus the reason hook, `rulescheckexempt`, overrides.
 
 Each phase is its own PR with its `.conf.dist`, theme and documentation updates, and leaves the plugin off by default.
 
+## Decisions from review
+
+Answered by the maintainer on 2026-12-18; the proposal above already follows them.
+
+1. **Separate plugin or inside zipscript?** A new `rulescheck` plugin.
+2. **Refuse at `MKD`?** No. `dupecheck` refuses dupes at `MKD`; bad names are flagged and nuked later. The `refuse` action was removed. glftpd is similar: by its documentation it has no built-in release-name rules; names are refused at `MKD` only by `path-filter` (per-group regexes on creation and rename) or by an admin script run through `pre_dir_check`.
+3. **Small autonuke change?** Yes: nukes reuse autonuke's delay, re-check and approve handling.
+4. **Broken file on reload?** Keep the last good version of the set until the file is fixed, with a WARN.
+5. **Literal values and an own line reader?** Acceptable.
+
 ## Open questions
 
-1. Should this be a new `rulescheck` plugin (as proposed), or live inside zipscript next to the per-file checks?
-2. Is `refuse` at `MKD` wanted at all, or should a bad name only ever be flagged and nuked later?
-3. Is the small autonuke change (a protected per-directory reason) acceptable, so nukes reuse autonuke's delay, re-check and approve handling? Or should the plugin keep its own timer, as nukefilter does?
-4. On reload, a broken rule file disables its set (fail closed). Should the plugin instead keep the last good version of that set until the file is fixed, still with a WARN?
-5. Rule files use literal values (no backslash escapes) and their own line reader. Is that acceptable, given that every other DrFTPD config uses `java.util.Properties` semantics?
-6. Should the release-name tokenizer move now into a shared module used by imdb, tvmaze and the rules check (and later RFC 0005 and a generic metadata plugin)? If so, which module?
-7. Should MP3 and FLAC rule sets be able to read `MP3Info` and `FlacInfo` (for example a tag that says VBR), or should audio content checks stay only in zipscript's `SECTION.audio.*` rules?
-8. Long term, should nukefilter be documented as superseded by rule sets, or both kept as equals?
+1. (Maintainer not sure yet. Proposal: phase 1 keeps the tokenizer inside `rulescheck`; it moves to a shared module only when a second plugin needs it.) Should the release-name tokenizer move now into a shared module used by imdb, tvmaze and the rules check (and later RFC 0005 and a generic metadata plugin)? If so, which module?
+2. Should MP3 and FLAC rule sets be able to read `MP3Info` and `FlacInfo` (for example a tag that says VBR), or should audio content checks stay only in zipscript's `SECTION.audio.*` rules?
+3. Long term, should nukefilter be documented as superseded by rule sets, or both kept as equals?
