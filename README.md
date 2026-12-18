@@ -79,7 +79,7 @@ The version comes from `<revision>` in the root `pom.xml` (or `-Drevision=...`) 
 ### Master
 
 - Copy .dist files to .conf only if you change the settings from config and plugins folders (at least `master.conf`)
-- Optional: Run `./genkey.sh` for Linux or `genkey.bat` for Windows (if you want to use SSL (Master & Slave)). It creates `drftpd.key` with a random password and prints the config lines: add `ssl.keystore.password` to `master.conf` and to `slave.conf`, and set the existing `slavemanager.ssl.keystore.password` (`master.conf`) and `master.ssl.keystore.password` (`slave.conf`) to the same password. Move `drftpd.key` to `config/` first. To give a slave its own key (needed to pin slave certificates) run the script on that slave and use only the `slave.conf` lines there. Options: `-p <password>` (`-p drftpd` for the old default), `-n <hostname>`, `-d <days>`, `-f` to replace an existing key, `-- <keytool options>` to pass options to keytool (`genkey.sh` only)
+- Optional: Run `./genkey.sh` for Linux or `genkey.bat` for Windows (if you want to use SSL (Master & Slave)). It creates `drftpd.key` (private) with a random password, exports the public certificate to `drftpd.pem`, and prints the fingerprint and the config lines: add `ssl.keystore.password` to `master.conf` and set the existing `slavemanager.ssl.keystore.password` to the same password. Move `drftpd.key` to `config/` and keep it on the master only, never copy it to a slave. Options: `-p <password>` (`-p drftpd` for the old default), `-n <hostname>`, `-d <days>`, `-f` to replace an existing key, `-- <keytool options>` to pass options to keytool (`genkey.sh` only)
 - Run `./master.sh` for Linux or `master.bat` for Windows
 - Connect to `127.0.0.1:2121` with `drftpd:drftpd`
 - Execute remote commands: `SITE ADDSLAVE SLAVENAME` and `SITE SLAVE SLAVENAME ADDMASK *@IP.MASK`
@@ -88,7 +88,9 @@ The version comes from `<revision>` in the root `pom.xml` (or `-Drevision=...`) 
 ### Slave
 
 - Copy .dist files to .conf only if you change the settings from config folder (at least `slave.conf`)
-- Optional: Copy the `drftpd.key` from the master to the config directory
+- Optional (SSL): Run `./genkey.sh` or `genkey.bat` on the slave itself, so it has its own `drftpd.key` (never copy the master's `drftpd.key` to a slave), move it to `config/` and use the printed `slave.conf` lines. Do not use `-n` on a slave: the name would be shown to every client that connects to it for a transfer, and nothing checks it
+- Optional (SSL): Copy only `drftpd.pem` from the master to the slave's `config/` as `master.pem`, and set `master.ssl.verification_mode=certificate` and `master.ssl.certificate_authorities.1=config/master.pem` in `slave.conf`
+- Optional (SSL): On the master, pin the slave's certificate with `SITE SLAVE SLAVENAME SET fingerprint SHA256:<fingerprint>` (printed by genkey on the slave)
 - Run `./slave.sh` for Linux or `slave.bat` for Windows
 - Optional: Create Slave Service (`systemd`, `sc.exe` ...)
 
@@ -116,7 +118,7 @@ Check generated runtime directory
 ### Master
 
 - Copy .dist files to .conf only if you change the settings from config and plugins folders (at least `master.conf`)
-- Optional: Run `./genkey.sh` for Linux or `genkey.bat` for Windows (if you want to use SSL (Master & Slave)). It creates `drftpd.key` with a random password and prints the config lines: add `ssl.keystore.password` to `master.conf` and to `slave.conf`, and set the existing `slavemanager.ssl.keystore.password` (`master.conf`) and `master.ssl.keystore.password` (`slave.conf`) to the same password. Move `drftpd.key` to `config/` first. To give a slave its own key (needed to pin slave certificates) run the script on that slave and use only the `slave.conf` lines there. Options: `-p <password>` (`-p drftpd` for the old default), `-n <hostname>`, `-d <days>`, `-f` to replace an existing key, `-- <keytool options>` to pass options to keytool (`genkey.sh` only)
+- Optional: Run `./genkey.sh` for Linux or `genkey.bat` for Windows (if you want to use SSL (Master & Slave)). It creates `drftpd.key` (private) with a random password, exports the public certificate to `drftpd.pem`, and prints the fingerprint and the config lines: add `ssl.keystore.password` to `master.conf` and set the existing `slavemanager.ssl.keystore.password` to the same password. Move `drftpd.key` to `config/` and keep it on the master only, never copy it to a slave. Options: `-p <password>` (`-p drftpd` for the old default), `-n <hostname>`, `-d <days>`, `-f` to replace an existing key, `-- <keytool options>` to pass options to keytool (`genkey.sh` only)
 - Run `./master.sh` for Linux or `master.bat` for Windows
 - Connect to `127.0.0.1:2121` with `drftpd:drftpd`
 - Execute remote commands: `SITE ADDSLAVE SLAVENAME` and `SITE SLAVE SLAVENAME ADDMASK *@IP.MASK`
@@ -125,7 +127,9 @@ Check generated runtime directory
 ### Slave
 
 - Copy .dist files to .conf only if you change the settings from config folder (at least `slave.conf`)
-- Optional: Copy the `drftpd.key` from the master to the config directory
+- Optional (SSL): Run `./genkey.sh` or `genkey.bat` on the slave itself, so it has its own `drftpd.key` (never copy the master's `drftpd.key` to a slave), move it to `config/` and use the printed `slave.conf` lines. Do not use `-n` on a slave: the name would be shown to every client that connects to it for a transfer, and nothing checks it
+- Optional (SSL): Copy only `drftpd.pem` from the master to the slave's `config/` as `master.pem`, and set `master.ssl.verification_mode=certificate` and `master.ssl.certificate_authorities.1=config/master.pem` in `slave.conf`
+- Optional (SSL): On the master, pin the slave's certificate with `SITE SLAVE SLAVENAME SET fingerprint SHA256:<fingerprint>` (printed by genkey on the slave)
 - Run `./slave.sh` for Linux or `slave.bat` for Windows
 - Optional: Create Slave Service (`systemd`, `sc.exe` ...)
 

@@ -16,12 +16,16 @@ master.host=localhost
 # Port to connect to the master
 master.bindport=1099
 # Set the master to use SSL for slave connections as well
-# (You must have a valid 'drftpd.key' in config folder).
+# (You must have a valid 'drftpd.key' in config folder, made on this slave with ./genkey.sh:
+# do not copy the master's drftpd.key here).
 # Default: [true]
 slave.masterSSL=true
 
 # Keystore holding the certificate for TLS on data transfers with clients.
-# Create it with ./genkey.sh (genkey.bat on Windows): it prints the password to put here.
+# Create it with ./genkey.sh (genkey.bat on Windows) on this slave: it prints the password to put here.
+# Do not give genkey -n on a slave: clients would see that name in the certificate of every transfer.
+# Use this slave's own key, not a copy of the master's drftpd.key: a slave holding the master's
+# private key can pose as the master to slaves and FTP clients that check its certificate.
 # The connection to the master has its own pair of keys (master.ssl.keystore.* further down).
 # Default: [config/drftpd.key] and [drftpd] (the password genkey used before it picked a random one)
 #ssl.keystore.path=config/drftpd.key
@@ -125,17 +129,20 @@ master.ssl.cipher_suites.1=TLS_AES_128_GCM_SHA256
 master.ssl.cipher_suites.2=TLS_AES_256_GCM_SHA384
 master.ssl.cipher_suites.3=TLS_CHACHA20_POLY1305_SHA256
 # With verification_mode=none (the default) the slave does not check the certificate of the master and
-# logs a warning at startup. To check it, export the certificate of the master's keystore
-# (slavemanager.ssl.keystore.* in master.conf), on the master:
-#   keytool -exportcert -rfc -alias drftpd -keystore config/drftpd.key -file master.pem
-# copy master.pem to the config directory of the slave and set:
+# logs a warning at startup. To check it you only need the master's public certificate: ./genkey.sh
+# (genkey.bat) on the master writes it to drftpd.pem next to drftpd.key. For a key made before that,
+# export it on the master instead:
+#   keytool -exportcert -rfc -alias drftpd -keystore config/drftpd.key -file drftpd.pem
+# Copy drftpd.pem to the config directory of the slave as master.pem and set:
 #   master.ssl.verification_mode=certificate
 #   master.ssl.certificate_authorities.1=config/master.pem
 # The slave then refuses a master that presents another certificate. Export the file again whenever the
 # master's key is replaced.
 master.ssl.verification_mode=none
 master.ssl.client_authentication=optional
-# Keystore holding the certificate this slave presents to the master. Use a key unique to this slave
-# if the master pins slave certificates (see "SITE SLAVE <name> SET fingerprint" in master.conf).
+# Keystore holding the certificate this slave presents to the master. Use a keystore made by genkey on
+# this slave, never a copy of the master's drftpd.key (the slave would be able to pose as the master;
+# both sides log a warning when they detect it). A key unique to this slave is also needed if the master
+# pins slave certificates (see "SITE SLAVE <name> SET fingerprint" in master.conf).
 master.ssl.keystore.path=config/drftpd.key
 master.ssl.keystore.password=drftpd
