@@ -395,9 +395,9 @@ Answered by the maintainer on 2026-12-18; the proposal above already follows the
 3. **Small autonuke change?** Yes: nukes reuse autonuke's delay, re-check and approve handling.
 4. **Broken file on reload?** Keep the last good version of the set until the file is fixed, with a WARN.
 5. **Literal values and an own line reader?** Acceptable.
+6. **Audio content (`MP3Info`, `FlacInfo`)?** Stays in zipscript (`SECTION.audio.*`); rule sets only check names and packaging for audio.
 
 ## Open questions
 
 1. (Maintainer not sure yet. Proposal: phase 1 keeps the tokenizer inside `rulescheck`; it moves to a shared module only when a second plugin needs it.) Should the release-name tokenizer move now into a shared module used by imdb, tvmaze and the rules check (and later RFC 0005 and a generic metadata plugin)? If so, which module?
-2. Should MP3 and FLAC rule sets be able to read `MP3Info` and `FlacInfo` (for example a tag that says VBR), or should audio content checks stay only in zipscript's `SECTION.audio.*` rules?
-3. Long term, should nukefilter be documented as superseded by rule sets, or both kept as equals?
+2. Long term, should nukefilter be documented as superseded by rule sets, or both kept as equals?
