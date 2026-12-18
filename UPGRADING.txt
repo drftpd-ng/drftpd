@@ -286,6 +286,30 @@ use all interfaces as before. An unset or empty value, or a valid address, works
 master.ip is read once at startup: a change made in master.conf and reloaded with SITE RELOAD is
 logged as needing a restart, the master keeps the startup address until then.
 
+### IMDB: set omdb.apikey (4.0.14 and later)
+
+IMDb now answers requests from servers to imdb.com/title/tt.../reference and imdb.com/find with a
+bot challenge: HTTP 202 and an empty page. The IMDB plugin scraped these pages (NFO links,
+SITE IMDB / !imdb, the data the autonuke IMDB rules use), so on most sites it silently found nothing.
+Set the new key omdb.apikey in config/plugins/imdb.conf to take the details from the OMDb API instead
+(free key from https://www.omdbapi.com/apikey.aspx; the free tier allows 1000 requests a day).
+
+- With a key, details come from https://www.omdbapi.com only (?i=<tt id>&plot=short); imdb.com is
+  not contacted. Stored values keep their old formats (lists separated by |, rating in tenths, N|A
+  when missing). Votes are now the exact count. Series, episodes and games are refused as TV shows
+  were. Answers are kept in memory by IMDB id (7 days, 60 minutes for ids OMDb does not know), so the
+  releases of one movie cost one request. An invalid key, "Request limit reached!" or a failed request
+  is logged once at WARN (without the key) and the movie is treated as not found.
+- SITE IMDB / !imdb <title> [year] searches OMDb (type movie, the year when given). It takes the first
+  result whose title equals the searched title (ignoring case, accents and punctuation), else the
+  first result, as the old imdb.com/find scraping did; then it shows the details as before.
+- An omdb.apikey with characters an API key cannot contain logs a WARN naming the key and is ignored.
+- Compatibility: without omdb.apikey, NFO links are still scraped from imdb.com as before (it works
+  from some addresses). When IMDb blocks it, one WARN per reload says so and asks for omdb.apikey; the
+  movie is treated as not found, as before. SITE IMDB / !imdb no longer scrapes imdb.com/find (which
+  found nothing any more) and answers with the new theme key notfound.nosearch, shipped in
+  imdb.theme.default (irc and ftp). url.search is no longer read and can be removed.
+
 ### Slave: optional expiry of unused PASV listeners
 
 New optional slave.conf setting passive.listener.timeout.seconds. It is disabled by default (0 or

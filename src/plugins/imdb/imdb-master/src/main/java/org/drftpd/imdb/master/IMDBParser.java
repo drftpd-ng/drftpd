@@ -18,11 +18,14 @@
 package org.drftpd.imdb.master;
 
 import org.apache.commons.lang3.math.NumberUtils;
+import org.apache.hc.core5.http.HttpException;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.drftpd.master.sitebot.SiteBot;
 import org.drftpd.master.util.HttpUtils;
 
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.regex.Matcher;
@@ -33,6 +36,9 @@ import java.util.regex.Pattern;
  */
 public class IMDBParser {
     private static final Logger logger = LogManager.getLogger(IMDBParser.class);
+    private static final Pattern TITLE_ID = Pattern.compile("(?:^|/)title/(tt\\d+)");
+    /** HttpUtils reports a status other than 200 as "Error <status> for URL <url>" */
+    private static final Pattern HTTP_STATUS = Pattern.compile("^Error (\\d{3}) ");
 
     private String _title;
     private Integer _year;
@@ -72,37 +78,32 @@ public class IMDBParser {
 
     public boolean foundMovie() { return _foundMovie; }
 
-    public void doSEARCH(String searchString) {
+    /**
+     * SITE IMDB / !imdb: searches the title through OMDb (omdb.apikey is set), then reads the details
+     * of the best match from OMDb. imdb.com/find is not scraped any more: IMDb answers it with a bot
+     * challenge, and the page layout the old scraping looked for is gone.
+     *
+     * @param searchString the filtered search text ({@link IMDBUtils#filterTitle}), URL-encoded
+     * @param omdb         the OMDb source
+     */
+    public void doSEARCH(String searchString, OmdbDetails omdb) {
+        doSEARCH(searchString, omdb, IMDBConfig.getInstance().getBaseUrl());
+    }
+
+    void doSEARCH(String searchString, OmdbDetails omdb, String baseUrl) {
         _searchString = searchString;
-        try {
-            String urlString = IMDBConfig.getInstance().getSearchUrl() + searchString;
-
-            String data = HttpUtils.retrieveHttpAsString(urlString);
-
-            if (data.indexOf("<b>No Matches.</b>") > 0) {
-                _foundMovie = false;
-                return;
-            }
-
-            int titleIndex = data.indexOf("<a name=\"tt\">");
-            if (titleIndex > 0) {
-                int start = data.indexOf("/title/tt", titleIndex);
-                if (start > 0) {
-                    int end = data.indexOf("/", start + "/title/tt".length());
-                    _url = data.substring(start, end);
-                    _url = toTitleUrl(IMDBConfig.getInstance().getBaseUrl(), _url);
-                }
-            }
-        } catch (Exception e) {
-            logger.error("", e);
+        String id = omdb.searchId(URLDecoder.decode(searchString, StandardCharsets.UTF_8));
+        if (id == null) {
             _foundMovie = false;
             return;
         }
-        if (_url == null) {
-            _foundMovie = false;
-            return;
-        }
-        _foundMovie = getInfo();
+        _url = toTitleUrl(baseUrl, "/title/" + id);
+        _foundMovie = getInfo(omdb);
+    }
+
+    /** @param searchString the text the user searched for, shown as ${searchstr} in the notfound messages */
+    public void setSearchString(String searchString) {
+        _searchString = searchString;
     }
 
     /**
@@ -113,7 +114,7 @@ public class IMDBParser {
         if (url == null) {
             return null;
         }
-        Matcher m = Pattern.compile("(?:^|/)title/(tt\\d+)").matcher(url);
+        Matcher m = TITLE_ID.matcher(url);
         if (!m.find()) {
             return url;
         }
@@ -121,15 +122,81 @@ public class IMDBParser {
     }
 
     public void doNFO(String url) {
-        _url = toTitleUrl(IMDBConfig.getInstance().getBaseUrl(), url);
-        _foundMovie = getInfo();
+        doNFO(url, IMDBConfig.getInstance().getOmdbDetails(), IMDBConfig.getInstance().getBaseUrl());
     }
 
-    private boolean getInfo() {
+    /** @param omdb the OMDb source (omdb.apikey), or null to scrape imdb.com as before */
+    void doNFO(String url, OmdbDetails omdb, String baseUrl) {
+        _url = toTitleUrl(baseUrl, url);
+        _foundMovie = omdb != null ? getInfo(omdb) : scrapeReference();
+    }
+
+    /** @return the tt id in a title URL, or null */
+    static String imdbId(String url) {
+        if (url == null) {
+            return null;
+        }
+        Matcher m = TITLE_ID.matcher(url);
+        return m.find() ? m.group(1) : null;
+    }
+
+    /** Details from OMDb (omdb.apikey is set): imdb.com is not contacted */
+    private boolean getInfo(OmdbDetails omdb) {
+        OmdbDetails.Details d = omdb.get(imdbId(_url));
+        if (d == null) {
+            return false;
+        }
+        _title = d.title();
+        _year = d.year();
+        _language = d.language();
+        _country = d.country();
+        _director = d.director();
+        _genres = d.genres();
+        _plot = d.plot();
+        _rating = d.rating();
+        _votes = d.votes();
+        _runtime = d.runtime();
+        return true;
+    }
+
+    /**
+     * @return true when imdb.com answered with its bot challenge (HTTP 202 and an empty body) or
+     * refused the request (403, 429), rather than with the page
+     */
+    static boolean isBlocked(int status, String body) {
+        return status == 202 || status == 403 || status == 429 || (status == 200 && (body == null || body.isBlank()));
+    }
+
+    private static void logBlocked(String url, int status) {
+        if (IMDBConfig.getInstance().getScrapeBlockedWarning().first()) {
+            logger.warn("IMDb blocked the request for {} (HTTP {}, bot challenge), no IMDB details can be scraped "
+                    + "from this server: set {} in imdb.conf (free key from https://www.omdbapi.com). "
+                    + "Logged once until the next reload.", url, status, OmdbDetails.KEY);
+        } else {
+            logger.debug("IMDb blocked the request for {} (HTTP {})", url, status);
+        }
+    }
+
+    /** Without omdb.apikey: scrape the /reference page as before, which IMDb now often blocks */
+    private boolean scrapeReference() {
         try {
             String url = _url + "/reference";
 
-            String data = HttpUtils.retrieveHttpAsString(url);
+            String data;
+            try {
+                data = HttpUtils.retrieveHttpAsString(url);
+            } catch (HttpException e) {
+                Matcher status = HTTP_STATUS.matcher(String.valueOf(e.getMessage()));
+                if (status.find() && isBlocked(Integer.parseInt(status.group(1)), null)) {
+                    logBlocked(url, Integer.parseInt(status.group(1)));
+                    return false;
+                }
+                throw e;
+            }
+            if (isBlocked(200, data)) {
+                logBlocked(url, 200);
+                return false;
+            }
 
             if (!data.contains("<meta property=\"og:type\" content=\"video.movie\"/>")) {
                 logger.warn("Request for IMDB info for a Tv Show, this is not handled by this plugin. URL:{}", url);

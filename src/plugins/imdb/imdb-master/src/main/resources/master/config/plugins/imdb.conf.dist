@@ -5,7 +5,19 @@
 # IMDB URL settings - change these if IMDB changes its domain.
 # Title URLs are built as <url.base>/title/<id>.
 url.base=https://imdb.com
-url.search=https://imdb.com/find?s=all&q=
+
+# OMDb API key for the movie details (title, year, rating, votes, genres, plot, ...) and for
+# SITE IMDB / !imdb searches.
+# IMDb now answers requests from servers to imdb.com/title/tt.../reference and imdb.com/find with a
+# bot challenge (HTTP 202, empty page), so scraping finds nothing on most sites: NFO links,
+# SITE IMDB / !imdb and the autonuke IMDB rules then get no data.
+# With a key, details come from www.omdbapi.com only (one request per IMDB id, kept in memory for
+# 7 days) and imdb.com is not contacted. SITE IMDB / !imdb <title> [year] searches OMDb.
+# Free key: https://www.omdbapi.com/apikey.aspx (free tier: 1000 requests a day).
+# Without a key imdb.com is still scraped for NFO links (it works from some addresses); a block is
+# logged once (WARN) per reload, and SITE IMDB / !imdb answers that the search is not configured.
+# The key is sent in the request URL (how OMDb works) and is never logged or announced.
+#omdb.apikey=
 
 # Sections plugin should announce IMDB info on races/pre.
 #race.section.x=SECTION

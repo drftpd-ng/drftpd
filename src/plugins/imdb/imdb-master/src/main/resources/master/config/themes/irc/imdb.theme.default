@@ -10,6 +10,10 @@ announce.release.verbose=Exist in :: SD: ${foundSD}, HD: ${foundHD} :: ${results
 # What to show when no imdb info found
 notfound=${bold}IMDB${bold} -> No IMDB info found for ${bold}${searchstr}${bold}
 
+# Tags: searchstr
+# What to show when SITE IMDB / !imdb is used but omdb.apikey is not set in imdb.conf
+notfound.nosearch=${bold}IMDB${bold} -> IMDB search is not configured, the site admin must set omdb.apikey in imdb.conf
+
 # Tags: same as announce + dirname dirpath
 # What to show when adding metadata for dir on CREATEIMDB command
 # could be very spammy so set it to an empty string if unwanted

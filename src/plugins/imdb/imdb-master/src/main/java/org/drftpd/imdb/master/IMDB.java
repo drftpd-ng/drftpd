@@ -88,7 +88,15 @@ public class IMDB extends CommandInterface {
         searchstring = IMDBUtils.filterTitle(searchstring);
 
         IMDBParser imdb = new IMDBParser();
-        imdb.doSEARCH(searchstring);
+        // imdb.com/find cannot be scraped any more: SITE IMDB searches through OMDb (omdb.apikey)
+        OmdbDetails omdb = IMDBConfig.getInstance().getOmdbDetails();
+        String notFoundKey = "notfound";
+        if (omdb != null) {
+            imdb.doSEARCH(searchstring, omdb);
+        } else {
+            imdb.setSearchString(searchstring);
+            notFoundKey = "notfound.nosearch";
+        }
 
         CommandResponse response = StandardCommandManager.genericResponse("RESPONSE_200_COMMAND_OK");
         Map<String, Object> env = imdb.getEnv();
@@ -128,7 +136,7 @@ public class IMDB extends CommandInterface {
             addResponse(env, request, response, "announce", verbose);
 
         } else {
-            response.addComment(request.getSession().jprintf(_bundle, "notfound", env, request.getUser()));
+            response.addComment(request.getSession().jprintf(_bundle, notFoundKey, env, request.getUser()));
         }
         return response;
     }
