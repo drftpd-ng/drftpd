@@ -5,7 +5,18 @@
 # IMDB URL settings - change these if IMDB changes its domain.
 # Title URLs are built as <url.base>/title/<id>.
 url.base=https://imdb.com
-url.search=https://imdb.com/find?s=all&q=
+
+# OMDb API key for the movie details (title, year, rating, votes, genres, plot, ...).
+# IMDb now answers requests from servers to imdb.com/title/tt.../reference with a bot challenge
+# (HTTP 202, empty page), so scraping it finds nothing on most sites: NFO links, SITE IMDB / !imdb and
+# the autonuke IMDB rules then get no data. With a key, details come from www.omdbapi.com only (one
+# request per IMDB id, cached for search.cache.days) and imdb.com is not contacted.
+# Free key: https://www.omdbapi.com/apikey.aspx (free tier: 1000 requests a day).
+# Without it imdb.com is still scraped (it works from some addresses); a block is logged once (WARN)
+# per reload. If unset, search.omdb.apikey below is used for the details too. With an OMDb key,
+# SITE IMDB / !imdb can search titles through OMDb even when search.enabled=false.
+# The key is sent in the request URL (how OMDb works) and is never logged or announced.
+#omdb.apikey=
 
 # Sections plugin should announce IMDB info on races/pre.
 #race.section.x=SECTION
@@ -36,6 +47,9 @@ exclude=
 ## Search by release name (RFC 0002, issue #56)
 ## Finds the IMDB id from the directory name on MKD and SITE PRE in the race.section.x sections,
 ## instead of waiting for an .nfo with an IMDB link. Off by default.
+## - SITE IMDB / !imdb <title> [year] also uses this source (imdb.com/find is no longer scraped). With
+##   search.enabled=false they search through OMDb if an OMDb key is set (omdb.apikey above or
+##   search.omdb.apikey), else they answer that the search is not configured.
 ## - An IMDB link in an .nfo always wins: it replaces a search result (logged at INFO).
 ## - TV names (S01E02, S01, 1x02, dated) are skipped, as are names with neither a year nor a tag.
 ## - exclude and filter.x above apply to the search too.
@@ -80,6 +94,8 @@ search.max_per_minute=30
 
 # Cache lifetime of found ids in days (0-365) and of searches that found nothing or failed,
 # in minutes (0-10080). One search serves the 720p, 1080p and 2160p releases of a movie.
+# OMDb details (omdb.apikey) use the same lifetimes, cached by IMDB id, also with search.enabled=false;
+# so do search.timeout and search.max_per_minute (for SITE IMDB / !imdb through OMDb).
 search.cache.days=7
 search.cache.failed_minutes=60
 

@@ -22,6 +22,7 @@ import org.apache.logging.log4j.Logger;
 import org.bushe.swing.event.annotation.AnnotationProcessor;
 import org.drftpd.imdb.common.IMDBInfo;
 import org.drftpd.imdb.master.hooks.IMDBPostHook;
+import org.drftpd.imdb.master.search.ImdbNameSearch;
 import org.drftpd.master.GlobalContext;
 import org.drftpd.master.commands.*;
 import org.drftpd.master.indexation.IndexException;
@@ -85,12 +86,26 @@ public class IMDB extends CommandInterface {
             searchstring = searchstring.substring(2).trim();
         }
 
-        searchstring = IMDBUtils.filterTitle(searchstring);
+        searchstring = IMDBUtils.cleanTitle(searchstring);
 
         IMDBParser imdb = new IMDBParser();
-        imdb.doSEARCH(searchstring);
+        imdb.setSearchString(searchstring);
 
         CommandResponse response = StandardCommandManager.genericResponse("RESPONSE_200_COMMAND_OK");
+        // The name search (search.enabled), else an OMDb title search when an OMDb key is set
+        ImdbNameSearch nameSearch = IMDBConfig.getInstance().getTitleSearch();
+        String notFoundKey = "notfound";
+        if (nameSearch == null) {
+            // imdb.com/find cannot be scraped any more: a search source is needed
+            notFoundKey = "notfound.nosearch";
+        } else {
+            ImdbNameSearch.Outcome outcome = nameSearch.searchTitle(searchstring);
+            if (outcome.status() == ImdbNameSearch.Status.FOUND) {
+                imdb.doNFO("/title/" + outcome.imdbId());
+            } else if (outcome.status() == ImdbNameSearch.Status.RATE_LIMITED) {
+                notFoundKey = "notfound.busy";
+            }
+        }
         Map<String, Object> env = imdb.getEnv();
         if (imdb.foundMovie()) {
             if (IMDBConfig.getInstance().searchRelease()) {
@@ -128,7 +143,7 @@ public class IMDB extends CommandInterface {
             addResponse(env, request, response, "announce", verbose);
 
         } else {
-            response.addComment(request.getSession().jprintf(_bundle, "notfound", env, request.getUser()));
+            response.addComment(request.getSession().jprintf(_bundle, notFoundKey, env, request.getUser()));
         }
         return response;
     }

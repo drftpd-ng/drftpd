@@ -433,6 +433,27 @@ Reading a file runs code of the DrFTPD classes it names: their static initialize
 constructor without arguments or with one argument (then given a value from the file). Setters are
 not called. Plugin authors: keep the constructors of stored classes free of side effects.
 
+### IMDB: details from OMDb, set omdb.apikey (5.0)
+
+IMDb now answers requests from servers to imdb.com/title/tt.../reference (and imdb.com/find) with a
+bot challenge: HTTP 202 and an empty page. The IMDB plugin scraped that page for every movie (NFO
+links, SITE IMDB / !imdb, the data the autonuke IMDB rules use), so on most sites it silently found
+nothing. 5.0 can take the details from the OMDb API instead: set the new key omdb.apikey in imdb.conf
+(free key from https://www.omdbapi.com/apikey.aspx; the free tier allows 1000 requests a day).
+
+- With a key, details come from www.omdbapi.com only (?i=<tt id>&plot=short); imdb.com is not
+  contacted. Stored values keep their old formats (lists separated by |, rating in tenths, N|A when
+  missing). Series, episodes and games are refused as TV shows were. Answers are cached in memory
+  by IMDB id for search.cache.days (search.cache.failed_minutes for ids OMDb does not know), so the
+  releases of one movie cost one request. An invalid key or "Request limit reached!" is logged once
+  at WARN (without the key) and the movie is treated as not found.
+- If omdb.apikey is unset (or invalid: WARN naming the key), search.omdb.apikey is used for the
+  details too. search.timeout, search.cache.* and search.max_per_minute apply even when
+  search.enabled=false.
+- Compatibility: without any OMDb key imdb.com is still scraped as before (it works from some
+  addresses). When IMDb blocks it, one WARN per reload says so and asks for omdb.apikey; the movie
+  is treated as not found, as before.
+
 ### IMDB: lookup by release name (5.0)
 
 The IMDB plugin can find a movie from the release directory name on MKD and SITE PRE (issue #56,
@@ -467,12 +488,21 @@ search.timeout and tag.x; in autonuke.conf, x.imdb.search.
   slaves and 5.0 masters still exchange it.
 - Compatibility: autonuke IMDB rules ignore data found by search (the release is treated as having
   no IMDB data) unless the rule sets x.imdb.search=true. Any other value than true is false.
-- SITE IMDB is unchanged (it still scrapes url.search).
+- SITE IMDB (!imdb on IRC) no longer scrapes imdb.com/find, which IMDb blocks for bots and which
+  never found anything. It now looks the title up through the configured name search source
+  ("inception" or "inception 2010"; with a year the usual search.min_score rules apply, without one
+  the best exact title hit is used) and prints the same reply as before. With search.enabled=false
+  (the default) it searches through OMDb when an OMDb key is set (omdb.apikey or search.omdb.apikey,
+  default scoring, search.max_per_minute applies); without any source it answers that the search is
+  not configured: set omdb.apikey (or search.enabled=true with search.tmdb.apikey or
+  search.source=suggest) in imdb.conf. The url.search key is gone (ignored if still present). New theme keys notfound.nosearch
+  and notfound.busy come with imdb.theme.default; an imdb.theme override only needs them to change
+  the text.
 - Any invalid search.* value or tag.x expression logs a WARN naming the key and keeps the search
   off. API keys are never written to the log or announced.
 - Outbound requests only go to the fixed host of the chosen source (www.omdbapi.com,
   api.themoviedb.org or v3.sg.media-imdb.com) over https, with timeouts and no redirects, plus
-  url.base for the details as before. At most search.max_per_minute searches a minute; more wait
+  www.omdbapi.com for the details when an OMDb key is set, else url.base as before. At most search.max_per_minute searches a minute; more wait
   in the IMDB queue. Results are cached in memory (search.cache.days, search.cache.failed_minutes).
 
 ### perms.conf: optional deny reason (5.0)

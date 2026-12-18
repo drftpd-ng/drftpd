@@ -143,7 +143,7 @@ public class IMDBUtils {
 
     /**
      * Runs a queued name search for a directory, then stores and (if asked) announces the result.
-     * Details come from the title page, as for an NFO.
+     * Details are fetched as for an NFO (OMDb when an OMDb key is set, else the title page).
      *
      * @return false when search.max_per_minute was reached and the search must stay queued
      */
@@ -199,7 +199,8 @@ public class IMDBUtils {
         }
     }
 
-    public static String filterTitle(String title) {
+    /** @return the title with the configured filters and separators applied, not URL-encoded */
+    public static String cleanTitle(String title) {
         String newTitle = title.toLowerCase();
         //remove filtered words
         for (String filter : IMDBConfig.getInstance().getFilters()) {
@@ -209,10 +210,11 @@ public class IMDBUtils {
         for (String separator : _seperators) {
             newTitle = newTitle.replaceAll("\\\\" + separator, " ");
         }
-        newTitle = newTitle.trim();
-        // Escape HTML
-        newTitle = URLEncoder.encode(newTitle, StandardCharsets.UTF_8);
-        return newTitle;
+        return newTitle.trim();
+    }
+
+    public static String filterTitle(String title) {
+        return URLEncoder.encode(cleanTitle(title), StandardCharsets.UTF_8);
     }
 
     public static Map<String, String> getNFOFiles(DirectoryHandle dir, String caller) throws IndexException {
