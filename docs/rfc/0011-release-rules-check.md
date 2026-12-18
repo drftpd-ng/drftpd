@@ -187,7 +187,7 @@ A site-wide ceiling, `actions.max=info|warn|nuke` (default `warn`), downgrades s
 
 This was agreed on review: no timer of its own. One small additive autonuke change is needed, because the reason is fixed per entry: a protected `reasonFor(ConfigData, DirectoryHandle)` in `Config`, defaulting to `x.nuke.reason`, lets `RulesCheckConfig` give `rules tv-hd/2026-1 P2: archive volume sizes differ`. If autonuke is not loaded, `nuke` is downgraded to `warn` with a WARN.
 
-**nukefilter** is left alone; sites can keep it or move `enforce.regex` lines into rule sets. If both act, the first nuke wins: the rules check skips `[NUKED]-` directories and autonuke's re-check sees the nuke.
+**nukefilter** is left alone for now (long term, rule sets supersede it: see Decisions); sites can keep it or move `enforce.regex` lines into rule sets. If both act, the first nuke wins: the rules check skips `[NUKED]-` directories and autonuke's re-check sees the nuke.
 
 ### 6. Exemptions and overrides
 
@@ -396,8 +396,8 @@ Answered by the maintainer on 2026-12-18; the proposal above already follows the
 4. **Broken file on reload?** Keep the last good version of the set until the file is fixed, with a WARN.
 5. **Literal values and an own line reader?** Acceptable.
 6. **Audio content (`MP3Info`, `FlacInfo`)?** Stays in zipscript (`SECTION.audio.*`); rule sets only check names and packaging for audio.
+7. **nukefilter's future?** Rule sets supersede it in the long term. nukefilter keeps working unchanged; once rule sets cover its cases (name regexes and nuke after a delay), its documentation points to rules check and a migration note shows how to turn `nukefilter.conf` entries into `name.regex` rules with `action=nuke`. Removing it is a separate, later decision.
 
 ## Open questions
 
-1. (Maintainer not sure yet. Proposal: phase 1 keeps the tokenizer inside `rulescheck`; it moves to a shared module only when a second plugin needs it.) Should the release-name tokenizer move now into a shared module used by imdb, tvmaze and the rules check (and later RFC 0005 and a generic metadata plugin)? If so, which module?
-2. Long term, should nukefilter be documented as superseded by rule sets, or both kept as equals?
+1. Should the release-name tokenizer move now into a shared module used by imdb, tvmaze and the rules check (and later RFC 0005 and a generic metadata plugin)? The maintainer is not sure yet. Proposal: phase 1 keeps it inside `rulescheck`, and it moves to a shared module only when a second plugin needs it.
