@@ -31,10 +31,10 @@ class ServerStatusNetworkTest {
     }
 
     @Test
-    void allInterfacesIsShownAsZeros() {
+    void allInterfacesIsShownAsAllInterfaces() {
         Map<String, Object> env = ServerStatus.listenerEnv(ports(), true, null, null);
-        assertEquals("0.0.0.0", env.get("net.bindip"));
-        assertEquals("0.0.0.0", env.get("net.slavebindip"));
+        assertEquals("all interfaces", env.get("net.bindip"));
+        assertEquals("all interfaces", env.get("net.slavebindip"));
     }
 
     @Test

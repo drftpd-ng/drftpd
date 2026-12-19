@@ -107,4 +107,55 @@ class MasterBindIPTest {
         _cfg.setProperty("master.ip", "no.such.host.invalid");
         assertSame(first, Master.getBindIP());
     }
+
+    @Test
+    void reloadBeforeStartupNeedsNoRestart() {
+        // master.ip not resolved yet: nothing to compare with
+        _cfg.setProperty("master.ip", "127.0.0.1");
+        assertTrue(Master.checkBindIPOnReload(_cfg).isEmpty());
+        assertTrue(Master.checkBindIPOnReload(null).isEmpty());
+    }
+
+    @Test
+    void reloadWithUnchangedValueNeedsNoRestart() throws Exception {
+        _cfg.setProperty("master.ip", "127.0.0.1");
+        InetAddress startup = Master.getBindIP();
+        Properties reloaded = new Properties();
+        reloaded.setProperty("master.ip", " 127.0.0.1 ");
+        assertTrue(Master.checkBindIPOnReload(reloaded).isEmpty());
+        assertSame(startup, Master.getBindIP());
+    }
+
+    @Test
+    void reloadWithUnsetValueStillUnsetNeedsNoRestart() {
+        assertNull(Master.getBindIP());
+        assertTrue(Master.checkBindIPOnReload(new Properties()).isEmpty());
+        assertNull(Master.getBindIP());
+    }
+
+    @Test
+    void reloadWithChangedValueNeedsRestartAndKeepsStartupAddress() throws Exception {
+        _cfg.setProperty("master.ip", "127.0.0.1");
+        InetAddress startup = Master.getBindIP();
+
+        _cfg.setProperty("master.ip", "::1");
+        assertTrue(Master.checkBindIPOnReload(_cfg).contains("master.ip"));
+        assertSame(startup, Master.getBindIP());
+
+        _cfg.remove("master.ip");
+        assertTrue(Master.checkBindIPOnReload(_cfg).contains("master.ip"), "unsetting master.ip also needs a restart");
+        assertSame(startup, Master.getBindIP());
+
+        _cfg.setProperty("master.ip", "no.such.host.invalid");
+        assertTrue(Master.checkBindIPOnReload(_cfg).contains("master.ip"), "a reload must not resolve, nor fail on, the new value");
+        assertSame(startup, Master.getBindIP());
+    }
+
+    @Test
+    void reloadSettingAnAddressWhenStartedOnAllInterfacesNeedsRestart() {
+        assertNull(Master.getBindIP());
+        _cfg.setProperty("master.ip", "127.0.0.1");
+        assertTrue(Master.checkBindIPOnReload(_cfg).contains("master.ip"));
+        assertNull(Master.getBindIP(), "still on all interfaces until the restart");
+    }
 }

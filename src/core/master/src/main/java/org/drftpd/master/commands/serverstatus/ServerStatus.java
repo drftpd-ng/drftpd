@@ -68,19 +68,27 @@ public class ServerStatus extends CommandInterface {
 
     /**
      * The network variables of SITE STATUS for the FTP and the slave listeners: net.port and net.slaveport always,
-     * net.bindip and net.slavebindip (the addresses in use, 0.0.0.0 for all interfaces) only when
+     * net.bindip and net.slavebindip (the addresses in use, or "all interfaces" when unset) only when
      * {@code showBindAddresses}, that is on FTP: IRC output can go to a public channel.
      */
     static Map<String, Object> listenerEnv(Properties props, boolean showBindAddresses, InetAddress bindIP,
                                            InetAddress slaveBindIP) {
         Map<String, Object> env = new HashMap<>();
         if (showBindAddresses) {
-            env.put("net.bindip", bindIP == null ? "0.0.0.0" : bindIP.getHostAddress());
-            env.put("net.slavebindip", slaveBindIP == null ? "0.0.0.0" : slaveBindIP.getHostAddress());
+            env.put("net.bindip", bindAddressText(bindIP));
+            env.put("net.slavebindip", bindAddressText(slaveBindIP));
         }
         env.put("net.port", props.getProperty("master.port", "?"));
         env.put("net.slaveport", props.getProperty("master.bindport", "?"));
         return env;
+    }
+
+    /**
+     * How a bind address is shown: null (setting unset) binds the wildcard address, which is usually
+     * dual stack (::), not only 0.0.0.0, so say "all interfaces".
+     */
+    static String bindAddressText(InetAddress address) {
+        return address == null ? "all interfaces" : address.getHostAddress();
     }
 
     public CommandResponse doMasterUptime(CommandRequest request) {
