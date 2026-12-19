@@ -6,7 +6,7 @@
 
 Let admins choose a different local address for each kind of socket: FTP clients, the slave link and data connections. Today one key per process sets them all.
 
-- **Status:** Draft
+- **Status:** Draft. Phase 1 is implemented for 5.0 in [PR #760](https://github.com/drftpd-ng/drftpd/pull/760); phase 2 is not started.
 - **Addresses:** [#752](https://github.com/drftpd-ng/drftpd/issues/752). It builds on [PR #725](https://github.com/drftpd-ng/drftpd/pull/725) (fail closed on an invalid `master.ip` / `bind.ip`).
 - **Scope:** local (bind) addresses of the master and the slaves. Advertised addresses (`pasv_addr`) stay as they are, apart from a new default and a warning described below. The IPv6 advertising side is [RFC 0007](https://github.com/drftpd-ng/drftpd/pull/689) (EPSV ADDRESS).
 
@@ -227,10 +227,10 @@ Each phase is tested on the test bed before its PR, on JDK 25 (5.0).
 
 ## Open questions
 
-1. Are the key names right (`master.slave.ip`, `master.data.ip`, `bind.master.ip`, `bind.data.ip`), or should they follow another scheme, for example `master.ftp.ip` with `master.ip` kept only as the default?
-2. Should lists be allowed in `master.ip` and `bind.ip` themselves, or only in the new keys?
-3. Is the `*` value for "all interfaces" acceptable, or should an explicit `0.0.0.0` / `::` be used? (In Java these bind one family only on some systems.)
-4. Should host names be refused in the new keys and only IP literals accepted, so there is no DNS dependency at startup?
+1. Are the key names right (`master.slave.ip`, `master.data.ip`, `bind.master.ip`, `bind.data.ip`), or should they follow another scheme, for example `master.ftp.ip` with `master.ip` kept only as the default? **Answered by the maintainer (IRC, 2026-12-19) for phase 1:** `master.slave.ip` is kept. The phase 2 names stay open until phase 2.
+2. Should lists be allowed in `master.ip` and `bind.ip` themselves, or only in the new keys? **Answered for phase 1:** no lists yet; `master.slave.ip` takes one address, like `master.ip`, and a comma list is refused. Lists, and whether `master.ip` and `bind.ip` take them, come with phase 2.
+3. Is the `*` value for "all interfaces" acceptable, or should an explicit `0.0.0.0` / `::` be used? (In Java these bind one family only on some systems.) **Answered:** `*` is accepted for all interfaces.
+4. Should host names be refused in the new keys and only IP literals accepted, so there is no DNS dependency at startup? **Answered:** host names are accepted, as in `master.ip`: resolved once at startup, and a name that does not resolve stops the master. UPGRADING advises an IP literal for an address that comes up late, such as a VPN interface.
 5. Should phase 1 go to 4.0.x as well as 5.0, or only to 5.0? **Answered in review:** 5.0 only, as 4.0.x is feature-frozen. The `pasv_addr` warning stays with phase 1.
 6. Phase 2: how should the slave send its `bind.data.ip` addresses to the master: a new field in the handshake, a property sent after connect, or something else that an old master ignores?
-7. Should the `pasv_addr` warning also be sent to the sitebot (admin channel), or only logged?
+7. Should the `pasv_addr` warning also be sent to the sitebot (admin channel), or only logged? **Answered:** logged only.
