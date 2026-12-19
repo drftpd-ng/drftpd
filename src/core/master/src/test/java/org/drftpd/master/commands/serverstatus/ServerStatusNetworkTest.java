@@ -36,8 +36,8 @@ class ServerStatusNetworkTest {
     void ipv6ListenersAreBracketed() throws Exception {
         Map<String, Object> env = ServerStatus.listenerEnv(ports(), true,
                 InetAddress.getByName("2001:db8::10"), InetAddress.getByName("fd00::1"));
-        assertEquals("[2001:db8:0:0:0:0:0:10]:2121", env.get("net.listen"));
-        assertEquals("[fd00:0:0:0:0:0:0:1]:1099", env.get("net.slavelisten"));
+        assertEquals("[2001:db8::10]:2121", env.get("net.listen"));
+        assertEquals("[fd00::1]:1099", env.get("net.slavelisten"));
     }
 
     @Test

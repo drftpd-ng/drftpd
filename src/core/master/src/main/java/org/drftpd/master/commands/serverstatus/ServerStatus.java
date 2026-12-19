@@ -18,6 +18,7 @@
 package org.drftpd.master.commands.serverstatus;
 
 import org.drftpd.common.dynamicdata.Key;
+import org.drftpd.common.network.InetAddressUtils;
 import org.drftpd.common.slave.SystemInfo;
 import org.drftpd.common.util.Bytes;
 import org.drftpd.master.GlobalContext;
@@ -92,10 +93,10 @@ public class ServerStatus extends CommandInterface {
 
     /**
      * How a bind address is shown: null (setting unset) binds the wildcard address, which is usually
-     * dual stack (::), not only 0.0.0.0, so say "all interfaces".
+     * dual stack (::), not only 0.0.0.0, so say "all interfaces". IPv6 is shown in the RFC 5952 short form.
      */
     static String bindAddressText(InetAddress address) {
-        return address == null ? "all interfaces" : address.getHostAddress();
+        return address == null ? "all interfaces" : InetAddressUtils.toShortString(address);
     }
 
     /**
@@ -108,7 +109,7 @@ public class ServerStatus extends CommandInterface {
             return "all interfaces, port " + port;
         }
         if (address instanceof Inet6Address) {
-            return "[" + address.getHostAddress() + "]:" + port;
+            return "[" + InetAddressUtils.toShortString(address) + "]:" + port;
         }
         return address.getHostAddress() + ":" + port;
     }

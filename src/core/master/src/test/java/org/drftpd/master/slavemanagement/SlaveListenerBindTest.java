@@ -17,6 +17,8 @@ import java.lang.reflect.Proxy;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.util.Properties;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -124,15 +126,29 @@ class SlaveListenerBindTest {
         }
     }
 
-    @Test
-    void globalContextStartupPropagatesTheBindFailureAndStartsNoAcceptThread() throws Exception {
-        _cfg.setProperty("master.slave.ip", "192.0.2.1");
-        SlaveManager manager = new SlaveManager("slave listener startup test") {
-            @Override
-            public void bindSlaveListener() {
-                bindSlaveListener((SSLServerSocketFactory) SSLServerSocketFactory.getDefault());
-            }
-        };
+    /** A manager that binds with the default SSL factory and records whether its accept thread ran. */
+    private static final class RecordingManager extends SlaveManager {
+        final CountDownLatch acceptThreadRan = new CountDownLatch(1);
+
+        RecordingManager() {
+            super("slave listener startup test");
+        }
+
+        @Override
+        public void bindSlaveListener() {
+            bindSlaveListener((SSLServerSocketFactory) SSLServerSocketFactory.getDefault());
+        }
+
+        // run() is what the accept thread executes: record that it was entered, so a thread started before
+        // (or despite) a failed bind is seen even if it would have died at once on its own bind attempt
+        @Override
+        public void run() {
+            acceptThreadRan.countDown();
+        }
+    }
+
+    /** Calls GlobalContext.listenForSlaves(), the startup step that binds and starts the accept thread. */
+    private static void listenForSlaves(RecordingManager manager) throws Throwable {
         Field port = SlaveManager.class.getDeclaredField("_port");
         port.setAccessible(true);
         port.setInt(manager, 0);
@@ -142,14 +158,35 @@ class SlaveListenerBindTest {
         sm.set(gctx, manager);
         Method listen = GlobalContext.class.getDeclaredMethod("listenForSlaves");
         listen.setAccessible(true);
+        try {
+            listen.invoke(gctx);
+        } catch (InvocationTargetException e) {
+            throw e.getCause();
+        }
+    }
 
-        InvocationTargetException e = assertThrows(InvocationTargetException.class, () -> listen.invoke(gctx));
-        assertInstanceOf(FatalException.class, e.getCause());
-        assertTrue(e.getCause().getMessage().contains("master.slave.ip"), e.getCause().getMessage());
-        assertNull(manager._serverSocket);
-        for (Thread t : Thread.getAllStackTraces().keySet()) {
-            assertFalse(t.getName().equals("Listening for slave connections - " + manager),
-                    "accept thread started: " + t.getName());
+    @Test
+    void globalContextStartupPropagatesTheBindFailureAndStartsNoAcceptThread() throws Exception {
+        _cfg.setProperty("master.slave.ip", "192.0.2.1");
+        RecordingManager manager = new RecordingManager();
+        FatalException e = assertThrows(FatalException.class, () -> listenForSlaves(manager));
+        assertTrue(e.getMessage().contains("master.slave.ip"), e.getMessage());
+        assertFalse(manager.acceptThreadRan.await(1, TimeUnit.SECONDS), "the accept thread was started");
+    }
+
+    @Test
+    void globalContextStartupStartsTheAcceptThreadAfterASuccessfulBind() throws Throwable {
+        // control for the test above: the same seam does see the accept thread when the bind works
+        _cfg.setProperty("master.slave.ip", "127.0.0.1");
+        RecordingManager manager = new RecordingManager();
+        try {
+            listenForSlaves(manager);
+            assertTrue(manager.acceptThreadRan.await(10, TimeUnit.SECONDS), "the accept thread did not start");
+            assertEquals(InetAddress.getByName("127.0.0.1"), manager._serverSocket.getInetAddress());
+        } finally {
+            if (manager._serverSocket != null) {
+                manager._serverSocket.close();
+            }
         }
     }
 }
