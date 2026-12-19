@@ -320,6 +320,10 @@ Compatibility: without pasv_addr6 nothing changes. pasv_addr keeps its meaning, 
 it still gives its first address only, for every client: an IPv6 client is not sent to the AAAA
 record of a dual-stack name unless that address is set in pasv_addr6. Transfer logs and events
 still name the slave by its pasv_addr, also for transfers made over pasv_addr6.
+Set pasv_addr6 on every slave or on none: the slave for a transfer is chosen at PRET, before the
+client says which family it wants, so on a site where only some slaves have pasv_addr6 an IPv6-only
+client works or fails depending on the slave it gets (it is sent that slave's IPv4 address, or gets
+522 for "EPSV 2").
 
 A bare EPSV (no "1" or "2") gets the address of the control connection's family. To give it the
 slave's IPv6 address even when the control connection is IPv4, set in master.conf:
