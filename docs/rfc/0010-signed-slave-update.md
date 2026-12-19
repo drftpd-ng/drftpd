@@ -238,7 +238,7 @@ At the next start, the launcher checks the staged bundle again, completely, copi
 **Byte cap per message.** The filter cannot enforce a byte cap on its own: it is called for each object and array, never inside a `String` or a run of block data, so one huge `String` is read in full before the filter sees anything (checked by experiment). The slave therefore puts a **byte-counting stream** between the socket and the `ObjectInputStream`:
 - `readMessage`, the start-of-message mark that `MasterStreamFilter` already uses, resets the count before every top-level `readObject`;
 - the counting stream throws an `IOException` as soon as the bytes read since that mark exceed the cap (the chunk size plus 64 KiB), which closes the connection;
-- it counts the bytes the `ObjectInputStream` pulls from the socket, so its own read-ahead (at most one block, 1 KiB) can be charged to the wrong message; the cap allows for that.
+- it counts the bytes as the `ObjectInputStream` pulls them from the socket. Those can run slightly ahead of what has been parsed (a peeked byte, or the rest of a block-data block of at most 1 KiB), so the cap keeps a small margin for bytes charged to the previous message.
 
 The filter keeps its class, array length, depth and reference limits, also counted per message from the same mark. `ObjectInputFilter.FilterInfo.streamBytes()` and `references()` are totals for the whole stream, which on the long-lived slave connection only grow, so neither can be compared with a per-message limit directly (the same issue as #736's reference counter).
 
