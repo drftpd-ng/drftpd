@@ -59,6 +59,24 @@ class SpeedTestServersJsonTest {
     }
 
     @Test
+    void slaveLocationIsTheNearestServer() {
+        // a slave behind NAT: the list comes from the slave, ordered from its public IP, nearest first
+        SlaveLocation loc = SpeedTestUtils.locationFromNearestServer(SpeedTestUtils.parseServersJson(SAMPLE));
+        assertEquals(52.3740, loc.getLatitude(), 1e-9);
+        assertEquals(4.8897, loc.getLongitude(), 1e-9);
+    }
+
+    @Test
+    void noServerMeansUnknownLocation() {
+        // 0/0 is what SpeedTest treats as "not found", so it then shows the lat/lon hint
+        for (List<SpeedTestServer> servers : java.util.Arrays.asList(null, List.<SpeedTestServer>of())) {
+            SlaveLocation loc = SpeedTestUtils.locationFromNearestServer(servers);
+            assertEquals(0, loc.getLatitude());
+            assertEquals(0, loc.getLongitude());
+        }
+    }
+
+    @Test
     void rejectsGarbage() {
         assertTrue(SpeedTestUtils.parseServersJson(null).isEmpty());
         assertTrue(SpeedTestUtils.parseServersJson("").isEmpty());
