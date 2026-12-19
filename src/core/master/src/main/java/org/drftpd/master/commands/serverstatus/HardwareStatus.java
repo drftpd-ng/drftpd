@@ -87,32 +87,42 @@ public final class HardwareStatus {
     /**
      * Cleans a text the slave sent before it goes into an FTP reply or an IRC line. A slave reads these values
      * from its own system, so a modified or compromised slave can put anything in them. Each control character
-     * (CR and LF included, which would start a new reply or IRC line), format character (bidi overrides,
-     * zero-width characters), line or paragraph separator, private use, surrogate or unassigned code point
-     * becomes a '?'. Other characters are kept, accented letters of a root path included. The result is trimmed,
-     * then cut to {@code maxLength} characters.
+     * (CR and LF included, which would start a new reply or IRC line, and the IRC formatting codes), format
+     * character (bidi overrides, zero-width characters), line or paragraph separator, private use, surrogate or
+     * unassigned code point becomes a '?'. Other characters are kept. The result is trimmed and holds at most
+     * {@code maxLength} characters, never half of a surrogate pair. The scan stops there, so a huge value costs no
+     * more than a short one.
+     * <p>
+     * This is a deny-list, unlike the ASCII allow-list of {@code RemoteSlave.cleanReported} for the versions a
+     * slave reports in its handshake (SITE SLAVES MORE): these fields are free text from the slave's OS and JVM,
+     * such as the Java vendor "Azul Systems, Inc." (a comma) or a root path with accented letters, which that
+     * allow-list would turn into '?'. The limits differ for the same reason: a version string fits in 64
+     * characters, an OS name or a Java vendor may need up to {@link #MAX_TEXT_LENGTH} and a root path up to
+     * {@link #MAX_PATH_LENGTH}.
      */
     static String clean(String value, int maxLength) {
         if (value == null) {
             return "";
         }
-        StringBuilder sb = new StringBuilder(Math.min(value.length(), maxLength + 16));
-        value.codePoints().forEach(cp -> {
-            if (isShown(cp)) {
-                sb.appendCodePoint(cp);
-            } else {
-                sb.append('?');
-            }
-        });
-        String cleaned = sb.toString().trim();
-        if (cleaned.length() > maxLength) {
-            int end = maxLength;
-            if (Character.isHighSurrogate(cleaned.charAt(end - 1))) {
-                end--;
-            }
-            cleaned = cleaned.substring(0, end).trim();
+        StringBuilder sb = new StringBuilder(Math.min(value.length(), maxLength));
+        int i = 0;
+        // leading spaces are dropped, as trim() would: every other character below ' ' is a control and becomes '?'
+        while (i < value.length() && value.charAt(i) == ' ') {
+            i++;
         }
-        return cleaned;
+        while (i < value.length()) {
+            int cp = value.codePointAt(i);
+            int width = Character.charCount(cp);
+            if (!isShown(cp)) {
+                cp = '?';
+            }
+            if (sb.length() + Character.charCount(cp) > maxLength) {
+                break;
+            }
+            sb.appendCodePoint(cp);
+            i += width;
+        }
+        return sb.toString().trim();
     }
 
     private static boolean isShown(int cp) {

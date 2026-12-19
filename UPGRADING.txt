@@ -613,7 +613,8 @@ handshake. Nothing to configure.
   character, such as a control, bidi or zero-width character, becomes "?") and cuts each value to
   64 characters.
 - Log lines that name a slave keep the old "name:address=[...]port=[...]" form.
-- SITE STATUS HW <slave> still asks the slave for its full system information as before.
+- SITE STATUS HW <slave> still asks the slave for its full system information as before; the texts it
+  shows are cleaned (see "SITE STATUS HW cleans what a slave reports" below).
 
 ### Slaves filter what they read from the master (5.0)
 
@@ -637,3 +638,19 @@ ClassNotFoundException instead.
 - This limits what a fake master could make the slave build. It does not replace checking the master's
   certificate: set master.ssl.verification_mode=certificate in slave.conf (see slave.conf.dist) so a
   slave only talks to its own master.
+
+### SITE STATUS HW cleans what a slave reports (5.0)
+
+SITE STATUS HW (and the IRC hw status) shows texts a slave reads from its own system: OS name and
+version, Java version and vendor, DrFTPD version and root paths. A modified slave could put a line
+break in them and add lines to the FTP reply or the IRC message. They are now cleaned first. Nothing
+to configure.
+
+- Control characters (CR and LF included, and the IRC colour, bold and reset codes), format characters
+  (bidi overrides, zero-width characters), line and paragraph separators, private use, lone surrogate
+  and unassigned code points each become "?". Every other character is kept: commas ("Azul Systems,
+  Inc."), accented letters in a root path, other scripts.
+- Each text is trimmed and cut to 128 characters, a root path to 256. An empty text shows "N/A".
+- Normal values show exactly as before. Custom themes need no change.
+- This is looser than the cleaning of the versions in SITE SLAVES MORE (ASCII letters, digits and a few
+  signs, 64 characters), which only ever holds version strings.

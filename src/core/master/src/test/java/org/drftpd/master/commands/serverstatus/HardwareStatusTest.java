@@ -76,6 +76,37 @@ public class HardwareStatusTest {
     }
 
     @Test
+    public void otherCodePointsASlaveShouldNotSendBecomeQuestionMarks() {
+        // a lone high or low surrogate (not a pair)
+        assertEquals("a?b", HardwareStatus.text("a\uD800b"));
+        assertEquals("a?b", HardwareStatus.text("a\uDC00b"));
+        assertEquals("a?", HardwareStatus.text("a\uD800"));
+        // private use, unassigned
+        assertEquals("a?b", HardwareStatus.text("a\uE000b"));
+        assertEquals("a?b", HardwareStatus.text("a\u0378b"));
+        // IRC colour, bold and reset codes
+        assertEquals("?04red? bold?", HardwareStatus.text("\u000304red\u0002 bold\u000F"));
+        // only control characters: nothing readable is left, but the slave did send something
+        assertEquals("???", HardwareStatus.text("\u0000\u0001\u001B"));
+        // a supplementary character that is shown stays whole
+        assertEquals("a\uD83D\uDE00b", HardwareStatus.text("a\uD83D\uDE00b"));
+    }
+
+    @Test
+    public void spacesAreTrimmedBeforeAndAfterTheCut() {
+        assertEquals("Linux", HardwareStatus.text("   Linux   "));
+        // leading spaces do not count towards the limit
+        String padded = " ".repeat(500) + "x".repeat(HardwareStatus.MAX_TEXT_LENGTH);
+        assertEquals("x".repeat(HardwareStatus.MAX_TEXT_LENGTH), HardwareStatus.text(padded));
+        // a cut that ends on a space is trimmed again
+        String spaceAtCut = "x".repeat(HardwareStatus.MAX_TEXT_LENGTH - 1) + "  yyy";
+        assertEquals("x".repeat(HardwareStatus.MAX_TEXT_LENGTH - 1), HardwareStatus.text(spaceAtCut));
+        // the cut counts the '?' replacements
+        String controls = "\u0007".repeat(1000);
+        assertEquals("?".repeat(HardwareStatus.MAX_TEXT_LENGTH), HardwareStatus.text(controls));
+    }
+
+    @Test
     public void longTextsAreCut() {
         String longValue = "x".repeat(1000);
         assertEquals(HardwareStatus.MAX_TEXT_LENGTH, HardwareStatus.text(longValue).length());
