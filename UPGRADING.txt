@@ -748,4 +748,4 @@ naming the slave, the address clients will be given and the fix: SITE SLAVE <nam
 (a slave on the same LAN as the master). It is only a log line, once per slave connect. If your clients
 really are on that network, set pasv_addr to that address to silence it. SITE SLAVE <name> now shows
 the address given to clients and where it comes from: "pasv_addr" or "address the slave connected
-from" (on FTP only, new theme line slave.pasvaddr).
+from" (new FTP theme line slave.pasvaddr). SITE SLAVES and the IRC commands do not change.
