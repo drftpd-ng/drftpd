@@ -330,6 +330,8 @@ record) while the slaves are dual-stack, and the clients send a bare EPSV, not "
 the option their transfers never use IPv6, even though the clients and the slaves have it.
 Risk: a client connected over IPv4 that has no IPv6 route gets an address it can't reach, and must
 retry with "EPSV 1". Turn it on only if your users have working IPv6. Default 0: nothing changes.
+With 1, this goes against the same-family default of section 4.5 of the EPSV ADDRESS draft on
+purpose, which allows it as an operator override.
 
 The slave is chosen as for PASV, without looking at the address family. "EPSV 2" when the chosen
 slave has no IPv6 address (pasv_addr6, or an IPv6 pasv_addr) gets "522 ... use (1)", even if

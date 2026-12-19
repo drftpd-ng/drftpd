@@ -111,6 +111,8 @@ delete.upload.on.abort=false
 #  on if your users have working IPv6.
 # EPSV 1, EPSV 2, PASV and CPSV are not affected, nor clients without the
 #  extension. Read on each EPSV: SITE RELOAD applies a change.
+# With 1, this goes against the same-family default of section 4.5 of the
+#  EPSV ADDRESS draft on purpose, which allows it as an operator override.
 # Default: [0]
 epsv_prefer_ipv6=0
 

@@ -286,7 +286,11 @@ Table of Contents
 
    3.  MUST send an address of the family given in net-prt, and SHOULD
        choose a data host address of the same family as the control
-       connection when one is available.
+       connection when one is available.  A server MAY let the
+       operator prefer IPv6 for an EPSV without a net-prt argument,
+       for example for a server reachable only over IPv4 whose data
+       hosts are dual-stack.  A client without an IPv6 route then
+       has to send "EPSV 1" to get an IPv4 address.
 
    4.  SHOULD send an address that is reachable from the client's
        network.  A server behind a translator, or with data hosts that
