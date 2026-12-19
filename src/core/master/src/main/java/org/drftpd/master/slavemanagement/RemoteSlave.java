@@ -35,6 +35,7 @@ import org.drftpd.common.slave.DiskStatus;
 import org.drftpd.common.slave.TransferIndex;
 import org.drftpd.common.slave.TransferStatus;
 import org.drftpd.common.util.HostMaskCollection;
+import org.drftpd.common.util.Version;
 import org.drftpd.master.GlobalContext;
 import org.drftpd.master.event.SlaveEvent;
 import org.drftpd.master.exceptions.FatalException;
@@ -120,6 +121,10 @@ public class RemoteSlave extends ExtendedTimedStats implements Runnable, Compara
     // Last successful sysinfo reply, reused for SYSINFO_CACHE_MILLIS. Guarded by _abandonedIndexes.
     private transient SystemInfoReply _sysInfoCache;
     private transient long _sysInfoCacheTime;
+    // Versions the slave sent in its last handshake, null until then or when the slave is too old to send them.
+    private transient volatile String _reportedVersion;
+    private transient volatile String _reportedCommit;
+    private transient volatile String _reportedJava;
     // Incremented each time the index pool is rebuilt for a new connection (see resetIndexes). A thread waiting for
     // a reply compares it with the value it saw when it issued its request: if it changed, its index belongs to the
     // previous connection and must not be abandoned, recycled or matched against the rebuilt pool. Only written
@@ -807,7 +812,12 @@ public class RemoteSlave extends ExtendedTimedStats implements Runnable, Compara
     }
 
     public String toString() {
-        return moreInfo();
+        // Used in log lines: address only, the versions are in moreInfo()
+        try {
+            return getName() + ":address=[" + getPASVIP() + "]port=[" + getPort() + "]";
+        } catch (SlaveUnavailableException e) {
+            return getName() + ":offline";
+        }
     }
 
     /**
@@ -1416,13 +1426,95 @@ public class RemoteSlave extends ExtendedTimedStats implements Runnable, Compara
         }
     }
 
+    /**
+     * The line SITE SLAVES MORE shows: address and port, then the versions the slave reported
+     * when it connected. An offline slave shows only "offline".
+     */
     public String moreInfo() {
         try {
-            return getName() + ":address=[" + getPASVIP() + "]port=["
-                    + getPort() + "]";
+            String address = getName() + ":address=[" + getPASVIP() + "]port=[" + getPort() + "]";
+            return address + "version=[" + getReportedVersion() + "]java=[" + getReportedJava() + "]";
         } catch (SlaveUnavailableException e) {
             return getName() + ":offline";
         }
+    }
+
+    /**
+     * Stores the versions the slave sent in its handshake and logs a warning when its DrFTPD
+     * version differs from the master's. Null values (a slave older than this feature) are kept
+     * as null and shown as unknown.
+     */
+    public void setReportedVersions(String version, String commit, String java) {
+        _reportedVersion = cleanReported(version);
+        _reportedCommit = cleanReported(commit);
+        _reportedJava = cleanReported(java);
+        String warning = versionMismatch(getName(), _reportedVersion, Version.getVersion());
+        if (warning != null) {
+            logger.warn(warning);
+        }
+    }
+
+    /** @return the DrFTPD version of the slave with its commit, for example {@code 5.0.0 (abc1234)}, or "unknown" */
+    public String getReportedVersion() {
+        String version = _reportedVersion;
+        if (version == null) {
+            return Version.UNKNOWN;
+        }
+        String commit = _reportedCommit;
+        return commit == null ? version : version + " (" + commit + ")";
+    }
+
+    /** @return the Java version of the slave, or "unknown" */
+    public String getReportedJava() {
+        String java = _reportedJava;
+        return java == null ? Version.UNKNOWN : java;
+    }
+
+    /**
+     * @return the warning to log when a slave runs another DrFTPD version than the master, or null when
+     * the versions match or one of them is not known
+     */
+    static String versionMismatch(String slaveName, String slaveVersion, String masterVersion) {
+        if (slaveVersion == null) {
+            return "Slave " + slaveName + " did not report its DrFTPD version, it is probably older than the master ("
+                    + masterVersion + ")";
+        }
+        if (Version.UNKNOWN.equals(slaveVersion) || Version.UNKNOWN.equals(masterVersion)
+                || slaveVersion.equals(masterVersion)) {
+            return null;
+        }
+        return "Slave " + slaveName + " runs DrFTPD " + slaveVersion + " but the master runs " + masterVersion;
+    }
+
+    /** Longest version text kept from a slave, the rest is cut. */
+    static final int MAX_REPORTED_LENGTH = 64;
+
+    /**
+     * Cleans a value sent by the slave before it goes into FTP replies, IRC and log lines. Only the characters
+     * a version string uses are kept: ASCII letters and digits, space and {@code . _ + ( ) -} (for example
+     * {@code 5.0.0-beta4}, {@code 25.0.1}, {@code 17.0.12+7}, {@code 26-ea}). Every other character, as one code
+     * point (control characters, C1 controls, bidi overrides, zero-width characters, emoji, brackets that
+     * could fake another field), becomes a '?', so an odd value stays visibly odd instead of looking like a
+     * genuine one. The result is plain ASCII: it is trimmed and only then cut to {@link #MAX_REPORTED_LENGTH}.
+     *
+     * @return the cleaned value, or null when nothing is left
+     */
+    static String cleanReported(String value) {
+        if (value == null) {
+            return null;
+        }
+        StringBuilder sb = new StringBuilder(Math.min(value.length(), 256));
+        value.codePoints().forEach(cp -> sb.append(isReportedChar(cp) ? (char) cp : '?'));
+        String cleaned = sb.toString().trim();
+        if (cleaned.length() > MAX_REPORTED_LENGTH) {
+            cleaned = cleaned.substring(0, MAX_REPORTED_LENGTH).trim();
+        }
+        return cleaned.isEmpty() ? null : cleaned;
+    }
+
+    private static boolean isReportedChar(int cp) {
+        return (cp >= 'a' && cp <= 'z') || (cp >= 'A' && cp <= 'Z') || (cp >= '0' && cp <= '9')
+                || cp == ' ' || cp == '.' || cp == '_' || cp == '+' || cp == '(' || cp == ')' || cp == '-';
     }
 
     /** Runs the reader for the current connection. connect() starts the reader with its own stream instead. */
