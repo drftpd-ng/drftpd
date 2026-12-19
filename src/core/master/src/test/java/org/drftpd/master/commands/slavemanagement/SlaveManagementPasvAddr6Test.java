@@ -18,12 +18,26 @@
 package org.drftpd.master.commands.slavemanagement;
 
 import org.drftpd.common.network.InetAddressUtils;
+import org.drftpd.master.commands.CommandRequest;
+import org.drftpd.master.commands.CommandResponse;
+import org.drftpd.master.network.Session;
 import org.drftpd.master.slavemanagement.PassiveAddresses;
 import org.drftpd.master.slavemanagement.RemoteSlave;
+import org.drftpd.master.slavemanagement.SlaveManager;
+import org.drftpd.master.tests.DummyGlobalContext;
+import org.drftpd.master.vfs.DirectoryHandle;
+import org.drftpd.slave.exceptions.ObjectNotFoundException;
 import org.junit.jupiter.api.Test;
 
+import java.io.InputStream;
+import java.lang.reflect.Field;
+import java.util.PropertyResourceBundle;
+import java.util.Properties;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * SITE SLAVE name SET pasv_addr6 / UNSET pasv_addr6: what is refused, what is stored, and that UNSET
@@ -111,5 +125,85 @@ public class SlaveManagementPasvAddr6Test {
         assertNull(unset.forFamily(InetAddressUtils.AF_INET6));
         assertEquals("192.0.2.10", unset.forFamily(InetAddressUtils.AF_INET).getHostAddress());
         assertEquals("192.0.2.10", unset.preferring(InetAddressUtils.AF_INET6).getHostAddress());
+    }
+
+    /** Stands in for the control connection that sent the command. */
+    private static final class StubSession extends Session {
+        @Override
+        public boolean isSecure() {
+            return false;
+        }
+
+        @Override
+        public void printOutput(Object o) {
+        }
+
+        @Override
+        public void printOutput(int code, Object o) {
+        }
+    }
+
+    /** A slave manager that knows one slave, slave1. */
+    private static final class OneSlaveManager extends SlaveManager {
+        private final RemoteSlave _slave;
+
+        OneSlaveManager(RemoteSlave slave) {
+            super("SITE SLAVE pasv_addr6 test");
+            _slave = slave;
+        }
+
+        @Override
+        public RemoteSlave getRemoteSlave(String name) throws ObjectNotFoundException {
+            if (name.equals(_slave.getName())) {
+                return _slave;
+            }
+            throw new ObjectNotFoundException(name);
+        }
+    }
+
+    /** Runs the real SITE SLAVE command method, with the real reply texts of the default FTP theme. */
+    private static CommandResponse siteSlave(RemoteSlave slave, String arguments) throws Exception {
+        new DummyGlobalContext().setSlaveManager(new OneSlaveManager(slave));
+        SlaveManagement command = new SlaveManagement();
+        Field bundle = SlaveManagement.class.getDeclaredField("_bundle");
+        bundle.setAccessible(true);
+        try (InputStream theme = SlaveManagementPasvAddr6Test.class
+                .getResourceAsStream("/master/config/themes/ftp/slavemanagement.theme.default")) {
+            bundle.set(command, new PropertyResourceBundle(theme));
+        }
+        CommandRequest request = new CommandRequest("SITE SLAVE", arguments, new DirectoryHandle("/"), null,
+                new StubSession(), new Properties());
+        return command.doSITE_SLAVE(request);
+    }
+
+    @Test
+    public void siteSlaveSetRefusesAWrongValueAndStoresNothing() throws Exception {
+        RemoteSlave rslave = new MemorySlave();
+
+        CommandResponse unusable = siteSlave(rslave, "slave1 SET pasv_addr6 ff02::1");
+        assertTrue(unusable.getComment().get(0).startsWith("Invalid pasv_addr6 ff02::1: a multicast address"),
+                unusable.getComment().toString());
+        assertNull(rslave.getProperty(PassiveAddresses.PASV_ADDR6, null));
+
+        CommandResponse notIpv6 = siteSlave(rslave, "slave1 SET pasv_addr6 slave1.example.com");
+        assertEquals("Invalid pasv_addr6 slave1.example.com: expected an IPv6 address, such as 2001:db8::5",
+                notIpv6.getComment().get(0));
+        assertNull(rslave.getProperty(PassiveAddresses.PASV_ADDR6, null));
+    }
+
+    @Test
+    public void siteSlaveSetStoresTheShortFormAndUnsetRemovesIt() throws Exception {
+        RemoteSlave rslave = new MemorySlave();
+
+        CommandResponse set = siteSlave(rslave, "slave1 SET pasv_addr6 2001:DB8:0:0:0:0:0:5");
+        assertTrue(set.getComment().get(0).contains("pasv_addr6 was set to 2001:db8::5"), set.getComment().toString());
+        assertEquals("2001:db8::5", rslave.getProperty(PassiveAddresses.PASV_ADDR6, null));
+
+        CommandResponse unset = siteSlave(rslave, "slave1 UNSET pasv_addr6");
+        assertTrue(unset.getComment().get(0).contains("Removed pasv_addr6 with value 2001:db8::5"), unset.getComment().toString());
+        assertNull(rslave.getProperty(PassiveAddresses.PASV_ADDR6, null));
+
+        CommandResponse again = siteSlave(rslave, "slave1 UNSET pasv_addr6");
+        assertFalse(again.getComment().get(0).startsWith("Removed"), again.getComment().toString());
     }
 }
