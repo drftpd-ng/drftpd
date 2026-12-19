@@ -34,8 +34,10 @@ import java.util.concurrent.ConcurrentHashMap;
  * <li>{@code pasv_addr}: unchanged. An address or host name; unset, the address the slave connects to the
  * master from. Only its first address is used, as before, whatever family it is.</li>
  * <li>{@code pasv_addr6}: optional, an IPv6 address literal (no host name, no DNS lookup) for IPv6
- * clients. SITE SLAVE SET refuses anything else, and addresses no client can connect to (::,
- * multicast, IPv4-compatible and IPv4-translated); a wrong value put in the slave's file by hand is
+ * clients. Deliberately stricter than pasv_addr, which SITE SLAVE SET stores unchecked: it refuses
+ * anything else, and addresses no client can connect to (::, multicast, IPv4-mapped, IPv4-compatible
+ * and IPv4-translated). A link-local address is accepted, though a remote client can't use it without
+ * a zone. A wrong value put in the slave's file by hand is
  * ignored with a warning, which leaves the slave as it was without pasv_addr6.</li>
  * </ul>
  * PASV uses the IPv4 address. EPSV with the EPSV ADDRESS extension uses the address of the family the

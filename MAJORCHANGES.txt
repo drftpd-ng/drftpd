@@ -16,7 +16,8 @@
     IPv6 address.
   - Two passive addresses per slave: SITE SLAVE <name> SET pasv_addr6 <IPv6 address> adds the
     address announced to IPv6 clients by EPSV ADDRESS; pasv_addr stays the IPv4 one used by PASV.
-    Without pasv_addr6 nothing changes. See UPGRADING.txt.
+    pasv_addr6 is checked when set, which pasv_addr is not. Without pasv_addr6 nothing changes.
+    See UPGRADING.txt.
   - epsv_prefer_ipv6=1 in master.conf (0 = off, the default; true/false also accepted): a bare
     EPSV (with EPSV ADDRESS) gets the slave's IPv6 address even when the control connection is
     IPv4, for a master reachable over IPv4 only with dual-stack slaves. A client without IPv6
