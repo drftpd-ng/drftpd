@@ -7,6 +7,6 @@ speedtest.servers.null=No test servers cached, check log for warn message!
 speedtest.servers.empty=Could not find any speedtest.net servers, refresh list with -refresh
 speedtest.slavename.error=${slave.name} not found, check spelling!
 speedtest.slave.offline=${slave.name} is offline, unable to run speed test
-speedtest.slave.geoip.error=Failed getting ${slave.name} location from ipinfo.io, please use site slave slave_name set pasv_addr public_ip to override
+speedtest.slave.geoip.error=Could not find where ${slave.name} is. Set it with SITE SLAVE ${slave.name} SET lat <latitude> and SITE SLAVE ${slave.name} SET lon <longitude>, or let the slave pick its servers with SITE SLAVE ${slave.name} SET speedtest.selection slave. Do not change pasv_addr for this: it is the address clients connect to for transfers
 speedtest.server.id.error=${slave.name}: Server id ${server.id} not valid!
 speedtest.selection.unknown=Ignoring unknown speedtest.selection value '${selection.value}' for slave ${slave.name}, use 'slave' or 'geo' (or SITE SLAVE <name> UNSET speedtest.selection)

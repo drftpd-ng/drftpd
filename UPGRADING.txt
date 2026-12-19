@@ -331,6 +331,10 @@ Compatibility: without pasv_addr6 nothing changes. pasv_addr keeps its meaning, 
 it still gives its first address only, for every client: an IPv6 client is not sent to the AAAA
 record of a dual-stack name unless that address is set in pasv_addr6. Transfer logs and events
 still name the slave by its pasv_addr, also for transfers made over pasv_addr6.
+Set pasv_addr6 on every slave or on none: the slave for a transfer is chosen at PRET, before the
+client says which family it wants, so on a site where only some slaves have pasv_addr6 an IPv6-only
+client works or fails depending on the slave it gets (it is sent that slave's IPv4 address, or gets
+522 for "EPSV 2").
 
 A bare EPSV (no "1" or "2") gets the address of the control connection's family. To give it the
 slave's IPv6 address even when the control connection is IPv4, set in master.conf:
@@ -719,6 +723,23 @@ ClassNotFoundException instead.
   certificate: set master.ssl.verification_mode=certificate in slave.conf (see slave.conf.dist) so a
   slave only talks to its own master.
 
+### SITE SPEEDTEST and slaves behind NAT (5.0)
+
+Before, SITE SPEEDTEST could not locate a slave with a private address and advised to set its
+pasv_addr to the public IP. If you did that only for the speed test, remove it again
+(SITE SLAVE <name> UNSET pasv_addr), or set it back to what your clients need: clients connect to
+pasv_addr for passive transfers. The slave is now located from its nearest speedtest.net server.
+That position is kept in memory only, not in the slave properties lat and lon: it is asked again after
+a master restart or with SITE SPEEDTEST -update. When the slave cannot answer, the last position found
+for it since the master started is used. lat and lon set by hand win, unless -update is used
+on a slave with a public address: the ipinfo.io result then replaces them (and is saved in lat and
+lon). A slave that does not answer the nearest-server request in time (its timeout property, 60 seconds
+by default) is not set offline, unlike in 4.0.14: the request fails and the slave is simply not located.
+The one exception is the usual limit for slow replies: a slave that already owes 8 late replies to the
+master is set offline.
+To set the position by hand:
+  SITE SLAVE <name> SET lat 48.8566
+  SITE SLAVE <name> SET lon 2.3522
 ### Slave listener address: master.slave.ip (5.0)
 
 New optional master.conf setting master.slave.ip: the local address of the slave listener
