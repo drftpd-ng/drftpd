@@ -91,8 +91,9 @@ public class Master {
     private static volatile String _bindIPSetting;
 
     /**
-     * The address of master.ip, used for the FTP listener, the slave listener (master.bindport) and the
-     * master's own data connections (PASV listeners and active connections).
+     * The address of master.ip, used for the FTP listener and the master's own data connections (PASV
+     * listeners and active connections), and for the slave listener (master.bindport) unless master.slave.ip
+     * is set, see {@link #getSlaveBindIP()}.
      * It is resolved once, the first time it is needed (at startup), and the same address is returned
      * afterwards: a reload of master.conf does not change it, see {@link #checkBindIPOnReload(Properties)}.
      *
@@ -115,20 +116,74 @@ public class Master {
         return _bindIP;
     }
 
+    /** master.slave.ip as resolved at startup, see {@link #getSlaveBindIP()} */
+    private static volatile InetAddress _slaveBindIP;
+
+    /** the master.slave.ip value _slaveBindIP was resolved from ("" when unset), null until it is resolved */
+    private static volatile String _slaveBindIPSetting;
+
     /**
-     * Called after master.conf was read again: master.ip is only read at startup, say so when it changed.
+     * The address of master.slave.ip, used for the slave listener (master.bindport).
+     * Unset or empty means the address of master.ip ({@link #getBindIP()}), as before this setting existed;
+     * {@code *} means all interfaces. Like master.ip it is resolved once, at startup, and kept until a restart.
+     *
+     * @return the address to bind the slave listener to, or null for all interfaces
+     * @throws IllegalArgumentException when master.slave.ip (or master.ip) is invalid, or is a list;
+     *                                  the master refuses to start
      */
-    public static void checkBindIPOnReload(Properties cfg) {
-        String startup = _bindIPSetting;
-        if (startup == null || cfg == null) {
-            return;
+    public static InetAddress getSlaveBindIP() {
+        if (_slaveBindIPSetting == null) {
+            synchronized (Master.class) {
+                if (_slaveBindIPSetting == null) {
+                    InetAddress masterIP = getBindIP();
+                    Properties cfg = GlobalContext.getConfig().getMainProperties();
+                    InetAddress slaveBindIP = BindAddress.resolveRole(cfg, "master.slave.ip", "master.conf", masterIP);
+                    _slaveBindIP = slaveBindIP;
+                    _slaveBindIPSetting = cfg.getProperty("master.slave.ip", "").trim();
+                    String where = slaveBindIP == null ? "all interfaces" : slaveBindIP.getHostAddress();
+                    if (_slaveBindIPSetting.isEmpty()) {
+                        logger.info("'master.slave.ip' is not set, the slave listener uses master.ip: {}", where);
+                    } else {
+                        logger.info("'master.slave.ip' is '{}', the slave listener uses {}", _slaveBindIPSetting, where);
+                    }
+                }
+            }
         }
-        String now = cfg.getProperty("master.ip", "").trim();
-        if (!now.equals(startup)) {
-            logger.warn("'master.ip' changed in master.conf from '{}' to '{}': this needs a restart of the master,"
-                    + " it keeps using {} until then", startup, now,
-                    _bindIP == null ? "all interfaces" : _bindIP.getHostAddress());
+        return _slaveBindIP;
+    }
+
+    /**
+     * Called after master.conf was read again: master.ip and master.slave.ip are only read at startup, say so
+     * when one of them changed. The addresses resolved at startup stay in use.
+     *
+     * @return the keys that changed, empty when none did (or when they were not resolved yet)
+     */
+    public static List<String> checkBindIPOnReload(Properties cfg) {
+        List<String> changed = new ArrayList<>();
+        if (cfg == null) {
+            return changed;
         }
+        if (changedOnReload(cfg, "master.ip", _bindIPSetting, _bindIP)) {
+            changed.add("master.ip");
+        }
+        if (changedOnReload(cfg, "master.slave.ip", _slaveBindIPSetting, _slaveBindIP)) {
+            changed.add("master.slave.ip");
+        }
+        return changed;
+    }
+
+    private static boolean changedOnReload(Properties cfg, String key, String startup, InetAddress inUse) {
+        if (startup == null) {
+            return false;
+        }
+        String now = cfg.getProperty(key, "").trim();
+        if (now.equals(startup)) {
+            return false;
+        }
+        logger.warn("'{}' changed in master.conf from '{}' to '{}': this needs a restart of the master,"
+                + " it keeps using {} until then", key, startup, now,
+                inUse == null ? "all interfaces" : inUse.getHostAddress());
+        return true;
     }
 
     public static void boot() {

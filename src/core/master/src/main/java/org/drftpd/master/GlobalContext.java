@@ -242,7 +242,8 @@ public class GlobalContext {
         try {
             return _config.reload();
         } finally {
-            // master.conf is applied even when perms.conf is rejected: master.ip is only read at startup
+            // master.conf is applied even when perms.conf is rejected: master.ip and master.slave.ip are only
+            // read at startup
             Master.checkBindIPOnReload(_config.getMainProperties());
         }
     }
@@ -427,8 +428,10 @@ public class GlobalContext {
 
         _config = new ConfigManager();
         _config.reload();
-        // resolve master.ip once, before any listener uses it: an invalid value stops the master here
+        // resolve master.ip and master.slave.ip once, before any listener uses them: an invalid value stops the
+        // master here
         Master.getBindIP();
+        Master.getSlaveBindIP();
 
         CommitManager.getCommitManager().start();
         _timeManager = new TimeManager();

@@ -53,4 +53,48 @@ public final class BindAddress {
                     + " interfaces");
         }
     }
+
+    /** The value of a role key (for example master.slave.ip) that explicitly means all interfaces. */
+    public static final String ALL_INTERFACES = "*";
+
+    /**
+     * Reads a role bind address (master.slave.ip in master.conf): the address of one kind of socket, which
+     * defaults to the process-wide setting (master.ip).
+     * <ul>
+     * <li>unset or empty: {@code fallback}, the address of the process-wide setting (null for all interfaces)</li>
+     * <li>{@code *}: all interfaces (null), whatever the process-wide setting is</li>
+     * <li>an IP address or a host name: resolved like {@link #resolve(Properties, String, String)}</li>
+     * </ul>
+     * Only one address is accepted for now: a comma-separated list is refused rather than half applied.
+     *
+     * @param p        the configuration
+     * @param key      the setting to read, named in the error
+     * @param file     the configuration file, named in the error
+     * @param fallback the address to use when the setting is unset or empty, null for all interfaces
+     * @return the address to bind to, or null for all interfaces
+     * @throws IllegalArgumentException when the setting is a list, or is set but cannot be resolved
+     */
+    public static InetAddress resolveRole(Properties p, String key, String file, InetAddress fallback) {
+        String value = p.getProperty(key);
+        if (value == null || value.trim().isEmpty()) {
+            return fallback;
+        }
+        String trimmed = value.trim();
+        if (trimmed.equals(ALL_INTERFACES)) {
+            return null;
+        }
+        if (trimmed.contains(",")) {
+            throw new IllegalArgumentException("Invalid " + key + "='" + value + "' in " + file
+                    + ": lists of addresses are not supported yet, give one IP address or host name, or '"
+                    + ALL_INTERFACES + "' for all interfaces. Refusing to start");
+        }
+        try {
+            return InetAddress.getByName(trimmed);
+        } catch (UnknownHostException | IllegalArgumentException e) {
+            throw new IllegalArgumentException("Invalid " + key + "='" + value + "' in " + file
+                    + ": it is not an IP address and cannot be resolved (" + e.getMessage() + "). Refusing to start"
+                    + " rather than listening on another address: fix " + key + ", comment it out to use the"
+                    + " default, or set it to '" + ALL_INTERFACES + "' for all interfaces");
+        }
+    }
 }

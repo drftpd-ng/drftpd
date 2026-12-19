@@ -17,6 +17,7 @@ slave.online=${slavename}: ${status} ( UP: ${xfersup} @ ${throughputup} )-( DN: 
 slave.masks=Valid masks: ${masks}
 slave.none=No slaves are currently loaded.
 slave.notfound=${slavename} is not a valid slave.
+slave.pasvaddr=${slavename}: passive transfers give clients ${slaveip} (from ${slaveipsource}).
 slave.queues=${slavename} queue sizes\nRename queue: ${renamesize,14}\nRemerge queue: ${remergesize,13}\nRemerge(CRC) queue: ${remergecrcsize,8}.
 slave.remerging=${slavename}: REMERGING.
 slave.set.success=${key} was set to ${value}.

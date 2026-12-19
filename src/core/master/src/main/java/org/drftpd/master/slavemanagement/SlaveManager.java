@@ -391,7 +391,9 @@ public class SlaveManager extends SslConfigurationLoader implements Runnable, Ti
 
     public void run() {
         try {
-            _serverSocket = (SSLServerSocket) SSLService.getSSLService().sslServerSocketFactory(_sslConfig).createServerSocket(_port, 0, Master.getBindIP());
+            _serverSocket = (SSLServerSocket) SSLService.getSSLService().sslServerSocketFactory(_sslConfig).createServerSocket(_port, 0, Master.getSlaveBindIP());
+            logger.info("Listening for slaves on {}:{}", _serverSocket.getInetAddress().getHostAddress(),
+                    _serverSocket.getLocalPort());
         } catch (IOException | SSLServiceException e) {
             throw new RuntimeException("Something went wrong connecting to master", e);
         }
@@ -480,6 +482,8 @@ public class SlaveManager extends SslConfigurationLoader implements Runnable, Ti
 
                 // Only now that the mask and the pinned certificate are checked may the slave send other objects
                 filter.authenticated();
+                PasvAddrWarning.logIfNeeded(rSlave.getName(), rSlave.getProperty(PasvAddrWarning.PASV_ADDR, null),
+                        socket.getInetAddress());
                 rSlave.connect(socket, in, out);
             } catch (Exception e) {
                 rSlave.setOffline(e);

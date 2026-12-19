@@ -66,6 +66,23 @@ public class ServerStatus extends CommandInterface {
         _bundle = cManager.getResourceBundle();
     }
 
+    /**
+     * The network variables of SITE STATUS for the FTP and the slave listeners: net.port and net.slaveport always,
+     * net.bindip and net.slavebindip (the addresses in use, 0.0.0.0 for all interfaces) only when
+     * {@code showBindAddresses}, that is on FTP: IRC output can go to a public channel.
+     */
+    static Map<String, Object> listenerEnv(Properties props, boolean showBindAddresses, InetAddress bindIP,
+                                           InetAddress slaveBindIP) {
+        Map<String, Object> env = new HashMap<>();
+        if (showBindAddresses) {
+            env.put("net.bindip", bindIP == null ? "0.0.0.0" : bindIP.getHostAddress());
+            env.put("net.slavebindip", slaveBindIP == null ? "0.0.0.0" : slaveBindIP.getHostAddress());
+        }
+        env.put("net.port", props.getProperty("master.port", "?"));
+        env.put("net.slaveport", props.getProperty("master.bindport", "?"));
+        return env;
+    }
+
     public CommandResponse doMasterUptime(CommandRequest request) {
         CommandResponse response = new CommandResponse(200);
         Map<String, Object> env = new HashMap<>();
@@ -235,12 +252,9 @@ public class ServerStatus extends CommandInterface {
 
             if (arg.equals("network") || isAll) {
                 Properties props = GlobalContext.getConfig().getMainProperties();
-                // The bind address is only shown on FTP: IRC output can go to a public channel
-                if (session instanceof BaseFtpConnection) {
-                    InetAddress bindIP = Master.getBindIP();
-                    env.put("net.bindip", bindIP == null ? "0.0.0.0" : bindIP.getHostAddress());
-                }
-                env.put("net.port", props.getProperty("master.port", "?"));
+                // The bind addresses are only shown on FTP: IRC output can go to a public channel
+                boolean showBindAddresses = session instanceof BaseFtpConnection;
+                env.putAll(listenerEnv(props, showBindAddresses, Master.getBindIP(), Master.getSlaveBindIP()));
 
                 List<RemoteSlave> slaves = GlobalContext.getGlobalContext().getSlaveManager().getSlaves();
                 int online = 0;
@@ -251,6 +265,9 @@ public class ServerStatus extends CommandInterface {
                 env.put("net.slaves.online", online);
                 env.put("net.slaves.total", slaves.size());
                 response.addComment(session.jprintf(_bundle, env, "status.netinfo"));
+                if (showBindAddresses) {
+                    response.addComment(session.jprintf(_bundle, env, "status.slavelistener"));
+                }
             }
 
             if (wantHardware && (arg.equals("hardware") || arg.equals("hw") || isAll)) {

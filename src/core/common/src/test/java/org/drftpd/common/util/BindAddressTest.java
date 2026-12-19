@@ -52,4 +52,68 @@ class BindAddressTest {
             assertThrows(IllegalArgumentException.class, () -> BindAddress.resolve(props(bad), "bind.ip", "slave.conf"), bad);
         }
     }
+
+    // master.slave.ip: a role key that defaults to master.ip
+
+    private static Properties role(String value) {
+        Properties p = new Properties();
+        if (value != null) {
+            p.setProperty("master.slave.ip", value);
+        }
+        return p;
+    }
+
+    @Test
+    void roleUnsetOrEmptyUsesTheFallback() throws Exception {
+        InetAddress masterIP = InetAddress.getByName("192.0.2.1");
+        assertSame(masterIP, BindAddress.resolveRole(role(null), "master.slave.ip", "master.conf", masterIP));
+        assertSame(masterIP, BindAddress.resolveRole(role(""), "master.slave.ip", "master.conf", masterIP));
+        assertSame(masterIP, BindAddress.resolveRole(role("  "), "master.slave.ip", "master.conf", masterIP));
+        // master.ip unset (all interfaces): the role key unset is all interfaces too
+        assertNull(BindAddress.resolveRole(role(null), "master.slave.ip", "master.conf", null));
+    }
+
+    @Test
+    void roleStarMeansAllInterfacesWhateverTheFallback() throws Exception {
+        InetAddress masterIP = InetAddress.getByName("192.0.2.1");
+        assertNull(BindAddress.resolveRole(role("*"), "master.slave.ip", "master.conf", masterIP));
+        assertNull(BindAddress.resolveRole(role(" * "), "master.slave.ip", "master.conf", masterIP));
+        assertNull(BindAddress.resolveRole(role("*"), "master.slave.ip", "master.conf", null));
+    }
+
+    @Test
+    void roleAddressOverridesTheFallback() throws Exception {
+        InetAddress masterIP = InetAddress.getByName("192.0.2.1");
+        assertEquals(InetAddress.getByName("10.8.0.1"),
+                BindAddress.resolveRole(role("10.8.0.1"), "master.slave.ip", "master.conf", masterIP));
+        assertEquals(InetAddress.getByName("::1"),
+                BindAddress.resolveRole(role(" ::1 "), "master.slave.ip", "master.conf", null));
+    }
+
+    @Test
+    void roleHostNameIsResolved() throws Exception {
+        assertEquals(InetAddress.getByName("localhost"),
+                BindAddress.resolveRole(role("localhost"), "master.slave.ip", "master.conf", null));
+    }
+
+    @Test
+    void roleListIsRefused() {
+        for (String list : new String[]{"10.8.0.1,192.0.2.1", "10.8.0.1, ::1", "*,10.8.0.1", "10.8.0.1,"}) {
+            IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                    () -> BindAddress.resolveRole(role(list), "master.slave.ip", "master.conf", null), list);
+            assertTrue(e.getMessage().contains("master.slave.ip='" + list + "'"), e.getMessage());
+            assertTrue(e.getMessage().contains("master.conf"), e.getMessage());
+            assertTrue(e.getMessage().contains("lists of addresses are not supported yet"), e.getMessage());
+        }
+    }
+
+    @Test
+    void roleInvalidValueIsRefusedNamingKeyValueAndFile() {
+        for (String bad : new String[]{"no.such.host.invalid", "300.1.1.1", "127.0.0.1.5"}) {
+            IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                    () -> BindAddress.resolveRole(role(bad), "master.slave.ip", "master.conf", null), bad);
+            assertTrue(e.getMessage().contains("master.slave.ip='" + bad + "'"), e.getMessage());
+            assertTrue(e.getMessage().contains("master.conf"), e.getMessage());
+        }
+    }
 }

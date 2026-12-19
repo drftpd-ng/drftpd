@@ -29,8 +29,10 @@ import org.drftpd.master.commands.*;
 import org.drftpd.master.event.SlaveEvent;
 import org.drftpd.master.exceptions.NoAvailableSlaveException;
 import org.drftpd.master.exceptions.SlaveUnavailableException;
+import org.drftpd.master.network.BaseFtpConnection;
 import org.drftpd.master.network.Session;
 import org.drftpd.master.slavemanagement.PassiveAddresses;
+import org.drftpd.master.slavemanagement.PasvAddrWarning;
 import org.drftpd.master.slavemanagement.RemergeMessage;
 import org.drftpd.master.slavemanagement.RemoteSlave;
 import org.drftpd.master.slavemanagement.SlaveCertificatePin;
@@ -289,6 +291,9 @@ public class SlaveManagement extends CommandInterface {
         } catch (SlaveUnavailableException e) {
             env.put("slaveip", "OFFLINE");
         }
+        // where slaveip comes from: "pasv_addr" or "address the slave connected from"
+        env.put("slaveipsource", PasvAddrWarning.advertisedAddressSource(
+                rslave.getProperty(PasvAddrWarning.PASV_ADDR, null)));
 
         if (rslave.isOnline()) {
             if (!rslave.isAvailable()) {
@@ -306,6 +311,10 @@ public class SlaveManagement extends CommandInterface {
             }
         } else {
             response.addComment(session.jprintf(_bundle, "slave.offline", env, request.getUser()));
+        }
+        // The address given to clients and where it comes from, on FTP only: IRC output can go to a public channel
+        if (rslave.isOnline() && session instanceof BaseFtpConnection) {
+            response.addComment(session.jprintf(_bundle, "slave.pasvaddr", env, request.getUser()));
         }
         return response;
     }

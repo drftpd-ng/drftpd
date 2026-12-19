@@ -9,7 +9,7 @@ master.bindport=1099
 # The IP and Port where master will listen for FTP connections.
 # 'master.ip' is the local address the master uses for:
 #  - FTP clients (master.port),
-#  - slave connections (master.bindport above),
+#  - slave connections (master.bindport above), unless master.slave.ip below is set,
 #  - the master's own data connections (its PASV listeners and its active connections).
 # If you want to listen on all interfaces, leave the 'master.ip' field commented (or empty),
 #  otherwise enter a VALID IP ADDRESS of this host (a host name is resolved once, at startup).
@@ -18,6 +18,16 @@ master.bindport=1099
 # Default: [2121]
 #master.ip=xxx.xxx.xxx.xxx
 master.port=2121
+
+# The local address of the slave listener (master.bindport), for example a VPN or private address
+#  so the slave port is not reachable from the internet while FTP clients use master.ip.
+# Leave it commented (or empty) to use master.ip, as before; '*' means all interfaces even when
+#  master.ip is set. One IP address or host name only (a list is refused).
+# A value that cannot be resolved stops the master at startup, with an error naming 'master.slave.ip'.
+# It is read at startup only: a change needs a restart of the master.
+# Slaves that now connect from another address need a matching mask (SITE SLAVE <name> ADDMASK), and
+#  pasv_addr (SITE SLAVE <name> SET pasv_addr <address>) if clients can't reach that address.
+#master.slave.ip=10.8.0.1
 
 # Show offline files?
 # Default: [true]
