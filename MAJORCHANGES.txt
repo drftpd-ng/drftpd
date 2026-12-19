@@ -18,6 +18,8 @@
   passive transfers. That position is kept in memory, not in lat/lon. lat and lon set by hand win,
   unless SITE SPEEDTEST -update is used on a slave with a public address: the ipinfo.io result then
   replaces them. See UPGRADING.txt.
+* Docker: the initconfig scripts of the master and slave images now start with #!/bin/sh. Without it they
+  failed with "exec format error" when run directly as the container entrypoint.
 
 ==== 4.0.13
 * Going back from 5.0: directories whose .dirProperties were saved by 5.0 now load instead of being
