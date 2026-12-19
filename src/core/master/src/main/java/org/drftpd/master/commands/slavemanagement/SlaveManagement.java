@@ -22,6 +22,7 @@ import org.apache.logging.log4j.Logger;
 import org.drftpd.common.dynamicdata.KeyNotFoundException;
 import org.drftpd.common.exceptions.DuplicateElementException;
 import org.drftpd.common.exceptions.RemoteIOException;
+import org.drftpd.common.network.InetAddressUtils;
 import org.drftpd.common.util.Bytes;
 import org.drftpd.master.GlobalContext;
 import org.drftpd.master.commands.*;
@@ -29,6 +30,7 @@ import org.drftpd.master.event.SlaveEvent;
 import org.drftpd.master.exceptions.NoAvailableSlaveException;
 import org.drftpd.master.exceptions.SlaveUnavailableException;
 import org.drftpd.master.network.Session;
+import org.drftpd.master.slavemanagement.PassiveAddresses;
 import org.drftpd.master.slavemanagement.RemergeMessage;
 import org.drftpd.master.slavemanagement.RemoteSlave;
 import org.drftpd.master.slavemanagement.SlaveCertificatePin;
@@ -44,6 +46,7 @@ import org.drftpd.slave.exceptions.ObjectNotFoundException;
 import org.drftpd.slave.network.Transfer;
 
 import java.io.IOException;
+import java.net.InetAddress;
 import java.util.*;
 import java.util.Map.Entry;
 import java.util.function.BooleanSupplier;
@@ -433,6 +436,18 @@ public class SlaveManagement extends CommandInterface {
     }
 
     /**
+     * The value SITE SLAVE name SET pasv_addr6 stores: an IPv6 address literal, in short form.
+     *
+     * @return null when the value is refused: an IPv4 address, an IPv4-mapped address (::ffff:a.b.c.d,
+     * which Java turns into IPv4), a host name, anything else that is not an IPv6 literal, or an address
+     * no client can connect to (see {@link PassiveAddresses#unusableReason})
+     */
+    static String pasvAddr6Value(String value) {
+        InetAddress address6 = PassiveAddresses.parsePasvAddr6(value);
+        return address6 == null ? null : InetAddressUtils.toShortString(address6);
+    }
+
+    /**
      * Usage: site slave slavename [set,addmask,delmask]
      *
      * @throws ImproperUsageException Thrown when the command is invoked with incorrect instructions
@@ -509,6 +524,20 @@ public class SlaveManagement extends CommandInterface {
                 }
                 key = SlaveCertificatePin.PROPERTY;
                 value = canonical;
+            }
+            if (key.equalsIgnoreCase(PassiveAddresses.PASV_ADDR6)) {
+                // an IPv6 literal only: a wrong value is refused now, not ignored later at PASV time
+                String address6 = pasvAddr6Value(value);
+                if (address6 == null) {
+                    InetAddress literal = PassiveAddresses.parseIpv6Literal(value);
+                    String why = literal == null ? null : PassiveAddresses.unusableReason(literal);
+                    response.addComment("Invalid " + PassiveAddresses.PASV_ADDR6 + " " + value
+                            + (why == null ? ": expected an IPv6 address, such as 2001:db8::5"
+                            : ": " + why + " can't be reached by a client, expected an IPv6 address such as 2001:db8::5"));
+                    return response;
+                }
+                key = PassiveAddresses.PASV_ADDR6;
+                value = address6;
             }
             rslave.setProperty(key, value);
             env.put("key", key);

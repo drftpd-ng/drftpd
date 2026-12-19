@@ -1132,6 +1132,7 @@ help.specific ${command} <SLAVENAME>
 help.specific Show the stored information set on the specified slave.
 help.specific ${command} <SLAVENAME> SET <key> <value>
 help.specific Add any information you want to the slave.
+help.specific Passive addresses: SET pasv_addr <address> (PASV, EPSV), SET pasv_addr6 <IPv6 address> (EPSV ADDRESS for IPv6 clients only; stricter than pasv_addr: IPv6 literal only).
 help.specific ${command} <SLAVENAME> UNSET <key>
 help.specific Remove any information you want from the slave.
 help.specific ${command} <SLAVENAME> ADDMASK <ident@host>
