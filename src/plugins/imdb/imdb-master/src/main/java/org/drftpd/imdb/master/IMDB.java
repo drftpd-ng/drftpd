@@ -23,6 +23,7 @@ import org.bushe.swing.event.annotation.AnnotationProcessor;
 import org.drftpd.imdb.common.IMDBInfo;
 import org.drftpd.imdb.master.hooks.IMDBPostHook;
 import org.drftpd.imdb.master.search.ImdbNameSearch;
+import org.drftpd.imdb.master.search.OmdbDetails;
 import org.drftpd.master.GlobalContext;
 import org.drftpd.master.commands.*;
 import org.drftpd.master.indexation.IndexException;
@@ -98,6 +99,23 @@ public class IMDB extends CommandInterface {
         return NOTFOUND;
     }
 
+    /**
+     * The title search and, when it finds a movie, the details fetch into {@code imdb}.
+     *
+     * @param omdb the OMDb details source, or null to scrape imdb.com
+     * @return the theme key to use if no movie ends up found: as {@link #lookupTitle}, and
+     * notfound.busy as well when the search found the title but the details fetch hit the rate limit
+     */
+    static String lookupTitleAndDetails(ImdbNameSearch nameSearch, String searchstring, IMDBParser imdb,
+                                        OmdbDetails omdb) {
+        String notFoundKey = lookupTitle(nameSearch, searchstring, url -> imdb.doNFO(url, omdb));
+        if (imdb.rateLimited()) {
+            // the details fetch hit search.max_per_minute
+            notFoundKey = NOTFOUND_BUSY;
+        }
+        return notFoundKey;
+    }
+
     public CommandResponse doSITE_IMDB(CommandRequest request) throws ImproperUsageException {
         if (!request.hasArgument()) {
             throw new ImproperUsageException();
@@ -118,11 +136,8 @@ public class IMDB extends CommandInterface {
 
         CommandResponse response = StandardCommandManager.genericResponse("RESPONSE_200_COMMAND_OK");
         // The name search (search.enabled), else an OMDb title search when an OMDb key is set
-        String notFoundKey = lookupTitle(IMDBConfig.getInstance().getTitleSearch(), searchstring, imdb::doNFO);
-        if (imdb.rateLimited()) {
-            // the details fetch hit search.max_per_minute
-            notFoundKey = NOTFOUND_BUSY;
-        }
+        String notFoundKey = lookupTitleAndDetails(IMDBConfig.getInstance().getTitleSearch(), searchstring, imdb,
+                IMDBConfig.getInstance().getOmdbDetails());
         Map<String, Object> env = imdb.getEnv();
         if (imdb.foundMovie()) {
             if (IMDBConfig.getInstance().searchRelease()) {

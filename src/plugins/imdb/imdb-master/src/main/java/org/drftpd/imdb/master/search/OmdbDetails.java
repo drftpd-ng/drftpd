@@ -72,20 +72,27 @@ public final class OmdbDetails {
     private SearchRateLimiter _limiter;
 
     public OmdbDetails(String apiKey, HttpFetcher fetcher, long hitMillis, long missMillis, LongSupplier clock) {
+        this(apiKey, fetcher, hitMillis, missMillis, clock, new SearchRateLimiter(30, clock));
+    }
+
+    /** @param limiter the request budget, shared with anything else that calls OMDb */
+    public OmdbDetails(String apiKey, HttpFetcher fetcher, long hitMillis, long missMillis, LongSupplier clock,
+                       SearchRateLimiter limiter) {
         _apiKey = apiKey;
         _fetcher = fetcher;
         _hitMillis = hitMillis;
         _missMillis = missMillis;
         _clock = clock;
         _cache = new SearchCache(hitMillis, missMillis, clock);
-        _limiter = new SearchRateLimiter(30, clock);
+        _limiter = limiter;
     }
 
     /**
      * Builds the details source from imdb.conf, or returns null when no usable OMDb key is set.
      * The key is {@value #KEY}; when it is unset (or invalid) {@value SearchConfig#OMDB_KEY} is used.
      * search.cache.days, search.cache.failed_minutes, search.timeout and search.max_per_minute (one
-     * budget for the title search and the detail fetches) apply, also when search.enabled is false; an invalid value is reported and its
+     * budget for all OMDb requests: details, the title search and, with search.source=omdb, the name
+     * search) apply, also when search.enabled is false; an invalid value is reported and its
      * default (7 days, 60 minutes, 10 seconds, 30) is used.
      *
      * @param warn receives one message per problem; never contains the key
@@ -99,11 +106,10 @@ public final class OmdbDetails {
         int failed = orDefault(SearchConfig.integer(cfg, SearchConfig.CACHE_FAILED_MINUTES, 60, 0, 10080, warn), 60);
         int timeout = orDefault(SearchConfig.integer(cfg, SearchConfig.TIMEOUT, 10, 1, 60, warn), 10);
         int perMinute = orDefault(SearchConfig.integer(cfg, SearchConfig.MAX_PER_MINUTE, 30, 1, 1000, warn), 30);
-        OmdbDetails details = new OmdbDetails(key,
+        return new OmdbDetails(key,
                 new JdkHttpFetcher(Duration.ofSeconds(timeout), Set.of(OmdbSource.HOST)),
-                TimeUnit.DAYS.toMillis(cacheDays), TimeUnit.MINUTES.toMillis(failed), System::currentTimeMillis);
-        details._limiter = new SearchRateLimiter(perMinute, System::currentTimeMillis);
-        return details;
+                TimeUnit.DAYS.toMillis(cacheDays), TimeUnit.MINUTES.toMillis(failed), System::currentTimeMillis,
+                new SearchRateLimiter(perMinute, System::currentTimeMillis));
     }
 
     /**
@@ -136,6 +142,14 @@ public final class OmdbDetails {
     URI detailsUri(String imdbId) {
         return URI.create("https://" + OmdbSource.HOST + "/?apikey=" + ImdbSearchSource.encode(_apiKey)
                 + "&i=" + ImdbSearchSource.encode(imdbId) + "&plot=short");
+    }
+
+    /**
+     * The limiter every OMDb request goes through: the name search shares it when it uses OMDb
+     * too, so search.max_per_minute is a single budget.
+     */
+    public SearchRateLimiter limiter() {
+        return _limiter;
     }
 
     /** @see #lookup(String) */

@@ -28,6 +28,7 @@ import org.drftpd.imdb.master.search.ImdbNameSearch;
 import org.drftpd.imdb.master.search.ImdbSearchSource;
 import org.drftpd.imdb.master.search.MatchScorer;
 import org.drftpd.imdb.master.search.OmdbDetails;
+import org.drftpd.imdb.master.search.OmdbSource;
 import org.drftpd.imdb.master.search.ReleaseNameParser;
 import org.drftpd.imdb.master.search.SearchCache;
 import org.drftpd.imdb.master.search.SearchConfig;
@@ -127,6 +128,7 @@ public class IMDBConfig {
 
     private void loadSearchConfig(Properties cfg) {
         SearchConfig searchConfig = SearchConfig.parse(cfg, msg -> logger.warn("imdb.conf: {}", msg));
+        OmdbDetails omdbDetails = OmdbDetails.fromConfig(cfg, msg -> logger.warn("imdb.conf: {}", msg));
         ImdbNameSearch nameSearch = null;
         if (searchConfig.isEnabled()) {
             ImdbSearchSource source = searchConfig.createSource(searchConfig.createFetcher());
@@ -137,7 +139,7 @@ public class IMDBConfig {
                     source,
                     new SearchCache(TimeUnit.DAYS.toMillis(searchConfig.getCacheDays()),
                             TimeUnit.MINUTES.toMillis(searchConfig.getFailedCacheMinutes()), System::currentTimeMillis),
-                    new SearchRateLimiter(searchConfig.getMaxPerMinute(), System::currentTimeMillis));
+                    nameSearchLimiter(source, omdbDetails, searchConfig.getMaxPerMinute()));
             logger.info("IMDB name search enabled: {}", searchConfig);
             if (source != null && "suggest".equals(source.name())) {
                 logger.info("IMDB name search uses the undocumented IMDb suggestion endpoint; "
@@ -147,7 +149,6 @@ public class IMDBConfig {
         _searchConfig = searchConfig;
         _nameSearch = nameSearch;
 
-        OmdbDetails omdbDetails = OmdbDetails.fromConfig(cfg, msg -> logger.warn("imdb.conf: {}", msg));
         ImdbNameSearch titleSearch = nameSearch;
         if (omdbDetails != null) {
             logger.info("IMDB details come from OMDb (www.omdbapi.com)");
@@ -162,6 +163,18 @@ public class IMDBConfig {
         _omdbDetails = omdbDetails;
         _titleSearch = titleSearch;
         _scrapeBlockedWarned.set(false);
+    }
+
+    /**
+     * The limiter of the name search. When both the name search and the OMDb details use OMDb they get
+     * the same instance, so search.max_per_minute is one budget for all OMDb requests; another source
+     * (TMDb, suggest) has a budget of its own, as it is a different service.
+     */
+    static SearchRateLimiter nameSearchLimiter(ImdbSearchSource source, OmdbDetails omdbDetails, int maxPerMinute) {
+        if (omdbDetails != null && source != null && OmdbSource.NAME.equals(source.name())) {
+            return omdbDetails.limiter();
+        }
+        return new SearchRateLimiter(maxPerMinute, System::currentTimeMillis);
     }
 
     private void addSectionsFromConf(Properties cfg, String prop, ArrayList<SectionInterface> sections) {

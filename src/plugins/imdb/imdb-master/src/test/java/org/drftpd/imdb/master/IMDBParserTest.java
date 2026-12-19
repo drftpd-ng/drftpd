@@ -19,6 +19,7 @@ package org.drftpd.imdb.master;
 
 import org.drftpd.imdb.common.IMDBInfo;
 import org.drftpd.imdb.master.search.OmdbDetails;
+import org.drftpd.imdb.master.search.SearchRateLimiter;
 import org.junit.jupiter.api.Test;
 
 import java.net.URI;
@@ -105,6 +106,38 @@ class IMDBParserTest {
         // the same id again (another release of the movie) is served from the cache
         new IMDBParser().doNFO("/title/tt1375666", omdb);
         assertEquals(1, uris.size());
+    }
+
+    @Test
+    void rateLimitedIsTrueOnlyWhenTheDetailsLookupWasLimited() {
+        IMDBConfig.createForTesting(new Properties());
+        List<URI> uris = new ArrayList<>();
+        OmdbDetails limited = new OmdbDetails("placeholderKey42", (uri, h) -> {
+            uris.add(uri);
+            return INCEPTION;
+        }, 1000, 1000, () -> 0L, new SearchRateLimiter(0, () -> 0L));
+        IMDBParser parser = new IMDBParser();
+        assertFalse(parser.rateLimited());
+        parser.doNFO("/title/tt1375666", limited);
+        assertTrue(parser.rateLimited());
+        assertFalse(parser.foundMovie());
+        assertTrue(uris.isEmpty());
+
+        OmdbDetails open = new OmdbDetails("placeholderKey42", (uri, h) -> INCEPTION, 1000, 1000, () -> 0L,
+                new SearchRateLimiter(5, () -> 0L));
+        IMDBParser ok = new IMDBParser();
+        ok.doNFO("/title/tt1375666", open);
+        assertTrue(ok.foundMovie());
+        assertFalse(ok.rateLimited());
+
+        // an unknown id is not found, but it is not a rate limit either
+        OmdbDetails unknown = new OmdbDetails("placeholderKey42",
+                (uri, h) -> "{\"Response\":\"False\",\"Error\":\"Incorrect IMDb ID.\"}", 1000, 1000, () -> 0L,
+                new SearchRateLimiter(5, () -> 0L));
+        IMDBParser miss = new IMDBParser();
+        miss.doNFO("/title/tt0000001", unknown);
+        assertFalse(miss.foundMovie());
+        assertFalse(miss.rateLimited());
     }
 
     @Test

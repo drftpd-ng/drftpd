@@ -447,7 +447,8 @@ nothing. 5.0 can take the details from the OMDb API instead: set the new key omd
   by IMDB id for search.cache.days (search.cache.failed_minutes for ids OMDb does not know), so the
   releases of one movie cost one request. An invalid key or "Request limit reached!" is logged once
   at WARN (without the key) and the movie is treated as not found. Detail requests count against
-  search.max_per_minute (cache hits do not); over the limit an NFO is left unresolved (not cached, a
+  search.max_per_minute (cache hits do not). With search.source=omdb the name search and the details
+  share that one budget (a TMDb or suggest name search counts its own requests separately); over the limit an NFO is left unresolved (not cached, a
   later NFO or rescan retries) and SITE IMDB answers notfound.busy.
 - SITE IMDB / !imdb through OMDb: a trailing year is sent as the year, and if that finds nothing the
   whole text is searched once more ("blade runner 2049"). Unlike the 4.x fix (first exact-title hit,
