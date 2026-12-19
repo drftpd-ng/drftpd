@@ -108,6 +108,24 @@ class BindAddressTest {
     }
 
     @Test
+    void roleZoneIdIsRefusedNamingKeyValueAndFile() {
+        // InetAddress.getByName accepts these, the RFC refuses them
+        for (String scoped : new String[]{"fe80::1%eth0", "fe80::1%1", " fe80::1%1 ", "::1%1"}) {
+            IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                    () -> BindAddress.resolveRole(role(scoped), "master.slave.ip", "master.conf", null), scoped);
+            assertTrue(e.getMessage().contains("master.slave.ip='" + scoped + "'"), e.getMessage());
+            assertTrue(e.getMessage().contains("master.conf"), e.getMessage());
+            assertTrue(e.getMessage().contains("zone id"), e.getMessage());
+        }
+    }
+
+    @Test
+    void roleUnscopedIpv6IsAccepted() throws Exception {
+        assertEquals(InetAddress.getByName("fd00::1"),
+                BindAddress.resolveRole(role("fd00::1"), "master.slave.ip", "master.conf", null));
+    }
+
+    @Test
     void roleInvalidValueIsRefusedNamingKeyValueAndFile() {
         for (String bad : new String[]{"no.such.host.invalid", "300.1.1.1", "127.0.0.1.5"}) {
             IllegalArgumentException e = assertThrows(IllegalArgumentException.class,

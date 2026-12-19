@@ -24,7 +24,11 @@ master.port=2121
 # Leave it commented (or empty) to use master.ip, as before; '*' means all interfaces even when
 #  master.ip is set. One IP address or host name only (a list is refused).
 # A value that cannot be resolved stops the master at startup, with an error naming 'master.slave.ip'.
-# It is read at startup only: a change needs a restart of the master.
+# It is read at startup only: a change needs a restart of the master, and so does a DNS change for
+#  a host name. An address that is not up on this host when the master starts (a VPN interface
+#  often comes up late) stops the master too: use an IP address rather than a host name, and start
+#  the master after the VPN (systemd: After= the VPN unit and network-online.target, with
+#  Restart=on-failure).
 # Slaves that now connect from another address need a matching mask (SITE SLAVE <name> ADDMASK), and
 #  pasv_addr (SITE SLAVE <name> SET pasv_addr <address>) if clients can't reach that address.
 #master.slave.ip=10.8.0.1

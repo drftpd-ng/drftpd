@@ -18,6 +18,7 @@
 
 package org.drftpd.common.util;
 
+import java.net.Inet6Address;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
 import java.util.Properties;
@@ -65,14 +66,16 @@ public final class BindAddress {
      * <li>{@code *}: all interfaces (null), whatever the process-wide setting is</li>
      * <li>an IP address or a host name: resolved like {@link #resolve(Properties, String, String)}</li>
      * </ul>
-     * Only one address is accepted for now: a comma-separated list is refused rather than half applied.
+     * Only one address is accepted for now: a comma-separated list is refused rather than half applied. An IPv6
+     * zone id ({@code fe80::1%eth0}) is refused too: a scoped (link-local) address is not supported.
      *
      * @param p        the configuration
      * @param key      the setting to read, named in the error
      * @param file     the configuration file, named in the error
      * @param fallback the address to use when the setting is unset or empty, null for all interfaces
      * @return the address to bind to, or null for all interfaces
-     * @throws IllegalArgumentException when the setting is a list, or is set but cannot be resolved
+     * @throws IllegalArgumentException when the setting is a list, has an IPv6 zone id, or is set but cannot be
+     *                                  resolved
      */
     public static InetAddress resolveRole(Properties p, String key, String file, InetAddress fallback) {
         String value = p.getProperty(key);
@@ -88,13 +91,27 @@ public final class BindAddress {
                     + ": lists of addresses are not supported yet, give one IP address or host name, or '"
                     + ALL_INTERFACES + "' for all interfaces. Refusing to start");
         }
+        if (trimmed.indexOf('%') >= 0) {
+            throw zoneIdRefused(key, value, file);
+        }
+        InetAddress address;
         try {
-            return InetAddress.getByName(trimmed);
+            address = InetAddress.getByName(trimmed);
         } catch (UnknownHostException | IllegalArgumentException e) {
             throw new IllegalArgumentException("Invalid " + key + "='" + value + "' in " + file
                     + ": it is not an IP address and cannot be resolved (" + e.getMessage() + "). Refusing to start"
                     + " rather than listening on another address: fix " + key + ", comment it out to use the"
                     + " default, or set it to '" + ALL_INTERFACES + "' for all interfaces");
         }
+        if (address instanceof Inet6Address v6 && (v6.getScopeId() != 0 || v6.getScopedInterface() != null)) {
+            throw zoneIdRefused(key, value, file);
+        }
+        return address;
+    }
+
+    private static IllegalArgumentException zoneIdRefused(String key, String value, String file) {
+        return new IllegalArgumentException("Invalid " + key + "='" + value + "' in " + file
+                + ": IPv6 zone ids (scoped addresses such as fe80::1%eth0) are not supported, give a global or"
+                + " unique local address, or '" + ALL_INTERFACES + "' for all interfaces. Refusing to start");
     }
 }

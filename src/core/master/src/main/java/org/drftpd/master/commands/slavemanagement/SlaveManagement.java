@@ -452,6 +452,27 @@ public class SlaveManagement extends CommandInterface {
     }
 
     /**
+     * The theme variables of the SITE SLAVE name lines about the passive addresses of an online slave.
+     *
+     * @param advertised the address passive transfers give clients: pasv_addr, or the address the slave
+     *                   connected from when pasv_addr is unset
+     * @param pasvAddr   pasv_addr, null when unset
+     * @param pasvAddr6  pasv_addr6, null when unset
+     * @return slaveip and slaveipsource (line slave.pasvaddr), and slaveip6 (line slave.pasvaddr6) only when
+     * pasv_addr6 is set to a usable IPv6 address: IPv6 clients using EPSV ADDRESS are given that one
+     */
+    static Map<String, Object> passiveAddressEnv(String advertised, String pasvAddr, String pasvAddr6) {
+        Map<String, Object> env = new HashMap<>();
+        env.put("slaveip", advertised);
+        env.put("slaveipsource", PasvAddrWarning.advertisedAddressSource(pasvAddr));
+        String address6 = pasvAddr6Value(pasvAddr6);
+        if (address6 != null) {
+            env.put("slaveip6", address6);
+        }
+        return env;
+    }
+
+    /**
      * Usage: site slave slavename [set,addmask,delmask]
      *
      * @throws ImproperUsageException Thrown when the command is invoked with incorrect instructions
@@ -506,13 +527,17 @@ public class SlaveManagement extends CommandInterface {
                         "slave.data", env, request.getUser()));
             }
 
-            // The address given to clients and where it comes from (SITE SLAVE is an FTP command only)
+            // The addresses given to clients and where they come from (SITE SLAVE is an FTP command only)
             if (rslave.isOnline()) {
                 try {
-                    env.put("slaveip", rslave.getPASVIP());
-                    env.put("slaveipsource", PasvAddrWarning.advertisedAddressSource(
-                            rslave.getProperty(PasvAddrWarning.PASV_ADDR, null)));
+                    Map<String, Object> passive = passiveAddressEnv(rslave.getPASVIP(),
+                            rslave.getProperty(PasvAddrWarning.PASV_ADDR, null),
+                            rslave.getProperty(PassiveAddresses.PASV_ADDR6, null));
+                    env.putAll(passive);
                     response.addComment(session.jprintf(_bundle, "slave.pasvaddr", env, request.getUser()));
+                    if (passive.containsKey("slaveip6")) {
+                        response.addComment(session.jprintf(_bundle, "slave.pasvaddr6", env, request.getUser()));
+                    }
                 } catch (SlaveUnavailableException e) {
                     // went offline meanwhile: nothing to show
                 }

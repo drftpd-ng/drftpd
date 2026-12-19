@@ -372,6 +372,8 @@ public class GlobalContext {
     }
 
     private void listenForSlaves() {
+        // bind here, on the startup thread: a slave listener that can't be bound stops the master
+        _slaveManager.bindSlaveListener();
         new Thread(_slaveManager, "Listening for slave connections - " + _slaveManager.toString()).start();
     }
 

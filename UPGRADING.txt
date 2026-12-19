@@ -761,10 +761,21 @@ master.ip=203.0.113.10 and master.slave.ip=10.8.0.1, then on each slave master.h
 - '*' means all interfaces, so a site can set master.ip for FTP and still keep the slave listener on
   every interface.
 - One IP address or host name only; a comma-separated list is refused (lists may come later).
+- An IPv6 address with a zone id (fe80::1%eth0) is refused, with an error naming master.slave.ip.
 - Like master.ip, a host name is resolved once at startup, and a value that cannot be resolved (or a
   list) stops the master with an error naming master.slave.ip, the value and master.conf. A change
   reloaded with SITE RELOAD is logged as needing a restart; the master keeps the startup address.
-- SITE STATUS NETWORK shows the slave listener address and port (on FTP only, not on IRC).
+  A DNS change for a host name also needs a restart.
+- The slave listener is bound at startup, before the FTP listener: if that fails (the address is not
+  up on this host, or master.bindport is in use) the master stops with an error naming
+  master.slave.ip, master.bindport and the address. Before, the master went on serving FTP without
+  a slave listener.
+- A VPN interface often comes up late at boot, after the master: its address is then not up yet (or
+  a host name does not resolve yet) and the master stops. Use an IP address rather than a host name,
+  and start the master after the VPN, e.g. with systemd: After= the VPN unit and
+  network-online.target (Wants=network-online.target), and Restart=on-failure.
+- SITE STATUS NETWORK shows the slave listener address ("all interfaces" when it uses every
+  interface) and port, as "slave listener on <address>, port <port>" (on FTP only, not on IRC).
 - Slave IP masks: a slave whose link moves to the VPN connects from its VPN address. Its masks
   (SITE SLAVE <name> ADDMASK) must match that address, or the master refuses it with "... is not a
   valid ip for <name>". Add the new mask before you restart.
@@ -778,4 +789,6 @@ naming the slave, the address clients will be given and the fix: SITE SLAVE <nam
 (a slave on the same LAN as the master). It is only a log line, once per slave connect. If your clients
 really are on that network, set pasv_addr to that address to silence it. SITE SLAVE <name> now shows
 the address given to clients and where it comes from: "pasv_addr" or "address the slave connected
-from" (new FTP theme line slave.pasvaddr). SITE SLAVES and the IRC commands do not change.
+from" (new FTP theme line slave.pasvaddr). When pasv_addr6 is set, a second line shows the address
+IPv6 clients using EPSV ADDRESS get (new FTP theme line slave.pasvaddr6). SITE SLAVES and the IRC
+commands do not change.
