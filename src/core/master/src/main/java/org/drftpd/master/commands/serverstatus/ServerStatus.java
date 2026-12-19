@@ -32,6 +32,7 @@ import org.drftpd.master.vfs.CommitManager;
 import org.drftpd.slave.exceptions.ObjectNotFoundException;
 
 import java.lang.management.*;
+import java.net.Inet6Address;
 import java.net.InetAddress;
 import java.util.*;
 import java.util.concurrent.*;
@@ -72,6 +73,21 @@ public class ServerStatus extends CommandInterface {
      */
     static String bindAddressText(InetAddress address) {
         return address == null ? "all interfaces" : address.getHostAddress();
+    }
+
+    /**
+     * A listener as shown on SITE STATUS NETWORK: "address:port" for an IPv4 address (as before),
+     * "[address]:port" for an IPv6 address so the port can't be read as part of it, and
+     * "all interfaces, port N" when the setting is unset.
+     */
+    static String listenText(InetAddress address, String port) {
+        if (address == null) {
+            return "all interfaces, port " + port;
+        }
+        if (address instanceof Inet6Address) {
+            return "[" + address.getHostAddress() + "]:" + port;
+        }
+        return address.getHostAddress() + ":" + port;
     }
 
     public CommandResponse doMasterUptime(CommandRequest request) {
@@ -244,11 +260,13 @@ public class ServerStatus extends CommandInterface {
             if (arg.equals("network") || isAll) {
                 Properties props = GlobalContext.getConfig().getMainProperties();
                 // The bind address is only shown on FTP: IRC output can go to a public channel
+                String port = props.getProperty("master.port", "?");
                 if (session instanceof BaseFtpConnection) {
                     InetAddress bindIP = Master.getBindIP();
                     env.put("net.bindip", bindAddressText(bindIP));
+                    env.put("net.listen", listenText(bindIP, port));
                 }
-                env.put("net.port", props.getProperty("master.port", "?"));
+                env.put("net.port", port);
 
                 List<RemoteSlave> slaves = GlobalContext.getGlobalContext().getSlaveManager().getSlaves();
                 int online = 0;

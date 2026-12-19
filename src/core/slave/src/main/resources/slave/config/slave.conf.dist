@@ -53,6 +53,8 @@ slave.masterSSL=true
 #  - the source of its active connections (PORT transfers).
 # Leave it commented (or empty) to use all interfaces.
 # A value that cannot be resolved stops the slave at startup, with an error naming 'bind.ip'.
+# It is resolved once, at startup: a host name must resolve when the slave starts (use an IP
+#  address, or start the slave after the network is up), and a DNS change needs a restart.
 #bind.ip=xxx.xxx.xxx.xxx
 
 # Enable checksums for uploads.
