@@ -19,6 +19,7 @@ package org.drftpd.master.slavemanagement;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.drftpd.common.network.SharedTlsKey;
 
 import java.security.cert.CertificateEncodingException;
 import java.security.cert.X509Certificate;
@@ -44,6 +45,8 @@ public class SlaveCertificateWarning {
     private final boolean _verificationDisabled;
 
     private final Set<String> _warned = ConcurrentHashMap.newKeySet();
+
+    private final Set<String> _warnedSameKey = ConcurrentHashMap.newKeySet();
 
     /**
      * @param verificationDisabled true when slavemanager.ssl.verification_mode does not check certificates
@@ -138,6 +141,27 @@ public class SlaveCertificateWarning {
                     + "keystore (master.ssl.keystore.path in slave.conf) and keep "
                     + "slavemanager.ssl.client_authentication at optional or required to see and pin its "
                     + "fingerprint", slaveName);
+        }
+    }
+
+    /**
+     * Per slave decision for a slave that uses the master's own TLS key: true the first time for a given slave
+     * name. Calling this records the warning.
+     */
+    boolean shouldWarnSameKey(String slaveName, boolean sameKey) {
+        return sameKey && _warnedSameKey.add(slaveName.toLowerCase(Locale.ROOT));
+    }
+
+    /**
+     * Logs a warning, once per slave, when the slave presented the same TLS key as the master: a copy of the
+     * master's keystore is on that slave.
+     */
+    public void slaveKeyChecked(String slaveName, boolean sameKey) {
+        if (shouldWarnSameKey(slaveName, sameKey)) {
+            logger.warn("Slave {} uses the same TLS key as the master (a copy of the master's keystore): this defeats "
+                    + "certificate checks and pinning: anyone with that slave's files can pose as the master to slaves "
+                    + "that check its certificate, and to FTP clients that pinned it. {}", slaveName,
+                    SharedTlsKey.ADVICE);
         }
     }
 }

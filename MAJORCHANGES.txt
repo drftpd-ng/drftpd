@@ -9,7 +9,9 @@
   - EPSV ADDRESS extension (docs/rfc/0007-epsv-address-extension.md): clients that send
     "OPTS EPSV ADDRESS ON" get passive file transfers over EPSV too. After PRET RETR/STOR the reply
     names the slave, e.g. (|2|2001:db8::20|6446|), using its pasv_addr. FEAT lists "EPSV ADDRESS".
-    Other clients see the RFC 2428 behaviour unchanged.
+    Other clients get the RFC 2428 reply format, but the EPSV error codes below apply to them too.
+    EPSV errors use the codes of the draft for every client, with or without the extension (503
+    without PRET, 425 when no slave can serve the transfer); PASV keeps its codes. See UPGRADING.txt.
   - PASV now answers with an error instead of a broken reply when it would have to report an
     IPv6 address.
   - IP masks match IPv6 addresses in the short form (*@2001:db8::1, *@::1) as well as the long
@@ -56,6 +58,23 @@
 * New SRR plugin: builds ReScene .srr files for RAR 4 releases on the master, outside the VFS, in the
   sections listed in config/plugins/srr.conf (none by default), plus SITE SRR <dir>. Every slave must
   run a build that contains the plugin. See UPGRADING.txt.
+* TLS keys: genkey.sh and genkey.bat now also write the public certificate to drftpd.pem and print its
+  SHA-256 fingerprint. The documentation now says that each slave gets its own drftpd.key (made on the
+  slave) and only the master's certificate (drftpd.pem, as master.pem), no longer a copy of the master's
+  private key. The slave logs a WARN when it connects, and the master when that slave connects (only with
+  slavemanager.ssl.client_authentication at optional, the default, or required), if a slave uses the same
+  TLS key as the master. genkey.sh and genkey.bat now make drftpd.key readable by its owner only. No
+  default changes. See UPGRADING.txt.
+* Slaves send their DrFTPD and Java versions when they connect. SITE SLAVES MORE (and the IRC
+  "slave <name> more" command) shows them, "unknown" for a slave older than this change, and the
+  master log warns when a slave runs another DrFTPD version than the master. Mixed versions still
+  connect both ways (4.0.x or older 5.0 slaves to this master and the reverse): an old slave shows
+  "unknown", an old master ignores the new fields. SITE SLAVES MORE used to answer "No slaves are currently
+  loaded" (it took "more" as a slave name prefix); it now lists the slaves. See UPGRADING.txt.
+* Slaves only accept the classes of the master/slave protocol from the master connection (a Java
+  deserialization filter); anything else ends the connection with an ERROR naming the class. Older
+  masters send the same classes, so they still connect; only a third-party plugin sending its own
+  command class is refused. A slave whose protocol handshake fails now stops at once. See UPGRADING.txt.
 
 ==== 4.0.13
 * Going back from 5.0: directories whose .dirProperties were saved by 5.0 now load instead of being

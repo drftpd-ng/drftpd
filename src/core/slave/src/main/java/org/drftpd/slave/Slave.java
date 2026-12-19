@@ -21,6 +21,7 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.drftpd.common.exceptions.SSLServiceException;
 import org.drftpd.common.network.SSLGetContext;
+import org.drftpd.common.network.SharedTlsKey;
 import org.drftpd.common.network.SSLService;
 import org.drftpd.common.slave.SystemInfo;
 import org.elasticsearch.common.ssl.SslConfiguration;
@@ -42,6 +43,7 @@ import org.drftpd.common.util.SSLConfigParser;
 import org.drftpd.slave.diskselection.DiskSelectionInterface;
 import org.drftpd.slave.exceptions.FileExistsException;
 import org.drftpd.slave.network.AsyncResponseDiskStatus;
+import org.drftpd.slave.network.MasterStreamFilter;
 import org.drftpd.slave.network.AsyncResponseTransferStatus;
 import org.drftpd.slave.network.Transfer;
 import org.drftpd.slave.protocol.SlaveProtocolCentral;
@@ -110,7 +112,11 @@ public class Slave extends SslConfigurationLoader {
 
     private SSLSocket _socket;
 
+    private static final Object SHUTDOWN_LOCK = new Object();
+
     private ObjectInputStream _sin;
+
+    private MasterStreamFilter _sinFilter;
 
     private ObjectOutputStream _sout;
 
@@ -268,10 +274,15 @@ public class Slave extends SslConfigurationLoader {
         } catch (SSLHandshakeException e) {
             throw new SSLUnavailableException("Handshake failure, maybe master isn't SSL ready or SSL is disabled.", e);
         }
+        // Compares with the slave's keystore as well, so it works even when the master asks for no certificate
+        SharedTlsKey.checkSlaveSide(_socket, () -> _sslConfig.getKeyConfig().createKeyManager(),
+                message -> logger.warn(message), (message, e) -> logger.debug(message, e));
 
         _sout = new ObjectOutputStream(new BufferedOutputStream(_socket.getOutputStream()));
         _sout.flush();
         _sin = new ObjectInputStream(new BufferedInputStream(_socket.getInputStream()));
+        // Only the classes of the master/slave protocol, nothing else is built from what the master sends
+        _sinFilter = MasterStreamFilter.install(_sin);
 
         _sout.writeObject(slaveName);
         _sout.flush();
@@ -355,7 +366,19 @@ public class Slave extends SslConfigurationLoader {
         return new RootCollection(this, roots);
     }
 
+    /**
+     * Closes the connection to the master. The master's SHUTDOWN command and the main thread (whose read
+     * fails once the connection is closed) both call this, at the same time, so the closing is done under
+     * one lock: the second caller finds everything closed already. Static, not per instance: there is one
+     * Slave per JVM, and tests build a Slave without running its constructor.
+     */
     public void shutdown() {
+        synchronized (SHUTDOWN_LOCK) {
+            closeMasterConnection();
+        }
+    }
+
+    private void closeMasterConnection() {
         logger.warn("Shutdown() called");
         if (_sin != null) {
             logger.warn("Closing _sin");
@@ -570,7 +593,7 @@ public class Slave extends SslConfigurationLoader {
             AsyncCommandArgument ac;
 
             try {
-                ac = (AsyncCommandArgument) _sin.readObject();
+                ac = (AsyncCommandArgument) readFromMaster();
 
                 if (ac == null) {
                     continue;
@@ -894,6 +917,14 @@ public class Slave extends SslConfigurationLoader {
 
     public ObjectInputStream getInputStream() {
         return _sin;
+    }
+
+    /**
+     * Reads the next message from the master. Use this rather than {@link #getInputStream()}: the filter on
+     * the stream limits the number of objects per message, and this is where a message starts.
+     */
+    public Object readFromMaster() throws IOException, ClassNotFoundException {
+        return _sinFilter.readMessage(_sin);
     }
 
     public ObjectOutputStream getOutputStream() {

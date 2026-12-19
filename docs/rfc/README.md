@@ -26,3 +26,4 @@ Sections used so far: Summary (Status, Addresses, Scope), Motivation, Background
 | [0006](0006-pzs-ng-parity.md) | Feature parity with pzs-ng (gap analysis) | [#67](https://github.com/drftpd-ng/drftpd/issues/67) (related) | Draft |
 | [0007](0007-epsv-address-extension.md) | Passive-mode transfers to slaves over IPv6 (EPSV ADDRESS); Internet-Draft in [`drafts/`](drafts/draft-mackay-ftp-pret-ipv6-00.txt) | [#19](https://github.com/drftpd-ng/drftpd/issues/19) | Draft |
 | [0010](0010-signed-slave-update.md) | Signed slave updates, distributed by the master, with zero-touch provisioning | - | Draft |
+| [0011](0011-release-rules-check.md) | Release rules check (scene rule sets per section) | [#746](https://github.com/drftpd-ng/drftpd/issues/746) | Draft |
