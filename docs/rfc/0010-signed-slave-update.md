@@ -1,36 +1,39 @@
-# RFC: Slave updates distributed by the master
+# RFC: Signed slave updates, distributed by the master, with zero-touch provisioning
 
-2026-12-17
+2026-12-17, revised 2026-12-19
 
 ## Summary
 
 Let the master hand new slave builds to its slaves, as the old `URLBootStrap` did, with **zero-touch provisioning (ZTP)**:
 - a new slave box goes from a bare OS to serving files with one installer run and no per-slave configuration;
-- every later update installs itself with no human action.
+- every later update installs itself, by default, with no human action.
 
-Everything is self-hosted. The site operator builds DrFTPD, and the master distributes it. No project or third-party key is involved.
+Everything runs in **userland**. No step needs root: the slave installs, updates and restarts itself as the user that runs it.
 
-Trust follows the master/slave relationship that already exists: a slave runs what its master sends, as long as it really is its master. This RFC makes that link sound and makes the install safe:
-- each slave has its own TLS key and checks the master's certificate, and the master pins each slave's certificate;
-- the master sends a manifest with the size and SHA-256 of every file, and the launcher checks the installed files against it at every start;
-- sequence numbers only grow, so an old bundle cannot be replayed;
+The master distributes bundles, but it does not decide what is trusted. **Every bundle is signed with a release key that is not on the master**, and a slave refuses an unsigned bundle or one signed with an unknown or revoked key. Around that:
+- the slave checks the master's certificate, has its own TLS key, and the master pins it;
+- the signed manifest lists the size and SHA-256 of every file, and the launcher checks the installed files against it at every start;
+- sequence numbers only grow and a signed floor can only rise, so neither a replay nor a compromised master can roll a slave back;
 - a build that crashes at start is rolled back automatically.
 
-Sites that also want protection against a compromised master can turn on an optional **hardened mode**, in which slaves also require manifests signed by an offline site key (see 11).
+Provisioning follows Secure Zero Touch Provisioning for network devices ([RFC 8572](https://www.rfc-editor.org/rfc/rfc8572)): the device ships with trust anchors (here, the release public key and the master's certificate), finds its server, and pulls its configuration and code.
 
-Provisioning follows Secure Zero Touch Provisioning for network devices ([RFC 8572](https://www.rfc-editor.org/rfc/rfc8572)): the device ships with a trust anchor (here, the master's certificate), finds its server, and pulls its configuration and code.
-
-- **Status:** Draft. Revised after Chris's review on IRC: self-hosted only, with no project keys; trust comes from the master/slave TLS link, with a separate key on each slave; signatures are optional.
-- **Addresses:** the old `URLBootStrap`, removed in the 2020 reorganisation (5236f340f). Chris asked for it back (IRC, 2026-12-17).
-- **Step 1:** PR #736, which makes the slave report its version in the handshake.
+- **Status:** Draft. Revised after the maintainer's decisions of 2026-12-19 (see Decisions).
+- **Addresses:** the old `URLBootStrap`, removed in the 2020 reorganisation (5236f340f), which the maintainer asked to bring back (IRC, 2026-12-17).
+- **Step 1:** PR #736, which makes the slave report its version in the handshake and filters what the slave deserializes.
 - **Companion PR:** gives each slave its own TLS key (see Prerequisites).
-- **Scope:**
-  - a small slave launcher;
-  - a bundle format;
-  - a master-to-slave transfer;
-  - `SITE` commands.
+- **Scope:** a small slave launcher; a signed bundle format; a master-to-slave transfer; `SITE` commands; a site installer. Nothing changes for sites that do not use it.
 
-  Nothing changes for sites that do not enable it.
+## Decisions (2026-12-19)
+
+Binding decisions from the maintainer, and the answers to the open points of his review that follow from them:
+
+1. **Userland only.** No step needs root: no `ExecStartPre=+`, no system units, no second system account. The slave runs, installs and restarts itself as one user, from a `systemd --user` unit, a cron `@reboot` or launchd entry, or its own wrapper.
+2. **`update.policy` defaults to `auto`.** Yes. This is acceptable because signatures are mandatory.
+3. **Signatures are mandatory.** Bundles are signed with a release key that is not on the master. Turning verification off takes an explicit setting that is logged at ERROR at every start (see 9).
+4. **Zero-touch provisioning requires signing.** Yes, always: the installer has no way to turn verification off.
+5. **A master must not hold slaves on an old version forever.** Each signed bundle carries a `warn_after` date. Past it, the slave logs a WARN at every start and once a day, and reports it to the master, which shows it in `SITE SLAVES`. It is a warning, not a refusal, so a wrong clock cannot stop a slave (see 6).
+6. **One account.** A compromised slave process is out of scope (see Threat model).
 
 ## Motivation
 
@@ -38,14 +41,9 @@ Today, upgrading a site means copying the new jars to every slave by hand and re
 - the master refuses a slave that lacks one of its plugins (`SrrProtocol`, for example);
 - mixed versions fail in ways that are hard to read.
 
-Adding a slave is just as manual. Someone has to:
-- copy the jars;
-- write `slave.conf`;
-- generate a key;
-- run `SITE ADDSLAVE` and `SITE SLAVE ... ADDMASK`;
-- export and copy the master's certificate.
+Adding a slave is just as manual: copy the jars, write `slave.conf`, generate a key, run `SITE ADDSLAVE` and `SITE SLAVE ... ADDMASK`, and copy the master's certificate.
 
-PR #736 makes the versions visible. This RFC removes the manual steps: adding a slave becomes "run the site installer", and upgrading becomes "put the new bundle on the master".
+PR #736 makes the versions visible. This RFC removes the manual steps: adding a slave becomes "run the installer with a token", and upgrading becomes "put the new signed bundle on the master".
 
 The old `URLBootStrap` solved the convenience problem and nothing else, which is why this RFC puts security first.
 
@@ -68,565 +66,379 @@ At each start, the slave loaded its classes straight from a URL, usually plain `
 - The slave checks the master's certificate only with `master.ssl.verification_mode=certificate`. The default, `none`, logs a warning at startup.
 - The README tells operators to generate `drftpd.key` on the master and copy it to every slave. Each slave then holds the master's private key.
 - Next comes the protocol handshake. The master lists the protocol extensions it loaded, and the slave must have all of them or it is refused. Since #736 the slave also sends its DrFTPD and Java versions.
-- The master then sends commands, and the slave answers. A command the slave does not know gets `... - Operation Not Supported`. The master already relies on this to detect old slaves for `sysinfo`.
+- A command the slave does not know gets `... - Operation Not Supported`. The master already relies on this to detect old slaves for `sysinfo`.
 
 ## Threat model
 
-A slave already trusts its master: the master decides what it stores, deletes and serves. This RFC keeps that trust and does not add a second one. The master decides which bundle its slaves run.
+A slave already trusts its master with data: the master decides what it stores, deletes and serves. This RFC does **not** extend that trust to code. Code is trusted only when the release key signed it.
 
 | Attacker | Must not be able to |
 |---|---|
 | A network attacker between master and slave | Pose as the master, or change or inject a bundle |
+| A compromised master | Get unsigned code installed, roll a slave back, get a good release marked bad, or hold slaves on an old version without a visible WARN |
 | Someone with a copy of a slave's files (stolen box, leaked backup) | Pose as the master to other slaves |
-| Someone who changes the installed files on a slave's disk, without root | Get the changed files run |
-| A master that offers an older bundle again (replay or mistake) | Downgrade a slave |
+| Another local user on the slave box (not root, not the slave's account) | Change what the slave runs |
 | A bundle that crashes at start | Leave the slave down |
-| Code running inside the slave process (a slave bug, a malicious jar) | Change what the slave will run at its next start |
 | A compromised slave | Affect the master or other slaves through this feature |
-| Someone who steals an enrollment token | Join more than one slave, join under another name, or join after the token expired |
-| Someone who gets a copy of the site installer | Join the site (the installer holds no secret) |
+| Someone who gets a copy of the installer or the site profile | Join the site (neither holds a secret) |
+| Someone who steals an enrolment token (shell history, process list, cloud-init user-data read through the metadata service) | Join after the token was used or expired, join under another name, or join unnoticed. **Before** the real box uses it, a stolen token lets a rogue host join as that slave and receive uploads; see 1a for the mitigations. |
+| Someone who changes a download of the release installer | Get it run by a site that checks it (see 1b) |
 
-**A compromised master is trusted by design** in the default mode. It can make its slaves run its code. This is the master/slave trust the site already accepts, but it does add code execution to what such a master can do. Sites that do not accept this use hardened mode (see 11), or leave updates off. In hardened mode, a compromised master can no longer get code installed.
-
-These attackers are out of scope:
-- **Holders of the site signing keys at or above the threshold** (hardened mode). Offline keys and a 2-of-2 threshold reduce this risk; they do not prevent it.
-- **Local root or administrator on the slave.** They can already do anything.
-
-The design is defence in depth. **Each layer must hold even when the others have failed:**
-- **The verified TLS link, with separate keys,** protects everything that travels.
-- **Privilege separation** protects the installed code from the slave process itself.
-- **The launcher's checks at every start** protect against changes made on disk.
+These are out of scope:
+- **A compromised slave process** (a slave bug, a malicious plugin jar that was signed anyway). Everything runs as one account, so code inside the slave can change the launcher, the installed versions and the state. The launcher's checks at start catch damage and changes by other users, not by the slave itself.
+- **Local root or administrator on the slave.**
+- **Theft of a release key** before it is revoked. Revocation limits the damage afterwards (see 11).
 
 ## Prerequisites
 
-The launcher refuses to enable updates unless all of these hold. The site installer sets them up, so nobody has to do it by hand.
+The launcher refuses to enable updates unless all of these hold. The installer sets them up.
 
-1. **The slave checks the master's certificate.** `master.ssl.verification_mode=certificate`, with the master's **public** certificate (`drftpd.pem`) copied as `config/master.pem`. The launcher refuses to enable updates with `verification_mode=none`.
-2. **Each slave has its own TLS key**, generated on the slave by `genkey` or by the site installer. The slave never gets a copy of the master's `drftpd.key`. The launcher refuses to enable updates when the slave's key is the master's own key (the same public key as in `config/master.pem`).
-3. **The master pins each slave's certificate fingerprint** (`SITE SLAVE <name> SET fingerprint`). The master offers updates only to slaves with a pinned certificate.
-4. **The install is split between two accounts** (see 3). The installer creates them.
-5. **The slave filters what it reads from the master** to the classes of the protocol (PR #736).
+1. **The slave checks the master's certificate:** `master.ssl.verification_mode=certificate`, with the master's **public** certificate as `config/master.pem`.
+2. **Each slave has its own TLS key,** generated on the slave. The launcher refuses to enable updates when the slave's key is the master's own key.
+3. **The master pins each slave's certificate fingerprint.** The master offers updates only to pinned slaves.
+4. **At least one trusted, non-revoked release key** is in `config/release-keys.json`.
+5. **The slave filters what it deserializes from the master** (PR #736's `MasterStreamFilter`), extended with the phase 2 classes (see 5).
 
-**Why separate keys matter.** Today's README has every slave use a copy of the master's `drftpd.key`. With remote updates, that copy becomes a master key: anyone with one slave's files (a stolen box, a backup) could pose as the master and push code to every slave. With its own key, a slave holds only the master's public certificate, which lets nobody pose as the master.
+**Why separate keys matter.** With a copy of the master's `drftpd.key`, anyone with one slave's files could pose as the master. Signatures stop such an impostor from installing code, but it could still take that site's uploads and send commands. With its own key, a slave holds only the master's public certificate.
 
-The companion PR does the groundwork:
-- `genkey` also writes `drftpd.pem` and prints the certificate's fingerprint;
-- the README no longer tells operators to copy `drftpd.key` to slaves;
-- the master and the slave log a WARN when a slave uses the master's key.
+The companion PR: `genkey` also writes `drftpd.pem` and prints the fingerprint; the README no longer tells operators to copy `drftpd.key`; both sides log a WARN when a slave uses the master's key.
 
 ## Proposal
 
-### 1. Trust: the master, over a verified link
+### 1. Trust
 
-The master decides which bundle its slaves run. The slave checks two things:
-- that it really talks to its master (see Prerequisites);
-- that the files it runs are exactly the ones the master sent.
-
-**The manifest.** Each bundle has a manifest listing every file with its size and SHA-256 (see 2). The master sends it over the verified TLS link. The slave checks every file it receives against it. The launcher keeps it with the installed version and checks the files against it again at every start, so files changed on disk after the install are caught.
-
-**Sequence numbers.** Each manifest has a sequence number that only grows. A slave refuses a sequence that is not higher than the highest it ever installed, so an old bundle cannot be replayed, not even by the master.
-
-No signing key is needed in this mode. Hardened mode (see 11) adds signatures for sites that do not want to trust the master with code.
+- **Code:** a slave runs only files listed in a manifest signed by a trusted, non-revoked release key (see 11). The master only relays bundles and signatures; it holds no signing key.
+- **Identity:** the slave checks the master's certificate, and the master pins the slave's. This decides who may connect and send data, not which code runs.
+- **Freshness:** each manifest carries a `sequence` that only grows and a `min_sequence` floor that only rises. Both are signed, so a master cannot replay old code under a new number.
 
 ### 1a. Zero-touch provisioning of a new slave
 
-This works like SZTP (RFC 8572):
-- the **site installer** plays the role of the device's factory trust anchor;
-- the **site profile** plays the role of the "onboarding information";
-- the **enrollment token** is the one-time proof that this box may join.
+**What the installer is made of.**
+- The **release installer**: the launcher, the current signed bundle, and the release public keys with the revocation list. It is the same for every site (see 1b).
+- The **site profile**, a small file built on the master by `SITE SLAVE PROFILE` or `tools/make-site-profile`: master host and port, the master's **public** certificate, the update channel, and the root directory pattern (default `~/drftpd/<slave>`). It holds no secret.
+- The **enrolment token**, the only per-slave value.
 
-**The site installer.** It is built on the master with `tools/make-site-installer`, and rebuilt when the profile changes. It is one file, `drftpd-slave-installer-<site>.sh` (a `.zip` with a PowerShell script on Windows), and contains:
-- the launcher;
-- the current bundle;
-- the master's **public** certificate (`drftpd.pem`);
-- the **site profile**:
-  - master host and port;
-  - the update channel;
-  - the root directory pattern (default `/srv/drftpd/<slave>`).
+**The enrolment token.** The master issues it:
+- `SITE SLAVE TOKEN <name> [minutes]` gives one token;
+- `SITE SLAVE TOKENS <prefix> <count> [minutes]` gives a batch, named `<prefix>01`, `<prefix>02`, and so on.
 
-It holds **no secret**. It can be stored on a web server, in an Ansible role or in a cloud-init file. A copy lets nobody join the site, which needs a token.
+A token is random (256 bits), **single use**, **bound to one slave name**, **short-lived** (default 60 minutes, at most 24 hours), and stored on the master only as a hash.
 
-**How the installer is protected.** In the default mode, nothing inside the installer proves that it came from the operator. Its integrity rests only on how the operator distributes it: over SSH, from a private Ansible repository, or from an HTTPS server they control. Someone who can change the installer on its way to a new box can make that one box run their code and connect to another master. They cannot join the real site or reach the other slaves. A changed installer could also steal the token, but the token is single use and short-lived, and the new box's failed join is visible. In hardened mode, the profile and the bundle are signed by the site key, and the installer checks them (see 11).
+**Token exposure.** A token that leaks before it is used lets a rogue host join as that slave and receive the uploads sent to it. To keep that window small and visible:
+- the installer reads the token **from a file or stdin, never from an environment variable or the command line**, so it does not land in shell history, `ps` output or `/proc/<pid>/environ`; the file is deleted after use;
+- cloud-init user-data is readable by any local process through the metadata service, so a token passed that way should be issued with a short expiry right before the box boots, or fetched by the box from the provisioning system over its own authenticated channel;
+- `SITE SLAVE TOKENS` with no argument lists **pending enrolments**: unused tokens, their expiry, and every join attempt with its address. Each join is logged and announced if the sitebot is on;
+- when the real box finds its token already used, it stops with a clear error, and the master logs the second attempt next to the first, so the operator sees that a token was stolen and removes the rogue slave.
 
-**The enrollment token.** It is the only per-slave value. The master issues it:
-- `SITE SLAVE TOKEN <name> [hours]` gives one token;
-- `SITE SLAVE TOKENS <prefix> <count> [hours]` gives a batch for automation, with names `<prefix>01`, `<prefix>02`, and so on.
-
-A token is:
-- random (256 bits);
-- **single use**;
-- **bound to one slave name**;
-- **short-lived** (default 24 hours);
-- stored on the master only as a hash.
-
-It authorizes joining this master. It has no effect on which code runs. Provisioning tools pass it in the environment (`DRFTPD_ENROLL=<token>`) or in a file that is deleted after use.
-
-**First boot.** One command, run as root or administrator once:
+**First boot.** One command, run **as the user that will run the slave, never as root**:
 
 ```
-DRFTPD_ENROLL=<token> sh drftpd-slave-installer-<site>.sh
+sh drftpd-slave-installer-<version>.sh --profile site.profile --token-file token
+# or: ... --token-file - < token
 ```
 
-The installer then:
-1. **Checks the installer itself:** every bundle file against the manifest. This catches a damaged download, not a deliberate change. In hardened mode it also checks the signatures of the profile and of the manifest.
+The installer:
+1. **Checks itself:** the bundle's signature against its embedded release keys, then every file against the manifest. If a check fails, it stops before changing anything. There is no option to skip this.
+2. Creates the directory layout under the user's home (or the profile's pattern), with mode 0700 directories.
+3. Writes `slave.conf` from the profile, the master's certificate as `config/master.pem` with `master.ssl.verification_mode=certificate`, and `config/release-keys.json`. The master's certificate is pinned from the profile, so there is no trust on first use. The installed bundle's `sequence` and `min_sequence` seed the floor.
+4. **Generates the slave's own TLS key pair** on the box. The private key never leaves it.
+5. Registers the slave to start at boot as that user: a `systemd --user` unit (it needs lingering, `loginctl enable-linger`, which most distributions allow for one's own account), else a cron `@reboot` entry, else launchd on macOS or a per-user scheduled task on Windows. It then starts the slave and deletes the token file.
 
-   If any check fails, it stops before changing anything.
-2. Creates the two accounts and the directory layout with the right owners and permissions (see 3), and installs the launcher and the bundle as the owner account.
-3. Writes `slave.conf` from the profile, and the master's certificate as `config/master.pem`, with `master.ssl.verification_mode=certificate`. The master's certificate is **pinned** from the installer, so there is no trust on first use. It sets the slave name from the token, and `update.min_sequence` to the sequence of the bundle it installs.
-4. **Generates the slave's own TLS key pair on the box.** The private key never leaves the box. The installer never carries a copy of `drftpd.key`.
-5. Installs and starts the service (systemd unit, or a Windows service), then wipes the token from the environment and from disk.
+**The slave's first connection.** The slave checks the master's certificate, then presents its token and its new certificate. If the token is valid, the master creates the slave (as `SITE ADDSLAVE` does), **pins its certificate**, adds a mask for its address, burns the token and logs it. From then on, the slave is identified by its pinned certificate.
 
-**The slave's first connection.**
-- The slave checks the master's certificate against `config/master.pem`, then presents its token and its new certificate over TLS.
-- If the token is valid, the master:
-  - creates the slave (as `SITE ADDSLAVE` does);
-  - **pins the slave's certificate fingerprint**;
-  - adds a mask for the address it connects from;
-  - burns the token;
-  - logs it, and announces it if the sitebot is on.
-- From then on, the slave is identified by its pinned certificate. The token is never needed again.
+The master refuses a token that was used, has expired or is bound to another name; a slave name that exists with another pinned certificate; and a slave whose certificate is the master's own. Each refusal is logged with the reason.
 
-**What the master refuses:**
-- a token that was already used, has expired, or is bound to another name;
-- a slave name that already exists with another pinned certificate;
-- a slave whose certificate is the master's own.
+### 1b. Checking the installer itself
 
-Each refusal is logged with the reason, and the token is not burned by a refused attempt from another name.
+The release public keys ship inside the installer, so a site must check the installer before its first run:
+- every release publishes the installer's **SHA-256** and a **detached signature** by the release key on the release page;
+- the release is built from a **signed git tag**, and the release public keys and the revocation list are committed in the repository (`docs/release-keys/`), so they can be read from two independent places: the release page and the tagged source;
+- `tools/verify-installer` (a short shell script, also printed in the README) checks the SHA-256 and the signature with stock OpenSSL.
+
+A site that builds DrFTPD itself creates its own release key offline (see 11) and builds the installer with `tools/make-installer --release-key`. It then publishes the checksum to its own machines the same way it distributes the installer.
+
+The site profile is not signed by the release key, since it is site-specific. A changed profile can point one new box at another master. That master still cannot make the box run unsigned code or code below the installer's floor, but it receives that box's uploads. Sites distribute the profile over SSH, a private repository or an HTTPS server they control.
 
 ### 2. The bundle
 
-A bundle is a zip with this layout:
-
 ```
 manifest.json
+sig.<keyid>          (one or more)
 files/build/<name>.jar
 files/lib/<name>.jar
 ```
 
-In hardened mode it also holds one `sig.<keyid>` file per signature (see 11).
+The release process builds DrFTPD, runs `tools/make-slave-bundle` on the build directory, which writes the manifest and runs the jar checks below, then signs it offline with `tools/sign-slave-bundle`.
 
-The operator builds DrFTPD, then runs `tools/make-slave-bundle` on the build directory. The tool writes the manifest, runs the jar checks below, and makes the zip. It takes the next sequence after the highest bundle in `updates/`, unless the operator gives one.
-
-`manifest.json` holds these fields:
+`manifest.json` holds:
 
 | Field | Meaning |
 |---|---|
 | `format` | `1` |
-| `version`, `commit` | The DrFTPD version and git commit of the build |
-| `sequence` | An integer that only grows. A slave refuses a sequence that is not higher than the highest it ever installed. |
-| `min_sequence` | The rollback floor. Once this bundle is installed, the slave never runs a version below it, not even through a local rollback. |
-| `channel` | For example `5.0`. The slave only accepts bundles of its configured channel. |
-| `created` | A date, for information only. It is never checked, so a wrong clock cannot stop a slave. |
+| `version`, `commit` | The DrFTPD version and the git commit of the signed tag |
+| `sequence` | An integer that only grows, **one counter across all channels** of a release key |
+| `min_sequence` | The rollback floor. Once this bundle is installed, the slave never runs a version below it |
+| `channel` | For example `5.0`. The slave only accepts bundles of its configured channel |
+| `created` | Information only, never checked |
+| `warn_after` | A date. Past it, the slave WARNs that it runs an old release (Decision 5) |
 | `min_java` | The minimum Java feature version, for example `25` |
-| `files` | For each file: `dir` (`build` or `lib` only), `name`, `size`, `sha256` |
+| `files` | For each file: `dir` (`build` or `lib`), `name`, `size`, `sha256` |
+| `trust` | Optional: release keys to add, keys to retire after a sequence, and revocations (see 11) |
+| `provenance` | The builder, the tag, and a link to the build provenance (see 12) |
 
-The manifest is limited to 1 MiB and parsed with one strict parser, which refuses duplicate keys. The same parser is used by the slave's accept check and by the launcher. A bundle is identified in logs and in the bad list by the SHA-256 of its `manifest.json`.
+The manifest is limited to 1 MiB and parsed with one strict parser that refuses duplicate keys, shared by the slave and the launcher. A bundle is identified in logs and in the bad list by the SHA-256 of its `manifest.json`.
 
-#### What a bundle can contain
+**What a bundle can contain:** only `.jar` files for `build/` and `lib/`, with names matching `^[A-Za-z0-9][A-Za-z0-9._-]*\.jar$`, and no `Class-Path` attribute in any jar's `META-INF/MANIFEST.MF` (that attribute would make the JVM load unchecked files). Never the launcher, scripts, JVM options, configuration or keys.
 
-Only `.jar` files for `build/` and `lib/`:
-- **File names** must match `^[A-Za-z0-9][A-Za-z0-9._-]*\.jar$`: no path separators, no path traversal.
-- **No `Class-Path` attribute** in any jar's `META-INF/MANIFEST.MF`. That attribute would make the JVM load other files that were never checked. The bundle tool refuses such jars, and the launcher checks again at every start.
+**Reading the zip:** through its central directory only. It is refused if it has duplicate names, directory or symlink entries, or any entry that is not `manifest.json`, a `sig.<16 hex>` file, or a listed file. Entry count and manifest size are capped. Each file is unpacked only up to its declared `size`; the zip's own size fields are never trusted.
 
-A bundle never contains:
-- the launcher;
-- scripts (`slave.sh`, `slave.bat`);
-- JVM options (`slave.jvmoptions`);
-- configuration (`slave.conf`, `config/`, keys, certificates).
+### 3. One account, and file hygiene
 
-Those stay under the operator's manual control.
+The slave, the launcher and the installed versions all belong to the one user that runs them. The launcher **refuses to run as root or as an administrator**.
 
-#### Reading the zip
+Before each start, the launcher checks that the install directory, its parents, the version in use, `state.json`, `slave.conf`, `config/` and the `java` binary are not writable by other users (group or world bits, POSIX ACLs, Windows ACLs such as `Authenticated Users`). Files are opened without following links, and only regular files with one hard link are accepted.
 
-The zip is read through its central directory only. It is refused if it has:
-- duplicate names;
-- directory or symlink entries;
-- any entry that is not `manifest.json`, a `sig.<16 hex>` file, or a file listed in the manifest.
-
-There are caps on the number of entries and on the manifest size. Each file is unpacked only up to the `size` declared in the manifest: the first extra byte rejects the bundle, and the zip's own size fields are never trusted.
-
-### 3. Two accounts: the slave cannot change what it will run next
-
-The slave process must not be able to change its own future code. Otherwise any code running inside it could make itself permanent by rewriting an installed jar, its manifest, `current`, the state file or `slave.conf`. The install is therefore split between two accounts:
-
-| Account | Owns and writes | Runs |
-|---|---|---|
-| **Owner** (for example `drftpd-owner`) | `launcher/`, `versions/`, `state.json`, `slave.conf`, `config/`, the scripts, `slave.jvmoptions` | Only the install step (see 5) |
-| **Slave** (for example `drftpd`) | `staging/`, `status/`, `logs/`, the slave roots | The slave itself, under the launcher's `run` command |
-
-For the slave account, everything the owner account writes is **read-only**.
-
-On Linux with systemd:
-- the unit runs `ExecStartPre=+/opt/drftpd/launcher install-staged` as the owner (the `+` prefix);
-- then it runs `ExecStart=/opt/drftpd/launcher run` as `User=drftpd`.
-
-The install step only checks and moves files; it never runs DrFTPD code. Windows is in the open questions.
-
-The launcher refuses to start the slave:
-- **as root or as an administrator**;
-- **when the owner and slave accounts are the same.**
-
-#### Permission checks, before each start
-
-The launcher checks:
-- every directory from the filesystem root down to the install directory;
-- every file the slave reads at start:
-  - the launcher jar;
-  - the scripts;
-  - `slave.jvmoptions`, `slave.conf` and `config/`, including the log4j configuration (it can write anywhere), the keystore and `master.pem`;
-  - the version in use, with its manifest;
-  - `state.json`;
-  - the `java` binary.
-
-The check is an allowlist:
-- **Owner:** the owner account, root or SYSTEM, or Administrators.
-- **Writers:** no one else, including through group bits, POSIX ACLs or Windows ACLs (`Authenticated Users`, `INTERACTIVE`, other named accounts, and the `WRITE_DAC`, `WRITE_OWNER` and `DELETE` rights).
-
-#### Checking each file
-
-Files are opened without following links (`NOFOLLOW_LINKS`). Only regular files with one hard link and the expected owner are accepted. A version directory with any entry that is not in its manifest is refused.
+This is **hygiene**: it stops other local users and mistakes. It is not a boundary against the slave process itself, which is out of scope.
 
 ### 4. A small launcher that is never updated by this mechanism
 
-The new module `drftpd-slave-launcher` is one jar with no dependencies, using only the JDK, and small enough to audit (a few hundred lines). It is updated only by hand, like `slave.sh`: updating the code that checks bundles through the channel it checks would be circular.
+The new module `drftpd-slave-launcher` is one jar with no dependencies beyond the JDK, small enough to audit. It is updated only by a new installer run, never by a bundle: updating the code that checks bundles through the channel it checks would be circular.
 
-It has four commands:
-- **`install-staged`** (owner account): checks a staged bundle and installs it (see 5).
-- **`run`** (slave account): chooses the version, checks it, and runs it.
-- **`install <bundle.zip>`** (owner account, phase 1): installs a bundle copied by hand, with the same checks.
-- **`rollback`** and **`clear-bad <sequence>`** (owner account): local-only recovery (see 7).
+Commands:
+- **`run`**: installs any staged bundle, chooses the version, checks it, and supervises it;
+- **`install <bundle.zip>`** (phase 1): installs a bundle copied by hand, with the same checks;
+- **`rollback`** and **`clear-bad <sequence>`**: local recovery (see 7).
 
 At each start, `run`:
-1. Reads `state.json` (see 6) and `versions/current`. When `current` is missing or invalid, it picks the highest version that is fully verified, marked healthy, and not below the rollback floor.
-2. **Checks the prerequisites** when updates are enabled: `verification_mode=certificate`, and a slave key that is not the master's.
-3. **Checks the version completely,** against the manifest installed with it:
-   - in hardened mode, the manifest signatures, against `slave.conf`;
-   - the channel;
-   - the sequence against the floor;
-   - no `Class-Path` attributes;
-   - the size and SHA-256 of every file;
-   - no extra files.
+1. **Installs a staged bundle,** if there is one with a higher sequence (see 5).
+2. Reads `state.json` and `versions/current`. If `current` is missing or invalid, it picks the highest version that is fully verified, healthy and not below the floor.
+3. **Checks the version completely:** the signature against the trusted, non-revoked keys; the channel; the sequence against the floor; no `Class-Path`; the size and SHA-256 of every file; no extra files.
+4. Builds the child JVM's command itself: the `java` of its own `java.home`; `-cp` with the exact list of checked files; a fixed main class; a private `java.io.tmpdir` per version, mode 0700; `-XX:+DisableAttachMechanism`; and the lines of the operator's `slave.jvmoptions`. It clears `JAVA_TOOL_OPTIONS`, `_JAVA_OPTIONS`, `JDK_JAVA_OPTIONS`, `CLASSPATH` and `LD_PRELOAD` from the child's environment. These are hygiene, not a boundary.
+5. **JVM options sent by the master** (for example a heap size set in `master.conf`) come over the network, so they pass an **allowlist**, not a denylist. Only these are accepted, each matched by an exact pattern: `-Xms<size>`, `-Xmx<size>`, `-Xss<size>`, `-XX:MaxDirectMemorySize=<size>`, `-XX:+UseG1GC`, `-XX:+UseZGC`, `-XX:ActiveProcessorCount=<n>`. Anything else is refused and logged, including `-XX:OnError`, `-XX:OnOutOfMemoryError`, `-XX:VMOptionsFile`, `@argfiles`, `-javaagent`, `-agentlib`, `-agentpath`, `-Djava.library.path`, `-Dlog4j.configurationFile` and any other `-D`.
+6. Runs the slave as a child process, so a crash or `System.exit` does not take the launcher down, and follows the trial (see 8). A restart asked by the master is the child exiting with a reserved code; the launcher then goes back to step 1.
 
-   Thanks to the two accounts, the files cannot change between this check and the moment the JVM loads them.
-4. Builds the command of the child JVM itself:
-   - the `java` binary of its own `java.home`, never `PATH` or `JAVA_HOME`;
-   - `-cp` with the exact list of checked files, never `-jar` and never a wildcard;
-   - a fixed main class;
-   - a private `-Djava.io.tmpdir` per version, owned by the slave account, mode 0700, so that native libraries unpacked from jars cannot be swapped by other local users;
-   - `-XX:+DisableAttachMechanism` and `-XX:-EnableDynamicAgentLoading`;
-   - the lines of `slave.jvmoptions`, minus anything that changes the classpath, the module path, agents or the boot class path (refused, and logged).
-
-   It clears `JAVA_TOOL_OPTIONS`, `_JAVA_OPTIONS`, `JDK_JAVA_OPTIONS`, `CLASSPATH` and `LD_PRELOAD` from the child's environment, and logs that it did.
-5. Runs the slave as a child process, so a crash or `System.exit` in the slave does not take the launcher down, and follows the trial (see 8).
+**No verified version left.** If no installed version passes step 3 (all damaged, all below the floor, or all signed only by revoked keys), the launcher does not start the slave. It exits with a clear error that names the reason and the fix: reinstall with a current installer, or `launcher install` a signed bundle. It never falls back to an unverified version.
 
 ### 5. Getting the bundle to the slave, and installing it
 
-The bundle travels over the existing slave connection: there is no new port and no HTTP server. Its security rests on that connection: the slave checks the master's certificate, and the master pins the slave's (see Prerequisites).
+The bundle travels over the existing slave connection: no new port, no HTTP server.
 
-1. The operator puts a bundle in `updates/` on the master. The master checks it against its manifest and the rules in 2, so mistakes show early.
-2. `SITE SLAVE <name> UPDATE` or `SITE UPDATE SLAVES` (siteop only) offers the bundle, or the automatic rollout does (see 8a). The master sends **only the manifest** first (with its signatures, in hardened mode).
-3. The slave checks the manifest **before it accepts any file data**:
-   - updates are enabled;
-   - in hardened mode, the signature threshold is reached;
-   - channel and sequence are right;
-   - `min_java` is met;
-   - the total size is under `update.max_size` (default 256 MiB);
-   - the free disk space is enough.
-
-   If a check fails, the slave refuses with a clear reason, and the master shows it to the operator.
-4. The master sends the files in chunks. The slave writes them **only** to its single staging slot, `staging/<sequence>/`. It checks each file's size and SHA-256, and drops the slot on any mismatch. The number of files and the bytes are capped by the manifest that was accepted.
+1. The operator, or a build job, puts a signed bundle in `updates/` on the master. The master checks the signature and the rules in 2, so mistakes show early.
+2. The automatic rollout (see 8a) or `SITE SLAVE <name> UPDATE` offers it. The master sends **only the manifest and its signatures** first.
+3. The slave checks them **before it accepts any file data**: updates enabled; a valid signature by a trusted, non-revoked key; channel, sequence and floor; `min_java`; total size under `update.max_size` (default 256 MiB); free disk space. If a check fails, the slave refuses with a clear reason, and the master shows it.
+4. The master sends the files in chunks. The slave writes them only to its single staging slot, `staging/<sequence>/`, checks each file's size and SHA-256, and drops the slot on any mismatch.
 5. The slave replies "staged". Nothing changes until it restarts.
 
-At the next start, `install-staged` (owner account):
-1. drops any staging slot whose sequence is not higher than the installed one;
-2. checks the staged bundle again, completely;
-3. copies it, never moves it, into `versions/<sequence>/` as owner-owned read-only files, together with its manifest, and checks the copy;
-4. updates `state.json` and `versions/current` by writing a new file, calling fsync, renaming it, then calling fsync on the directory;
-5. deletes the staging slot, and keeps the previous version and the last healthy one.
+At the next start, the launcher checks the staged bundle again, completely, copies it into `versions/<sequence>/`, checks the copy, updates `state.json` and `versions/current` atomically (write, fsync, rename, fsync the directory), and keeps the previous version and the last healthy one.
 
-Because the files are copied, the slave account never owns a file that will run. Because versions sit side by side, no file is overwritten while it is in use, which matters on Windows.
+**Deserialization filter.** PR #736's slave-side `MasterStreamFilter` allows only `AsyncCommand`, `AsyncCommandArgument`, `String` and lists today. Phase 2 adds exactly its new message classes, all final, with only primitive, `String` and `byte[]` fields: `UpdateOffer` (manifest bytes and signatures), `UpdateChunk` (sequence, file index, offset, bytes), and `UpdateRestart`. The filter also gets `byte[]` with a maximum array length equal to the chunk size, and a total-bytes cap per message. Nothing else is added.
 
-**Old slaves:** slaves without this feature answer `Operation Not Supported`, and the master reports "this slave cannot be updated remotely". This is deliberately **not** a new protocol extension: the master refuses slaves that lack one of its extensions, so an extension would lock every older slave out.
+**Old slaves** answer `Operation Not Supported`, and the master reports "this slave cannot be updated remotely". This is deliberately not a new protocol extension, which would lock every older slave out.
 
-### 6. State, anti-rollback and rollback floor
+### 6. State, anti-rollback and floor
 
-`state.json` (owner account, written the same way) records:
-- `highest_installed`: the highest sequence ever installed;
+`state.json`, written atomically, records:
+- `highest_installed`: the highest sequence ever installed, across all channels;
 - `floor`: the highest `min_sequence` seen, or `update.min_sequence` from `slave.conf`, whichever is higher;
-- the list of bad bundles, by manifest SHA-256 and sequence.
+- the trusted and revoked key state learned from bundles (see 11);
+- the bad list, by manifest SHA-256 and sequence, **capped at 64 entries**. Entries below the floor are pruned first, since those bundles can never run; then the oldest.
 
 Rules:
-- **Fail closed:** if `state.json` is missing or corrupt while versions exist, the launcher refuses to start and asks for the operator, instead of starting from zero.
-- **First install:** `update.min_sequence` is set when updates are enabled (the site installer sets it to the bundle it installs), so an old bundle cannot be the first one.
-- **Jump limit:** one install may not raise the sequence by more than `update.max_sequence_jump` (default 1000). A mistake such as `sequence = 2^63` therefore cannot block every later update. Recovering from a jump that was let through is a local `reset-sequence` on the owner account.
+- **Fail closed:** if `state.json` is missing or corrupt while versions exist, the launcher refuses to start and asks for the operator.
+- **Channel switch:** the sequence is one counter across channels, so switching `update.channel` (for example from `5.0` to `5.1`) only accepts bundles with a sequence higher than `highest_installed`. Going back to an older channel is a downgrade and needs the local steps in 7.
+- **Jump limit:** one install may not raise the sequence by more than `update.max_sequence_jump` (default 1000). Recovering from a bad jump is a local `reset-sequence`.
+- **Old releases:** past `warn_after` of the running version, the slave WARNs at every start and daily, and reports it to the master, which shows it in `SITE SLAVES` and on the sitebot. This makes a master that withholds updates visible without letting a wrong clock stop a slave.
 
 ### 7. Downgrades and local recovery
 
-The master can never make a slave go back to an installed version or a bundle with a lower sequence. (In default mode a compromised master can still send old code as a new bundle with a higher sequence, since it can send any code; hardened mode stops that.)
+Neither the master nor anyone holding only a valid old signature can make a slave go back to a lower sequence: sequences and floors are signed and kept on the slave.
 
-On the slave, the owner account can:
-- run **`launcher rollback`**, which goes back to the previous installed version that is at or above the floor;
-- run **`launcher clear-bad <sequence>`**, which takes a bundle off the bad list.
-
-Going below the floor needs `update.min_sequence` lowered in `slave.conf` **and** an explicit `--below-floor` flag. It is meant for an operator who knows a release is broken.
+On the slave, the operator can run `launcher rollback`, to the previous installed version at or above the floor, or `launcher clear-bad <sequence>`. Going below the floor needs `update.min_sequence` lowered in `slave.conf` **and** `--below-floor`.
 
 ### 8. Trial and automatic rollback
 
-A new version is on trial until its slave has **started cleanly**: the JVM is up, its configuration is loaded, and it has reached the point where it contacts the master. Reaching that point writes `status/started-<sequence>`.
-
-What happens next depends only on **local** evidence:
+A new version is on trial until it has **started cleanly**: the JVM is up, its configuration is loaded, and it has reached the point where it contacts the master, which writes `status/started-<sequence>`.
 
 | What happens | Result |
 |---|---|
-| The child exits, or crashes, before writing `started-<sequence>` | Local evidence that the build is broken. The launcher marks the bundle bad, switches back to the last healthy version at or above the floor, starts it, and reports the failure to the master at the next connection. |
-| The master is unreachable, refuses the handshake, or restarts the slave during the trial | **Not** a reason to roll back. A master that is down, upgrading or misbehaving could otherwise force a good release back, or get it marked bad forever. The new version stays, and the slave keeps retrying as it does today. |
-| The slave stays connected for `update.trial_seconds` (default 300) | The launcher records the version as healthy in `state.json`. |
+| The child exits or crashes before `started-<sequence>` | The launcher marks the bundle bad, switches back to the last healthy version at or above the floor, and reports the failure at the next connection. |
+| The master is unreachable, refuses the handshake, or restarts the slave during the trial | **Not** a reason to roll back, so a master cannot get a good release marked bad. The slave keeps retrying. |
+| The slave stays connected for `update.trial_seconds` (default 300) | The version is recorded as healthy. |
 
-### 8a. Automatic updates (zero touch after install)
+### 8a. Automatic updates (default)
 
-A slave installs a bundle automatically once the master offers it. Nobody has to act on the slave. The master runs the rollout with the policy `auto`, the default (`update.policy` in `master.conf`):
+With `update.policy=auto` (the default, Decision 2):
+1. **Master first.** The master offers a bundle only once it runs the same version itself.
+2. **Rolling, a few slaves at a time** (`update.parallel`, default 1): stage, **drain** (no new transfers; running ones may finish, up to `update.drain_seconds`, default 600), restart, and wait for the slave to come back healthy with the new version (#736).
+3. **The rollout stops by itself** when a slave rolls back, and the master logs and announces which slave failed and why.
+4. **An update window** (`update.window`, for example `03:00-06:00`) restricts when steps may start.
 
-1. **Master first.** The operator puts a new bundle in `updates/` on the master, or a build job puts it there. The master offers it to its slaves only once the master itself runs the same version, so the master never refuses its own updated slaves.
-2. **Rolling, a few slaves at a time** (`update.parallel`, default 1):
-   - the master stages the bundle on a slave;
-   - it **drains** the slave: no new transfers are sent to it, and running transfers may finish (up to `update.drain_seconds`, default 600);
-   - it tells the slave to restart. The launcher installs the staged bundle (see 5) and runs the trial (see 8);
-   - the master waits for the slave to come back healthy and report the new version (#736) before moving to the next slave.
-3. **The rollout stops by itself** when a slave rolls back. The master logs and announces which slave failed and why, and leaves the other slaves on the version they run.
-4. **An update window** (`update.window`, for example `03:00-06:00`) restricts when the steps above may start.
+With `manual`, a bundle is staged but the restart waits for `SITE SLAVE <name> RESTART` or `SITE UPDATE SLAVES`.
 
-With the policy `manual`, a bundle is staged but the restart waits for `SITE SLAVE <name> RESTART` or `SITE UPDATE SLAVES`.
+### 9. Turning verification off
 
-### 9. Audit trail
+For development only: `update.signature_verification=disabled-insecure` in `slave.conf`. With it, the launcher logs at ERROR at every start and every install, the slave reports it to the master, and `SITE SLAVES` marks the slave `UNVERIFIED`. The installer cannot set it, and no command from the master can.
 
-Every step is logged on both sides with:
-- the manifest's SHA-256;
-- the sequence and version;
-- in hardened mode, the key ids that signed it;
-- the result: offered, refused (with the reason), staged, installed, started, healthy, rolled back, or marked bad.
+### 10. Audit trail
 
-The master cleans what slaves send before using it: control characters are removed and the length is capped. This is already done for the version strings of #736.
+Every step is logged on both sides with the manifest's SHA-256, the sequence and version, the key id that signed it, and the result: offered, refused (with the reason), staged, installed, started, healthy, rolled back, or marked bad. The master strips control characters and caps the length of what slaves send, as #736 already does for version strings.
 
-The sitebot can announce updates. This is off by default, and announcements never include file paths.
+### 11. Release keys: signing, rotation and revocation
 
-### 10. What the master can and cannot do
+- **Algorithm:** Ed25519, in the JDK since 15, so no third-party crypto. Keys are made and signatures produced with stock OpenSSL on an offline machine. This was checked with OpenSSL 4.1 and JDK 25: the JDK verifies these signatures, and a single changed byte fails.
 
-| | Default mode | Hardened mode |
-|---|---|---|
-| Choose which bundle slaves run | Yes | Only bundles signed by the site key |
-| Replay an old bundle (lower sequence) | No | No |
-| Send old code again under a new sequence | Yes (it can send any code) | Only if the site key signed it |
-| Get a good release marked bad | No | No |
-| Change installed files after the install | No | No |
-| Withhold updates | Yes | Yes |
+  ```
+  openssl genpkey -algorithm ed25519 -out release.key
+  openssl pkeyutl -sign -inkey release.key -rawin -in manifest.json -out sig.<keyid>
+  openssl pkey -in release.key -pubout -outform DER | tail -c 32 | base64
+  ```
+- **Who holds it:** official releases are signed by the project's release key, kept offline and never on a master or a build server. A site that builds its own DrFTPD uses its own release key, the same way.
+- **What is signed:** the exact bytes of `manifest.json`, so no canonical JSON is needed. A signature counts once per distinct trusted public key that verifies it; `<keyid>` (the first 16 hex digits of the key's SHA-256) is only a lookup hint. Keys that do not decode, are not canonical or are of small order are refused at load.
+- **Where the public keys live:** `config/release-keys.json`, written by the installer and updated only from the `trust` field of verified bundles.
+- **Rotation, with an overlap window:**
+  1. A bundle signed by the old key K1 announces the new key K2 in `trust.add`, with a signature by K2 over its own public key, proving K2's holder made it. Slaves that install it trust both.
+  2. During the overlap, bundles are signed by **both** K1 and K2, so slaves that missed step 1 still accept them and learn K2.
+  3. A later bundle sets `trust.retire: {key: K1, after_sequence: N}`. Slaves then refuse K1-only signatures on sequences above N. Retiring by sequence, not date, keeps clocks out of it.
+  4. New installers ship K2 (and K1 until the window ends).
+- **Revocation:** a stolen key is listed in `trust.revoke` with `from_sequence` (or `all`), in bundles signed by another trusted key, in every installer, and in `docs/release-keys/revoked.json` in the repository. A slave then refuses new bundles signed only by that key, and refuses to run installed versions in the revoked range, falling back to the highest version that is still trusted.
+- **When a slave's only trusted key is revoked:** it can learn of the revocation only from a bundle signed by another key, so this happens only through a new installer or a manual edit. The slave then refuses every update; if its installed version is in the revoked range, it refuses to start with an error that says to reinstall with a current installer; otherwise it keeps running and logs an ERROR at every start. There is no automatic recovery: trusting a new key without a trusted signature is exactly what an attacker would want.
 
-### 11. Optional hardened mode: signed manifests
+### 12. Supply chain and provenance
 
-Off by default. For sites that do not want a compromised master to be able to make slaves run its code.
+- **Dependencies:** the manifest lists the SHA-256 of every `lib/*.jar`, so the signature covers dependencies, not only DrFTPD's own jars. The release build checks each dependency against a checksum list committed in the repository and fails on a mismatch.
+- **Reproducible builds:** a goal. The build sets `project.build.outputTimestamp` and sorted zip entries, so anyone can rebuild a tag and compare the jars' SHA-256 with the signed manifest.
+- **Provenance:** releases are built by CI from a signed tag. The build provenance (tag, commit, builder, dependency list) is published on the release page and linked from the manifest's `provenance` field. The release key signs only after the published provenance was checked.
 
-- **The site key.** One or more Ed25519 keys, kept **offline** on a machine that is neither the master nor a slave. Two keys held by two people, with a threshold of 2, survive one stolen key.
-- **Where the public keys live.** In `slave.conf` (`update.signed.key.<n>` and `update.signed.threshold`), owned by the owner account, so the slave process cannot change them. The site installer embeds them and writes them.
-- **What is signed.** The exact bytes of `manifest.json`, so no canonical JSON is needed, with one `sig.<keyid>` file per signature in the bundle. The site profile is signed the same way.
-- **What it changes.** The slave refuses a manifest that does not reach the threshold, when it is offered and again at every start. The installer refuses an unsigned profile or bundle. The master only relays the signatures.
-- **Counting:** a signature counts once per **distinct trusted public key that verifies it**.
-  - Keys are compared by their full bytes. `<keyid>` (the first 16 hex digits of the key's SHA-256) is only a hint for finding the key.
-  - Duplicate keys in `slave.conf` are merged when the file is loaded.
-  - A threshold higher than the number of distinct keys stops the launcher.
-  - Keys that do not decode, are not canonical, or are of small order are refused at load. This blocks a mis-pasted all-zero key.
-- **Rotation is manual.** To add or revoke a key, the owner account edits `slave.conf` on each slave, or the slave is reinstalled with a new installer. The master cannot change the keys.
-- **What it does not cover:** a master that withholds updates, and stolen keys at or above the threshold.
+### 13. Renewing the master's and the slaves' certificates
 
-The algorithm is Ed25519, which the JDK supports since 15, so no third-party crypto is needed. Keys can be created and signatures produced with stock OpenSSL on the offline machine:
+- **Expiry:** the master and the slaves log a WARN from 30 days before the master's or the slave's own certificate expires, and `SITE SLAVES` shows it. An expired but **pinned** certificate is still accepted, with an ERROR at every connection: pinning already identifies the exact key, and refusing would take every slave down with no remote fix.
+- **New master certificate, without a manual step:** the operator runs `SITE CERT NEXT <file>` with the master's next certificate. The master sends it to each connected slave over the current verified link. The slave stores it as `config/master.next.pem` and then accepts **either** pin. Once the master switches and a slave has connected with the new certificate, the slave promotes it to `master.pem` and drops the old one after `update.pin_overlap_days` (default 7). Slaves offline for the whole window need a new profile.
+- **New slave certificate:** the slave generates a new key, sends the new certificate over its current pinned link, and the master pins both until the slave connects with the new one.
+- **The site profile** is rebuilt with the new master certificate, so new installs pin it directly.
 
-```
-openssl genpkey -algorithm ed25519 -out site.key
-openssl pkeyutl -sign -inkey site.key -rawin -in manifest.json -out sig.<keyid>
-# the public key line for slave.conf (raw 32-byte key, base64):
-openssl pkey -in site.key -pubout -outform DER | tail -c 32 | base64
-```
+### 14. What the master can and cannot do
 
-This was checked with OpenSSL 4.1 and JDK 25: the JDK's `Ed25519` `Signature` verifies these signatures, and a single changed byte fails. A small `tools/sign-slave-bundle` helper adds the signatures to a bundle made by `tools/make-slave-bundle`, and calls OpenSSL. The key never has to be on a networked machine.
+| | |
+|---|---|
+| Choose which signed bundle slaves run, among those of their channel above their floor | Yes |
+| Get an unsigned bundle, or one signed by an unknown or revoked key, installed | No |
+| Replay an old bundle, or send old code under a new sequence | No (sequences are signed) |
+| Get a good release marked bad | No |
+| Change installed files after the install | No |
+| Add, retire or revoke a release key | No (only signed bundles can) |
+| Send JVM options outside the allowlist | No |
+| Withhold updates | Yes, but past `warn_after` slaves WARN and report it |
+| Turn verification off on a slave | No |
 
 ## Configuration
 
-With the site installer, **nothing is configured by hand**: `slave.conf` and `config/master.pem` are written from the installer.
+With the installer, **nothing is configured by hand**. The keys below exist for manual installs (phase 1) and to check the installer's result.
 
-The keys below exist so that sites that install by hand can still use the mechanism (phase 1), and so that the result of the installer can be checked.
-
-`slave.conf`. Everything is off by default when the slave is installed by hand:
+`slave.conf`:
 
 ```
-# Remote updates (RFC 0010). Off unless set to true; also needs
-# master.ssl.verification_mode=certificate, the slave's own TLS key
-# (never a copy of the master's drftpd.key) and the two-account install.
-update.enabled=false
-# Only bundles of this channel are taken.
+# Remote updates (RFC 0010). Needs master.ssl.verification_mode=certificate,
+# the slave's own TLS key, and config/release-keys.json.
+update.enabled=true
 #update.channel=5.0
-# Lowest sequence accepted (set when enabling, raise after known-bad releases).
+# Lowest sequence accepted (raise after known-bad releases).
 #update.min_sequence=0
 #update.max_sequence_jump=1000
 #update.max_size=256M
 #update.trial_seconds=300
-# Hardened mode (section 11): also require manifests signed by the site key.
-# Keys are raw 32-byte Ed25519 public keys in base64.
-#update.signed=false
-#update.signed.key.1=<base64>
-#update.signed.key.2=<base64>
-#update.signed.threshold=2
+#update.pin_overlap_days=7
+# Development only: logged at ERROR at every start (section 9).
+#update.signature_verification=disabled-insecure
 ```
 
 `master.conf`:
 
 ```
 #update.dir=updates
-# auto: install on every slave once offered, one rolling step at a time.
+# auto (default): install on every slave once offered, one rolling step at a time.
 # manual: stage only; the restart waits for an operator.
 #update.policy=auto
 #update.parallel=1
 #update.drain_seconds=600
 #update.window=03:00-06:00
+# Allowlisted JVM options sent to slaves (section 4).
+#update.slave_jvm_options=-Xmx2g
 ```
 
 ## Upgrade / compatibility
 
-- **Sites that do not enable it:** nothing changes. `slave.sh` still starts `Slave` directly.
-- **Older slaves:** they keep connecting. The master detects that they cannot be updated and says so.
-- **Moving a slave to the launcher:** this is a manual step, done once per slave:
-  1. create the two accounts and set the ownership (a script is provided);
-  2. install the launcher;
-  3. give the slave its own TLS key with `genkey`, remove any copy of the master's `drftpd.key`, and pin the new fingerprint on the master;
-  4. copy the master's `drftpd.pem` as `config/master.pem` and turn on `master.ssl.verification_mode=certificate`;
-  5. set `update.min_sequence` in `slave.conf`;
-  6. switch the service to the launcher.
-
-  The first version under the launcher must itself be a bundle, installed with `launcher install`.
-- **Plugins:** they are jars in the bundle like any other, so master and slaves stay in step.
-- **Java:** it is not updated. With `min_java`, a slave refuses a bundle its JVM cannot run instead of crashing on it.
+- **Sites that do not use it:** nothing changes. `slave.sh` still starts `Slave` directly.
+- **Older slaves** keep connecting; the master says they cannot be updated.
+- **Moving an existing slave to the launcher** (once per slave, as its own user): check and run the release installer with `--existing <dir>`, which keeps the roots and `slave.conf`, generates a new TLS key if the slave uses the master's, and writes `master.pem` and `release-keys.json`. The operator then pins the new fingerprint on the master.
+- **Plugins** are jars in the bundle like any other. A site's own plugins must be in a bundle signed by a key the slaves trust, so a site with its own plugins signs with its own release key.
+- **Java** is not updated. With `min_java`, a slave refuses a bundle its JVM cannot run.
 
 ## Security considerations
 
-- **What a slave runs.** A slave under the launcher runs only jars whose bytes match the manifest of the installed version. That manifest came from its master over a verified TLS link, and, in hardened mode, is signed by the site key. The checks are made:
-  - by a launcher that this mechanism cannot update;
-  - at every start;
-  - on files that the slave account cannot write.
-- **The TLS link.** The slave checks the master's certificate, and the master pins the slave's. Each slave has its own key, so a stolen slave lets an attacker pose as that one slave (until the operator removes its pin), never as the master.
-- **A compromised master:**
-  - **Default mode:** it can make its slaves run its code. This is the accepted master/slave trust (see Threat model).
-  - **Hardened mode:** it cannot get unsigned code installed. It can only withhold updates, or send ones that slaves refuse.
-  - In both modes, it cannot roll a slave back or get a good release marked bad: sequences are kept on the slave, and trial failures are judged on local evidence only.
-  - This RFC does not cover the rest of what the master can already tell a slave to do. Hardening that connection is a prerequisite for phase 2.
-- **Code running inside the slave** cannot make itself permanent: it cannot write the installed versions, their manifests, the state file, `slave.conf` or the launcher.
-- **Rollback:**
-  - `highest_installed` and the rollback floor block old bundles, even when the master offers them.
-  - The jump limit stops one mistake from blocking every later update.
-  - `channel` blocks bundles from another branch.
-- **The site installer** holds no secret. In the default mode, its integrity rests on how the operator distributes it (see 1a). An enrollment token only lets one named slave join the master once. It never decides which code runs.
-- **Hardened mode keys:**
-  - A threshold of 2, with keys held by different people, survives one stolen key.
-  - Rotation is manual and rare, done on each slave by the owner account or by reinstalling.
-- **Bundle contents:** jars only, in fixed directories, with no `Class-Path`. There are no scripts, configuration, JVM options or keys, so a bundle cannot widen its own permissions or change what the launcher trusts.
-- **Resource use:**
-  - Size and free disk space are checked before any data is accepted.
-  - There is one staging slot, with capped size and file count.
-  - Staged files are never run: they are copied and checked before use.
-- **A compromised slave** gains nothing from this feature: update data flows only from the master to the slaves, and the master never runs anything a slave sends.
-- **What this does not protect against:**
-  - a compromised master, in the default mode;
-  - stolen site keys at or above the threshold, in hardened mode;
-  - local root or administrator on the slave;
-  - a slave that runs outside the launcher.
+- **What a slave runs:** only jars whose bytes match a manifest signed by a trusted, non-revoked release key, checked by a launcher this mechanism cannot update, at every start.
+- **A compromised master** cannot install code, roll back, mark a good release bad, change trusted keys, or pass JVM options outside the allowlist. It can withhold updates (visible through `warn_after`) and still do everything it can already tell a slave to do about files; hardening that connection is a prerequisite for phase 2.
+- **The TLS link:** each slave has its own key, so a stolen slave lets an attacker pose as that one slave, never as the master.
+- **Enrolment tokens:** single use, short-lived, bound to a name, never in env or argv, with pending enrolments visible on the master. A token stolen before use still lets a rogue host join as that slave until the operator notices.
+- **The installer:** checked against a checksum and signature published separately from it, and built from a signed tag.
+- **One account:** permission checks and the child's clean environment are hygiene. A compromised slave process is out of scope.
+- **Resource use:** size and free space are checked before data is accepted; one staging slot; staged files are copied and checked before use; the bad list is capped.
+- **A compromised slave** gains nothing from this feature: update data flows only from the master to the slaves.
+- **Not covered:** a compromised slave process, local root, a release key stolen before it is revoked, and a slave run outside the launcher.
 
 ## Alternatives considered
 
-- **Bring URLBootStrap back as it was.** It trusted the master and the network completely, over plain HTTP, with no check of the files. A verified TLS link with separate keys fixes the network part; the launcher fixes the rest.
-- **Keep one `drftpd.key` shared by the master and every slave**, as today's README does. One leaked slave would let anyone pose as the master and push code to every slave.
-- **Require signatures on every site** (the first draft of this RFC), with project and site key groups, offline root keys and automatic key rotation. It protects against a compromised master, but every site would have to handle signing keys, and project keys go against self-hosting. It is kept, much simplified, as the optional hardened mode.
-- **The master signs bundles.** Its key would sit on the master, so it adds nothing over the verified TLS link: a compromised master signs whatever it wants.
-- **JAR signing (`jarsigner`).** It signs jar entries, not the set of jars, so unsigned entries and extra jars stay possible. It has no anti-rollback, and its PKI is awkward for a small project.
-- **Full TUF (The Update Framework).** The right model when the server is not trusted. It adds a large dependency and four metadata roles, which is far more than a site that trusts its master needs. Hardened mode borrows its thresholds and offline keys.
-- **OS packages or Docker images.** Good for sites that use them, and nothing here prevents them. Many sites run slaves on plain boxes or on Windows.
-- **Update the launcher through the same channel.** The code that checks bundles would become replaceable by what it checks.
-- **One account with checks at every start.** Checks at start do not help when the slave process can change the files after the check. Two accounts are required.
+- **Bring URLBootStrap back as it was.** Plain HTTP, no checks: anyone on the path runs code on every slave.
+- **Trust the master for code, signatures optional** (the previous revision). Simpler for self-hosted sites, but a compromised master would run code on every slave. Mandatory signatures remove that, and make `update.policy=auto` acceptable.
+- **The master signs bundles.** Its key would be on the master, so a compromised master signs whatever it wants.
+- **Two accounts, with a root-run install step** (the previous revision). Protects installed code from the slave process, but needs root for setup and a system unit. Dropped by Decision 1.
+- **JAR signing (`jarsigner`).** Signs jar entries, not the set of jars, and has no anti-rollback.
+- **Full TUF.** The right model, but a large dependency with four roles. This RFC borrows its offline keys, rotation by cross-signing, and freshness warnings.
+- **OS packages or Docker images.** Fine for sites that use them; many slaves run on plain boxes, Windows, or accounts without root.
+- **Update the launcher through the same channel.** The checking code would become replaceable by what it checks.
 
 ## Test plan
 
 **Unit tests (launcher and slave)**
-- Manifest parsing:
-  - unknown fields are ignored;
-  - missing or duplicate fields are refused;
-  - a manifest over 1 MiB is refused.
-- Prerequisites:
-  - a slave whose TLS key is the master's refuses to enable updates, and logs a WARN;
-  - a slave with `verification_mode=none` refuses to enable updates.
-- Policy:
-  - a replayed bundle, with a sequence equal to or lower than the installed one, is refused;
-  - a jump over the limit;
-  - below the floor;
-  - wrong channel;
-  - `min_java`;
-  - too big;
-  - bad file names (`../x.jar`, `x.sh`, `a/b.jar`, empty, Unicode look-alikes);
-  - a jar with `Class-Path`.
-- Zip:
-  - duplicate entries;
-  - a symlink entry;
-  - an extra entry;
-  - a file longer than its declared size;
-  - a zip bomb.
-- Files:
-  - a hash mismatch;
-  - an extra or missing file;
-  - a symlink;
-  - a hard link;
-  - the wrong owner.
-- State:
-  - corrupt or missing `state.json` fails closed;
-  - writes are crash-safe (simulated kill between writing and renaming).
-- Hardened mode:
-  - an unsigned bundle is refused, when offered and at start;
-  - valid, bad and truncated signatures;
-  - an untrusted key;
-  - threshold met and not met;
-  - the same key listed twice, or signing twice (`sig.<id>` and `sig.<ID>`): counted once;
-  - all-zero and small-order keys are refused;
-  - a threshold higher than the number of keys is refused.
+- Manifest: unknown fields ignored; missing or duplicate fields refused; over 1 MiB refused.
+- Signatures: unsigned, bad, truncated, unknown key, revoked key (by range and `all`), retired key after `after_sequence`, the same key twice counted once, all-zero and small-order keys refused; rotation with K1 then K1+K2 then K2 only.
+- Prerequisites: the master's key on the slave, `verification_mode=none`, no trusted key.
+- Policy: replay, jump over the limit, below the floor, wrong channel, channel switch with a lower sequence, `min_java`, too big, bad file names (`../x.jar`, `x.sh`, `a/b.jar`, empty, Unicode look-alikes), `Class-Path`.
+- Zip: duplicates, symlink entry, extra entry, file longer than declared, zip bomb.
+- State: corrupt or missing `state.json` fails closed; crash-safe writes; bad list capped at 64 with pruning order.
+- JVM options from the master: each allowlisted form accepted; `-XX:OnError`, `-XX:VMOptionsFile`, `@file`, `-Djava.library.path`, `-Dlog4j.configurationFile`, `-javaagent` refused.
+- Deserialization filter: the three update classes accepted, oversized `byte[]` and any other class refused.
+- `warn_after` in the past gives a WARN and no refusal.
 
-**Launcher tests, on a temporary directory with two test accounts (Linux CI)**
-- Install, then switch `current`.
-- A crash before `started` leads to a rollback and the bundle marked bad.
-- A handshake refused during the trial causes **no** rollback.
-- A file changed on disk after install is detected at the next start: the launcher refuses that version and falls back.
-- The slave account cannot write anything the owner account owns.
-- Permission checks:
-  - group write, ACLs, and writable parent directories;
-  - on Windows: `Authenticated Users`.
-- The child JVM's environment is cleaned, and `slave.jvmoptions` cannot add agents or classpath entries.
+**Launcher tests (Linux CI, one unprivileged account)**
+- Install, then switch `current`; a crash before `started` rolls back and marks bad; a refused handshake during the trial causes no rollback.
+- A file changed on disk after install is detected at the next start, and the launcher falls back; with no verified version left, it refuses to start with the expected error.
+- Running as root is refused; group- or world-writable paths are refused.
+- The token is never read from the environment or argv.
 
-**Test bed, JDK 25** (a master and two slaves under the launcher; the bed is restored afterwards)
-- A valid bundle installs on both, one slave at a time, and #736's `SITE SLAVES MORE` shows the new version.
-- A slave that uses the master's `drftpd.key` refuses to enable updates, and both sides log a WARN.
-- A replayed bundle with a lower sequence is refused, and no file is written.
-- A jar changed on a slave's disk after install is detected at the next start.
-- A bundle whose slave exits at start is rolled back automatically, and the rollout stops.
-- With the master stopped during the trial, the new version is kept.
-- In hardened mode, an unsigned bundle is refused and a signed one installs.
-- An old slave without the launcher is reported as "cannot be updated remotely" and stays connected.
+**Test bed, JDK 25** (a master and two slaves under the launcher, each as an ordinary user; the bed is restored afterwards)
+- A signed bundle installs on both, one at a time, and `SITE SLAVES MORE` shows the new version.
+- An unsigned bundle and one signed by an unknown key are refused, with no file written.
+- A replayed bundle is refused; a revoked key's bundle is refused.
+- A rotation bundle adds a key, and a bundle signed only by the new key installs.
+- A bundle whose slave exits at start is rolled back, and the rollout stops; with the master stopped during the trial, the version is kept.
+- A new master certificate reaches the slaves through `SITE CERT NEXT`, and they reconnect after the switch.
+- A reused enrolment token is refused and shows up in the pending list.
+- An old slave is reported as "cannot be updated remotely" and stays connected.
 
-**Review**
-- An independent review of the launcher and of the checking code before the first release.
-- A private security review of phase 2 (the transfer and the slave connection) before it is enabled anywhere.
+**Review:** an independent review of the launcher and the checking code before the first release, and a private security review of phase 2 before it is enabled anywhere.
 
 ## Phases
 
-1. **Launcher and local install only.** `launcher install bundle.zip`, the two accounts, `run`, `rollback`, and the checks at every start. Useful on its own: copy a bundle over SSH, and the slave checks it. This tests all the checking code with no network part.
-2. **Distribution by the master and automatic rolling updates.** The transfer, the rolling update, the drain, and the reports. It needs the companion PR (a separate TLS key on each slave). A private security review comes first.
-3. **Zero-touch provisioning.** The site installer, enrollment tokens, and certificate pinning on first join.
-4. **Optional hardened mode.** Signed manifests and profiles, the site key in `slave.conf`, and `tools/sign-slave-bundle`.
+1. **Launcher, signatures and local install.** `launcher install`, `run`, `rollback`, signature and file checks at every start, release keys with rotation and revocation, `tools/make-slave-bundle` and `tools/sign-slave-bundle`. Useful on its own: copy a signed bundle over SSH.
+2. **Distribution by the master and automatic rolling updates.** Transfer, drain, reports, the deserialization filter additions, JVM option allowlist, master certificate renewal. Needs the companion PR. A private security review comes first.
+3. **Zero-touch provisioning.** The installer and its published checksums, site profiles, enrolment tokens, pending enrolments, pinning on first join.
 
 Each phase is a separate PR, with tests and a test bed run.
 
 ## Open questions
 
-1. **Joining without a token.** Should a site profile be able to allow auto-registration by address mask, for example `10.0.0.0/24` on a private network, instead of a token? This is more zero-touch, but anyone on that network could join.
-2. **Disk discovery.** Should the installer discover data disks (for example every mount under `/mnt/` with more than N GB free) and use them as roots, or only use the profile's root pattern?
-3. **Windows.** Should the launcher support Windows slaves from phase 1, with a service account, a separate install step and ACL checks, or start with Linux?
+1. **Joining without a token.** Should a profile allow auto-registration by address mask on a private network? More zero-touch, but anyone on that network could join.
+2. **Disk discovery.** Should the installer discover data disks and use them as roots, or only use the profile's root pattern?
+3. **Signature threshold.** Should official releases need two signatures (2 of N release keys) instead of one?
+4. **Expired pinned certificates.** Is accepting an expired but pinned master certificate, with an ERROR, the right trade-off, or should it be refused after a grace period?
+5. **Windows.** Is a per-user scheduled task good enough to supervise the launcher on Windows from phase 1, or should Windows come later?
