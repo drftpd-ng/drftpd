@@ -110,6 +110,8 @@ public class Slave extends SslConfigurationLoader {
 
     private SSLSocket _socket;
 
+    private static final Object SHUTDOWN_LOCK = new Object();
+
     private ObjectInputStream _sin;
 
     private ObjectOutputStream _sout;
@@ -355,7 +357,19 @@ public class Slave extends SslConfigurationLoader {
         return new RootCollection(this, roots);
     }
 
+    /**
+     * Closes the connection to the master. The master's SHUTDOWN command and the main thread (whose read
+     * fails once the connection is closed) both call this, at the same time, so the closing is done under
+     * one lock: the second caller finds everything closed already. Static, not per instance: there is one
+     * Slave per JVM, and tests build a Slave without running its constructor.
+     */
     public void shutdown() {
+        synchronized (SHUTDOWN_LOCK) {
+            closeMasterConnection();
+        }
+    }
+
+    private void closeMasterConnection() {
         logger.warn("Shutdown() called");
         if (_sin != null) {
             logger.warn("Closing _sin");
