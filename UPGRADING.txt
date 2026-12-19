@@ -316,10 +316,10 @@ record of a dual-stack name unless that address is set in pasv_addr6. Transfer l
 still name the slave by its pasv_addr, also for transfers made over pasv_addr6.
 
 The slave is chosen as for PASV, without looking at the address family. "EPSV 2" when the chosen
-slave has no IPv6 address (pasv_addr6, or an IPv6 pasv_addr) gets "522 ... use (1)", even if another
-slave with one has the file. The check runs before the slave listens, and a refused EPSV keeps the PRET, REST and any
-EPRT/PORT address, so the client can send EPSV (or EPSV 1), or fall back to EPRT, without starting
-over.
+slave has no IPv6 address (pasv_addr6, or an IPv6 pasv_addr) gets "522 ... use (1)", even if
+another slave with one has the file. The check runs before the slave listens, and a refused EPSV
+keeps the PRET, REST and any EPRT/PORT address, so the client can send EPSV (or EPSV 1), or fall
+back to EPRT, without starting over.
 
 EPSV error replies follow the table of the EPSV ADDRESS draft (section 4.8), so they differ from
 PASV in three cases. Scripts or clients that check the codes may need updating:

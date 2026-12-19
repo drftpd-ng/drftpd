@@ -271,7 +271,8 @@ public class DataConnectionHandler extends CommandInterface {
      *                     null when the slave has none that resolves
      * @param beforeListen if not null, called with the selected slave and the chosen address (port 0)
      *                     before the slave is asked to listen; a non-null result is returned as the error
-     * @return the slave's passive address (from its pasv_addr) and port, or the error to reply with
+     * @return the passive address picked by the chooser (from the slave's pasv_addr or pasv_addr6) and
+     *         the port, or the error to reply with
      */
     private SlaveListen listenOnSlave(BaseFtpConnection conn, TransferState ts, String command,
                                       Function<PassiveAddresses, InetAddress> chooser,
@@ -510,8 +511,9 @@ public class DataConnectionHandler extends CommandInterface {
      * <p>
      * Clients that sent "OPTS EPSV ADDRESS ON" (docs/rfc/0007-epsv-address-extension.md) also get
      * passive file transfers: the reply then names the slave, e.g. {@code (|2|2001:db8::20|6446|)},
-     * taken from its pasv_addr like for PASV. Other clients are told to use active mode instead, and
-     * a refused EPSV keeps the PRET, so the client can fall back without sending it again.
+     * taken from its pasv_addr or pasv_addr6 (see PassiveAddresses). Other clients are told to use
+     * active mode instead, and a refused EPSV keeps the PRET, so the client can fall back without
+     * sending it again.
      */
     public CommandResponse doEPSV(CommandRequest request) {
         BaseFtpConnection conn = (BaseFtpConnection) request.getSession();
