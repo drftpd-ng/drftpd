@@ -116,6 +116,8 @@ allow_connections        *
 #     (::ffff:a.b.c.d), IPv4-compatible (::a.b.c.d) or IPv4-translated
 #     (::ffff:0:a.b.c.d) form, and no zone id. A link-local fe80:: address is
 #     accepted, but a remote client can't use it without a zone.
+#     Set it on every slave or on none: the slave is chosen at PRET, before the
+#     client says IPv4 or IPv6, so IPv6-only clients fail on slaves without it.
 #     Remove it with SITE SLAVE <slavename> UNSET pasv_addr6. See UPGRADING.txt.
 
 # If you have (an) ftp bouncer(s), you have to put their IP(s) here so that drftpd
