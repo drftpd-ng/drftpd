@@ -1490,8 +1490,12 @@ public class RemoteSlave extends ExtendedTimedStats implements Runnable, Compara
     static final int MAX_REPORTED_LENGTH = 64;
 
     /**
-     * Cleans a value sent by the slave before it goes into FTP replies and log lines: control characters
-     * (CR, LF, ...) become spaces, the text is trimmed and cut to {@link #MAX_REPORTED_LENGTH}.
+     * Cleans a value sent by the slave before it goes into FTP replies, IRC and log lines. Only the characters
+     * a version string uses are kept: ASCII letters and digits, space and {@code . _ + ( ) -} (for example
+     * {@code 5.0.0-beta4}, {@code 25.0.1}, {@code 17.0.12+7}, {@code 26-ea}). Every other character, as one code
+     * point (control characters, C1 controls, bidi overrides, zero-width characters, emoji, brackets that
+     * could fake another field), becomes a '?', so an odd value stays visibly odd instead of looking like a
+     * genuine one. The result is plain ASCII: it is trimmed and only then cut to {@link #MAX_REPORTED_LENGTH}.
      *
      * @return the cleaned value, or null when nothing is left
      */
@@ -1499,11 +1503,18 @@ public class RemoteSlave extends ExtendedTimedStats implements Runnable, Compara
         if (value == null) {
             return null;
         }
-        String cleaned = value.replaceAll("\\p{Cntrl}", " ").trim();
+        StringBuilder sb = new StringBuilder(Math.min(value.length(), 256));
+        value.codePoints().forEach(cp -> sb.append(isReportedChar(cp) ? (char) cp : '?'));
+        String cleaned = sb.toString().trim();
         if (cleaned.length() > MAX_REPORTED_LENGTH) {
             cleaned = cleaned.substring(0, MAX_REPORTED_LENGTH).trim();
         }
         return cleaned.isEmpty() ? null : cleaned;
+    }
+
+    private static boolean isReportedChar(int cp) {
+        return (cp >= 'a' && cp <= 'z') || (cp >= 'A' && cp <= 'Z') || (cp >= '0' && cp <= '9')
+                || cp == ' ' || cp == '.' || cp == '_' || cp == '+' || cp == '(' || cp == ')' || cp == '-';
     }
 
     /** Runs the reader for the current connection. connect() starts the reader with its own stream instead. */

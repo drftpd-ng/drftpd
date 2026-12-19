@@ -17,6 +17,8 @@
  */
 package org.drftpd.common.protocol;
 
+import java.io.IOException;
+import java.io.ObjectInputStream;
 import java.io.Serializable;
 
 /**
@@ -112,6 +114,36 @@ public class HandshakeWrapper implements Serializable {
     /** @return the Java version of the slave, or null if the slave did not send it */
     public String getJavaVersion() {
         return _javaVersion;
+    }
+
+    /**
+     * Longest version text kept when the handshake is read. Real values are a few dozen characters at most;
+     * the master cleans and shortens them further for display. This cut happens while the object is read,
+     * so an oversized text from the peer is never stored or passed on.
+     */
+    public static final int MAX_VERSION_LENGTH = 256;
+
+    /**
+     * Reads the fields as usual, then cuts the version texts to {@link #MAX_VERSION_LENGTH}. An older peer
+     * sends no version fields: they stay null. Adding this method does not change the stream format.
+     */
+    private void readObject(ObjectInputStream in) throws IOException, ClassNotFoundException {
+        in.defaultReadObject();
+        _drftpdVersion = limit(_drftpdVersion);
+        _drftpdCommit = limit(_drftpdCommit);
+        _javaVersion = limit(_javaVersion);
+    }
+
+    /** @return the value cut to {@link #MAX_VERSION_LENGTH} characters, without splitting a surrogate pair */
+    static String limit(String value) {
+        if (value == null || value.length() <= MAX_VERSION_LENGTH) {
+            return value;
+        }
+        int end = MAX_VERSION_LENGTH;
+        if (Character.isHighSurrogate(value.charAt(end - 1))) {
+            end--;
+        }
+        return value.substring(0, end);
     }
 
     public String toString() {

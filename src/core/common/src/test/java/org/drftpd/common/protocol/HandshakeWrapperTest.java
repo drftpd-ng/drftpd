@@ -55,6 +55,40 @@ public class HandshakeWrapperTest {
     }
 
     @Test
+    public void oversizedVersionsAreCutWhileReading() throws Exception {
+        HandshakeWrapper hw = new HandshakeWrapper();
+        hw.setPluginStatus(true);
+        hw.setVersions("5".repeat(100_000), "c".repeat(HandshakeWrapper.MAX_VERSION_LENGTH + 1), "25.0.1");
+
+        HandshakeWrapper read = roundTrip(hw);
+        assertTrue(read.pluginStatus());
+        assertEquals("5".repeat(HandshakeWrapper.MAX_VERSION_LENGTH), read.getDrftpdVersion());
+        assertEquals("c".repeat(HandshakeWrapper.MAX_VERSION_LENGTH), read.getDrftpdCommit());
+        assertEquals("25.0.1", read.getJavaVersion());
+    }
+
+    @Test
+    public void theCutDoesNotSplitASurrogatePair() {
+        String before = "1".repeat(HandshakeWrapper.MAX_VERSION_LENGTH - 1);
+        String cut = HandshakeWrapper.limit(before + "\uD83D\uDE00" + "tail");
+        assertEquals(before, cut);
+        assertFalse(Character.isHighSurrogate(cut.charAt(cut.length() - 1)));
+        String exact = "1".repeat(HandshakeWrapper.MAX_VERSION_LENGTH);
+        assertSame(exact, HandshakeWrapper.limit(exact));
+        assertNull(HandshakeWrapper.limit(null));
+    }
+
+    private static HandshakeWrapper roundTrip(HandshakeWrapper hw) throws Exception {
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        try (ObjectOutputStream out = new ObjectOutputStream(bos)) {
+            out.writeObject(hw);
+        }
+        try (ObjectInputStream in = new ObjectInputStream(new ByteArrayInputStream(bos.toByteArray()))) {
+            return (HandshakeWrapper) in.readObject();
+        }
+    }
+
+    @Test
     public void versionsSurviveSerialization() throws Exception {
         HandshakeWrapper hw = new HandshakeWrapper();
         hw.setPluginStatus(true);

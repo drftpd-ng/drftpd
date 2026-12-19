@@ -75,13 +75,56 @@ public class RemoteSlaveVersionTest {
     public void slaveTextCannotAddReplyOrLogLines() {
         RemoteSlave rs = new RemoteSlave("odd");
         rs.setReportedVersions("5.0.0\r\n200- fake line", "abc\n", "25\u0000");
-        assertEquals("5.0.0  200- fake line (abc)", rs.getReportedVersion());
-        assertEquals("25", rs.getReportedJava());
+        assertEquals("5.0.0??200- fake line (abc?)", rs.getReportedVersion());
+        assertEquals("25?", rs.getReportedJava());
         assertFalse(rs.getReportedVersion().contains("\n"));
 
-        rs.setReportedVersions("x".repeat(500), null, " \t ");
+        rs.setReportedVersions("x".repeat(500), null, "   ");
         assertEquals(RemoteSlave.MAX_REPORTED_LENGTH, rs.getReportedVersion().length());
         assertEquals("unknown", rs.getReportedJava());
+    }
+
+    @Test
+    public void realVersionStringsAreKeptAsIs() {
+        for (String v : new String[]{"5.0.0-beta4", "5.0.0-SNAPSHOT", "4.0.13", "25.0.1", "17.0.12+7", "26-ea",
+                "21.0.5_11", "Eclipse Adoptium", "OpenJDK 64-Bit Server VM", "1a2b3c4", "abc1234 (dirty)"}) {
+            assertEquals(v, RemoteSlave.cleanReported(v));
+        }
+    }
+
+    @Test
+    public void onlyVersionCharactersSurvive() {
+        // C1 control NEL, bidi override, zero-width space, BOM: each becomes a visible '?'
+        assertEquals("5.0.0?", RemoteSlave.cleanReported("5.0.0\u0085"));
+        assertEquals("5.0.0?1.0.5", RemoteSlave.cleanReported("5.0.0\u202E1.0.5"));
+        assertEquals("5.0?.0", RemoteSlave.cleanReported("5.0\u200B.0"));
+        assertEquals("?25", RemoteSlave.cleanReported("\uFEFF25"));
+        assertEquals("?25", RemoteSlave.cleanReported("\t25"));
+        // brackets and '=' cannot close the version=[...] field and fake a java=[...] one
+        assertEquals("5.0.0?java??1?", RemoteSlave.cleanReported("5.0.0]java=[1]"));
+        // non-ASCII letters too
+        assertEquals("v?rsion", RemoteSlave.cleanReported("v\u00E9rsion"));
+    }
+
+    @Test
+    public void aSurrogatePairBecomesOneQuestionMark() {
+        // U+1F600, two chars in Java, is one code point
+        assertEquals("25?", RemoteSlave.cleanReported("25\uD83D\uDE00"));
+        // a lone surrogate as well
+        assertEquals("25?", RemoteSlave.cleanReported("25\uD83D"));
+        // cut at the limit right in the middle of what were pairs: the result is plain ASCII
+        String cleaned = RemoteSlave.cleanReported("1".repeat(RemoteSlave.MAX_REPORTED_LENGTH - 1) + "\uD83D\uDE00\uD83D\uDE00");
+        assertEquals(RemoteSlave.MAX_REPORTED_LENGTH, cleaned.length());
+        assertEquals("1".repeat(RemoteSlave.MAX_REPORTED_LENGTH - 1) + "?", cleaned);
+        assertTrue(cleaned.chars().allMatch(c -> c < 128), cleaned);
+    }
+
+    @Test
+    public void aLongValueIsCutAfterCleaning() {
+        String cleaned = RemoteSlave.cleanReported("\u202E".repeat(100) + "5.0.0");
+        assertEquals(RemoteSlave.MAX_REPORTED_LENGTH, cleaned.length());
+        assertEquals("?".repeat(RemoteSlave.MAX_REPORTED_LENGTH), cleaned);
+        assertNull(RemoteSlave.cleanReported("    "));
     }
 
     @Test
