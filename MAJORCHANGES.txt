@@ -13,6 +13,11 @@
   SITE IMDB / !imdb says the search needs omdb.apikey. url.search is no longer used. OMDb is limited
   to 30 requests a minute. Votes now come from OMDb (exact count, the scrape gave thousands), which
   changes autonuke IMDB vote rules. See UPGRADING.txt.
+* SITE SPEEDTEST locates a slave behind NAT (private address) from the nearest speedtest.net server the
+  slave itself gets, instead of failing and advising to set pasv_addr to the public IP, which breaks
+  passive transfers. That position is kept in memory, not in lat/lon. lat and lon set by hand win,
+  unless SITE SPEEDTEST -update is used on a slave with a public address: the ipinfo.io result then
+  replaces them. See UPGRADING.txt.
 
 ==== 4.0.13
 * Going back from 5.0: directories whose .dirProperties were saved by 5.0 now load instead of being
