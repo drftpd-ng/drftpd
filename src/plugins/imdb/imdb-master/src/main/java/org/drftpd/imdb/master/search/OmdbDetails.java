@@ -26,8 +26,6 @@ import java.net.URI;
 import java.text.Normalizer;
 import java.time.Duration;
 import java.util.HashSet;
-import java.util.Iterator;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
@@ -50,7 +48,6 @@ public final class OmdbDetails {
     public static final String KEY = "omdb.apikey";
     /** The plugin's "not available" value for text fields */
     static final String NA = "N|A";
-    static final int MAX_ENTRIES = 10000;
 
     /**
      * Details in the plugin's formats: lists (language, country, genres, director) separated by "|",
@@ -60,7 +57,8 @@ public final class OmdbDetails {
                           String genres, String plot, Integer rating, Integer votes, Integer runtime) {
     }
 
-    private record Entry(Details details, long expires) {
+    /** @param rateLimited the request limit was reached: nothing was fetched and nothing is cached */
+    public record Result(Details details, boolean rateLimited) {
     }
 
     private final String _apiKey;
@@ -68,9 +66,10 @@ public final class OmdbDetails {
     private final LongSupplier _clock;
     private final long _hitMillis;
     private final long _missMillis;
-    private final LinkedHashMap<String, Entry> _cache = new LinkedHashMap<>();
+    private final SearchCache _cache;
     private final Set<String> _warned = new HashSet<>();
-    private int _maxPerMinute = 30;
+    private final java.util.concurrent.atomic.AtomicBoolean _limitWarned = new java.util.concurrent.atomic.AtomicBoolean();
+    private SearchRateLimiter _limiter;
 
     public OmdbDetails(String apiKey, HttpFetcher fetcher, long hitMillis, long missMillis, LongSupplier clock) {
         _apiKey = apiKey;
@@ -78,13 +77,15 @@ public final class OmdbDetails {
         _hitMillis = hitMillis;
         _missMillis = missMillis;
         _clock = clock;
+        _cache = new SearchCache(hitMillis, missMillis, clock);
+        _limiter = new SearchRateLimiter(30, clock);
     }
 
     /**
      * Builds the details source from imdb.conf, or returns null when no usable OMDb key is set.
      * The key is {@value #KEY}; when it is unset (or invalid) {@value SearchConfig#OMDB_KEY} is used.
-     * search.cache.days, search.cache.failed_minutes, search.timeout and search.max_per_minute (title
-     * search only) apply, also when search.enabled is false; an invalid value is reported and its
+     * search.cache.days, search.cache.failed_minutes, search.timeout and search.max_per_minute (one
+     * budget for the title search and the detail fetches) apply, also when search.enabled is false; an invalid value is reported and its
      * default (7 days, 60 minutes, 10 seconds, 30) is used.
      *
      * @param warn receives one message per problem; never contains the key
@@ -101,7 +102,7 @@ public final class OmdbDetails {
         OmdbDetails details = new OmdbDetails(key,
                 new JdkHttpFetcher(Duration.ofSeconds(timeout), Set.of(OmdbSource.HOST)),
                 TimeUnit.DAYS.toMillis(cacheDays), TimeUnit.MINUTES.toMillis(failed), System::currentTimeMillis);
-        details._maxPerMinute = perMinute;
+        details._limiter = new SearchRateLimiter(perMinute, System::currentTimeMillis);
         return details;
     }
 
@@ -129,7 +130,7 @@ public final class OmdbDetails {
     public ImdbNameSearch createTitleSearch(List<String> filters, int maxYear) {
         return new ImdbNameSearch(new ReleaseNameParser(List.of(), filters, maxYear),
                 new MatchScorer(90, false, false), new OmdbSource(_apiKey, _fetcher),
-                new SearchCache(_hitMillis, _missMillis, _clock), new SearchRateLimiter(_maxPerMinute, _clock));
+                new SearchCache(_hitMillis, _missMillis, _clock), _limiter);
     }
 
     URI detailsUri(String imdbId) {
@@ -137,23 +138,38 @@ public final class OmdbDetails {
                 + "&i=" + ImdbSearchSource.encode(imdbId) + "&plot=short");
     }
 
-    /**
-     * @param imdbId tt followed by digits
-     * @return the details, or null when the id is unknown, is not a movie (series, episode, game) or
-     * the request failed (logged at WARN, once per distinct message)
-     */
+    /** @see #lookup(String) */
     public Details get(String imdbId) {
+        return lookup(imdbId).details();
+    }
+
+    /**
+     * Cached details, else one request, which counts against search.max_per_minute (cache hits do not).
+     * When the limit is reached nothing is fetched or cached, so a later call can retry.
+     *
+     * @param imdbId tt followed by digits
+     * @return the details, or none when the id is unknown, is not a movie (series, episode, game),
+     * the request failed (logged at WARN, once per distinct message) or the limit was reached
+     */
+    public Result lookup(String imdbId) {
         if (!ImdbSearchSource.isImdbId(imdbId)) {
-            return null;
+            return new Result(null, false);
         }
-        synchronized (this) {
-            Entry e = _cache.get(imdbId);
-            if (e != null) {
-                if (e.expires() > _clock.getAsLong()) {
-                    return e.details();
-                }
-                _cache.remove(imdbId);
+        SearchCache.Lookup cached = _cache.get(imdbId);
+        if (cached.state() == SearchCache.State.HIT) {
+            return new Result((Details) cached.value(), false);
+        }
+        if (cached.state() == SearchCache.State.MISS) {
+            return new Result(null, false);
+        }
+        if (!_limiter.tryAcquire()) {
+            if (warnOnceLimited()) {
+                logger.info("IMDB details via OMDb: search.max_per_minute reached, details are not fetched until "
+                        + "the limit frees up (further occurrences are logged at DEBUG until the next reload)");
+            } else {
+                logger.debug("IMDB details for {} not fetched: search.max_per_minute reached", imdbId);
             }
+            return new Result(null, true);
         }
         Details details;
         try {
@@ -161,10 +177,14 @@ public final class OmdbDetails {
         } catch (IOException e) {
             // Messages are built here and by the fetcher, never with the URI or the key
             warnOnce("IMDB details via OMDb failed: " + e.getMessage());
-            return null;
+            return new Result(null, false);
         }
-        put(imdbId, details);
-        return details;
+        if (details == null) {
+            _cache.putMiss(imdbId);
+        } else {
+            _cache.putValue(imdbId, details);
+        }
+        return new Result(details, false);
     }
 
     /** @throws IOException for an invalid key, a reached limit or a failed request; never with the key */
@@ -253,22 +273,8 @@ public final class OmdbDetails {
         return Integer.valueOf(digits);
     }
 
-    private synchronized void put(String imdbId, Details details) {
-        long ttl = details == null ? _missMillis : _hitMillis;
-        if (ttl <= 0) {
-            return;
-        }
-        _cache.remove(imdbId);
-        _cache.put(imdbId, new Entry(details, _clock.getAsLong() + ttl));
-        if (_cache.size() > MAX_ENTRIES) {
-            long now = _clock.getAsLong();
-            _cache.values().removeIf(e -> e.expires() <= now);
-            Iterator<Map.Entry<String, Entry>> it = _cache.entrySet().iterator();
-            while (_cache.size() > MAX_ENTRIES && it.hasNext()) {
-                it.next();
-                it.remove();
-            }
-        }
+    private boolean warnOnceLimited() {
+        return _limitWarned.compareAndSet(false, true);
     }
 
     private void warnOnce(String message) {
@@ -289,7 +295,7 @@ public final class OmdbDetails {
         }
     }
 
-    synchronized int cacheSize() {
+    int cacheSize() {
         return _cache.size();
     }
 }

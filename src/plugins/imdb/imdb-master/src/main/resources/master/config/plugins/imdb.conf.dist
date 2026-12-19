@@ -90,6 +90,8 @@ search.accept_without_year=false
 search.tvmovie=false
 
 # At most this many searches a minute (1-1000). Over that, searches wait in the IMDB queue.
+# OMDb detail requests (cache misses only) count against the same budget: over it an NFO is left
+# unresolved for now (not cached, so a later NFO or rescan retries) and SITE IMDB says it is busy.
 search.max_per_minute=30
 
 # Cache lifetime of found ids in days (0-365) and of searches that found nothing or failed,

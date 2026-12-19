@@ -52,6 +52,7 @@ public class IMDBParser {
     private Integer _runtime;
     private String _searchString;
     private boolean _foundMovie;
+    private boolean _rateLimited;
 
     public String getTitle() { return foundMovie() ? _title : "N|A"; }
 
@@ -76,6 +77,9 @@ public class IMDBParser {
     public Integer getRuntime() { return foundMovie() ? _runtime : null; }
 
     public boolean foundMovie() { return _foundMovie; }
+
+    /** @return true when the details were not fetched because search.max_per_minute was reached */
+    public boolean rateLimited() { return _rateLimited; }
 
     /** @param searchString the text the user searched for, shown as ${searchstr} in the notfound message */
     public void setSearchString(String searchString) {
@@ -118,7 +122,9 @@ public class IMDBParser {
 
     /** Details from OMDb (an OMDb key is set): imdb.com is not contacted */
     private boolean getInfo(OmdbDetails omdb) {
-        OmdbDetails.Details d = omdb.get(imdbId(_url));
+        OmdbDetails.Result result = omdb.lookup(imdbId(_url));
+        _rateLimited = result.rateLimited();
+        OmdbDetails.Details d = result.details();
         if (d == null) {
             return false;
         }

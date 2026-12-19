@@ -285,4 +285,46 @@ class OmdbDetailsTest {
         assertEquals("www.omdbapi.com", f.uris.get(0).getHost());
         assertTrue(f.uris.get(0).getRawQuery().contains("s=inception"), f.uris.get(0).getRawQuery());
     }
+
+    @Test
+    void detailFetchesCountAgainstTheRateLimitButCacheHitsDoNot() throws Exception {
+        FakeFetcher f = new FakeFetcher(INCEPTION);
+        AtomicLong clock = new AtomicLong();
+        OmdbDetails d = limited(f, clock, 1);
+        assertNotNull(d.lookup("tt1375666").details());
+        // cached: no request, no token
+        assertNotNull(d.lookup("tt1375666").details());
+        OmdbDetails.Result limited = d.lookup("tt0133093");
+        assertTrue(limited.rateLimited());
+        assertNull(limited.details());
+        assertEquals(1, f.uris.size());
+        // the limited miss was not cached: once the minute is over the id is fetched
+        clock.addAndGet(60_000);
+        f.body = MATRIX;
+        OmdbDetails.Result retry = d.lookup("tt0133093");
+        assertFalse(retry.rateLimited());
+        assertNotNull(retry.details());
+        assertEquals(2, f.uris.size());
+    }
+
+    @Test
+    void titleSearchAndDetailsShareTheBudget() throws Exception {
+        FakeFetcher f = new FakeFetcher("""
+                {"Search":[{"Title":"Inception","Year":"2010","imdbID":"tt1375666","Type":"movie"}],
+                 "totalResults":"1","Response":"True"}
+                """);
+        OmdbDetails d = limited(f, new AtomicLong(), 1);
+        ImdbNameSearch search = d.createTitleSearch(List.of(), 2027);
+        assertEquals(ImdbNameSearch.Status.FOUND, search.searchTitle("inception 2010").status());
+        assertTrue(d.lookup("tt1375666").rateLimited());
+        assertEquals(1, f.uris.size());
+    }
+
+    private static OmdbDetails limited(HttpFetcher fetcher, AtomicLong clock, int perMinute) throws Exception {
+        OmdbDetails d = details(fetcher, clock);
+        java.lang.reflect.Field limiter = OmdbDetails.class.getDeclaredField("_limiter");
+        limiter.setAccessible(true);
+        limiter.set(d, new SearchRateLimiter(perMinute, clock::get));
+        return d;
+    }
 }

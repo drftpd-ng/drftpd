@@ -169,7 +169,10 @@ public class IMDBUtils {
         imdbInfo.setURL(IMDBParser.toTitleUrl(IMDBConfig.getInstance().getBaseUrl(), "/title/" + outcome.imdbId()));
         imdbInfo.setSource(IMDBInfo.SOURCE_SEARCH);
         imdbInfo.setScore(outcome.score());
-        populateIMDBInfo(imdbInfo);
+        if (populateIMDBInfo(imdbInfo)) {
+            logger.debug("IMDB details rate limit reached, {} stays queued", dir.getPath());
+            return false;
+        }
         if (!imdbInfo.getMovieFound()) {
             logger.debug("No IMDB details for {} found by name search for {}", outcome.imdbId(), dir.getPath());
             return true;
@@ -191,12 +194,15 @@ public class IMDBUtils {
         return true;
     }
 
-    public static void populateIMDBInfo(IMDBInfo imdbInfo) {
+    /** @return true when the details fetch hit search.max_per_minute and nothing was fetched */
+    public static boolean populateIMDBInfo(IMDBInfo imdbInfo) {
         if (!imdbInfo.getMovieFound()) {
             IMDBParser imdbParser = new IMDBParser();
             imdbParser.doNFO(imdbInfo.getURL());
             setInfo(imdbInfo, imdbParser);
+            return imdbParser.rateLimited();
         }
+        return false;
     }
 
     /** @return the title with the configured filters and separators applied, not URL-encoded */

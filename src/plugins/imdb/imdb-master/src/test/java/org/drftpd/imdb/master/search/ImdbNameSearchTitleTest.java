@@ -175,4 +175,42 @@ class ImdbNameSearchTitleTest {
         assertFalse(c.isEnabled());
         assertNull(c.createSource((u, h) -> ""));
     }
+
+    @Test
+    void trailingNumberThatIsPartOfTheTitleIsSearchedAgainWithoutYear() {
+        Candidate bladeRunner = new Candidate("tt1856101", "Blade Runner 2049", 2017, Candidate.MOVIE);
+        // answers only the whole-text search
+        FakeSource source = new FakeSource(bladeRunner) {
+            @Override
+            public List<Candidate> search(String title, Integer year) throws IOException {
+                super.search(title, year);
+                return title.equals("blade runner 2049") ? hits : List.of();
+            }
+        };
+        ImdbNameSearch.Outcome o = search(source).searchTitle("blade runner 2049");
+        assertEquals(ImdbNameSearch.Status.FOUND, o.status());
+        assertEquals("tt1856101", o.imdbId());
+        assertEquals(List.of("blade runner", "blade runner 2049"), source.titles);
+        assertEquals(java.util.Arrays.asList(2049, null), source.years);
+    }
+
+    @Test
+    void noSecondSearchWhenTheYearSearchFindsOrThereIsNoYear() {
+        FakeSource found = new FakeSource(INCEPTION);
+        assertEquals(ImdbNameSearch.Status.FOUND, search(found).searchTitle("inception 2010").status());
+        assertEquals(1, found.titles.size());
+        FakeSource none = new FakeSource();
+        assertEquals(ImdbNameSearch.Status.NOT_FOUND, search(none).searchTitle("nothing here").status());
+        assertEquals(1, none.titles.size());
+    }
+
+    @Test
+    void secondSearchIsRateLimitedToo() {
+        FakeSource none = new FakeSource();
+        ImdbNameSearch s = new ImdbNameSearch(new ReleaseNameParser(List.of(), List.of(), 2027),
+                new MatchScorer(90, false, false), none,
+                new SearchCache(1000, 1000, () -> 0L), new SearchRateLimiter(1, () -> 0L));
+        assertEquals(ImdbNameSearch.Status.RATE_LIMITED, s.searchTitle("blade runner 2049").status());
+        assertEquals(1, none.titles.size());
+    }
 }

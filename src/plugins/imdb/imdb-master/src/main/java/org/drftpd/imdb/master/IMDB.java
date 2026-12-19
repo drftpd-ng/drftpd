@@ -73,6 +73,31 @@ public class IMDB extends CommandInterface {
         }
     }
 
+    static final String NOTFOUND = "notfound";
+    static final String NOTFOUND_NOSEARCH = "notfound.nosearch";
+    static final String NOTFOUND_BUSY = "notfound.busy";
+
+    /**
+     * Runs the SITE IMDB title search.
+     *
+     * @param details receives "/title/tt..." when a movie was found, to fetch its details
+     * @return the theme key to use if no movie ends up found: notfound.nosearch (no search source
+     * configured), notfound.busy (search.max_per_minute reached) or notfound
+     */
+    static String lookupTitle(ImdbNameSearch nameSearch, String searchstring, java.util.function.Consumer<String> details) {
+        if (nameSearch == null) {
+            // imdb.com/find cannot be scraped any more: a search source is needed
+            return NOTFOUND_NOSEARCH;
+        }
+        ImdbNameSearch.Outcome outcome = nameSearch.searchTitle(searchstring);
+        if (outcome.status() == ImdbNameSearch.Status.FOUND) {
+            details.accept("/title/" + outcome.imdbId());
+        } else if (outcome.status() == ImdbNameSearch.Status.RATE_LIMITED) {
+            return NOTFOUND_BUSY;
+        }
+        return NOTFOUND;
+    }
+
     public CommandResponse doSITE_IMDB(CommandRequest request) throws ImproperUsageException {
         if (!request.hasArgument()) {
             throw new ImproperUsageException();
@@ -93,18 +118,10 @@ public class IMDB extends CommandInterface {
 
         CommandResponse response = StandardCommandManager.genericResponse("RESPONSE_200_COMMAND_OK");
         // The name search (search.enabled), else an OMDb title search when an OMDb key is set
-        ImdbNameSearch nameSearch = IMDBConfig.getInstance().getTitleSearch();
-        String notFoundKey = "notfound";
-        if (nameSearch == null) {
-            // imdb.com/find cannot be scraped any more: a search source is needed
-            notFoundKey = "notfound.nosearch";
-        } else {
-            ImdbNameSearch.Outcome outcome = nameSearch.searchTitle(searchstring);
-            if (outcome.status() == ImdbNameSearch.Status.FOUND) {
-                imdb.doNFO("/title/" + outcome.imdbId());
-            } else if (outcome.status() == ImdbNameSearch.Status.RATE_LIMITED) {
-                notFoundKey = "notfound.busy";
-            }
+        String notFoundKey = lookupTitle(IMDBConfig.getInstance().getTitleSearch(), searchstring, imdb::doNFO);
+        if (imdb.rateLimited()) {
+            // the details fetch hit search.max_per_minute
+            notFoundKey = NOTFOUND_BUSY;
         }
         Map<String, Object> env = imdb.getEnv();
         if (imdb.foundMovie()) {
