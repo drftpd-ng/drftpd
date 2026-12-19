@@ -65,12 +65,13 @@
   slavemanager.ssl.client_authentication at optional, the default, or required), if a slave uses the same
   TLS key as the master. genkey.sh and genkey.bat now make drftpd.key readable by its owner only. No
   default changes. See UPGRADING.txt.
-* SITE SPEEDTEST locates a slave behind NAT (private address) from the nearest speedtest.net server the
-  slave itself gets, instead of failing and advising to set pasv_addr to the public IP, which breaks
-  passive transfers. That position is kept in memory, not in lat/lon. lat and lon set by hand win,
-  unless SITE SPEEDTEST -update is used on a slave with a public address: the ipinfo.io result then
-  replaces them. A slave that does not answer the nearest-server request in time stays online (the
-  location is then not found). See UPGRADING.txt.
+* SITE SPEEDTEST locates a slave behind NAT (private address) from the nearest speedtest.net server
+  the slave itself gets, instead of failing and advising to set pasv_addr to the public IP, which
+  breaks passive transfers. That position is kept in memory, not in lat/lon. lat and lon set by hand
+  win, unless SITE SPEEDTEST -update is used on a slave with a public address: the ipinfo.io result
+  then replaces them. A slave that does not answer the nearest-server request in time stays online
+  (the location is then not found), unless it already owes 8 late replies to the master, as for other
+  slow commands. See UPGRADING.txt.
 
 ==== 4.0.13
 * Going back from 5.0: directories whose .dirProperties were saved by 5.0 now load instead of being
