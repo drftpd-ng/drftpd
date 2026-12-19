@@ -586,3 +586,54 @@ usual permissions. A drftpd.key made by an older genkey keeps its permissions: r
 If DrFTPD runs as a Windows service under another account (NetworkService, a dedicated account,
 a service wrapper), grant that account read access to drftpd.key, or the master or slave cannot
 load its key at startup.
+
+### Slave versions in SITE SLAVES MORE (5.0)
+
+A slave now sends its DrFTPD version (with the git commit when known) and its Java version in the
+handshake. Nothing to configure.
+
+- SITE SLAVES MORE (and the IRC commands "slaves more" and "slave <name> more") add them to the
+  existing line:
+  slave1:address=[192.0.2.10]port=[1099]version=[5.0.0 (abc1234)]java=[25.0.1]. The default
+  slave.online, slave.offline and slave.remerging lines of SITE SLAVES do not change; custom themes
+  can use ${slaveversion} and ${slavejava} in them. An offline slave still shows "name:offline".
+- A slave older than this change shows version=[unknown]java=[unknown] and the master logs at WARN
+  "Slave <name> did not report its DrFTPD version, ...". It keeps working: the handshake object
+  keeps the serialVersionUID of older builds, so old slaves can connect to a new master and new
+  slaves to an old master.
+- When a slave reports another DrFTPD version than the master, the master logs at WARN
+  "Slave <name> runs DrFTPD <slave version> but the master runs <master version>". The connection is
+  not refused. Builds that differ only by git commit are not reported.
+- SITE SLAVES MORE used to answer "No slaves are currently loaded": "more" was also taken as a slave
+  name prefix. It now lists the same slaves as SITE SLAVES without argument (default.slave.output if
+  set, otherwise all). A slave whose name starts with "more" is no longer listed alone by
+  SITE SLAVES MORE; SITE SLAVES <prefix> is unchanged.
+- The texts a slave sends are limited and cleaned: the master keeps at most 256 characters of each while
+  reading the handshake, then keeps only ASCII letters, digits, space and . _ + ( ) - (any other
+  character, such as a control, bidi or zero-width character, becomes "?") and cuts each value to
+  64 characters.
+- Log lines that name a slave keep the old "name:address=[...]port=[...]" form.
+- SITE STATUS HW <slave> still asks the slave for its full system information as before.
+
+### Slaves filter what they read from the master (5.0)
+
+The slave now reads only the classes of the master/slave protocol from the master connection: the list
+of protocol extensions at the handshake, and command objects (AsyncCommandArgument and AsyncCommand,
+which hold strings). Any other class, nesting deeper than 8 levels, an array of more than 10000
+elements or more than 20000 objects in one message is refused before the object is created. The slave
+logs "Refused ... from the master connection: not part of the master/slave protocol" at ERROR and stops,
+as for any other protocol error. A class the slave does not have at all ends it with a
+ClassNotFoundException instead.
+
+- Nothing to configure. Masters of this version and older ones (4.0.x, earlier 5.0) send nothing else,
+  so a new slave still connects to an old master.
+- A third-party plugin whose master part sends its own command class (a subclass of
+  AsyncCommandArgument) is refused: send an AsyncCommandArgument with string arguments instead. No
+  plugin shipped with DrFTPD does this.
+- A JVM-wide filter set with -Djdk.serialFilter still applies on top: it can refuse more, not less.
+- A slave whose protocol handshake fails (a plugin the master has is missing on the slave) now stops
+  right away with "Protocol handshake with the master failed". Before, it went on and failed at the
+  next read, once the master had dropped it.
+- This limits what a fake master could make the slave build. It does not replace checking the master's
+  certificate: set master.ssl.verification_mode=certificate in slave.conf (see slave.conf.dist) so a
+  slave only talks to its own master.
