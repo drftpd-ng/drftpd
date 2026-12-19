@@ -423,18 +423,71 @@ public class DataConnectionHandlerSlaveListenTest {
     }
 
     @Test
-    public void epsvWithoutASlaveIs450AndKeepsTheState() {
+    public void epsvWithoutASlaveIs425AndKeepsTheState() {
         enableExtension();
         _selected = null;
         assertCode(200, send("PRET", "RETR file.bin"));
         assertCode(350, send("REST", "100"));
         assertCode(200, send("PORT", "198,51,100,7,19,136"));
-        assertCode(450, send("EPSV", null));
+        assertCode(425, send("EPSV", null));
         assertTrue(ts().isPreTransfer());
         assertEquals("/file.bin", ts().getTransferFile().getPath());
         assertEquals(100, ts().getResumePosition());
         assertTrue(ts().isPort());
         assertFalse(ts().isPasv());
+    }
+
+    // ---- reply codes of the EPSV ADDRESS draft, section 4.8 (PASV keeps its own codes) ----
+
+    @Test
+    public void epsvWithoutPretIs503AndPasvStays500() {
+        enableExtension();
+        CommandResponse r = send("EPSV", null);
+        assertCode(503, r);
+        assertTrue(r.getMessage().contains("PRET"), r.getMessage());
+        assertCode(500, send("PASV", null));
+    }
+
+    @Test
+    public void epsvToASlaveWithoutSslIs425AndKeepsThePret() {
+        enableExtension();
+        assertCode(200, send("PRET", "RETR file.bin"));
+        assertCode(350, send("REST", "100"));
+        ts().setSendFilesEncrypted(true);
+        CommandResponse r = send("EPSV", null);
+        assertCode(425, r);
+        assertTrue(r.getMessage().contains("slave1"), r.getMessage());
+        assertEquals(List.of(), _slave.sent("listen"));
+        assertTrue(ts().isPreTransfer());
+        assertEquals(100, ts().getResumePosition());
+        assertFalse(ts().isPasv());
+        assertNull(ts().getTransferSlave());
+    }
+
+    @Test
+    public void pasvToASlaveWithoutSslStays421() {
+        assertCode(200, send("PRET", "RETR file.bin"));
+        ts().setSendFilesEncrypted(true);
+        assertCode(421, send("PASV", null));
+        assertEquals(List.of(), _slave.sent("listen"));
+    }
+
+    @Test
+    public void epsvAfterARefusedPretOfAnotherCommandIs503() {
+        enableExtension();
+        assertCode(504, send("PRET", "DELE file.bin"));
+        CommandResponse r = send("EPSV", null);
+        assertCode(503, r);
+        assertTrue(r.getMessage().contains("PRET RETR"), r.getMessage());
+        assertTrue(_directions.isEmpty());
+        assertEquals(List.of(), _slave.sent("listen"));
+    }
+
+    @Test
+    public void pasvAfterARefusedPretOfAnotherCommandStays502() {
+        assertCode(504, send("PRET", "DELE file.bin"));
+        assertCode(502, send("PASV", null));
+        assertTrue(_directions.isEmpty());
     }
 
     @Test

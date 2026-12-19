@@ -44,6 +44,7 @@ The draft gives the full rules (ABNF, client and server requirements, error repl
 - **`EPSV`:** when the setting is on and a slave serves the transfer, `doEPSV` asks the slave to listen, as for `PASV`, and replies with the extended tuple. The address comes from the slave's `pasv_addr` (in short RFC 5952 form for IPv6), so it uses the same per-slave setting as `PASV` today.
 - **Slaves:** they need an IPv6 `pasv_addr` (or one per address family) to serve IPv6 clients in passive mode. Without one, the reply uses net-prt 1 with the IPv4 address.
 - **Refusals and family:** an explicit `EPSV 1` or `EPSV 2` is checked against the slave's `pasv_addr` before the slave listens. The slave is chosen as for `PASV`, without looking at the family, so `EPSV 2` gets `522 (1)` when the chosen slave only has an IPv4 `pasv_addr`, even if another slave could serve the file over IPv6 (see open question 4). A refused `EPSV` keeps the `PRET`, its file, `REST` and an earlier `EPRT`/`PORT` address; a successful one replaces an earlier `EPRT`/`PORT` address. A repeated `PASV` or `EPSV` aborts the slave listen of the previous one.
+- **Error replies:** `EPSV` uses the codes of the draft's table (section 4.8): `503` without a `PRET` (or after a refused `PRET` of another command), `425` when no slave can serve the transfer or the chosen slave can't do the TLS data connection, `522` for a refused net-prt, and `500` with the hint for clients without the extension. The `503` without a `PRET` applies to every client, with or without the extension. `PASV` keeps its existing codes (`500`, `450`, `421`, `502`). The new codes are untested with real clients (cbftp, FlashFXP, lftp), in particular `425` instead of `450`.
 - **No change** to the master–slave protocol beyond RFC 0001: `listen` already returns the port, and the master builds the reply.
 
 ## Security considerations
@@ -76,6 +77,7 @@ The draft gives the full rules (ABNF, client and server requirements, error repl
 ## Decisions
 
 - **2026-12-10: release.** The server side ships in **5.0, together with IPv6 phase 1** (RFC 0001, #523), not as a later step. A 5.0 IPv6 server therefore offers both active mode (`EPRT`) and passive mode through the extension from the start.
+- **2026-12-19: reply codes.** Decided by the maintainer: the draft is the reference for reply codes. Where the draft's error table (section 4.8) and the code disagree, the code moves to the draft, and every code `EPSV` uses is listed in that table. `PASV` is outside the extension and keeps its codes.
 
 ## Open questions
 
