@@ -90,19 +90,67 @@ final class RequestFill {
     /**
      * A file of a directory, as seen when comparing it with the SFV of that directory.
      *
-     * @param crc the checksum known to the master, 0 if not known yet
+     * @param crc   the checksum known to the master, 0 if not known yet
+     * @param owner owner name, null if not known
      */
-    record DirFile(String name, long size, boolean uploading, long crc) {
+    record DirFile(String name, long size, boolean uploading, long crc, String owner) {
+        DirFile(String name, long size, boolean uploading, long crc) {
+            this(name, size, uploading, crc, null);
+        }
     }
 
     /**
-     * Files of an SFV: total is the number of entries, present the entries that are there, see
-     * {@link #countSfv}; verified holds the names of those files.
+     * Whether SITE REQFILLED trusts the SFV of a directory, see {@link #sfvTrust}. The zipscript refuses a
+     * second .sfv in a directory, so whoever uploads the first one decides what the release is; an SFV that
+     * is not trusted is ignored, as if the directory had no .sfv.
      */
-    record SfvCount(int present, int total, Set<String> verified) {
+    enum SfvTrust {
+        /**
+         * its uploader also uploaded most of the release: the SFV is used
+         */
+        TRUSTED,
+        /**
+         * the owner of the .sfv file is not known (null, empty or the {@link #UNKNOWN_OWNER} placeholder)
+         */
+        UNKNOWN_OWNER,
+        /**
+         * none of the files it lists is there
+         */
+        NOTHING_PRESENT,
+        /**
+         * its uploader did not upload more than half of the bytes of the files it lists that are there, or
+         * of the files of its directory
+         */
+        NOT_UPLOADER
+    }
+
+    /**
+     * Owner the VFS gives to files it did not see being uploaded (files found on a slave at remerge): it is
+     * not a user, so it does not tell who uploaded the file.
+     */
+    static final String UNKNOWN_OWNER = "drftpd";
+
+    /**
+     * Files of an SFV: total is the number of entries, present the entries that are there, see
+     * {@link #countSfv}; verified holds the names of those files; trust says whether the SFV is used at all.
+     */
+    record SfvCount(int present, int total, Set<String> verified, SfvTrust trust) {
+        SfvCount(int present, int total, Set<String> verified) {
+            this(present, total, verified, SfvTrust.TRUSTED);
+        }
+
         boolean complete() {
             return present >= total;
         }
+    }
+
+    /**
+     * An SFV that SITE REQFILLED ignored.
+     *
+     * @param dir    the directory of the SFV
+     * @param reason why, never {@link SfvTrust#TRUSTED}
+     */
+    record IgnoredSfv(String dir, SfvTrust reason) {
     }
 
     /**
@@ -124,10 +172,17 @@ final class RequestFill {
      *                 when {@link #sfvOnly()}
      * @param sfvOnly  true when SFV files were found and all of them could be read (COMPLETE or INCOMPLETE)
      * @param cause    for UNKNOWN, what went wrong
+     * @param ignored  the SFV files that were not trusted, in walk order: they were skipped as if their
+     *                 directory had no .sfv (see {@link SfvTrust})
      */
     record Completeness(SfvState state, String dir, int present, int total, Set<String> verified, boolean sfvOnly,
-                        Throwable cause) {
+                        Throwable cause, List<IgnoredSfv> ignored) {
         static final Completeness NO_SFV = new Completeness(SfvState.NO_SFV, null, 0, 0, Set.of(), false, null);
+
+        Completeness(SfvState state, String dir, int present, int total, Set<String> verified, boolean sfvOnly,
+                     Throwable cause) {
+            this(state, dir, present, total, verified, sfvOnly, cause, List.of());
+        }
 
         static Completeness unknown(Throwable cause) {
             return new Completeness(SfvState.UNKNOWN, null, 0, 0, Set.of(), false, cause);
@@ -174,9 +229,78 @@ final class RequestFill {
     }
 
     /**
-     * Walks dir and all its sub directories. The first directory that is incomplete, pending or cannot be
-     * read gives the state (in that walk order); otherwise COMPLETE if at least one SFV was found, NO_SFV if
-     * none. A RuntimeException gives UNKNOWN. A {@link LinkageError} (zipscript plugin missing) is not
+     * {@link #countSfv(Map, Collection)} plus {@link #sfvTrust}: what SITE REQFILLED uses.
+     *
+     * @param sfvOwner owner of the .sfv file, null if not known
+     */
+    static SfvCount countSfv(Map<String, Long> entries, Collection<DirFile> files, String sfvOwner) {
+        SfvCount count = countSfv(entries, files);
+        return new SfvCount(count.present(), count.total(), count.verified(), sfvTrust(entries, files, sfvOwner));
+    }
+
+    /**
+     * Decides whether an SFV is trusted. The zipscript refuses a second .sfv in a directory and the request
+     * directories are not sfv-first, so anyone can upload the .sfv of a request before the release; it is
+     * only trusted when its uploader also uploaded most of the release:
+     * <ul>
+     * <li>the owner of the .sfv must be known: null, empty and {@link #UNKNOWN_OWNER} are not
+     * (UNKNOWN_OWNER);</li>
+     * <li>at least one file it lists must be there (NOTHING_PRESENT);</li>
+     * <li>its owner must have uploaded more than half of the bytes of the files it lists that are there, and
+     * more than half of the bytes of the files of the directory (NOT_UPLOADER), so that an .sfv listing only
+     * its uploader's own file, or its own file and missing ones, does not decide the release of someone
+     * else.</li>
+     * </ul>
+     * Files that count here are not empty, not being uploaded and not .sfv files; a listed file counts by its
+     * name whatever its checksum, so that wrong checksums do not hide the files of others. Files with no known
+     * owner count in the totals, never for the .sfv owner.
+     *
+     * @param entries  file name to CRC, as read from the SFV (with the name matching of the SFV)
+     * @param files    the files of the directory of the SFV
+     * @param sfvOwner owner of the .sfv file, null if not known
+     */
+    static SfvTrust sfvTrust(Map<String, Long> entries, Collection<DirFile> files, String sfvOwner) {
+        if (sfvOwner == null || sfvOwner.isBlank() || UNKNOWN_OWNER.equals(sfvOwner)) {
+            return SfvTrust.UNKNOWN_OWNER;
+        }
+        long listed = 0;
+        long listedOwn = 0;
+        long all = 0;
+        long allOwn = 0;
+        for (DirFile f : files) {
+            if (f.size() <= 0 || f.uploading() || f.name().toLowerCase(Locale.ROOT).endsWith(".sfv")) {
+                continue;
+            }
+            boolean own = sfvOwner.equals(f.owner());
+            all = add(all, f.size());
+            if (own) {
+                allOwn = add(allOwn, f.size());
+            }
+            if (entries.containsKey(f.name())) {
+                listed = add(listed, f.size());
+                if (own) {
+                    listedOwn = add(listedOwn, f.size());
+                }
+            }
+        }
+        if (listed == 0) {
+            return SfvTrust.NOTHING_PRESENT;
+        }
+        if (!moreThanHalf(listedOwn, listed) || !moreThanHalf(allOwn, all)) {
+            return SfvTrust.NOT_UPLOADER;
+        }
+        return SfvTrust.TRUSTED;
+    }
+
+    private static boolean moreThanHalf(long part, long whole) {
+        return part > whole - part;
+    }
+
+    /**
+     * Walks dir and all its sub directories. An SFV that is not {@link SfvTrust#TRUSTED} is skipped, as if
+     * its directory had no .sfv, and listed in {@link Completeness#ignored()}. The first directory that is
+     * incomplete, pending or cannot be read gives the state (in that walk order); otherwise COMPLETE if at
+     * least one trusted SFV was found, NO_SFV if none. A RuntimeException gives UNKNOWN. A {@link LinkageError} (zipscript plugin missing) is not
      * caught here.
      */
     static Completeness completeness(Dir root) {
@@ -188,12 +312,14 @@ final class RequestFill {
         }
         if (w.problem != null) {
             return new Completeness(w.problem, w.problemDir, w.present, w.total, Set.copyOf(w.verified),
-                    w.unreadable == 0, null);
+                    w.unreadable == 0, null, List.copyOf(w.ignored));
         }
         if (!w.found) {
-            return Completeness.NO_SFV;
+            return w.ignored.isEmpty() ? Completeness.NO_SFV : new Completeness(SfvState.NO_SFV, null, 0, 0,
+                    Set.of(), false, null, List.copyOf(w.ignored));
         }
-        return new Completeness(SfvState.COMPLETE, null, 0, 0, Set.copyOf(w.verified), true, null);
+        return new Completeness(SfvState.COMPLETE, null, 0, 0, Set.copyOf(w.verified), true, null,
+                List.copyOf(w.ignored));
     }
 
     private static final class Walk {
@@ -204,6 +330,7 @@ final class RequestFill {
         int present;
         int total;
         final Set<String> verified = new HashSet<>();
+        final List<IgnoredSfv> ignored = new ArrayList<>();
 
         void problem(SfvState state, String dir, int present, int total) {
             if (problem == null) {
@@ -217,7 +344,9 @@ final class RequestFill {
         void visit(Dir dir) {
             try {
                 SfvCount count = dir.sfv();
-                if (count != null) {
+                if (count != null && count.trust() != SfvTrust.TRUSTED) {
+                    ignored.add(new IgnoredSfv(dir.path(), count.trust()));
+                } else if (count != null) {
                     found = true;
                     for (String name : count.verified()) {
                         verified.add(join(dir.path(), name));
@@ -281,9 +410,10 @@ final class RequestFill {
      * Decides whether a request directory is filled, whoever runs the command, and who gets the credit:
      * <ol>
      * <li>it must hold a non-empty finished file (EMPTY);</li>
-     * <li>every SFV in it must be complete (INCOMPLETE, SFV_PENDING, SFV_ERROR; skipped with override, when
-     * there is no SFV or when the zipscript is not available);</li>
-     * <li>when every SFV could be read, only the files listed in an SFV with a matching CRC count, otherwise
+     * <li>every trusted SFV in it must be complete (INCOMPLETE, SFV_PENDING, SFV_ERROR; skipped with override,
+     * when there is no trusted SFV or when the zipscript is not available); an SFV that is not trusted
+     * ({@link #sfvTrust}) is ignored, as if its directory had no .sfv;</li>
+     * <li>when every trusted SFV could be read, only the files listed in one with a matching CRC count, otherwise
      * all the files; the files that count must add up to minSize (TOO_SMALL);</li>
      * <li>an uploader is credited when the files of theirs that count add up to minSize and they are still
      * a user; without such an uploader the fill is refused (NO_UPLOADER), unless override, then nobody is
