@@ -304,8 +304,10 @@ Table of Contents
    A distributed server usually needs [PRET] before EPSV, for the same
    reason as before PASV: to choose the data host.  When it does:
 
-   o  EPSV without a preceding PRET SHOULD be refused with 503 ("Bad
-      sequence of commands"), as for PASV.
+   o  EPSV without a preceding PRET, or after a PRET that the server
+      refused, SHOULD be refused with 503 ("Bad sequence of commands").
+      This rule covers EPSV only: replies to PASV are outside this
+      extension, and a server MAY keep its existing ones.
 
    o  PRET followed by EPSV MUST produce an extended reply naming the
       data host chosen for the announced command, when the extension is
@@ -338,12 +340,22 @@ Table of Contents
    +=======+==================================================+
    | 200   | OPTS EPSV ADDRESS accepted                       |
    | 501   | OPTS EPSV ADDRESS with an unknown argument       |
+   | 501   | EPSV with an argument that is neither a net-prt  |
+   |       | nor "ALL" [RFC2428]                              |
    | 503   | EPSV needs PRET first (servers requiring PRET)   |
+   | 504   | PRET of a command for which the server does not  |
+   |       | prepare a transfer                               |
+   | 503   | EPSV after such a refused PRET (Section 4.6)     |
    | 522   | EPSV with an unsupported net-prt, as [RFC2428]   |
    | 425   | No data host can be reached for this transfer    |
+   | 425   | The data host cannot set up the protected data   |
+   |       | connection that the client asked for with PROT P |
+   |       | [RFC4217]                                        |
    | 500   | EPSV refused for a client without the extension, |
    |       | because the data host is not the master          |
    |       | (Section 4.5, item 5)                            |
+   | 500   | EPSV for a transfer that the master serves, when |
+   |       | the master cannot listen for the data connection |
    | 530   | OPTS EPSV ADDRESS refused before login           |
    |       | (optional)                                       |
    +-------+--------------------------------------------------+

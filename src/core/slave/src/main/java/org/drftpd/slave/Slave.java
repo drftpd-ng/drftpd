@@ -21,6 +21,7 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.drftpd.common.exceptions.SSLServiceException;
 import org.drftpd.common.network.SSLGetContext;
+import org.drftpd.common.network.SharedTlsKey;
 import org.drftpd.common.network.SSLService;
 import org.drftpd.common.slave.SystemInfo;
 import org.elasticsearch.common.ssl.SslConfiguration;
@@ -110,6 +111,8 @@ public class Slave extends SslConfigurationLoader {
     private RootCollection _roots;
 
     private SSLSocket _socket;
+
+    private static final Object SHUTDOWN_LOCK = new Object();
 
     private ObjectInputStream _sin;
 
@@ -271,6 +274,9 @@ public class Slave extends SslConfigurationLoader {
         } catch (SSLHandshakeException e) {
             throw new SSLUnavailableException("Handshake failure, maybe master isn't SSL ready or SSL is disabled.", e);
         }
+        // Compares with the slave's keystore as well, so it works even when the master asks for no certificate
+        SharedTlsKey.checkSlaveSide(_socket, () -> _sslConfig.getKeyConfig().createKeyManager(),
+                message -> logger.warn(message), (message, e) -> logger.debug(message, e));
 
         _sout = new ObjectOutputStream(new BufferedOutputStream(_socket.getOutputStream()));
         _sout.flush();
@@ -360,7 +366,19 @@ public class Slave extends SslConfigurationLoader {
         return new RootCollection(this, roots);
     }
 
+    /**
+     * Closes the connection to the master. The master's SHUTDOWN command and the main thread (whose read
+     * fails once the connection is closed) both call this, at the same time, so the closing is done under
+     * one lock: the second caller finds everything closed already. Static, not per instance: there is one
+     * Slave per JVM, and tests build a Slave without running its constructor.
+     */
     public void shutdown() {
+        synchronized (SHUTDOWN_LOCK) {
+            closeMasterConnection();
+        }
+    }
+
+    private void closeMasterConnection() {
         logger.warn("Shutdown() called");
         if (_sin != null) {
             logger.warn("Closing _sin");

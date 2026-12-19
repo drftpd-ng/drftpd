@@ -1,5 +1,6 @@
 #!/bin/sh
-# Creates the keystore (drftpd.key) used for TLS in the current directory.
+# Creates the keystore (drftpd.key) used for TLS in the current directory, and exports its
+# public certificate to drftpd.pem. drftpd.key is private: keep it on this machine only.
 # The keystore password is random unless -p is given, and is never written to a file:
 # it is printed once at the end together with the config lines to use.
 
@@ -12,6 +13,7 @@ Usage: $0 [-p password] [-n hostname] [-d days] [-f] [-- keytool options]
   -n hostname   add DNS:hostname as Subject Alternative Name
   -d days       validity in days (default 365)
   -f            replace an existing drftpd.key (the old one is kept if keytool fails)
+                drftpd.pem is always rewritten from drftpd.key
 Everything after -- is passed on to keytool, for example the old way of setting
 the validity: $0 -- -validity 730
 USAGE
@@ -76,7 +78,14 @@ fi
 # so a failure with -f leaves the existing drftpd.key alone.
 TMPKEY="drftpd.key.new.$$"
 rm -f "$TMPKEY"
-trap 'rm -f "$TMPKEY"' EXIT HUP INT TERM
+# drftpd.key holds the private key: create it readable by its owner only (umask 077 while keytool
+# writes it, chmod 600 once it is in place). The umask is restored before drftpd.pem is written: the
+# certificate is public and keeps the usual permissions.
+OLD_UMASK=$(umask)
+umask 077
+TMPPEM="drftpd.pem.new.$$"
+rm -f "$TMPPEM"
+trap 'rm -f "$TMPKEY" "$TMPPEM"' EXIT HUP INT TERM
 
 # The password is handed to keytool through the environment, not on the command line, so it
 # does not show up in the process list.
@@ -98,16 +107,44 @@ if [ "$STATUS" -ne 0 ] || [ ! -f "$TMPKEY" ]; then
     [ "$STATUS" -eq 0 ] && STATUS=1
     exit "$STATUS"
 fi
+umask "$OLD_UMASK"
+# Export the public certificate (drftpd.pem) so it can be given to other machines or pinned.
+# It is exported from the new key before that key replaces drftpd.key, so a failure here leaves both
+# files as they were and no password is lost. drftpd.pem is always rewritten from the new key.
+if ! EXPORT_OUT=$(keytool -exportcert -rfc -alias drftpd -keystore "$TMPKEY" -storepass:env DRFTPD_KEYPASS \
+        -file "$TMPPEM" 2>&1) || [ ! -s "$TMPPEM" ]; then
+    printf '%s\n' "$EXPORT_OUT" >&2
+    printf '%s\n' "Error: the certificate could not be exported, drftpd.key and drftpd.pem were not created or changed" >&2
+    exit 1
+fi
 if ! mv -f "$TMPKEY" drftpd.key; then
     printf '%s\n' "Error: could not write drftpd.key" >&2
     exit 1
 fi
+if ! chmod 600 drftpd.key; then
+    printf '%s\n' "Warning: could not restrict drftpd.key to its owner, run: chmod 600 $(pwd)/drftpd.key" >&2
+fi
+if ! mv -f "$TMPPEM" drftpd.pem; then
+    printf '%s\n' "Warning: drftpd.key was written but drftpd.pem could not be (export it with: keytool -exportcert -rfc -alias drftpd -keystore drftpd.key -file drftpd.pem)" >&2
+fi
+FINGERPRINT=$(keytool -J-Duser.language=en -J-Duser.country=US -printcert -file drftpd.pem 2>/dev/null | sed -n 's/^[[:space:]]*SHA256:[[:space:]]*//p' | head -n 1)
 
 echo
-printf '%s\n' "Created $(pwd)/drftpd.key (copy it to the config folder of the master and the slaves)."
+printf '%s\n' "Created $(pwd)/drftpd.key (PRIVATE: keep it on this machine only, never copy it to another machine)."
+printf '%s\n' "Created $(pwd)/drftpd.pem (the public certificate, safe to copy)."
+printf '%s\n' "SHA-256 fingerprint: ${FINGERPRINT:-unknown (run: keytool -printcert -file drftpd.pem)}"
 if [ "$RANDOM_PW" -eq 1 ]; then
     printf '%s\n' "The password was generated at random and is NOT stored anywhere else. Note it down now."
 fi
+echo
+printf '%s\n' "Every machine (master and each slave) should have its own drftpd.key, made by running this script on it."
+echo
+printf '%s\n' "On the MASTER: copy drftpd.pem to each slave as config/master.pem, and in each slave's config/slave.conf set:"
+printf '%s\n' "master.ssl.verification_mode=certificate"
+printf '%s\n' "master.ssl.certificate_authorities.1=config/master.pem"
+echo
+printf '%s\n' "On a SLAVE (run this script on the slave itself): pin its certificate on the master with:"
+printf '%s\n' "SITE SLAVE <slavename> SET fingerprint SHA256:${FINGERPRINT:-<fingerprint>}"
 echo
 printf '%s\n' "In config/master.conf ADD:"
 printf '%s\n' "ssl.keystore.password=$PASSWORD"
@@ -119,5 +156,4 @@ printf '%s\n' "ssl.keystore.password=$PASSWORD"
 printf '%s\n' "and SET (replace the existing value of):"
 printf '%s\n' "master.ssl.keystore.password=$PASSWORD"
 echo
-printf '%s\n' "Running this on a slave to give it its own key (needed to pin slave certificates)?"
-printf '%s\n' "Then only the slave.conf lines apply on that slave; the master keeps its own key."
+printf '%s\n' "(Use the master.conf lines on the master and the slave.conf lines on a slave, each with its own password.)"

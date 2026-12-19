@@ -101,7 +101,7 @@ public class DataConnectionHandlerEpsvTest {
         // with it, EPSV 2 can be meant for a slave, so it gets as far as the PRET check
         enableExtension();
         CommandResponse r = epsv("2");
-        assertEquals(500, r.getCode());
+        assertEquals(503, r.getCode());
         assertTrue(r.getMessage().contains("PRET"), r.getMessage());
     }
 

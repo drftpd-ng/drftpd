@@ -270,6 +270,8 @@ public class DataConnectionHandler extends CommandInterface {
     private SlaveListen listenOnSlave(BaseFtpConnection conn, TransferState ts, String command,
                                       BiFunction<RemoteSlave, InetSocketAddress, CommandResponse> beforeListen) {
         dropSlaveListen(ts);
+        // EPSV replies follow the error table of the EPSV ADDRESS draft (section 4.8); PASV keeps its old codes
+        boolean epsv = "EPSV".equals(command);
         char direction;
         String what;
         String pretCommand = ts.getPretRequest().getCommand();
@@ -279,6 +281,9 @@ public class DataConnectionHandler extends CommandInterface {
         } else if ("STOR".equalsIgnoreCase(pretCommand)) {
             direction = Transfer.TRANSFER_RECEIVING_UPLOAD;
             what = "Upload";
+        } else if (epsv) {
+            // the PRET was for another command and was refused (504), so there is no transfer to set up
+            return new SlaveListen(null, new CommandResponse(503, "EPSV needs PRET RETR or PRET STOR first"));
         } else {
             return new SlaveListen(null, StandardCommandManager.genericResponse("RESPONSE_502_COMMAND_NOT_IMPLEMENTED"));
         }
@@ -315,7 +320,9 @@ public class DataConnectionHandler extends CommandInterface {
                 return new SlaveListen(address, null);
             } catch (NoAvailableSlaveException e) {
                 logger.error("{} {} NoAvailableSlaveException", command, what, e);
-                return new SlaveListen(null, StandardCommandManager.genericResponse("RESPONSE_450_SLAVE_UNAVAILABLE"));
+                return new SlaveListen(null, epsv
+                        ? new CommandResponse(425, "Can't open data connection: no slave is available for this transfer")
+                        : StandardCommandManager.genericResponse("RESPONSE_450_SLAVE_UNAVAILABLE"));
             } catch (SlaveUnavailableException e) {
                 // try the next one
                 logger.error("Slave unavailable for {}", what.toLowerCase(), e);
@@ -325,7 +332,8 @@ public class DataConnectionHandler extends CommandInterface {
                 logger.error("Slave could not listen for a connection", e);
             } catch (SSLUnavailableException e) {
                 logger.error("{} {} SSLUnavailableException", command, what, e);
-                return new SlaveListen(null, new CommandResponse(421, e.getMessage()));
+                // 421 would tell the client that the control connection is closing (RFC 959), which it isn't
+                return new SlaveListen(null, new CommandResponse(epsv ? 425 : 421, e.getMessage()));
             }
         }
     }
@@ -523,8 +531,8 @@ public class DataConnectionHandler extends CommandInterface {
 
         TransferState ts = conn.getTransferState();
         if (!ts.isPreTransfer()) {
-            // Don't reset: the client may still send PRET and retry
-            return new CommandResponse(500, "You need to use a client supporting PRET (PRE Transfer) to use EPSV");
+            // Don't reset: the client may still send PRET and retry. 503 as in the EPSV ADDRESS draft (4.6, 4.8)
+            return new CommandResponse(503, "You need to use a client supporting PRET (PRE Transfer) to use EPSV");
         }
 
         if (!ts.isLocalPreTransfer()) {

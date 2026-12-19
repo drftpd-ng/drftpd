@@ -21,6 +21,7 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.drftpd.common.exceptions.SSLServiceException;
 import org.drftpd.common.network.SSLService;
+import org.drftpd.common.network.SharedTlsKey;
 import org.drftpd.master.Master;
 import org.elasticsearch.common.ssl.SslConfiguration;
 import org.elasticsearch.common.ssl.SslConfigurationLoader;
@@ -475,6 +476,7 @@ public class SlaveManager extends SslConfigurationLoader implements Runnable, Ti
 
                 _certificateWarning.slaveConnected(rSlave.getName(), rSlave.getProperty(SlaveCertificatePin.PROPERTY),
                         SlaveCertificatePin.peerCertificate(socket));
+                _certificateWarning.slaveKeyChecked(rSlave.getName(), SharedTlsKey.sameKey(socket));
 
                 // Only now that the mask and the pinned certificate are checked may the slave send other objects
                 filter.authenticated();
