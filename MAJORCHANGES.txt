@@ -8,7 +8,8 @@
     with the EPSV ADDRESS extension below.
   - EPSV ADDRESS extension (docs/rfc/0007-epsv-address-extension.md): clients that send
     "OPTS EPSV ADDRESS ON" get passive file transfers over EPSV too. After PRET RETR/STOR the reply
-    names the slave, e.g. (|2|2001:db8::20|6446|), using its pasv_addr. FEAT lists "EPSV ADDRESS".
+    names the slave, e.g. (|2|2001:db8::20|6446|), using its pasv_addr or, for IPv6 clients, its
+    pasv_addr6. FEAT lists "EPSV ADDRESS".
     Other clients get the RFC 2428 reply format, but the EPSV error codes below apply to them too.
     EPSV errors use the codes of the draft for every client, with or without the extension (503
     without PRET, 425 when no slave can serve the transfer); PASV keeps its codes. See UPGRADING.txt.
