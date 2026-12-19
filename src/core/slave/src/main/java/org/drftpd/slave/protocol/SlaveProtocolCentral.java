@@ -92,7 +92,7 @@ public class SlaveProtocolCentral {
 
         try {
             // reading the plugin list from the socket
-            Object o = getSlaveObject().getInputStream().readObject();
+            Object o = getSlaveObject().readFromMaster();
 
             if (o instanceof AsyncCommandArgument) {
                 AsyncCommandArgument ac = (AsyncCommandArgument) o;

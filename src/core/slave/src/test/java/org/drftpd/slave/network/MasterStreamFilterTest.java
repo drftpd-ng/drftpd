@@ -42,8 +42,8 @@ public class MasterStreamFilterTest {
         String value = "x";
     }
 
-    /** Writes the objects the way RemoteSlave does (write, flush, reset) and reads them back through the filter. */
-    private static List<Object> roundTrip(Object... objects) throws Exception {
+    /** Writes the objects the way RemoteSlave does: one message each, write, flush, reset. */
+    private static byte[] write(Object... objects) throws IOException {
         ByteArrayOutputStream bos = new ByteArrayOutputStream();
         try (ObjectOutputStream out = new ObjectOutputStream(bos)) {
             for (Object o : objects) {
@@ -52,14 +52,25 @@ public class MasterStreamFilterTest {
                 out.reset();
             }
         }
+        return bos.toByteArray();
+    }
+
+    /** Writes the objects like the master and reads them back like the slave: install, then one readMessage each. */
+    private static List<Object> roundTrip(Object... objects) throws Exception {
         List<Object> read = new ArrayList<>();
-        try (ObjectInputStream in = new ObjectInputStream(new ByteArrayInputStream(bos.toByteArray()))) {
-            in.setObjectInputFilter(new MasterStreamFilter());
+        try (ObjectInputStream in = new ObjectInputStream(new ByteArrayInputStream(write(objects)))) {
+            MasterStreamFilter filter = MasterStreamFilter.install(in);
             for (int i = 0; i < objects.length; i++) {
-                read.add(in.readObject());
+                read.add(filter.readMessage(in));
             }
         }
         return read;
+    }
+
+    /** A command like the ones the master sends, with a few arguments: nine objects. */
+    private static AsyncCommandArgument smallCommand(int i) {
+        return new AsyncCommandArgument(Integer.toHexString(i), "remerge",
+                new String[]{"/dir/" + i, "false", "0", "0", "false"});
     }
 
     private static void assertRefused(Object o) {
@@ -116,8 +127,8 @@ public class MasterStreamFilterTest {
         assertRefused(deep);
     }
 
-    @Test
-    public void tooManyObjectsInOneMessageAreRefused() {
+    /** One message of about 50,000 objects, well over MAX_REFERENCES, in arrays that are each within the limit. */
+    private static List<String[]> tooManyObjects() {
         List<String[]> many = new ArrayList<>();
         for (int i = 0; i < 5; i++) {
             String[] part = new String[(int) MasterStreamFilter.MAX_ARRAY_LENGTH];
@@ -126,7 +137,56 @@ public class MasterStreamFilterTest {
             }
             many.add(part);
         }
-        assertRefused(many);
+        return many;
+    }
+
+    @Test
+    public void tooManyObjectsInOneMessageAreRefused() {
+        assertRefused(tooManyObjects());
+    }
+
+    @Test
+    public void theObjectLimitCountsEachMessageNotTheConnection() throws Exception {
+        // many small messages, far more objects in total than MAX_REFERENCES: a long-lived connection
+        int messages = 8_000;
+        Object[] commands = new Object[messages];
+        for (int i = 0; i < messages; i++) {
+            commands[i] = smallCommand(i);
+        }
+        // read like the slave, with a second filter (as a JVM-wide one would be merged) that records the
+        // stream's own object count, to show this test does go past MAX_REFERENCES in total
+        long[] streamCount = {0};
+        ObjectInputFilter recorder = info -> {
+            streamCount[0] = Math.max(streamCount[0], info.references());
+            return ObjectInputFilter.Status.UNDECIDED;
+        };
+        try (ObjectInputStream in = new ObjectInputStream(new ByteArrayInputStream(write(commands)))) {
+            MasterStreamFilter filter = new MasterStreamFilter();
+            in.setObjectInputFilter(ObjectInputFilter.merge(filter, recorder));
+            for (int i = 0; i < messages; i++) {
+                AsyncCommandArgument read = (AsyncCommandArgument) filter.readMessage(in);
+                assertEquals("/dir/" + i, read.getArgsArray()[0]);
+            }
+        }
+        assertTrue(streamCount[0] > 2 * MasterStreamFilter.MAX_REFERENCES,
+                "the stream carried only " + streamCount[0] + " objects");
+    }
+
+    @Test
+    public void tooManyObjectsInOneMessageAreRefusedAfterManySmallOnes() throws Exception {
+        int messages = 3_000;
+        Object[] all = new Object[messages + 1];
+        for (int i = 0; i < messages; i++) {
+            all[i] = smallCommand(i);
+        }
+        all[messages] = tooManyObjects();
+        try (ObjectInputStream in = new ObjectInputStream(new ByteArrayInputStream(write(all)))) {
+            MasterStreamFilter filter = MasterStreamFilter.install(in);
+            for (int i = 0; i < messages; i++) {
+                assertNotNull(filter.readMessage(in));
+            }
+            assertThrows(InvalidClassException.class, () -> filter.readMessage(in));
+        }
     }
 
     @Test

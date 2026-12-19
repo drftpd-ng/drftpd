@@ -113,6 +113,8 @@ public class Slave extends SslConfigurationLoader {
 
     private ObjectInputStream _sin;
 
+    private MasterStreamFilter _sinFilter;
+
     private ObjectOutputStream _sout;
 
     private Map<TransferIndex, Transfer> _transfers;
@@ -274,7 +276,7 @@ public class Slave extends SslConfigurationLoader {
         _sout.flush();
         _sin = new ObjectInputStream(new BufferedInputStream(_socket.getInputStream()));
         // Only the classes of the master/slave protocol, nothing else is built from what the master sends
-        _sin.setObjectInputFilter(MasterStreamFilter.create());
+        _sinFilter = MasterStreamFilter.install(_sin);
 
         _sout.writeObject(slaveName);
         _sout.flush();
@@ -573,7 +575,7 @@ public class Slave extends SslConfigurationLoader {
             AsyncCommandArgument ac;
 
             try {
-                ac = (AsyncCommandArgument) _sin.readObject();
+                ac = (AsyncCommandArgument) readFromMaster();
 
                 if (ac == null) {
                     continue;
@@ -897,6 +899,14 @@ public class Slave extends SslConfigurationLoader {
 
     public ObjectInputStream getInputStream() {
         return _sin;
+    }
+
+    /**
+     * Reads the next message from the master. Use this rather than {@link #getInputStream()}: the filter on
+     * the stream limits the number of objects per message, and this is where a message starts.
+     */
+    public Object readFromMaster() throws IOException, ClassNotFoundException {
+        return _sinFilter.readMessage(_sin);
     }
 
     public ObjectOutputStream getOutputStream() {

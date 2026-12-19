@@ -118,14 +118,17 @@ public class HandshakeWrapper implements Serializable {
 
     /**
      * Longest version text kept when the handshake is read. Real values are a few dozen characters at most;
-     * the master cleans and shortens them further for display. This cut happens while the object is read,
-     * so an oversized text from the peer is never stored or passed on.
+     * the master cleans and shortens them further for display. The cut is made in {@code readObject}, so
+     * the values this object holds, and passes on, are never longer than this. It does not limit the read
+     * itself: the full text from the peer is read into memory first, like any String on the connection,
+     * and is bounded only by what the stream allows (a JVM-wide serial filter, if the operator set one).
      */
     public static final int MAX_VERSION_LENGTH = 256;
 
     /**
-     * Reads the fields as usual, then cuts the version texts to {@link #MAX_VERSION_LENGTH}. An older peer
-     * sends no version fields: they stay null. Adding this method does not change the stream format.
+     * Reads the fields as usual, then cuts the version texts to {@link #MAX_VERSION_LENGTH}: the fields are
+     * bounded once this returns, the strings read before the cut are not. An older peer sends no version
+     * fields: they stay null. Adding this method does not change the stream format.
      */
     private void readObject(ObjectInputStream in) throws IOException, ClassNotFoundException {
         in.defaultReadObject();
