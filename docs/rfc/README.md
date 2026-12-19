@@ -27,4 +27,5 @@ Sections used so far: Summary (Status, Addresses, Scope), Motivation, Background
 | [0007](0007-epsv-address-extension.md) | Passive-mode transfers to slaves over IPv6 (EPSV ADDRESS); Internet-Draft in [`drafts/`](drafts/draft-mackay-ftp-pret-ipv6-00.txt) | [#19](https://github.com/drftpd-ng/drftpd/issues/19) | Draft |
 | [0008](0008-bind-addresses-per-role.md) | Bind addresses per role for the master and the slaves | [#752](https://github.com/drftpd-ng/drftpd/issues/752) (builds on [#725](https://github.com/drftpd-ng/drftpd/pull/725)) | Draft (phase 1 in [#760](https://github.com/drftpd-ng/drftpd/pull/760)) |
 | [0009](0009-operations-tooling.md) | Operations tooling: SITE DOCTOR, management API, event feed (instead of exec hooks), slow transfers, release stats, glftpd migration | [#747](https://github.com/drftpd-ng/drftpd/issues/747) | Draft |
+| [0010](0010-signed-slave-update.md) | Signed slave updates, distributed by the master, with zero-touch provisioning | - | Draft |
 | [0011](0011-release-rules-check.md) | Release rules check (scene rule sets per section) | [#746](https://github.com/drftpd-ng/drftpd/issues/746) | Draft |
