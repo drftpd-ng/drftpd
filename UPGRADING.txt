@@ -711,3 +711,21 @@ ClassNotFoundException instead.
 - This limits what a fake master could make the slave build. It does not replace checking the master's
   certificate: set master.ssl.verification_mode=certificate in slave.conf (see slave.conf.dist) so a
   slave only talks to its own master.
+
+### SITE SPEEDTEST and slaves behind NAT (5.0)
+
+Before, SITE SPEEDTEST could not locate a slave with a private address and advised to set its
+pasv_addr to the public IP. If you did that only for the speed test, remove it again
+(SITE SLAVE <name> UNSET pasv_addr), or set it back to what your clients need: clients connect to
+pasv_addr for passive transfers. The slave is now located from its nearest speedtest.net server.
+That position is kept in memory only, not in the slave properties lat and lon: it is asked again after
+a master restart or with SITE SPEEDTEST -update. When the slave cannot answer, the last position found
+for it since the master started is used. lat and lon set by hand win, unless -update is used
+on a slave with a public address: the ipinfo.io result then replaces them (and is saved in lat and
+lon). A slave that does not answer the nearest-server request in time (its timeout property, 60 seconds
+by default) is not set offline, unlike in 4.0.14: the request fails and the slave is simply not located.
+The one exception is the usual limit for slow replies: a slave that already owes 8 late replies to the
+master is set offline.
+To set the position by hand:
+  SITE SLAVE <name> SET lat 48.8566
+  SITE SLAVE <name> SET lon 2.3522
