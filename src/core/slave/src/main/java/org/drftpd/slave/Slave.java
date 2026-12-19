@@ -155,9 +155,7 @@ public class Slave extends SslConfigurationLoader {
         _cfg = p;
         // bind.ip is used for the master link, the PASV listeners and the active connections:
         // a value that is set but invalid stops the slave instead of using every interface
-        _bindIP = BindAddress.resolve(p, "bind.ip", "slave.conf");
-        logger.info("'bind.ip' is {}", _bindIP == null ? "not set, using all interfaces"
-                : "'" + p.getProperty("bind.ip").trim() + "', using " + _bindIP.getHostAddress());
+        _bindIP = resolveBindIP(p);
         try {
             _sslConfig = load(Paths.get(""));
             SSLService.getSSLService().registerSSLConfiguration(SETTING_PREFIX, _sslConfig);
@@ -901,6 +899,19 @@ public class Slave extends SslConfigurationLoader {
 
     public PortRange getPortRange() {
         return _portRange;
+    }
+
+    /**
+     * Reads bind.ip from slave.conf.
+     *
+     * @return the address to bind to, or null for all interfaces when bind.ip is unset or empty
+     * @throws IllegalArgumentException when bind.ip is set but cannot be resolved; the slave refuses to start
+     */
+    static InetAddress resolveBindIP(Properties p) {
+        InetAddress bindIP = BindAddress.resolve(p, "bind.ip", "slave.conf");
+        logger.info("'bind.ip' is {}", bindIP == null ? "not set, using all interfaces"
+                : "'" + p.getProperty("bind.ip").trim() + "', using " + bindIP.getHostAddress());
+        return bindIP;
     }
 
     public InetAddress getBindIP() {

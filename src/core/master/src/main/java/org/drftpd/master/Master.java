@@ -117,18 +117,23 @@ public class Master {
 
     /**
      * Called after master.conf was read again: master.ip is only read at startup, say so when it changed.
+     *
+     * @return true when master.ip changed since startup and a restart is needed to use it; false when it is
+     *         unchanged, or when master.ip was not resolved yet (before startup)
      */
-    public static void checkBindIPOnReload(Properties cfg) {
+    public static boolean checkBindIPOnReload(Properties cfg) {
         String startup = _bindIPSetting;
         if (startup == null || cfg == null) {
-            return;
+            return false;
         }
         String now = cfg.getProperty("master.ip", "").trim();
         if (!now.equals(startup)) {
             logger.warn("'master.ip' changed in master.conf from '{}' to '{}': this needs a restart of the master,"
                     + " it keeps using {} until then", startup, now,
                     _bindIP == null ? "all interfaces" : _bindIP.getHostAddress());
+            return true;
         }
+        return false;
     }
 
     public static void boot() {

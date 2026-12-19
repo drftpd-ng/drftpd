@@ -66,6 +66,14 @@ public class ServerStatus extends CommandInterface {
         _bundle = cManager.getResourceBundle();
     }
 
+    /**
+     * How a bind address is shown: null (setting unset) binds the wildcard address, which is usually
+     * dual stack (::), not only 0.0.0.0, so say "all interfaces".
+     */
+    static String bindAddressText(InetAddress address) {
+        return address == null ? "all interfaces" : address.getHostAddress();
+    }
+
     public CommandResponse doMasterUptime(CommandRequest request) {
         CommandResponse response = new CommandResponse(200);
         Map<String, Object> env = new HashMap<>();
@@ -238,7 +246,7 @@ public class ServerStatus extends CommandInterface {
                 // The bind address is only shown on FTP: IRC output can go to a public channel
                 if (session instanceof BaseFtpConnection) {
                     InetAddress bindIP = Master.getBindIP();
-                    env.put("net.bindip", bindIP == null ? "0.0.0.0" : bindIP.getHostAddress());
+                    env.put("net.bindip", bindAddressText(bindIP));
                 }
                 env.put("net.port", props.getProperty("master.port", "?"));
 
