@@ -46,6 +46,13 @@ Answer to the round-5 review:
 
 11. **A root revocation names the legitimate releases it keeps.** A root-signed `revoke` or `retire` carries a `keep` list: the manifest SHA-256s of the project's own releases in the range it covers, taken from the release records in `docs/release-keys/`. Entries on it stay trusted, so a slave that ran legitimate releases in a revoked range keeps running them and recovers with the next bundle, and the reinstall rule applies only to started entries off the list, such as the thief's (see §6 and §11). A revocation without a keep list is allowed, for a range in which no release can be vouched for, and every slave that started a release in it is then reinstalled.
 
+Maintainer's answers to the four round-4 questions (all agreed):
+
+12. **Fail closed when a started entry becomes untrusted.** The launcher refuses to start and asks for a reinstall, rather than running on with an ERROR. It applies only to entries still untrusted once keep lists are applied, so in practice to the thief's bundles (see §6 and decision 11).
+13. **`--replace-root` is a new explicit installer flag** for a slave that must move to a new root key after the old one was stolen; plain `--existing` never changes the root key (see Upgrade / compatibility).
+14. **`reset-sequence` sets `floor_base` to 0,** so older legitimate versions can run again after it (see §7).
+15. **Most slaves that started a thief bundle need a reinstall.** `run` installs and starts a bundle in one step, so a slave that received a thief bundle has usually started it; only one that received it without starting it recovers by itself (see §6).
+
 ## Motivation
 
 Today, upgrading a site means copying the new jars to every slave by hand and restarting each slave in step with the master. On sites with many slaves, often reached only over SSH, this is slow and error-prone, and half-upgraded sites are common:
