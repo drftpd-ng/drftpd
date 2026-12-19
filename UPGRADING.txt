@@ -729,6 +729,7 @@ master is set offline.
 To set the position by hand:
   SITE SLAVE <name> SET lat 48.8566
   SITE SLAVE <name> SET lon 2.3522
+
 ### TLS on FXP data connections is encrypted, not authenticated (5.0)
 
 Nothing changes; this only writes down how DrFTPD already behaves (issue #756).
