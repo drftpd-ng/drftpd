@@ -262,7 +262,7 @@ archive, where it used to archive to the slaves it found. Check that each rule l
 numofslaves slaves. The destinations are picked once per release, and a release that is on
 numofslaves slaves of the pool counts as archived even if they are no longer the most free.
 
-### Invalid master.ip / bind.ip stop the master / slave (4.0.14 and later)
+### Invalid master.ip / bind.ip stop the master / slave (4.0.14 and 5.0)
 
 master.ip (master.conf) and bind.ip (slave.conf) used to fall back silently to every interface when
 the value could not be resolved (a typo for example): the FTP port, the slave port and the data
