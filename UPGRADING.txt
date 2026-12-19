@@ -304,11 +304,47 @@ IPv6 clients to reach a slave this way:
 A slave with an IPv4 pasv_addr still works for IPv6 clients that have IPv4 as well: the reply then
 carries net-prt 1 and the IPv4 address.
 
+A slave can have one passive address per family: keep pasv_addr for IPv4 and add the IPv6 one with
+  SITE SLAVE <name> SET pasv_addr6 <IPv6 address>
+pasv_addr6 is deliberately stricter than pasv_addr, which SITE SLAVE SET stores as given, whatever
+it holds. For pasv_addr6, SITE SLAVE SET refuses anything but an IPv6 address a client can connect
+to: no host name (and no DNS lookup), no :: (unspecified), no multicast (ff00::/8), no IPv4-mapped
+(::ffff:a.b.c.d), IPv4-compatible (::a.b.c.d) or IPv4-translated (::ffff:0:a.b.c.d) form, and no
+zone id (fe80::1%eth0). Loopback (::1), link-local, unique local and global addresses are accepted.
+A link-local address (fe80::/10) is accepted, but a remote client can't use it without a zone id,
+which the reply can't carry: only a client on the same link could. Then PASV and CPSV use the IPv4
+address as before, and EPSV with the extension uses the address of the family the client asks for
+("EPSV 1" or "EPSV 2"), or of its control connection when it asks for none, else the other one. The
+slave must listen on both families: leave its bind.ip unset.
+Compatibility: without pasv_addr6 nothing changes. pasv_addr keeps its meaning, and a host name in
+it still gives its first address only, for every client: an IPv6 client is not sent to the AAAA
+record of a dual-stack name unless that address is set in pasv_addr6. Transfer logs and events
+still name the slave by its pasv_addr, also for transfers made over pasv_addr6.
+Set pasv_addr6 on every slave or on none: the slave for a transfer is chosen at PRET, before the
+client says which family it wants, so on a site where only some slaves have pasv_addr6 an IPv6-only
+client works or fails depending on the slave it gets (it is sent that slave's IPv4 address, or gets
+522 for "EPSV 2").
+
+A bare EPSV (no "1" or "2") gets the address of the control connection's family. To give it the
+slave's IPv6 address even when the control connection is IPv4, set in master.conf:
+  epsv_prefer_ipv6=1
+(1 on, 0 off; true and false are accepted too, any other value counts as 0 and logs a warning.)
+Then a bare EPSV from a client with the extension gets the slave's pasv_addr6 (or IPv6 pasv_addr)
+when it has one, else its IPv4 address. "EPSV 1", "EPSV 2", PASV, CPSV and clients without the
+extension are not affected. The value is read on each EPSV, so SITE RELOAD applies it.
+Use case: the master is reachable over IPv4 only (an IPv4-only host, or a name with only an A
+record) while the slaves are dual-stack, and the clients send a bare EPSV, not "EPSV 2". Without
+the option their transfers never use IPv6, even though the clients and the slaves have it.
+Risk: a client connected over IPv4 that has no IPv6 route gets an address it can't reach, and must
+retry with "EPSV 1". Turn it on only if your users have working IPv6. Default 0: nothing changes.
+With 1, this is a deliberate deviation from the SHOULD in section 4.5 item 3 of the EPSV ADDRESS
+draft (same address family as the control connection).
+
 The slave is chosen as for PASV, without looking at the address family. "EPSV 2" when the chosen
-slave's pasv_addr is IPv4 gets "522 ... use (1)", even if another slave with an IPv6 pasv_addr has
-the file. The check runs before the slave listens, and a refused EPSV keeps the PRET, REST and any
-EPRT/PORT address, so the client can send EPSV (or EPSV 1), or fall back to EPRT, without starting
-over.
+slave has no IPv6 address (pasv_addr6, or an IPv6 pasv_addr) gets "522 ... use (1)", even if
+another slave with one has the file. The check runs before the slave listens, and a refused EPSV
+keeps the PRET, REST and any EPRT/PORT address, so the client can send EPSV (or EPSV 1), or fall
+back to EPRT, without starting over.
 
 EPSV error replies follow the table of the EPSV ADDRESS draft (section 4.8), so they differ from
 PASV in three cases. Scripts or clients that check the codes may need updating:
@@ -443,6 +479,35 @@ Reading a file runs code of the DrFTPD classes it names: their static initialize
 constructor without arguments or with one argument (then given a value from the file). Setters are
 not called. Plugin authors: keep the constructors of stored classes free of side effects.
 
+### IMDB: details from OMDb, set omdb.apikey (5.0)
+
+IMDb now answers requests from servers to imdb.com/title/tt.../reference (and imdb.com/find) with a
+bot challenge: HTTP 202 and an empty page. The IMDB plugin scraped that page for every movie (NFO
+links, SITE IMDB / !imdb, the data the autonuke IMDB rules use), so on most sites it silently found
+nothing. 5.0 can take the details from the OMDb API instead: set the new key omdb.apikey in imdb.conf
+(free key from https://www.omdbapi.com/apikey.aspx; the free tier allows 1000 requests a day).
+
+- With a key, details come from www.omdbapi.com only (?i=<tt id>&plot=short); imdb.com is not
+  contacted. Stored values keep their old formats (lists separated by |, rating in tenths, N|A
+  when missing). Series, episodes and games are refused as TV shows were. Answers are cached
+  in memory by IMDB id for search.cache.days (search.cache.failed_minutes for ids OMDb does
+  not know), so the releases of one movie cost one request. An invalid key or "Request limit
+  reached!" is logged once at WARN (without the key) and the movie is treated as not found.
+  Detail requests count against search.max_per_minute (cache hits do not). With
+  search.source=omdb the name search and the details share that one budget (a TMDb or suggest
+  name search counts its own requests separately); over the limit an NFO is left unresolved
+  (not cached, a later NFO or rescan retries) and SITE IMDB answers notfound.busy.
+- SITE IMDB / !imdb through OMDb: a trailing year is sent as the year, and if that finds nothing the
+  whole text is searched once more ("blade runner 2049"). Unlike the 4.x fix (first exact-title hit,
+  else first hit), 5.0 picks the result with the release-name scorer (min score, ambiguity check),
+  which is stricter.
+- If omdb.apikey is unset (or invalid: WARN naming the key), search.omdb.apikey is used for the
+  details too. search.timeout, search.cache.* and search.max_per_minute apply even when
+  search.enabled=false.
+- Compatibility: without any OMDb key imdb.com is still scraped as before (it works from some
+  addresses). When IMDb blocks it, one WARN per reload says so and asks for omdb.apikey; the movie
+  is treated as not found, as before.
+
 ### IMDB: lookup by release name (5.0)
 
 The IMDB plugin can find a movie from the release directory name on MKD and SITE PRE (issue #56,
@@ -477,12 +542,21 @@ search.timeout and tag.x; in autonuke.conf, x.imdb.search.
   slaves and 5.0 masters still exchange it.
 - Compatibility: autonuke IMDB rules ignore data found by search (the release is treated as having
   no IMDB data) unless the rule sets x.imdb.search=true. Any other value than true is false.
-- SITE IMDB is unchanged (it still scrapes url.search).
+- SITE IMDB (!imdb on IRC) no longer scrapes imdb.com/find, which IMDb blocks for bots and which
+  never found anything. It now looks the title up through the configured name search source
+  ("inception" or "inception 2010"; with a year the usual search.min_score rules apply, without one
+  the best exact title hit is used) and prints the same reply as before. With search.enabled=false
+  (the default) it searches through OMDb when an OMDb key is set (omdb.apikey or search.omdb.apikey,
+  default scoring, search.max_per_minute applies); without any source it answers that the search is
+  not configured: set omdb.apikey (or search.enabled=true with search.tmdb.apikey or
+  search.source=suggest) in imdb.conf. The url.search key is gone (ignored if still present). New theme keys notfound.nosearch
+  and notfound.busy come with imdb.theme.default; an imdb.theme override only needs them to change
+  the text.
 - Any invalid search.* value or tag.x expression logs a WARN naming the key and keeps the search
   off. API keys are never written to the log or announced.
 - Outbound requests only go to the fixed host of the chosen source (www.omdbapi.com,
   api.themoviedb.org or v3.sg.media-imdb.com) over https, with timeouts and no redirects, plus
-  url.base for the details as before. At most search.max_per_minute searches a minute; more wait
+  www.omdbapi.com for the details when an OMDb key is set, else url.base as before. At most search.max_per_minute searches a minute; more wait
   in the IMDB queue. Results are cached in memory (search.cache.days, search.cache.failed_minutes).
 
 ### perms.conf: optional deny reason (5.0)
@@ -638,6 +712,24 @@ ClassNotFoundException instead.
 - This limits what a fake master could make the slave build. It does not replace checking the master's
   certificate: set master.ssl.verification_mode=certificate in slave.conf (see slave.conf.dist) so a
   slave only talks to its own master.
+
+### SITE SPEEDTEST and slaves behind NAT (5.0)
+
+Before, SITE SPEEDTEST could not locate a slave with a private address and advised to set its
+pasv_addr to the public IP. If you did that only for the speed test, remove it again
+(SITE SLAVE <name> UNSET pasv_addr), or set it back to what your clients need: clients connect to
+pasv_addr for passive transfers. The slave is now located from its nearest speedtest.net server.
+That position is kept in memory only, not in the slave properties lat and lon: it is asked again after
+a master restart or with SITE SPEEDTEST -update. When the slave cannot answer, the last position found
+for it since the master started is used. lat and lon set by hand win, unless -update is used
+on a slave with a public address: the ipinfo.io result then replaces them (and is saved in lat and
+lon). A slave that does not answer the nearest-server request in time (its timeout property, 60 seconds
+by default) is not set offline, unlike in 4.0.14: the request fails and the slave is simply not located.
+The one exception is the usual limit for slow replies: a slave that already owes 8 late replies to the
+master is set offline.
+To set the position by hand:
+  SITE SLAVE <name> SET lat 48.8566
+  SITE SLAVE <name> SET lon 2.3522
 
 ### SITE STATUS HW cleans what a slave reports (5.0)
 

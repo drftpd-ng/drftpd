@@ -10,6 +10,14 @@ announce.release.verbose=Exist in :: SD: ${foundSD}, HD: ${foundHD} :: ${results
 # What to show when no imdb info found
 notfound=${bold}IMDB${bold} -> No IMDB info found for ${bold}${searchstr}${bold}
 
+# Tags: searchstr
+# What to show when SITE IMDB / !imdb is used but no search source (OMDb key or name search) is configured
+notfound.nosearch=${bold}IMDB${bold} -> IMDB search is not configured, the site admin must set omdb.apikey (or search.enabled=true with search.tmdb.apikey or search.source=suggest) in imdb.conf
+
+# Tags: searchstr
+# What to show when the search.max_per_minute limit is reached
+notfound.busy=${bold}IMDB${bold} -> Too many IMDB searches, try again in a minute
+
 # Tags: same as announce + dirname dirpath
 # What to show when adding metadata for dir on CREATEIMDB command
 # could be very spammy so set it to an empty string if unwanted

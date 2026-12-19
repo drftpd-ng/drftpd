@@ -1373,6 +1373,14 @@ public class RemoteSlave extends ExtendedTimedStats implements Runnable, Compara
         return getProperty("pasv_addr", socket.getInetAddress().getHostAddress());
     }
 
+    /**
+     * The addresses announced for passive transfers: pasv_addr (or the connection address) and the
+     * optional pasv_addr6, at most one per address family. See {@link PassiveAddresses}.
+     */
+    public PassiveAddresses getPassiveAddresses() throws SlaveUnavailableException {
+        return PassiveAddresses.resolve(getPASVIP(), getProperty(PassiveAddresses.PASV_ADDR6, null));
+    }
+
     public int getPort() {
         Socket socket = _socket;
         if (socket == null) {

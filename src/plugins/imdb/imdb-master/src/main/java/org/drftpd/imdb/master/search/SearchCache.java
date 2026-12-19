@@ -25,18 +25,23 @@ import java.util.function.LongSupplier;
 /**
  * In-memory cache of name searches by normalised (title, year), so the 720p, 1080p and 2160p
  * releases of one movie cost one search (RFC 0002, part 5). Hits live {@code hitMillis}, searches
- * that found nothing (or failed) live {@code missMillis}.
+ * that found nothing (or failed) live {@code missMillis}. The string-keyed methods let other lookups
+ * (OMDb details by IMDB id) reuse the same bounded, expiring cache with an arbitrary value.
  */
 public final class SearchCache {
     static final int MAX_ENTRIES = 10000;
 
     public enum State { HIT, MISS, UNKNOWN }
 
-    public record Lookup(State state, String imdbId, Integer score) {
-        static final Lookup UNKNOWN = new Lookup(State.UNKNOWN, null, null);
+    public record Lookup(State state, String imdbId, Integer score, Object value) {
+        static final Lookup UNKNOWN = new Lookup(State.UNKNOWN, null, null, null);
+
+        public Lookup(State state, String imdbId, Integer score) {
+            this(state, imdbId, score, null);
+        }
     }
 
-    private record Entry(String imdbId, Integer score, long expires) {
+    private record Entry(String imdbId, Integer score, Object value, boolean hit, long expires) {
     }
 
     private final long _hitMillis;
@@ -54,8 +59,12 @@ public final class SearchCache {
         return TitleNormalizer.normalize(release.title()) + "|" + (release.year() == null ? "" : release.year());
     }
 
-    public synchronized Lookup get(ParsedRelease release) {
-        String key = key(release);
+    public Lookup get(ParsedRelease release) {
+        return get(key(release));
+    }
+
+    /** @param key any string key, see {@link #putValue} */
+    public synchronized Lookup get(String key) {
         Entry e = _entries.get(key);
         if (e == null) {
             return Lookup.UNKNOWN;
@@ -64,22 +73,31 @@ public final class SearchCache {
             _entries.remove(key);
             return Lookup.UNKNOWN;
         }
-        return e.imdbId() == null ? new Lookup(State.MISS, null, null) : new Lookup(State.HIT, e.imdbId(), e.score());
+        return e.hit() ? new Lookup(State.HIT, e.imdbId(), e.score(), e.value()) : new Lookup(State.MISS, null, null);
     }
 
     public void putHit(ParsedRelease release, String imdbId, int score) {
-        put(release, new Entry(imdbId, score, _clock.getAsLong() + _hitMillis), _hitMillis);
+        put(key(release), new Entry(imdbId, score, null, true, _clock.getAsLong() + _hitMillis), _hitMillis);
     }
 
     public void putMiss(ParsedRelease release) {
-        put(release, new Entry(null, null, _clock.getAsLong() + _missMillis), _missMillis);
+        putMiss(key(release));
     }
 
-    private synchronized void put(ParsedRelease release, Entry entry, long ttl) {
+    /** Caches a value under a string key for the hit lifetime (a get returns it as {@link Lookup#value()}) */
+    public void putValue(String key, Object value) {
+        put(key, new Entry(null, null, value, true, _clock.getAsLong() + _hitMillis), _hitMillis);
+    }
+
+    /** Caches "nothing" under a string key for the miss lifetime */
+    public void putMiss(String key) {
+        put(key, new Entry(null, null, null, false, _clock.getAsLong() + _missMillis), _missMillis);
+    }
+
+    private synchronized void put(String key, Entry entry, long ttl) {
         if (ttl <= 0) {
             return;
         }
-        String key = key(release);
         _entries.remove(key);
         _entries.put(key, entry);
         if (_entries.size() > MAX_ENTRIES) {

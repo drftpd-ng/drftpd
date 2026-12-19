@@ -162,7 +162,12 @@ public final class SearchConfig {
 
     private static final String INVALID = new String("invalid");
 
-    private static String key(Properties cfg, String name, Consumer<String> warn) {
+    /** @return true for the marker {@link #key} returns for a value that cannot be an API key */
+    static boolean isInvalid(String key) {
+        return key == INVALID;
+    }
+
+    static String key(Properties cfg, String name, Consumer<String> warn) {
         String value = cfg.getProperty(name);
         if (value == null || value.trim().isEmpty()) {
             return null;
@@ -191,7 +196,7 @@ public final class SearchConfig {
         return null;
     }
 
-    private static Integer integer(Properties cfg, String name, int def, int min, int max, Consumer<String> warn) {
+    static Integer integer(Properties cfg, String name, int def, int min, int max, Consumer<String> warn) {
         String value = cfg.getProperty(name);
         if (value == null || value.trim().isEmpty()) {
             return def;

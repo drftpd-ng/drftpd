@@ -8,12 +8,22 @@
     with the EPSV ADDRESS extension below.
   - EPSV ADDRESS extension (docs/rfc/0007-epsv-address-extension.md): clients that send
     "OPTS EPSV ADDRESS ON" get passive file transfers over EPSV too. After PRET RETR/STOR the reply
-    names the slave, e.g. (|2|2001:db8::20|6446|), using its pasv_addr. FEAT lists "EPSV ADDRESS".
+    names the slave, e.g. (|2|2001:db8::20|6446|), using its pasv_addr or, for IPv6 clients, its
+    pasv_addr6. FEAT lists "EPSV ADDRESS".
     Other clients get the RFC 2428 reply format, but the EPSV error codes below apply to them too.
     EPSV errors use the codes of the draft for every client, with or without the extension (503
     without PRET, 425 when no slave can serve the transfer); PASV keeps its codes. See UPGRADING.txt.
   - PASV now answers with an error instead of a broken reply when it would have to report an
     IPv6 address.
+  - Two passive addresses per slave: SITE SLAVE <name> SET pasv_addr6 <IPv6 address> adds the
+    address announced to IPv6 clients by EPSV ADDRESS; pasv_addr stays the IPv4 one used by PASV.
+    pasv_addr6 is checked when set, which pasv_addr is not. Without pasv_addr6 nothing changes.
+    See UPGRADING.txt.
+  - epsv_prefer_ipv6=1 in master.conf (0 = off, the default; true/false also accepted): a bare
+    EPSV (with EPSV ADDRESS) gets the slave's IPv6 address even when the control connection is
+    IPv4, for a master reachable over IPv4 only with dual-stack slaves. A client without IPv6
+    then gets an address it can't reach, so turn it on only if your users have working IPv6.
+    See UPGRADING.txt.
   - IP masks match IPv6 addresses in the short form (*@2001:db8::1, *@::1) as well as the long
     form used so far (*@0:0:0:0:0:0:0:1).
   - New "ipsecurity6" lines in ipsecurity.conf for adding IPv6 masks with site commands; copy the
@@ -52,6 +62,12 @@
 * IMDB: optional lookup by release name on MKD and SITE PRE (issue #56), through OMDb or TMDb (free
   API key) or the IMDb suggestion endpoint. Off by default (search.enabled in imdb.conf). An IMDB link
   in an NFO still wins. See UPGRADING.txt.
+* IMDB: IMDb blocks scraping from servers (HTTP 202 bot challenge), so movie details can now come
+  from the OMDb API: new key omdb.apikey in imdb.conf (free key, 1000 requests a day; search.omdb.apikey
+  is used if it is unset). Without a key imdb.com is still scraped and a block is logged once per
+  reload. SITE IMDB / !imdb now searches through the name search source, or OMDb when only an OMDb key
+  is set; the old imdb.com/find scraping (url.search) is gone. Without any source it says so instead
+  of "not found". See UPGRADING.txt.
 * perms.conf: makedir, upload, download, delete, deleteown, rename, renameown and wipe lines (and their
   regex variants) accept an optional reason="..." at the end. A user refused by that line gets
   "Access denied: <reason>". Existing lines are unchanged. See UPGRADING.txt.
@@ -75,6 +91,13 @@
   deserialization filter); anything else ends the connection with an ERROR naming the class. Older
   masters send the same classes, so they still connect; only a third-party plugin sending its own
   command class is refused. A slave whose protocol handshake fails now stops at once. See UPGRADING.txt.
+* SITE SPEEDTEST locates a slave behind NAT (private address) from the nearest speedtest.net server the
+  slave itself gets, instead of failing and advising to set pasv_addr to the public IP, which breaks
+  passive transfers. That position is kept in memory, not in lat/lon. lat and lon set by hand win,
+  unless SITE SPEEDTEST -update is used on a slave with a public address: the ipinfo.io result then
+  replaces them. A slave that does not answer the nearest-server request in time stays online (the
+  last position found for it since the master started is then used, if any), unless it already owes
+  8 late replies to the master, as for other slow commands. See UPGRADING.txt.
 * SITE STATUS HW (and the IRC hw status): the texts a slave reports (OS, OS and Java versions, Java
   vendor, DrFTPD version, root paths) are cleaned before they are shown. Control characters (CR/LF
   included), bidi overrides and zero-width characters become "?"; each text is cut to 128 characters,
