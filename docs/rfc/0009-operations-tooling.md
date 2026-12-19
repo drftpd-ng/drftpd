@@ -3,7 +3,8 @@
 ## Summary
 
 - **Status:** Draft
-- **Addresses:** no issue yet. Ideas collected while comparing DrFTPD with glftpd and with glftpd-rs, a Rust reimplementation of glftpd (https://git.glftpd.rs/scene/glftpd-rust). Only ideas are taken from glftpd-rs: its repository has no licence file, so no code, text or configuration is copied.
+- **Target:** 5.0. The 4.0.x branch is feature-frozen.
+- **Addresses:** [#747](https://github.com/drftpd-ng/drftpd/issues/747). Ideas collected while comparing DrFTPD with glftpd and with glftpd-rs, a Rust reimplementation of glftpd (https://git.glftpd.rs/scene/glftpd-rust). Only ideas are taken from glftpd-rs: its repository has no licence file, so no code, text or configuration is copied.
 - **Scope:** six independent features for site operators, each shipped in its own small PRs:
   1. `SITE DOCTOR`: a read-only health and configuration check.
   2. A local management API (HTTP/JSON), with Prometheus metrics.
@@ -189,10 +190,9 @@ Everything here is new and off by default, except `SITE DOCTOR`, which only read
 ## Open questions
 
 1. Which order? Proposed: `SITE DOCTOR` first (smallest and most useful now), then the event feed, the API, traffic, release stats, then migration.
-2. Should `SITE DOCTOR` also go to 4.x (4.0.15), or 5.0 only? The rest is 5.0 material.
-3. Event feed: is HMAC enough for UDP, or do we also want encryption (AES-GCM) for feeds sent over the Internet?
-4. Is the `glftpd.log`-compatible output worth maintaining, or is the JSON feed enough?
-5. Management API: is the JDK HTTP server acceptable, or is a small embedded server preferred for HTTP/2 and better TLS options?
-6. Migration: verify glftpd password hashes in DrFTPD (so users keep their passwords), or require a reset?
-7. Do we agree to drop exec hooks in favour of the event feed and Java PRE hooks?
-8. GLRS-XFER1 / GLRS-SPREAD: keep them deferred as proposed, or contact the glftpd-rs authors now about interoperability?
+2. Event feed: is HMAC enough for UDP, or do we also want encryption (AES-GCM) for feeds sent over the Internet?
+3. Is the `glftpd.log`-compatible output worth maintaining, or is the JSON feed enough?
+4. Management API: is the JDK HTTP server acceptable, or is a small embedded server preferred for HTTP/2 and better TLS options?
+5. Migration: verify glftpd password hashes in DrFTPD (so users keep their passwords), or require a reset?
+6. Do we agree to drop exec hooks in favour of the event feed and Java PRE hooks?
+7. GLRS-XFER1 / GLRS-SPREAD: keep them deferred as proposed, or contact the glftpd-rs authors now about interoperability?
