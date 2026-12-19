@@ -34,7 +34,8 @@ import java.util.concurrent.ConcurrentHashMap;
  * <li>{@code pasv_addr}: unchanged. An address or host name; unset, the address the slave connects to the
  * master from. Only its first address is used, as before, whatever family it is.</li>
  * <li>{@code pasv_addr6}: optional, an IPv6 address literal (no host name, no DNS lookup) for IPv6
- * clients. SITE SLAVE SET refuses anything else; a wrong value put in the slave's file by hand is
+ * clients. SITE SLAVE SET refuses anything else, and addresses no client can connect to (::, ::1,
+ * multicast, IPv4-compatible and IPv4-translated); a wrong value put in the slave's file by hand is
  * ignored with a warning, which leaves the slave as it was without pasv_addr6.</li>
  * </ul>
  * PASV uses the IPv4 address. EPSV with the EPSV ADDRESS extension uses the address of the family the
@@ -90,7 +91,7 @@ public final class PassiveAddresses {
         if (configured6 != null) {
             v6 = configured6;
         } else if (pasvAddr6 != null && !pasvAddr6.isBlank() && WARNED.add(pasvAddr6)) {
-            logger.warn("pasv_addr6 '{}' is not an IPv6 address, ignoring it", pasvAddr6);
+            logger.warn("pasv_addr6 '{}' is not a usable IPv6 address, ignoring it", pasvAddr6);
         }
         return new PassiveAddresses(pasvAddr, v4, v6);
     }
@@ -104,6 +105,12 @@ public final class PassiveAddresses {
      * Never does a DNS lookup.
      */
     public static InetAddress parsePasvAddr6(String value) {
+        InetAddress address = parseIpv6Literal(value);
+        return address == null || unusableReason(address) != null ? null : address;
+    }
+
+    /** @return the IPv6 address literal in value, usable or not, or null. Never does a DNS lookup. */
+    public static InetAddress parseIpv6Literal(String value) {
         if (value == null || value.isBlank()) {
             return null;
         }
@@ -113,6 +120,43 @@ public final class PassiveAddresses {
         } catch (IllegalArgumentException e) {
             return null;
         }
+    }
+
+    /**
+     * @return why a client can't connect to this IPv6 address (unspecified, loopback, multicast,
+     * IPv4-compatible or IPv4-translated), or null when it is usable. Link-local, unique local and global
+     * addresses are usable.
+     */
+    public static String unusableReason(InetAddress address) {
+        if (address.isAnyLocalAddress()) {
+            return "the unspecified address";
+        }
+        if (address.isLoopbackAddress()) {
+            return "the loopback address";
+        }
+        if (address.isMulticastAddress()) {
+            return "a multicast address";
+        }
+        byte[] b = address.getAddress();
+        if (b.length != 16) {
+            return null;
+        }
+        boolean zeros64 = true;
+        for (int i = 0; i < 8; i++) {
+            zeros64 &= b[i] == 0;
+        }
+        if (zeros64) {
+            // ::a.b.c.d (IPv4-compatible)
+            boolean zeros32 = b[8] == 0 && b[9] == 0 && b[10] == 0 && b[11] == 0;
+            if (zeros32) {
+                return "an IPv4-compatible address (::a.b.c.d)";
+            }
+            // ::ffff:0:a.b.c.d (IPv4-translated)
+            if (b[8] == (byte) 0xff && b[9] == (byte) 0xff && b[10] == 0 && b[11] == 0) {
+                return "an IPv4-translated address (::ffff:0:a.b.c.d)";
+            }
+        }
+        return null;
     }
 
     /** @return the address of the given family ({@link InetAddressUtils#AF_INET} or AF_INET6), or null */

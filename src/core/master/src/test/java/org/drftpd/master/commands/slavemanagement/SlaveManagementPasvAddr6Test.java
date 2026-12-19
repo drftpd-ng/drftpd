@@ -46,7 +46,25 @@ public class SlaveManagementPasvAddr6Test {
     public void ipv6LiteralIsStoredInShortForm() {
         assertEquals("2001:db8::5", SlaveManagement.pasvAddr6Value("2001:DB8:0:0:0:0:0:5"));
         assertEquals("2001:db8::5", SlaveManagement.pasvAddr6Value("2001:db8::5"));
-        assertEquals("::1", SlaveManagement.pasvAddr6Value("::1"));
+        assertEquals("2001:db8::1", SlaveManagement.pasvAddr6Value("2001:db8::1"));
+        assertEquals("fd00::1", SlaveManagement.pasvAddr6Value("fd00::1"));
+        assertEquals("fe80::1", SlaveManagement.pasvAddr6Value("fe80::1"));
+    }
+
+    @Test
+    public void addressesNoClientCanReachAreRefused() {
+        assertNull(SlaveManagement.pasvAddr6Value("::"));
+        assertNull(SlaveManagement.pasvAddr6Value("::1"));
+        assertNull(SlaveManagement.pasvAddr6Value("ff02::1"));
+        assertNull(SlaveManagement.pasvAddr6Value("::192.0.2.1"));
+        assertNull(SlaveManagement.pasvAddr6Value("::ffff:0:192.0.2.1"));
+    }
+
+    @Test
+    public void unusableStoredValueIsIgnoredNotFatal() {
+        PassiveAddresses resolved = PassiveAddresses.resolve("192.0.2.10", "::1");
+        assertNull(resolved.forFamily(InetAddressUtils.AF_INET6));
+        assertEquals("192.0.2.10", resolved.forFamily(InetAddressUtils.AF_INET).getHostAddress());
     }
 
     @Test

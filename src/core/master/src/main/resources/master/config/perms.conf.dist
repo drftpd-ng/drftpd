@@ -109,7 +109,7 @@ allow_connections        *
 #   SITE SLAVE <slavename> SET pasv_addr <address or host name>
 #     used by PASV and CPSV, and by EPSV with the EPSV ADDRESS extension
 #   SITE SLAVE <slavename> SET pasv_addr6 <IPv6 address>
-#     optional, an IPv6 address only (no host name): the address EPSV with the EPSV ADDRESS
+#     optional, a reachable IPv6 address only (no host name, not ::, ::1 or multicast): the address EPSV with the EPSV ADDRESS
 #     extension announces to IPv6 clients, while pasv_addr stays the IPv4 one for PASV.
 #     Remove it with SITE SLAVE <slavename> UNSET pasv_addr6. See UPGRADING.txt.
 
