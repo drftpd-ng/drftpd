@@ -747,3 +747,17 @@ to configure.
 - Normal values show exactly as before. Custom themes need no change.
 - This is looser than the cleaning of the versions in SITE SLAVES MORE (ASCII letters, digits and a few
   signs, 64 characters), which only ever holds version strings.
+
+### TLS on FXP data connections is encrypted, not authenticated (5.0)
+
+Nothing changes; this only writes down how DrFTPD already behaves (issue #756).
+
+- On ordinary transfers DrFTPD is the TLS server of the data connection, as for the control
+  connection (AUTH TLS), and asks the client for no certificate.
+- With SSCN ON or CPSV (FXP between two sites), the master or the slave is the TLS client of the data
+  connection and accepts any certificate from the other site: other FTP servers nearly always use
+  self-signed certificates, so checking them would break FXP. The data is encrypted, but the other
+  site is not authenticated: someone in the network path can read or change an FXP transfer.
+- The slave -> master link is not affected: set master.ssl.verification_mode=certificate in
+  slave.conf (see slave.conf.dist). The sitebot checks IRC servers with server.N.ssl.verify.
+- An opt-in check of the other site's certificate may come later if sites need it.

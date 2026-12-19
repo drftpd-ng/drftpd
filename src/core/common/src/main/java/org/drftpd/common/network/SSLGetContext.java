@@ -104,8 +104,15 @@ public class SSLGetContext {
         char[] password = configuredPassword.toCharArray();
         Path keystoreFile = baseDir == null ? Paths.get(path) : baseDir.resolve(path);
 
-        // Create a trust manager that does not validate certificate chains
-        // TODO: Maybe we should make this a configurable option so that if users want to load official keys it supports it OK?
+        // This context serves FTP clients: AUTH TLS on the control connection and the data connections, on the
+        // master and on the slaves. Its trust manager accepts every certificate, on purpose:
+        // - when DrFTPD is the TLS server (the usual case), no client certificate is asked for, so it is not used;
+        // - it is used only when DrFTPD is the TLS client of a data connection, with SSCN ON / CPSV for FXP
+        //   between two sites. Their certificates are nearly always self-signed, so checking them against the
+        //   JDK's CA list would break FXP. The FXP data is encrypted but the other site is not authenticated:
+        //   someone in the path can read or change it (see UPGRADING.txt and issue #756).
+        // The slave -> master link does not use this context: it has master.ssl.verification_mode (slave.conf).
+        // An opt-in check of the peer (CA or pinned fingerprints) may be added later if sites ask for it.
         TrustManager[] trustAllCerts = new TrustManager[]{new X509TrustManager() {
             public java.security.cert.X509Certificate[] getAcceptedIssuers() {
                 return null;
