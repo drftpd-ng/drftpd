@@ -123,16 +123,14 @@ public final class PassiveAddresses {
     }
 
     /**
-     * @return why a client can't connect to this IPv6 address (unspecified, loopback, multicast,
+     * @return why a client can't connect to this IPv6 address (unspecified, multicast,
      * IPv4-compatible or IPv4-translated), or null when it is usable. Link-local, unique local and global
-     * addresses are usable.
+     * addresses are usable, and so is the loopback address ::1 (as 127.0.0.1 is for pasv_addr),
+     * for a client on the same host.
      */
     public static String unusableReason(InetAddress address) {
         if (address.isAnyLocalAddress()) {
             return "the unspecified address";
-        }
-        if (address.isLoopbackAddress()) {
-            return "the loopback address";
         }
         if (address.isMulticastAddress()) {
             return "a multicast address";
