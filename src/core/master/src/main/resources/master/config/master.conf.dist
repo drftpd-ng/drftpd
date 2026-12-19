@@ -95,6 +95,27 @@ partial.remerge.mode=off
 # Default: [false]
 delete.upload.on.abort=false
 
+# epsv_prefer_ipv6: for clients using the EPSV ADDRESS extension
+#  (OPTS EPSV ADDRESS ON), which slave address a bare EPSV (no "1" or "2")
+#  gets when the slave has both an IPv4 and an IPv6 one (pasv_addr and
+#  pasv_addr6).
+# 0 = the family of the client's control connection (default)
+# 1 = the IPv6 address, even when the control connection is IPv4
+# true and false are accepted too. Any other value counts as 0.
+# Use case: the master is reachable over IPv4 only (an IPv4-only host, or
+#  a name with only an A record) while the slaves are dual-stack, and the
+#  clients send a bare EPSV, not "EPSV 2". With 0, their transfers never
+#  use IPv6, even though the clients and the slaves have it.
+# Risk: with 1, a client connected over IPv4 that has no IPv6 route gets
+#  an address it can't reach, and must retry with "EPSV 1". Only turn it
+#  on if your users have working IPv6.
+# EPSV 1, EPSV 2, PASV and CPSV are not affected, nor clients without the
+#  extension. Read on each EPSV: SITE RELOAD applies a change.
+# With 1, this is a deliberate deviation from the SHOULD in section 4.5 item 3
+#  of the EPSV ADDRESS draft (same address family as the control connection).
+# Default: [0]
+epsv_prefer_ipv6=0
+
 # This sets the first day of the week for reset days.
 # true = Monday for the first day of the week
 # false = Sunday for the first day of the week

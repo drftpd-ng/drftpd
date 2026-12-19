@@ -321,6 +321,21 @@ it still gives its first address only, for every client: an IPv6 client is not s
 record of a dual-stack name unless that address is set in pasv_addr6. Transfer logs and events
 still name the slave by its pasv_addr, also for transfers made over pasv_addr6.
 
+A bare EPSV (no "1" or "2") gets the address of the control connection's family. To give it the
+slave's IPv6 address even when the control connection is IPv4, set in master.conf:
+  epsv_prefer_ipv6=1
+(1 on, 0 off; true and false are accepted too, any other value counts as 0 and logs a warning.)
+Then a bare EPSV from a client with the extension gets the slave's pasv_addr6 (or IPv6 pasv_addr)
+when it has one, else its IPv4 address. "EPSV 1", "EPSV 2", PASV, CPSV and clients without the
+extension are not affected. The value is read on each EPSV, so SITE RELOAD applies it.
+Use case: the master is reachable over IPv4 only (an IPv4-only host, or a name with only an A
+record) while the slaves are dual-stack, and the clients send a bare EPSV, not "EPSV 2". Without
+the option their transfers never use IPv6, even though the clients and the slaves have it.
+Risk: a client connected over IPv4 that has no IPv6 route gets an address it can't reach, and must
+retry with "EPSV 1". Turn it on only if your users have working IPv6. Default 0: nothing changes.
+With 1, this is a deliberate deviation from the SHOULD in section 4.5 item 3 of the EPSV ADDRESS
+draft (same address family as the control connection).
+
 The slave is chosen as for PASV, without looking at the address family. "EPSV 2" when the chosen
 slave has no IPv6 address (pasv_addr6, or an IPv6 pasv_addr) gets "522 ... use (1)", even if
 another slave with one has the file. The check runs before the slave listens, and a refused EPSV
