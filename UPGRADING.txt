@@ -650,7 +650,8 @@ to configure.
   (bidi overrides, zero-width characters), line and paragraph separators, private use, lone surrogate
   and unassigned code points each become "?". Every other character is kept: commas ("Azul Systems,
   Inc."), accented letters in a root path, other scripts.
-- Each text is trimmed and cut to 128 characters, a root path to 256. An empty text shows "N/A".
+- Each text is trimmed and cut to 128 characters (Unicode code points: an emoji counts as one), a
+  root path to 256. An empty text shows "N/A".
 - Normal values show exactly as before. Custom themes need no change.
 - This is looser than the cleaning of the versions in SITE SLAVES MORE (ASCII letters, digits and a few
   signs, 64 characters), which only ever holds version strings.

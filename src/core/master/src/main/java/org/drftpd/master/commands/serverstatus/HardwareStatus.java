@@ -74,6 +74,9 @@ public final class HardwareStatus {
     /** Longest root path kept from a slave. */
     static final int MAX_PATH_LENGTH = 256;
 
+    /** Most leading spaces skipped before a text from a slave; a value padded with more shows only spaces, so N/A. */
+    static final int MAX_LEADING_SPACES = 1024;
+
     /** @return the cleaned value (see {@link #clean}), or N/A when nothing is left */
     public static String text(String value) {
         return text(value, MAX_TEXT_LENGTH);
@@ -90,8 +93,9 @@ public final class HardwareStatus {
      * (CR and LF included, which would start a new reply or IRC line, and the IRC formatting codes), format
      * character (bidi overrides, zero-width characters), line or paragraph separator, private use, surrogate or
      * unassigned code point becomes a '?'. Other characters are kept. The result is trimmed and holds at most
-     * {@code maxLength} characters, never half of a surrogate pair. The scan stops there, so a huge value costs no
-     * more than a short one.
+     * {@code maxLength} code points (a character outside the BMP, such as an emoji, counts as one and is never cut
+     * in half). Leading spaces are skipped, at most {@link #MAX_LEADING_SPACES} of them, and the scan reads at
+     * most {@code maxLength + MAX_LEADING_SPACES} code points, so a huge value costs no more than a short one.
      * <p>
      * This is a deny-list, unlike the ASCII allow-list of {@code RemoteSlave.cleanReported} for the versions a
      * slave reports in its handshake (SITE SLAVES MORE): these fields are free text from the slave's OS and JVM,
@@ -105,22 +109,20 @@ public final class HardwareStatus {
             return "";
         }
         StringBuilder sb = new StringBuilder(Math.min(value.length(), maxLength));
-        int i = 0;
-        // leading spaces are dropped, as trim() would: every other character below ' ' is a control and becomes '?'
-        while (i < value.length() && value.charAt(i) == ' ') {
-            i++;
-        }
-        while (i < value.length()) {
+        int readLimit = maxLength + MAX_LEADING_SPACES;
+        int read = 0;
+        int kept = 0;
+        boolean leading = true;
+        for (int i = 0; i < value.length() && kept < maxLength && read < readLimit; read++) {
             int cp = value.codePointAt(i);
-            int width = Character.charCount(cp);
-            if (!isShown(cp)) {
-                cp = '?';
+            i += Character.charCount(cp);
+            // leading spaces are dropped, as trim() would: every other character below ' ' is a control and becomes '?'
+            if (leading && cp == ' ') {
+                continue;
             }
-            if (sb.length() + Character.charCount(cp) > maxLength) {
-                break;
-            }
-            sb.appendCodePoint(cp);
-            i += width;
+            leading = false;
+            sb.appendCodePoint(isShown(cp) ? cp : '?');
+            kept++;
         }
         return sb.toString().trim();
     }

@@ -101,6 +101,11 @@ public class HardwareStatusTest {
         // a cut that ends on a space is trimmed again
         String spaceAtCut = "x".repeat(HardwareStatus.MAX_TEXT_LENGTH - 1) + "  yyy";
         assertEquals("x".repeat(HardwareStatus.MAX_TEXT_LENGTH - 1), HardwareStatus.text(spaceAtCut));
+        // leading spaces are skipped up to MAX_LEADING_SPACES only: the scan stays bounded
+        String tooPadded = " ".repeat(HardwareStatus.MAX_LEADING_SPACES + HardwareStatus.MAX_TEXT_LENGTH) + "Linux";
+        assertEquals("N/A", HardwareStatus.text(tooPadded));
+        String justPadded = " ".repeat(HardwareStatus.MAX_LEADING_SPACES) + "Linux";
+        assertEquals("Linux", HardwareStatus.text(justPadded));
         // the cut counts the '?' replacements
         String controls = "\u0007".repeat(1000);
         assertEquals("?".repeat(HardwareStatus.MAX_TEXT_LENGTH), HardwareStatus.text(controls));
@@ -113,9 +118,13 @@ public class HardwareStatusTest {
         SystemInfo si = SystemInfo.collect("x", List.of("/" + "d".repeat(1000)));
         Object label = HardwareStatus.rootEnvs("slave1", si, true).get(0).get("hw.root.label");
         assertEquals(HardwareStatus.MAX_PATH_LENGTH, label.toString().length());
-        // a cut never leaves half of a surrogate pair
-        String emoji = "a".repeat(HardwareStatus.MAX_TEXT_LENGTH - 1) + "\uD83D\uDE00";
-        assertEquals(HardwareStatus.MAX_TEXT_LENGTH - 1, HardwareStatus.text(emoji).length());
+        // the limit counts code points: a character outside the BMP counts as one and is never cut in half
+        String emoji = "a".repeat(HardwareStatus.MAX_TEXT_LENGTH - 1) + "\uD83D\uDE00" + "b";
+        String cut = HardwareStatus.text(emoji);
+        assertEquals(HardwareStatus.MAX_TEXT_LENGTH, cut.codePointCount(0, cut.length()));
+        assertTrue(cut.endsWith("\uD83D\uDE00"), cut);
+        String emojis = HardwareStatus.text("\uD83D\uDE00".repeat(1000));
+        assertEquals("\uD83D\uDE00".repeat(HardwareStatus.MAX_TEXT_LENGTH), emojis);
     }
 
     @Test
