@@ -779,7 +779,8 @@ Restart=on-failure (systemd). A DNS change for that host name needs a restart of
 slave to be used.
 SITE STATUS NETWORK (FTP only, not IRC) shows the master.ip in use, or "all interfaces" when it is
 not set (it used to show 0.0.0.0). The line now uses the new theme variable ${net.listen}:
-"FTP listening on 192.0.2.10:2121" for an IPv4 address (as before), "[2001:db8::10]:2121" for an
-IPv6 address, and "FTP listening on all interfaces, port 2121" when master.ip is not set. A custom
-serverstatus theme that uses ${net.bindip} and ${net.port} still works (${net.bindip} shows the
-address without brackets, or "all interfaces"); use ${net.listen} to get the new format.
+"FTP listening on 192.0.2.10:2121" for an IPv4 address (as before), "FTP listening on
+[2001:db8::10]:2121" for an IPv6 address (short form), and "FTP listening on all interfaces, port
+2121" when master.ip is not set. A custom serverstatus theme that uses ${net.bindip} and
+${net.port} still works (${net.bindip} shows the address without brackets, IPv6 in the short form,
+or "all interfaces"); use ${net.listen} to get the new format.

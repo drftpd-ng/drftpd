@@ -27,8 +27,8 @@ class ServerStatusListenTextTest {
     @Test
     void ipv6AddressIsBracketedBeforeThePort() throws Exception {
         InetAddress a = InetAddress.getByName("2001:db8::10");
-        assertEquals("2001:db8:0:0:0:0:0:10", ServerStatus.bindAddressText(a));
-        assertEquals("[2001:db8:0:0:0:0:0:10]:2121", ServerStatus.listenText(a, "2121"));
+        assertEquals("2001:db8::10", ServerStatus.bindAddressText(a));
+        assertEquals("[2001:db8::10]:2121", ServerStatus.listenText(a, "2121"));
     }
 
     @Test
