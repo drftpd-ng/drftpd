@@ -10,13 +10,13 @@ Let the master hand new slave builds to its slaves, as the old `URLBootStrap` di
 
 Everything runs in **userland**. No step needs root: the slave installs, updates and restarts itself as the user that runs it.
 
-The master distributes bundles, but it does not decide what is trusted. **Every bundle is signed with a release key that is not on the master**, and a slave refuses an unsigned bundle or one signed with an unknown or revoked key. Around that:
+The master distributes bundles, but it does not decide what is trusted. **Every bundle is signed with a release key that is not on the master**, and a slave refuses an unsigned bundle or one signed with an unknown or revoked key. Which release keys are trusted changes only with a signature by an **offline root key**, which signs nothing else. Around that:
 - the slave checks the master's certificate, has its own TLS key, and the master pins it;
 - the signed manifest lists the size and SHA-256 of every file, and the launcher checks the installed files against it at every start;
 - sequence numbers only grow and a signed floor can only rise, so neither a replay nor a compromised master can roll a slave back;
 - a build that crashes at start is rolled back automatically.
 
-Provisioning follows Secure Zero Touch Provisioning for network devices ([RFC 8572](https://www.rfc-editor.org/rfc/rfc8572)): the device ships with trust anchors (here, the release public key and the master's certificate), finds its server, and pulls its configuration and code.
+Provisioning follows Secure Zero Touch Provisioning for network devices ([RFC 8572](https://www.rfc-editor.org/rfc/rfc8572)): the device ships with trust anchors (here, the root and release public keys and the master's certificate), finds its server, and pulls its configuration and code.
 
 - **Status:** Draft. Revised after the maintainer's decisions of 2026-12-19 (see Decisions).
 - **Addresses:** the old `URLBootStrap`, removed in the 2020 reorganisation (5236f340f), which the maintainer asked to bring back (IRC, 2026-12-17).
@@ -30,9 +30,9 @@ Binding decisions from the maintainer, and the answers to the open points of his
 
 1. **Userland only.** No step needs root: no `ExecStartPre=+`, no system units, no second system account. The slave runs, installs and restarts itself as one user, from a `systemd --user` unit, a cron `@reboot` or launchd entry, or its own wrapper.
 2. **`update.policy` defaults to `auto`.** Yes. This is acceptable because signatures are mandatory.
-3. **Signatures are mandatory.** Bundles are signed with a release key that is not on the master. Turning verification off takes an explicit setting that is logged at ERROR at every start (see 9).
+3. **Signatures are mandatory.** Bundles are signed with a release key that is not on the master. Turning verification off takes an explicit setting that is logged at ERROR at every start (see §9).
 4. **Zero-touch provisioning requires signing.** Yes, always: the installer has no way to turn verification off.
-5. **A master must not hold slaves on an old version forever.** Each signed bundle carries a `warn_after` date. Past it, the slave logs a WARN at every start and once a day, and reports it to the master, which shows it in `SITE SLAVES`. It is a warning, not a refusal, so a wrong clock cannot stop a slave (see 6).
+5. **A master must not hold slaves on an old version forever.** Each signed bundle carries a `warn_after` date. Past it, the slave logs a WARN at every start and once a day, and reports it to the master, which shows it in `SITE SLAVES`. It is a warning, not a refusal, so a wrong clock cannot stop a slave (see §6).
 6. **One account.** A compromised slave process is out of scope (see Threat model).
 
 ## Motivation
@@ -75,19 +75,21 @@ A slave already trusts its master with data: the master decides what it stores, 
 | Attacker | Must not be able to |
 |---|---|
 | A network attacker between master and slave | Pose as the master, or change or inject a bundle |
+| Someone who steals one release key | Add a key, retire or revoke another key, hide the stolen key's revocation from slaves, or affect versions already installed (trust changes need the root key; see §11) |
 | A compromised master | Get unsigned code installed, roll a slave back, get a good release marked bad, or hold slaves on an old version without a visible WARN |
 | Someone with a copy of a slave's files (stolen box, leaked backup) | Pose as the master to other slaves |
 | Another local user on the slave box (not root, not the slave's account) | Change what the slave runs |
 | A bundle that crashes at start | Leave the slave down |
 | A compromised slave | Affect the master or other slaves through this feature |
 | Someone who gets a copy of the installer or the site profile | Join the site (neither holds a secret) |
-| Someone who steals an enrolment token (shell history, process list, cloud-init user-data read through the metadata service) | Join after the token was used or expired, join under another name, or join unnoticed. **Before** the real box uses it, a stolen token lets a rogue host join as that slave and receive uploads; see 1a for the mitigations. |
-| Someone who changes a download of the release installer | Get it run by a site that checks it (see 1b) |
+| Someone who steals an enrolment token (shell history, process list, cloud-init user-data read through the metadata service) | Join after the token was used or expired, join under another name, or join unnoticed. **Before** the real box uses it, a stolen token lets a rogue host join as that slave and receive uploads; see §1a for the mitigations. |
+| Someone who changes a download of the release installer | Get it run by a site that checks it (see §1b) |
 
 These are out of scope:
 - **A compromised slave process** (a slave bug, a malicious plugin jar that was signed anyway). Everything runs as one account, so code inside the slave can change the launcher, the installed versions and the state. The launcher's checks at start catch damage and changes by other users, not by the slave itself.
 - **Local root or administrator on the slave.**
-- **Theft of a release key** before it is revoked. Revocation limits the damage afterwards (see 11).
+- **Theft of a release key** before it is revoked: until then, the thief can sign bundles that slaves install. The thief cannot change which keys slaves trust, so a revocation signed by the root key reaches every slave that installs a later bundle, and limits the damage afterwards (see §11).
+- **Theft of the root key.** Its holder decides which release keys are trusted. Recovery is a reinstall of every slave with a new installer (see §11).
 
 ## Prerequisites
 
@@ -96,8 +98,8 @@ The launcher refuses to enable updates unless all of these hold. The installer s
 1. **The slave checks the master's certificate:** `master.ssl.verification_mode=certificate`, with the master's **public** certificate as `config/master.pem`.
 2. **Each slave has its own TLS key,** generated on the slave. The launcher refuses to enable updates when the slave's key is the master's own key.
 3. **The master pins each slave's certificate fingerprint.** The master offers updates only to pinned slaves.
-4. **At least one trusted, non-revoked release key** is in `config/release-keys.json`.
-5. **The slave filters what it deserializes from the master** (PR #736's `MasterStreamFilter`), extended with the phase 2 classes (see 5).
+4. **The root public key and at least one trusted, non-revoked release key** are in `config/release-keys.json`.
+5. **The slave filters what it deserializes from the master** (PR #736's `MasterStreamFilter`), extended with the phase 2 classes (see §5).
 
 **Why separate keys matter.** With a copy of the master's `drftpd.key`, anyone with one slave's files could pose as the master. Signatures stop such an impostor from installing code, but it could still take that site's uploads and send commands. With its own key, a slave holds only the master's public certificate.
 
@@ -107,14 +109,14 @@ The companion PR: `genkey` also writes `drftpd.pem` and prints the fingerprint; 
 
 ### 1. Trust
 
-- **Code:** a slave runs only files listed in a manifest signed by a trusted, non-revoked release key (see 11). The master only relays bundles and signatures; it holds no signing key.
+- **Code:** a slave runs only files listed in a manifest signed by a trusted, non-revoked release key (see §11). The master only relays bundles and signatures; it holds no signing key.
 - **Identity:** the slave checks the master's certificate, and the master pins the slave's. This decides who may connect and send data, not which code runs.
 - **Freshness:** each manifest carries a `sequence` that only grows and a `min_sequence` floor that only rises. Both are signed, so a master cannot replay old code under a new number.
 
 ### 1a. Zero-touch provisioning of a new slave
 
 **What the installer is made of.**
-- The **release installer**: the launcher, the current signed bundle, and the release public keys with the revocation list. It is the same for every site (see 1b).
+- The **release installer**: the launcher, the current signed bundle, the root public key, and the release public keys with the signed trust statements, revocations included. It is the same for every site (see §1b).
 - The **site profile**, a small file built on the master by `SITE SLAVE PROFILE` or `tools/make-site-profile`: master host and port, the master's **public** certificate, the update channel, and the root directory pattern (default `~/drftpd/<slave>`). It holds no secret.
 - The **enrolment token**, the only per-slave value.
 
@@ -152,10 +154,10 @@ The master refuses a token that was used, has expired or is bound to another nam
 
 The release public keys ship inside the installer, so a site must check the installer before its first run:
 - every release publishes the installer's **SHA-256** and a **detached signature** by the release key on the release page;
-- the release is built from a **signed git tag**, and the release public keys and the revocation list are committed in the repository (`docs/release-keys/`), so they can be read from two independent places: the release page and the tagged source;
+- the release is built from a **signed git tag**, and the root and release public keys and the signed trust statements are committed in the repository (`docs/release-keys/`), so they can be read from two independent places: the release page and the tagged source;
 - `tools/verify-installer` (a short shell script, also printed in the README) checks the SHA-256 and the signature with stock OpenSSL.
 
-A site that builds DrFTPD itself creates its own release key offline (see 11) and builds the installer with `tools/make-installer --release-key`. It then publishes the checksum to its own machines the same way it distributes the installer.
+A site that builds DrFTPD itself creates its own root key and release key offline (see §11) and builds the installer with `tools/make-installer --release-key`, which embeds the root **public** key and the trust statements that add the release key. It then publishes the checksum to its own machines the same way it distributes the installer.
 
 The site profile is not signed by the release key, since it is site-specific. A changed profile can point one new box at another master. That master still cannot make the box run unsigned code or code below the installer's floor, but it receives that box's uploads. Sites distribute the profile over SSH, a private repository or an HTTPS server they control.
 
@@ -183,8 +185,8 @@ The release process builds DrFTPD, runs `tools/make-slave-bundle` on the build d
 | `warn_after` | A date. Past it, the slave WARNs that it runs an old release (Decision 5) |
 | `min_java` | The minimum Java feature version, for example `25` |
 | `files` | For each file: `dir` (`build` or `lib`), `name`, `size`, `sha256` |
-| `trust` | Optional: release keys to add, keys to retire after a sequence, and revocations (see 11) |
-| `provenance` | The builder, the tag, and a link to the build provenance (see 12) |
+| `trust` | Optional: signed trust statements that add, retire or revoke a release key, or replace the root key. Each carries its own signatures (see §11) |
+| `provenance` | The builder, the tag, and a link to the build provenance (see §12) |
 
 The manifest is limited to 1 MiB and parsed with one strict parser that refuses duplicate keys, shared by the slave and the launcher. A bundle is identified in logs and in the bad list by the SHA-256 of its `manifest.json`.
 
@@ -207,15 +209,15 @@ The new module `drftpd-slave-launcher` is one jar with no dependencies beyond th
 Commands:
 - **`run`**: installs any staged bundle, chooses the version, checks it, and supervises it;
 - **`install <bundle.zip>`** (phase 1): installs a bundle copied by hand, with the same checks;
-- **`rollback`** and **`clear-bad <sequence>`**: local recovery (see 7).
+- **`rollback`** and **`clear-bad <sequence>`**: local recovery (see §7).
 
 At each start, `run`:
-1. **Installs a staged bundle,** if there is one with a higher sequence (see 5).
+1. **Installs a staged bundle,** if there is one with a higher sequence (see §5).
 2. Reads `state.json` and `versions/current`. If `current` is missing or invalid, it picks the highest version that is fully verified, healthy and not below the floor.
 3. **Checks the version completely:** the signature against the trusted, non-revoked keys; the channel; the sequence against the floor; no `Class-Path`; the size and SHA-256 of every file; no extra files.
 4. Builds the child JVM's command itself: the `java` of its own `java.home`; `-cp` with the exact list of checked files; a fixed main class; a private `java.io.tmpdir` per version, mode 0700; `-XX:+DisableAttachMechanism`; and the lines of the operator's `slave.jvmoptions`. It clears `JAVA_TOOL_OPTIONS`, `_JAVA_OPTIONS`, `JDK_JAVA_OPTIONS`, `CLASSPATH` and `LD_PRELOAD` from the child's environment. These are hygiene, not a boundary.
 5. **JVM options sent by the master** (for example a heap size set in `master.conf`) come over the network, so they pass an **allowlist**, not a denylist. Only these are accepted, each matched by an exact pattern: `-Xms<size>`, `-Xmx<size>`, `-Xss<size>`, `-XX:MaxDirectMemorySize=<size>`, `-XX:+UseG1GC`, `-XX:+UseZGC`, `-XX:ActiveProcessorCount=<n>`. Anything else is refused and logged, including `-XX:OnError`, `-XX:OnOutOfMemoryError`, `-XX:VMOptionsFile`, `@argfiles`, `-javaagent`, `-agentlib`, `-agentpath`, `-Djava.library.path`, `-Dlog4j.configurationFile` and any other `-D`.
-6. Runs the slave as a child process, so a crash or `System.exit` does not take the launcher down, and follows the trial (see 8). A restart asked by the master is the child exiting with a reserved code; the launcher then goes back to step 1.
+6. Runs the slave as a child process, so a crash or `System.exit` does not take the launcher down, and follows the trial (see §8). A restart asked by the master is the child exiting with a reserved code; the launcher then goes back to step 1.
 
 **No verified version left.** If no installed version passes step 3 (all damaged, all below the floor, or all signed only by revoked keys), the launcher does not start the slave. It exits with a clear error that names the reason and the fix: reinstall with a current installer, or `launcher install` a signed bundle. It never falls back to an unverified version.
 
@@ -223,15 +225,15 @@ At each start, `run`:
 
 The bundle travels over the existing slave connection: no new port, no HTTP server.
 
-1. The operator, or a build job, puts a signed bundle in `updates/` on the master. The master checks the signature and the rules in 2, so mistakes show early.
-2. The automatic rollout (see 8a) or `SITE SLAVE <name> UPDATE` offers it. The master sends **only the manifest and its signatures** first.
-3. The slave checks them **before it accepts any file data**: updates enabled; a valid signature by a trusted, non-revoked key; channel, sequence and floor; `min_java`; total size under `update.max_size` (default 256 MiB); free disk space. If a check fails, the slave refuses with a clear reason, and the master shows it.
+1. The operator, or a build job, puts a signed bundle in `updates/` on the master. The master checks the signature and the rules in §2, so mistakes show early.
+2. The automatic rollout (see §8a) or `SITE SLAVE <name> UPDATE` offers it. The master sends **only the manifest and its signatures** first.
+3. The slave checks them **before it accepts any file data**: updates enabled; the trust statements (see §11); a valid signature by a trusted, non-revoked key; channel, sequence and floor; `min_java`; total size under `update.max_size` (default 256 MiB); free disk space. If a check fails, the slave refuses with a clear reason, and the master shows it.
 4. The master sends the files in chunks. The slave writes them only to its single staging slot, `staging/<sequence>/`, checks each file's size and SHA-256, and drops the slot on any mismatch.
 5. The slave replies "staged". Nothing changes until it restarts.
 
 At the next start, the launcher checks the staged bundle again, completely, copies it into `versions/<sequence>/`, checks the copy, updates `state.json` and `versions/current` atomically (write, fsync, rename, fsync the directory), and keeps the previous version and the last healthy one.
 
-**Deserialization filter.** PR #736's slave-side `MasterStreamFilter` allows only `AsyncCommand`, `AsyncCommandArgument`, `String` and lists today. Phase 2 adds exactly its new message classes, all final, with only primitive, `String` and `byte[]` fields: `UpdateOffer` (manifest bytes and signatures), `UpdateChunk` (sequence, file index, offset, bytes), and `UpdateRestart`. The filter also gets `byte[]` with a maximum array length equal to the chunk size, and a total-bytes cap per message. Nothing else is added.
+**Deserialization filter.** PR #736's slave-side `MasterStreamFilter` allows only `AsyncCommand`, `AsyncCommandArgument`, `String` and lists today. Phase 2 adds exactly its new message classes, all final, with only primitive, `String` and `byte[]` fields: `UpdateOffer` (manifest bytes and signatures), `UpdateChunk` (sequence, file index, offset, bytes), and `UpdateRestart`. The filter also gets `byte[]` with a maximum array length equal to the chunk size, and a byte cap per message. The cap counts **each message on its own**: the slave's reader marks the start of every top-level `readObject`, the filter records the stream position there, and it refuses the message once the bytes read since that mark exceed the cap. `ObjectInputFilter.FilterInfo.streamBytes()` and `references()` are totals for the whole stream, which on the long-lived slave connection only grow, so neither can be compared with a per-message limit directly (the same issue as #736's reference counter). Nothing else is added.
 
 **Old slaves** answer `Operation Not Supported`, and the master reports "this slave cannot be updated remotely". This is deliberately not a new protocol extension, which would lock every older slave out.
 
@@ -240,12 +242,12 @@ At the next start, the launcher checks the staged bundle again, completely, copi
 `state.json`, written atomically, records:
 - `highest_installed`: the highest sequence ever installed, across all channels;
 - `floor`: the highest `min_sequence` seen, or `update.min_sequence` from `slave.conf`, whichever is higher;
-- the trusted and revoked key state learned from bundles (see 11);
+- the current root key, and the added, retired and revoked release keys learned from trust statements (see §11);
 - the bad list, by manifest SHA-256 and sequence, **capped at 64 entries**. Entries below the floor are pruned first, since those bundles can never run; then the oldest.
 
 Rules:
 - **Fail closed:** if `state.json` is missing or corrupt while versions exist, the launcher refuses to start and asks for the operator.
-- **Channel switch:** the sequence is one counter across channels, so switching `update.channel` (for example from `5.0` to `5.1`) only accepts bundles with a sequence higher than `highest_installed`. Going back to an older channel is a downgrade and needs the local steps in 7.
+- **Channel switch:** the sequence is one counter across channels, so switching `update.channel` (for example from `5.0` to `5.1`) only accepts bundles with a sequence higher than `highest_installed`. Going back to an older channel is a downgrade and needs the local steps in §7.
 - **Jump limit:** one install may not raise the sequence by more than `update.max_sequence_jump` (default 1000). Recovering from a bad jump is a local `reset-sequence`.
 - **Old releases:** past `warn_after` of the running version, the slave WARNs at every start and daily, and reports it to the master, which shows it in `SITE SLAVES` and on the sitebot. This makes a master that withholds updates visible without letting a wrong clock stop a slave.
 
@@ -281,7 +283,7 @@ For development only: `update.signature_verification=disabled-insecure` in `slav
 
 ### 10. Audit trail
 
-Every step is logged on both sides with the manifest's SHA-256, the sequence and version, the key id that signed it, and the result: offered, refused (with the reason), staged, installed, started, healthy, rolled back, or marked bad. The master strips control characters and caps the length of what slaves send, as #736 already does for version strings.
+Every step is logged on both sides with the manifest's SHA-256, the sequence and version, the key id that signed it, and the result: offered, refused (with the reason), staged, installed, started, healthy, rolled back, or marked bad. In what slaves send, the master replaces every character outside `[A-Za-z0-9 ._+()-]` with `?` and cuts it to 64 characters, as #736 already does for version strings.
 
 ### 11. Release keys: signing, rotation and revocation
 
@@ -293,15 +295,30 @@ Every step is logged on both sides with the manifest's SHA-256, the sequence and
   openssl pkey -in release.key -pubout -outform DER | tail -c 32 | base64
   ```
 - **Who holds it:** official releases are signed by the project's release key, kept offline and never on a master or a build server. A site that builds its own DrFTPD uses its own release key, the same way.
+- **The root key:** a separate Ed25519 key that signs **only trust statements**, never a bundle. It is kept offline, off every master and build machine and off the machine used for routine release signing, for example on two encrypted copies of removable media. It is used only when a release key is added, retired or revoked, or when the root key itself is replaced. The project has its own root key; a site that builds its own DrFTPD creates its own. A slave learns the root public key only from the installer.
 - **What is signed:** the exact bytes of `manifest.json`, so no canonical JSON is needed. A signature counts once per distinct trusted public key that verifies it; `<keyid>` (the first 16 hex digits of the key's SHA-256) is only a lookup hint. Keys that do not decode, are not canonical or are of small order are refused at load.
-- **Where the public keys live:** `config/release-keys.json`, written by the installer and updated only from the `trust` field of verified bundles.
+- **Where the public keys live:** `config/release-keys.json`, written by the installer and updated only by verified trust statements.
+- **Trust statements:** each entry of the manifest's `trust` field is a statement (a small JSON object, carried as the base64 of its exact bytes, so no canonical JSON is needed) and its signatures. The operations, and who must sign them:
+
+  | Statement | Signed by |
+  |---|---|
+  | `add {key: K}` | the root key **and** K, proving K's holder made it |
+  | `retire {key: K, after_sequence: N}` | the root key, or K itself |
+  | `revoke {key: K, from_sequence: N}` or `revoke {key: K, all}` | the root key, or K itself |
+  | `root {key: R2}` | the current root key **and** R2 |
+
+  A statement is valid on its own signatures, whatever key signed the bundle that carries it. The slave verifies every statement **before** it checks the bundle's own signature; if all are valid, it applies them, even if the bundle is then refused for another reason, and checks the bundle against the resulting key set. So one bundle can carry "add K2" and "revoke K1", both signed by the root key, and be signed by K2 alone.
+- **What a slave refuses:** a statement without the signatures in the table, for example an `add` or a revocation of another key signed only by a release key, or one signed by a root key the slave no longer trusts. One such statement makes the slave refuse the **whole bundle**, with the reason in its report to the master; the master runs the same check when the bundle is put in `updates/`, so the mistake shows there first. The rules are also monotonic: a key that was retired or revoked is never trusted again, and an `add` for it is refused. Replaying an old statement therefore changes nothing.
+- **Limits on a key acting on itself:** a `retire` or `revoke` signed only by K itself never affects a sequence at or below the slave's `highest_installed` when it is applied, so a thief holding K can stop K's future bundles but cannot stop installed versions from running. Only the root key can revoke an installed range or `all`.
 - **Rotation, with an overlap window:**
-  1. A bundle signed by the old key K1 announces the new key K2 in `trust.add`, with a signature by K2 over its own public key, proving K2's holder made it. Slaves that install it trust both.
-  2. During the overlap, bundles are signed by **both** K1 and K2, so slaves that missed step 1 still accept them and learn K2.
-  3. A later bundle sets `trust.retire: {key: K1, after_sequence: N}`. Slaves then refuse K1-only signatures on sequences above N. Retiring by sequence, not date, keeps clocks out of it.
+  1. A bundle carries `add {key: K2}`, signed by the root key and K2. Slaves that install it trust both K1 and K2.
+  2. During the overlap, bundles are signed by **both** K1 and K2, so slaves that missed step 1 still accept them, and the statement reaches them in every later bundle.
+  3. A later bundle carries `retire {key: K1, after_sequence: N}`, signed by K1 or the root key. Slaves then refuse K1-only signatures on sequences above N. Retiring by sequence, not date, keeps clocks out of it.
   4. New installers ship K2 (and K1 until the window ends).
-- **Revocation:** a stolen key is listed in `trust.revoke` with `from_sequence` (or `all`), in bundles signed by another trusted key, in every installer, and in `docs/release-keys/revoked.json` in the repository. A slave then refuses new bundles signed only by that key, and refuses to run installed versions in the revoked range, falling back to the highest version that is still trusted.
-- **When a slave's only trusted key is revoked:** it can learn of the revocation only from a bundle signed by another key, so this happens only through a new installer or a manual edit. The slave then refuses every update; if its installed version is in the revoked range, it refuses to start with an error that says to reinstall with a current installer; otherwise it keeps running and logs an ERROR at every start. There is no automatic recovery: trusting a new key without a trusted signature is exactly what an attacker would want.
+- **Revocation:** a stolen key is listed in a `revoke` statement signed by the root key, carried in later bundles, in every installer, and in `docs/release-keys/` in the repository. A slave then refuses new bundles signed only by that key, and refuses to run installed versions in the revoked range, falling back to the highest version that is still trusted. The thief cannot sign a revocation of another key or an `add` of its own key, so it cannot take over the trust list or keep the slaves from learning of the revocation. A master can still withhold the bundles that carry it; the revocation then reaches its slaves through the next installer.
+- **When a slave's only trusted key is revoked:** the same bundle can carry the root key's `add` of a new key, so the slave recovers by itself as soon as its master offers such a bundle. If its installed version is in the revoked range and no such bundle has arrived, it refuses to start with an error that says to reinstall with a current installer or `launcher install` a current bundle; otherwise it keeps running and logs an ERROR at every start.
+- **Replacing the root key:** a `root {key: R2}` statement signed by the current root key R1 and by R2. Once a slave applies it, R1 is no longer trusted for anything, and later statements must be signed by R2. New installers ship R2.
+- **Losing the root key:** if it is destroyed, slaves keep running and updating with the current release keys, but no key can be added or revoked by the root key any more; the site plans a reinstall before a release key must change. If it is **stolen**, the thief decides which release keys are trusted, and nothing signed can tell a slave to distrust its own root key. Recovery is a reinstall of every slave with a new installer that carries a new root key (`--existing <dir>`, see Upgrade / compatibility). This is why the root key is used rarely and kept offline.
 
 ### 12. Supply chain and provenance
 
@@ -325,7 +342,8 @@ Every step is logged on both sides with the manifest's SHA-256, the sequence and
 | Replay an old bundle, or send old code under a new sequence | No (sequences are signed) |
 | Get a good release marked bad | No |
 | Change installed files after the install | No |
-| Add, retire or revoke a release key | No (only signed bundles can) |
+| Add, retire or revoke a release key, or replace the root key | No (trust statements need the root key, or the key itself for `retire` and `revoke`) |
+| Withhold a trust statement | Yes, as it can withhold updates; installers and the repository carry it too |
 | Send JVM options outside the allowlist | No |
 | Withhold updates | Yes, but past `warn_after` slaves WARN and report it |
 | Turn verification off on a slave | No |
@@ -377,13 +395,14 @@ update.enabled=true
 
 - **What a slave runs:** only jars whose bytes match a manifest signed by a trusted, non-revoked release key, checked by a launcher this mechanism cannot update, at every start.
 - **A compromised master** cannot install code, roll back, mark a good release bad, change trusted keys, or pass JVM options outside the allowlist. It can withhold updates (visible through `warn_after`) and still do everything it can already tell a slave to do about files; hardening that connection is a prerequisite for phase 2.
+- **Trust changes:** adding a release key or replacing the root key needs the offline root key; retiring or revoking a key needs the root key or that key itself, and a key acting on itself cannot touch installed versions. A stolen release key therefore cannot revoke the others, add its own key, or hide its own revocation.
 - **The TLS link:** each slave has its own key, so a stolen slave lets an attacker pose as that one slave, never as the master.
 - **Enrolment tokens:** single use, short-lived, bound to a name, never in env or argv, with pending enrolments visible on the master. A token stolen before use still lets a rogue host join as that slave until the operator notices.
 - **The installer:** checked against a checksum and signature published separately from it, and built from a signed tag.
 - **One account:** permission checks and the child's clean environment are hygiene. A compromised slave process is out of scope.
 - **Resource use:** size and free space are checked before data is accepted; one staging slot; staged files are copied and checked before use; the bad list is capped.
 - **A compromised slave** gains nothing from this feature: update data flows only from the master to the slaves.
-- **Not covered:** a compromised slave process, local root, a release key stolen before it is revoked, and a slave run outside the launcher.
+- **Not covered:** a compromised slave process, local root, a release key stolen before it is revoked, a stolen root key (recovery is a reinstall), and a slave run outside the launcher.
 
 ## Alternatives considered
 
@@ -391,6 +410,8 @@ update.enabled=true
 - **Trust the master for code, signatures optional** (the previous revision). Simpler for self-hosted sites, but a compromised master would run code on every slave. Mandatory signatures remove that, and make `update.policy=auto` acceptable.
 - **The master signs bundles.** Its key would be on the master, so a compromised master signs whatever it wants.
 - **Two accounts, with a root-run install step** (the previous revision). Protects installed code from the slave process, but needs root for setup and a system unit. Dropped by Decision 1.
+- **Any trusted release key may change trust** (the previous revision). No root key to keep, but whoever steals one release key can revoke the others, add its own, and keep slaves from learning that its key was revoked.
+- **k of n release keys for trust changes, instead of one root key.** No single key to guard, but it needs several independent keyholders, which the project does not have today. The statement format allows it later: a statement would need k valid signatures from the listed keys instead of one root signature (see Open questions).
 - **JAR signing (`jarsigner`).** Signs jar entries, not the set of jars, and has no anti-rollback.
 - **Full TUF.** The right model, but a large dependency with four roles. This RFC borrows its offline keys, rotation by cross-signing, and freshness warnings.
 - **OS packages or Docker images.** Fine for sites that use them; many slaves run on plain boxes, Windows, or accounts without root.
@@ -401,6 +422,7 @@ update.enabled=true
 **Unit tests (launcher and slave)**
 - Manifest: unknown fields ignored; missing or duplicate fields refused; over 1 MiB refused.
 - Signatures: unsigned, bad, truncated, unknown key, revoked key (by range and `all`), retired key after `after_sequence`, the same key twice counted once, all-zero and small-order keys refused; rotation with K1 then K1+K2 then K2 only.
+- Trust statements: an `add` or a revocation of another key signed only by a release key refuses the whole bundle; an `add` without the new key's signature is refused; a self-signed `revoke` does not stop installed versions; a root-signed `revoke all` does; a revoked or retired key cannot be added again; a replayed statement changes nothing; after `root {R2}`, a statement signed by the old root key is refused; a bundle signed only by a key added in the same bundle is accepted; the root key alone cannot sign a bundle.
 - Prerequisites: the master's key on the slave, `verification_mode=none`, no trusted key.
 - Policy: replay, jump over the limit, below the floor, wrong channel, channel switch with a lower sequence, `min_java`, too big, bad file names (`../x.jar`, `x.sh`, `a/b.jar`, empty, Unicode look-alikes), `Class-Path`.
 - Zip: duplicates, symlink entry, extra entry, file longer than declared, zip bomb.
@@ -419,7 +441,7 @@ update.enabled=true
 - A signed bundle installs on both, one at a time, and `SITE SLAVES MORE` shows the new version.
 - An unsigned bundle and one signed by an unknown key are refused, with no file written.
 - A replayed bundle is refused; a revoked key's bundle is refused.
-- A rotation bundle adds a key, and a bundle signed only by the new key installs.
+- A rotation bundle adds a key with the root key's signature, and a bundle signed only by the new key installs; a bundle whose `add` is signed only by a release key is refused.
 - A bundle whose slave exits at start is rolled back, and the rollout stops; with the master stopped during the trial, the version is kept.
 - A new master certificate reaches the slaves through `SITE CERT NEXT`, and they reconnect after the switch.
 - A reused enrolment token is refused and shows up in the pending list.
@@ -429,7 +451,7 @@ update.enabled=true
 
 ## Phases
 
-1. **Launcher, signatures and local install.** `launcher install`, `run`, `rollback`, signature and file checks at every start, release keys with rotation and revocation, `tools/make-slave-bundle` and `tools/sign-slave-bundle`. Useful on its own: copy a signed bundle over SSH.
+1. **Launcher, signatures and local install.** `launcher install`, `run`, `rollback`, signature and file checks at every start, the root key and release keys with trust statements, rotation and revocation, `tools/make-slave-bundle`, `tools/sign-slave-bundle` and `tools/sign-trust-statement`. Useful on its own: copy a signed bundle over SSH.
 2. **Distribution by the master and automatic rolling updates.** Transfer, drain, reports, the deserialization filter additions, JVM option allowlist, master certificate renewal. Needs the companion PR. A private security review comes first.
 3. **Zero-touch provisioning.** The installer and its published checksums, site profiles, enrolment tokens, pending enrolments, pinning on first join.
 
@@ -439,6 +461,6 @@ Each phase is a separate PR, with tests and a test bed run.
 
 1. **Joining without a token.** Should a profile allow auto-registration by address mask on a private network? More zero-touch, but anyone on that network could join.
 2. **Disk discovery.** Should the installer discover data disks and use them as roots, or only use the profile's root pattern?
-3. **Signature threshold.** Should official releases need two signatures (2 of N release keys) instead of one?
+3. **Signature threshold.** Should official releases need two signatures (2 of N release keys) instead of one? Should trust statements need k of n root keys instead of one root key?
 4. **Expired pinned certificates.** Is accepting an expired but pinned master certificate, with an ERROR, the right trade-off, or should it be refused after a grace period?
 5. **Windows.** Is a per-user scheduled task good enough to supervise the launcher on Windows from phase 1, or should Windows come later?
