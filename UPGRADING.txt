@@ -323,10 +323,13 @@ over.
 
 EPSV error replies follow the table of the EPSV ADDRESS draft (section 4.8), so they differ from
 PASV in three cases. Scripts or clients that check the codes may need updating:
-- EPSV without PRET: 503 (PASV: 500).
+- EPSV without PRET: 503 (PASV: 500). This applies to every client, also those that never send
+  OPTS EPSV ADDRESS ON: a client that falls back to PASV or EPRT only on 500 now sees 503 instead.
 - No slave can serve the transfer, or the slave can't do the TLS data connection the client asked
   for with PROT P: 425 (PASV: 450 and 421).
 - EPSV after a PRET of another command than RETR/STOR (refused with 504): 503 (PASV: 502).
+These codes are untested with real clients (cbftp, FlashFXP, lftp): nobody has checked yet how
+they react to 425 instead of 450, or to 503 instead of 500.
 
 ### SiteBot: IRC TLS certificates are verified by default (5.0)
 
