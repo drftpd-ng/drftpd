@@ -102,6 +102,10 @@
   vendor, DrFTPD version, root paths) are cleaned before they are shown. Control characters (CR/LF
   included), bidi overrides and zero-width characters become "?"; each text is cut to 128 characters,
   a root path to 256. Normal values, accented paths included, are shown as before. See UPGRADING.txt.
+* SITE REQFILLED ignores an .sfv whose uploader did not upload most of the release it lists (or of its
+  directory), or whose uploader is not known: a fake .sfv uploaded first into a request directory no
+  longer blocks the fill or narrows the credit to its uploader. The reply says which SFV was ignored.
+  Also in 4.0.14 (not released yet). See UPGRADING.txt.
 
 ==== 4.0.13
 * Going back from 5.0: directories whose .dirProperties were saved by 5.0 now load instead of being
