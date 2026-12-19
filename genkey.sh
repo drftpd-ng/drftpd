@@ -78,6 +78,11 @@ fi
 # so a failure with -f leaves the existing drftpd.key alone.
 TMPKEY="drftpd.key.new.$$"
 rm -f "$TMPKEY"
+# drftpd.key holds the private key: create it readable by its owner only (umask 077 while keytool
+# writes it, chmod 600 once it is in place). The umask is restored before drftpd.pem is written: the
+# certificate is public and keeps the usual permissions.
+OLD_UMASK=$(umask)
+umask 077
 TMPPEM="drftpd.pem.new.$$"
 rm -f "$TMPPEM"
 trap 'rm -f "$TMPKEY" "$TMPPEM"' EXIT HUP INT TERM
@@ -102,6 +107,7 @@ if [ "$STATUS" -ne 0 ] || [ ! -f "$TMPKEY" ]; then
     [ "$STATUS" -eq 0 ] && STATUS=1
     exit "$STATUS"
 fi
+umask "$OLD_UMASK"
 # Export the public certificate (drftpd.pem) so it can be given to other machines or pinned.
 # It is exported from the new key before that key replaces drftpd.key, so a failure here leaves both
 # files as they were and no password is lost. drftpd.pem is always rewritten from the new key.
@@ -114,6 +120,9 @@ fi
 if ! mv -f "$TMPKEY" drftpd.key; then
     printf '%s\n' "Error: could not write drftpd.key" >&2
     exit 1
+fi
+if ! chmod 600 drftpd.key; then
+    printf '%s\n' "Warning: could not restrict drftpd.key to its owner, run: chmod 600 $(pwd)/drftpd.key" >&2
 fi
 if ! mv -f "$TMPPEM" drftpd.pem; then
     printf '%s\n' "Warning: drftpd.key was written but drftpd.pem could not be (export it with: keytool -exportcert -rfc -alias drftpd -keystore drftpd.key -file drftpd.pem)" >&2

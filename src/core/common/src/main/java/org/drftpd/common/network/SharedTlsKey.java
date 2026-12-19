@@ -19,9 +19,14 @@ package org.drftpd.common.network;
 
 import javax.net.ssl.SSLPeerUnverifiedException;
 import javax.net.ssl.SSLSocket;
+import javax.net.ssl.X509KeyManager;
 import java.security.PublicKey;
 import java.security.cert.Certificate;
+import java.security.cert.X509Certificate;
 import java.util.Arrays;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 /**
  * Detects a master/slave connection where both ends use the same TLS key, which happens when the master's
@@ -35,6 +40,14 @@ public final class SharedTlsKey {
             + "drftpd.pem to it as config/master.pem (with master.ssl.verification_mode=certificate and "
             + "master.ssl.certificate_authorities.1=config/master.pem), then remove "
             + "the copy of the master's key from the slave. See UPGRADING.txt";
+
+    /** The warning the slave logs, followed by {@link #ADVICE}. */
+    public static final String SLAVE_WARNING = "This slave uses the same TLS key as the master (a copy of the "
+            + "master's keystore): this defeats certificate checks and pinning: anyone with this slave's files can "
+            + "pose as the master to slaves that check its certificate, and to FTP clients that pinned it. ";
+
+    /** Key types looked up in the slave's own key manager. */
+    private static final String[] KEY_TYPES = {"EC", "RSA", "RSASSA-PSS", "EdDSA", "DSA"};
 
     private SharedTlsKey() {
     }
@@ -68,5 +81,58 @@ public final class SharedTlsKey {
             return false;
         }
         return local != null && local.length > 0 && peer != null && peer.length > 0 && sameKey(local[0], peer[0]);
+    }
+
+    /**
+     * @return true when the certificate the peer presented holds the same public key as one of the certificates
+     * of {@code ownKeys}. Unlike {@link #sameKey(SSLSocket)} this also works when this end sent no certificate,
+     * as a slave does when the master does not ask for one (slavemanager.ssl.client_authentication=none).
+     */
+    public static boolean peerUsesOneOf(SSLSocket socket, X509KeyManager ownKeys) {
+        if (ownKeys == null) {
+            return false;
+        }
+        Certificate[] peer;
+        try {
+            peer = socket.getSession().getPeerCertificates();
+        } catch (SSLPeerUnverifiedException e) {
+            return false;
+        }
+        if (peer == null || peer.length == 0) {
+            return false;
+        }
+        for (String keyType : KEY_TYPES) {
+            String[] aliases = ownKeys.getClientAliases(keyType, null);
+            if (aliases == null) {
+                continue;
+            }
+            for (String alias : aliases) {
+                X509Certificate[] chain = ownKeys.getCertificateChain(alias);
+                if (chain != null && chain.length > 0 && sameKey(chain[0], peer[0])) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * The slave side check, run once the TLS handshake with the master is done: calls {@code warn} once with
+     * {@link #SLAVE_WARNING} and {@link #ADVICE} when the master presented the same key as this slave's
+     * certificate, either the one sent in the handshake or one of {@code ownKeys} (the slave's keystore, which
+     * also covers a master that did not ask for the slave's certificate). Never throws: a failure is passed to {@code debug} only, since the
+     * check must not stop the slave.
+     *
+     * @param ownKeys supplies the key manager of the slave's keystore (master.ssl.keystore.*); may return null
+     */
+    public static void checkSlaveSide(SSLSocket socket, Supplier<? extends X509KeyManager> ownKeys,
+                                      Consumer<String> warn, BiConsumer<String, Throwable> debug) {
+        try {
+            if (sameKey(socket) || peerUsesOneOf(socket, ownKeys.get())) {
+                warn.accept(SLAVE_WARNING + ADVICE);
+            }
+        } catch (RuntimeException e) {
+            debug.accept("Could not compare the TLS keys of this slave and the master", e);
+        }
     }
 }

@@ -142,7 +142,8 @@ master.ssl.verification_mode=none
 master.ssl.client_authentication=optional
 # Keystore holding the certificate this slave presents to the master. Use a keystore made by genkey on
 # this slave, never a copy of the master's drftpd.key (the slave would be able to pose as the master;
-# both sides log a warning when they detect it). A key unique to this slave is also needed if the master
-# pins slave certificates (see "SITE SLAVE <name> SET fingerprint" in master.conf).
+# the slave always logs a warning when it detects it, the master only when its
+# slavemanager.ssl.client_authentication is optional or required). A key unique to this slave is also
+# needed if the master pins slave certificates (see "SITE SLAVE <name> SET fingerprint" in master.conf).
 master.ssl.keystore.path=config/drftpd.key
 master.ssl.keystore.password=drftpd

@@ -21,19 +21,21 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 
+import javax.net.ssl.KeyManager;
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLServerSocket;
 import javax.net.ssl.SSLSocket;
-import javax.net.ssl.TrustManager;
-import javax.net.ssl.X509TrustManager;
+import javax.net.ssl.TrustManagerFactory;
+import javax.net.ssl.X509KeyManager;
 import java.io.InputStream;
 import java.net.InetAddress;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyPairGenerator;
 import java.security.KeyStore;
-import java.security.cert.X509Certificate;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -125,22 +127,36 @@ public class SharedTlsKeyTest {
         return ks;
     }
 
-    private static final class TrustAll implements X509TrustManager {
-        @Override public void checkClientTrusted(X509Certificate[] chain, String authType) { }
-        @Override public void checkServerTrusted(X509Certificate[] chain, String authType) { }
-        @Override public X509Certificate[] getAcceptedIssuers() { return new X509Certificate[0]; }
+    private static KeyManager[] keyManagers(KeyStore keyStore) throws Exception {
+        KeyManagerFactory kmf = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
+        kmf.init(keyStore, PASSWORD);
+        return kmf.getKeyManagers();
     }
 
-    /** @param keyStore null for a context without any key of its own */
-    private static SSLContext newContext(KeyStore keyStore) throws Exception {
-        SSLContext ctx = SSLContext.getInstance("TLSv1.3");
-        javax.net.ssl.KeyManager[] kms = null;
-        if (keyStore != null) {
-            KeyManagerFactory kmf = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
-            kmf.init(keyStore, PASSWORD);
-            kms = kmf.getKeyManagers();
+    /** The key manager of a keystore, as the slave gets it from master.ssl.keystore.* */
+    private static X509KeyManager keyManager(KeyStore keyStore) throws Exception {
+        for (KeyManager km : keyManagers(keyStore)) {
+            if (km instanceof X509KeyManager x509) {
+                return x509;
+            }
         }
-        ctx.init(kms, new TrustManager[]{new TrustAll()}, null);
+        throw new AssertionError("no X509KeyManager");
+    }
+
+    /**
+     * @param keyStore null for a context without any key of its own
+     * @param trusted the keystore whose certificate (and nothing else) this end trusts: the peer's, so the
+     * handshake runs the real certificate checks
+     */
+    private static SSLContext newContext(KeyStore keyStore, KeyStore trusted) throws Exception {
+        SSLContext ctx = SSLContext.getInstance("TLSv1.3");
+        KeyManager[] kms = keyStore == null ? null : keyManagers(keyStore);
+        KeyStore trustStore = KeyStore.getInstance("PKCS12");
+        trustStore.load(null, null);
+        trustStore.setCertificateEntry("peer", trusted.getCertificate("drftpd"));
+        TrustManagerFactory tmf = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
+        tmf.init(trustStore);
+        ctx.init(kms, tmf.getTrustManagers(), null);
         return ctx;
     }
 
@@ -153,8 +169,9 @@ public class SharedTlsKeyTest {
 
     private static void withConnection(KeyStore serverKeys, KeyStore clientKeys, boolean needClientAuth, Check check)
             throws Exception {
-        SSLContext serverCtx = newContext(serverKeys);
-        SSLContext clientCtx = newContext(clientKeys);
+        // each end trusts only the other end's certificate; the server trusts its own when the client has none
+        SSLContext serverCtx = newContext(serverKeys, clientKeys == null ? serverKeys : clientKeys);
+        SSLContext clientCtx = newContext(clientKeys, serverKeys);
         ExecutorService executor = Executors.newSingleThreadExecutor();
         SSLSocket client = null;
         SSLSocket server = null;
@@ -222,9 +239,92 @@ public class SharedTlsKeyTest {
     @Test
     @Timeout(30)
     public void anUnconnectedSocketIsNeverTheSame(@TempDir Path dir) throws Exception {
-        SSLContext ctx = newContext(newKeyStore(dir, "any"));
+        KeyStore any = newKeyStore(dir, "any");
+        SSLContext ctx = newContext(any, any);
         try (SSLSocket socket = (SSLSocket) ctx.getSocketFactory().createSocket()) {
             assertFalse(SharedTlsKey.sameKey(socket));
         }
+    }
+
+    // ---- the slave side check (SharedTlsKey.checkSlaveSide, called by Slave after the handshake) ----
+
+    /** What checkSlaveSide logged. */
+    private static final class Log {
+        final List<String> warnings = new ArrayList<>();
+        final List<Throwable> debugs = new ArrayList<>();
+
+        void check(SSLSocket socket, java.util.function.Supplier<X509KeyManager> ownKeys) {
+            SharedTlsKey.checkSlaveSide(socket, ownKeys, warnings::add, (message, e) -> debugs.add(e));
+        }
+    }
+
+    @Test
+    @Timeout(30)
+    public void aSlaveWithTheMastersKeyWarnsOnceWithTheAdvice(@TempDir Path dir) throws Exception {
+        KeyStore shared = newKeyStore(dir, "shared");
+        withConnection(shared, shared, true, pair -> {
+            Log log = new Log();
+            log.check(pair.client(), () -> null);
+            assertEquals(1, log.warnings.size());
+            assertTrue(log.warnings.get(0).startsWith(SharedTlsKey.SLAVE_WARNING));
+            assertTrue(log.warnings.get(0).endsWith(SharedTlsKey.ADVICE));
+            assertTrue(log.debugs.isEmpty());
+        });
+    }
+
+    @Test
+    @Timeout(30)
+    public void aSlaveWithTheMastersKeyWarnsEvenWhenTheMasterAsksForNoCertificate(@TempDir Path dir)
+            throws Exception {
+        KeyStore shared = newKeyStore(dir, "shared");
+        // slavemanager.ssl.client_authentication=none: the slave sends no certificate
+        withConnection(shared, shared, false, pair -> {
+            // the master cannot tell
+            assertFalse(SharedTlsKey.sameKey(pair.server()));
+            assertFalse(SharedTlsKey.sameKey(pair.client()));
+            // the slave can, from its own keystore
+            X509KeyManager ownKeys = keyManager(shared);
+            Log log = new Log();
+            log.check(pair.client(), () -> ownKeys);
+            assertEquals(1, log.warnings.size());
+            assertTrue(log.warnings.get(0).endsWith(SharedTlsKey.ADVICE));
+            assertTrue(log.debugs.isEmpty());
+        });
+    }
+
+    @Test
+    @Timeout(30)
+    public void aSlaveWithItsOwnKeyLogsNothing(@TempDir Path dir) throws Exception {
+        KeyStore masterKeys = newKeyStore(dir, "master");
+        KeyStore slaveKeys = newKeyStore(dir, "slave");
+        for (boolean clientAuth : new boolean[]{true, false}) {
+            withConnection(masterKeys, slaveKeys, clientAuth, pair -> {
+                X509KeyManager ownKeys = keyManager(slaveKeys);
+                Log log = new Log();
+                log.check(pair.client(), () -> ownKeys);
+                assertTrue(log.warnings.isEmpty());
+                assertTrue(log.debugs.isEmpty());
+            });
+        }
+    }
+
+    @Test
+    @Timeout(30)
+    public void aFailedCheckIsOnlyLoggedAtDebug(@TempDir Path dir) throws Exception {
+        KeyStore masterKeys = newKeyStore(dir, "master");
+        KeyStore slaveKeys = newKeyStore(dir, "slave");
+        withConnection(masterKeys, slaveKeys, false, pair -> {
+            Log log = new Log();
+            RuntimeException failure = new IllegalStateException("unreadable keystore");
+            assertDoesNotThrow(() -> log.check(pair.client(), () -> {
+                throw failure;
+            }));
+            assertTrue(log.warnings.isEmpty());
+            assertEquals(List.of(failure), log.debugs);
+        });
+        Log log = new Log();
+        assertDoesNotThrow(() -> log.check(null, () -> null));
+        assertTrue(log.warnings.isEmpty());
+        assertEquals(1, log.debugs.size());
     }
 }

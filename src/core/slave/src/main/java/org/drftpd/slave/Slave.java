@@ -269,16 +269,9 @@ public class Slave extends SslConfigurationLoader {
         } catch (SSLHandshakeException e) {
             throw new SSLUnavailableException("Handshake failure, maybe master isn't SSL ready or SSL is disabled.", e);
         }
-        try {
-            if (SharedTlsKey.sameKey(_socket)) {
-                logger.warn("This slave uses the same TLS key as the master (a copy of the master's keystore): this "
-                        + "defeats certificate checks and pinning: anyone with this slave's files can pose as the master "
-                        + "to slaves that check its certificate, and to FTP clients that pinned it. {}",
-                        SharedTlsKey.ADVICE);
-            }
-        } catch (RuntimeException e) {
-            logger.debug("Could not compare the TLS keys of this slave and the master", e);
-        }
+        // Compares with the slave's keystore as well, so it works even when the master asks for no certificate
+        SharedTlsKey.checkSlaveSide(_socket, () -> _sslConfig.getKeyConfig().createKeyManager(),
+                message -> logger.warn(message), (message, e) -> logger.debug(message, e));
 
         _sout = new ObjectOutputStream(new BufferedOutputStream(_socket.getOutputStream()));
         _sout.flush();

@@ -552,10 +552,14 @@ What changes for clients: on data connections to a slave, FTP clients now see th
 certificate instead of the master's. A client that checks certificates on data connections may ask
 you to accept the new one (once per slave).
 
-Detection: the slave logs a WARN at startup, and the master logs a WARN when that slave connects, when a
-slave "uses the same TLS key as the master". The warning does not stop the slave. Only the key of the
-master link (master.ssl.keystore.*) is compared: if ssl.keystore.path (data connections) points to another
-file, check that it is not a copy of the master's key either.
+Detection: when a slave "uses the same TLS key as the master", the slave logs a WARN each time it connects
+to the master, and the master logs a WARN when that slave connects (once per slave until the master
+restarts). The slave-side check always works: the slave compares the master's certificate with its own
+keystore. The master-side check needs the slave's certificate, which a slave only sends when
+slavemanager.ssl.client_authentication in master.conf is optional (the default) or required: with none,
+only the slave warns. The warning does not stop the slave. Only the key of the master link
+(master.ssl.keystore.*) is compared: if ssl.keystore.path (data connections) points to another file,
+check that it is not a copy of the master's key either.
 
 If the master already checks slave certificates (slavemanager.ssl.verification_mode=certificate with the
 shared certificate as its CA), it will refuse a slave once that slave has its own key: pin the slave's
@@ -564,4 +568,11 @@ master's slavemanager.ssl.certificate_authorities.
 
 genkey.sh and genkey.bat now also write the public certificate to drftpd.pem (next to drftpd.key,
 replaced on every run) and print its SHA-256 fingerprint, ready for SITE SLAVE <slavename> SET
-fingerprint. drftpd.key is private: keep it on the machine that made it.
+fingerprint. drftpd.key is private: keep it on the machine that made it. genkey.sh now creates it
+readable by its owner only (mode 600), and genkey.bat removes the inherited permissions and gives access
+to the current user and SYSTEM only (it prints a warning and goes on if icacls fails). drftpd.pem keeps the
+usual permissions. A drftpd.key made by an older genkey keeps its permissions: restrict it yourself
+(chmod 600 config/drftpd.key, or icacls on Windows).
+If DrFTPD runs as a Windows service under another account (NetworkService, a dedicated account,
+a service wrapper), grant that account read access to drftpd.key, or the master or slave cannot
+load its key at startup.

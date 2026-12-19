@@ -180,7 +180,9 @@ slavemanager.ssl.client_authentication=optional
 # slavemanager.ssl.truststore.path=(empty)
 # slavemanager.ssl.certificate=
 # slavemanager.ssl.key=
-# Keep this keystore on the master only. The master logs a WARN when a slave connects with the same key.
+# Keep this keystore on the master only. The master logs a WARN when a slave connects with the same key
+# (only when client_authentication above is optional or required: with none the slave sends no
+# certificate, and only the slave itself warns).
 slavemanager.ssl.keystore.path=config/drftpd.key
 slavemanager.ssl.keystore.password=drftpd
 

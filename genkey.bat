@@ -98,6 +98,16 @@ if exist "%TMPPEM%" del /f /q "%TMPPEM%"
 keytool -exportcert -rfc -alias drftpd -keystore "%TMPKEY%" -storepass:env DRFTPD_KEYPASS -file "%TMPPEM%" >nul 2>&1
 if errorlevel 1 goto pemfail
 if not exist "%TMPPEM%" goto pemfail
+rem The new key holds the private key: drop the permissions inherited from the directory (often readable
+rem by all local users) and give full control only to the current user and to SYSTEM, so that DrFTPD
+rem still starts when it runs as a service under the LocalSystem account. *S-1-5-18 is SYSTEM whatever
+rem the language of Windows. drftpd.pem is public and keeps the permissions of the directory.
+rem It is done before the move so that drftpd.key never has the inherited permissions; a move on
+rem the same volume keeps the ACL.
+icacls "%TMPKEY%" /inheritance:r /grant:r "%USERDOMAIN%\%USERNAME%:F" /grant:r "*S-1-5-18:F" >nul 2>&1
+if errorlevel 1 (
+    echo Warning: could not restrict the permissions of drftpd.key, make sure only the account that runs DrFTPD can read it 1>&2
+)
 move /y "%TMPKEY%" drftpd.key >nul
 if errorlevel 1 (
     if exist "%TMPKEY%" del /f /q "%TMPKEY%"
