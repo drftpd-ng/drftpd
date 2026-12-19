@@ -45,7 +45,9 @@ public class IMDBConfig {
     private String _exclude;
     private final ArrayList<String> _filters = new ArrayList<>();
     private boolean _bar_enabled, _bar_directory, _sRelease;
-    private String _baseUrl, _searchUrl;
+    private String _baseUrl;
+    private volatile OmdbDetails _omdbDetails;
+    private final OncePerReload _scrapeBlockedWarning = new OncePerReload();
 
     private final IMDBThread _imdbThread = new IMDBThread();
     private final ConcurrentLinkedQueue<DirectoryHandle> _parseQueue = new ConcurrentLinkedQueue<>();
@@ -72,7 +74,6 @@ public class IMDBConfig {
         _sRelease = cfg.getProperty("search.release", "false").equalsIgnoreCase("true");
         _exclude = cfg.getProperty("exclude", "");
         _baseUrl = cfg.getProperty("url.base", "https://imdb.com").trim();
-        _searchUrl = cfg.getProperty("url.search", "https://imdb.com/find?s=all&q=").trim();
         _startDelay = Integer.parseInt(cfg.getProperty("delay.start", "5"));
         _endDelay = Integer.parseInt(cfg.getProperty("delay.end", "10"));
         if (_startDelay >= _endDelay) {
@@ -88,6 +89,17 @@ public class IMDBConfig {
         }
         _bar_enabled = cfg.getProperty("imdbbar.enabled", "true").equalsIgnoreCase("true");
         _bar_directory = cfg.getProperty("imdbbar.directory", "true").equalsIgnoreCase("true");
+
+        // IMDb answers scripts with a bot challenge (HTTP 202, empty page): details come from OMDb when a key is set
+        OmdbDetails omdbDetails = OmdbDetails.fromConfig(cfg, msg -> logger.warn("imdb.conf: {}", msg));
+        if (omdbDetails != null) {
+            logger.info("IMDB details and SITE IMDB searches use OMDb (www.omdbapi.com)");
+        } else {
+            logger.info("No {} set in imdb.conf: IMDB details are scraped from imdb.com, which IMDb may block, "
+                    + "and SITE IMDB cannot search", OmdbDetails.KEY);
+        }
+        _omdbDetails = omdbDetails;
+        _scrapeBlockedWarning.reset();
     }
 
     private void addSectionsFromConf(Properties cfg, String prop, ArrayList<SectionInterface> sections) {
@@ -122,8 +134,18 @@ public class IMDBConfig {
         return _baseUrl;
     }
 
-    public String getSearchUrl() {
-        return _searchUrl;
+    /**
+     * @return the OMDb source when omdb.apikey is set (and valid), else null
+     */
+    public OmdbDetails getOmdbDetails() {
+        return _omdbDetails;
+    }
+
+    /**
+     * @return the flag that limits the "imdb.com blocked the scrape" warning to once per reload
+     */
+    OncePerReload getScrapeBlockedWarning() {
+        return _scrapeBlockedWarning;
     }
 
     public String getExclude() {
