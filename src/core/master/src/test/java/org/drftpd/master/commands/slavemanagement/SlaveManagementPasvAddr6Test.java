@@ -49,12 +49,13 @@ public class SlaveManagementPasvAddr6Test {
         assertEquals("2001:db8::1", SlaveManagement.pasvAddr6Value("2001:db8::1"));
         assertEquals("fd00::1", SlaveManagement.pasvAddr6Value("fd00::1"));
         assertEquals("fe80::1", SlaveManagement.pasvAddr6Value("fe80::1"));
+        // loopback is accepted, as 127.0.0.1 is for pasv_addr (client on the same host)
+        assertEquals("::1", SlaveManagement.pasvAddr6Value("::1"));
     }
 
     @Test
     public void addressesNoClientCanReachAreRefused() {
         assertNull(SlaveManagement.pasvAddr6Value("::"));
-        assertNull(SlaveManagement.pasvAddr6Value("::1"));
         assertNull(SlaveManagement.pasvAddr6Value("ff02::1"));
         assertNull(SlaveManagement.pasvAddr6Value("::192.0.2.1"));
         assertNull(SlaveManagement.pasvAddr6Value("::ffff:0:192.0.2.1"));
@@ -62,7 +63,7 @@ public class SlaveManagementPasvAddr6Test {
 
     @Test
     public void unusableStoredValueIsIgnoredNotFatal() {
-        PassiveAddresses resolved = PassiveAddresses.resolve("192.0.2.10", "::1");
+        PassiveAddresses resolved = PassiveAddresses.resolve("192.0.2.10", "ff02::1");
         assertNull(resolved.forFamily(InetAddressUtils.AF_INET6));
         assertEquals("192.0.2.10", resolved.forFamily(InetAddressUtils.AF_INET).getHostAddress());
     }
