@@ -62,6 +62,12 @@
 * IMDB: optional lookup by release name on MKD and SITE PRE (issue #56), through OMDb or TMDb (free
   API key) or the IMDb suggestion endpoint. Off by default (search.enabled in imdb.conf). An IMDB link
   in an NFO still wins. See UPGRADING.txt.
+* IMDB: IMDb blocks scraping from servers (HTTP 202 bot challenge), so movie details can now come
+  from the OMDb API: new key omdb.apikey in imdb.conf (free key, 1000 requests a day; search.omdb.apikey
+  is used if it is unset). Without a key imdb.com is still scraped and a block is logged once per
+  reload. SITE IMDB / !imdb now searches through the name search source, or OMDb when only an OMDb key
+  is set; the old imdb.com/find scraping (url.search) is gone. Without any source it says so instead
+  of "not found". See UPGRADING.txt.
 * perms.conf: makedir, upload, download, delete, deleteown, rename, renameown and wipe lines (and their
   regex variants) accept an optional reason="..." at the end. A user refused by that line gets
   "Access denied: <reason>". Existing lines are unchanged. See UPGRADING.txt.

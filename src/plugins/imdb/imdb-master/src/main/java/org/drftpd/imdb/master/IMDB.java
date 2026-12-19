@@ -22,6 +22,8 @@ import org.apache.logging.log4j.Logger;
 import org.bushe.swing.event.annotation.AnnotationProcessor;
 import org.drftpd.imdb.common.IMDBInfo;
 import org.drftpd.imdb.master.hooks.IMDBPostHook;
+import org.drftpd.imdb.master.search.ImdbNameSearch;
+import org.drftpd.imdb.master.search.OmdbDetails;
 import org.drftpd.master.GlobalContext;
 import org.drftpd.master.commands.*;
 import org.drftpd.master.indexation.IndexException;
@@ -72,6 +74,48 @@ public class IMDB extends CommandInterface {
         }
     }
 
+    static final String NOTFOUND = "notfound";
+    static final String NOTFOUND_NOSEARCH = "notfound.nosearch";
+    static final String NOTFOUND_BUSY = "notfound.busy";
+
+    /**
+     * Runs the SITE IMDB title search.
+     *
+     * @param details receives "/title/tt..." when a movie was found, to fetch its details
+     * @return the theme key to use if no movie ends up found: notfound.nosearch (no search source
+     * configured), notfound.busy (search.max_per_minute reached) or notfound
+     */
+    static String lookupTitle(ImdbNameSearch nameSearch, String searchstring, java.util.function.Consumer<String> details) {
+        if (nameSearch == null) {
+            // imdb.com/find cannot be scraped any more: a search source is needed
+            return NOTFOUND_NOSEARCH;
+        }
+        ImdbNameSearch.Outcome outcome = nameSearch.searchTitle(searchstring);
+        if (outcome.status() == ImdbNameSearch.Status.FOUND) {
+            details.accept("/title/" + outcome.imdbId());
+        } else if (outcome.status() == ImdbNameSearch.Status.RATE_LIMITED) {
+            return NOTFOUND_BUSY;
+        }
+        return NOTFOUND;
+    }
+
+    /**
+     * The title search and, when it finds a movie, the details fetch into {@code imdb}.
+     *
+     * @param omdb the OMDb details source, or null to scrape imdb.com
+     * @return the theme key to use if no movie ends up found: as {@link #lookupTitle}, and
+     * notfound.busy as well when the search found the title but the details fetch hit the rate limit
+     */
+    static String lookupTitleAndDetails(ImdbNameSearch nameSearch, String searchstring, IMDBParser imdb,
+                                        OmdbDetails omdb) {
+        String notFoundKey = lookupTitle(nameSearch, searchstring, url -> imdb.doNFO(url, omdb));
+        if (imdb.rateLimited()) {
+            // the details fetch hit search.max_per_minute
+            notFoundKey = NOTFOUND_BUSY;
+        }
+        return notFoundKey;
+    }
+
     public CommandResponse doSITE_IMDB(CommandRequest request) throws ImproperUsageException {
         if (!request.hasArgument()) {
             throw new ImproperUsageException();
@@ -85,12 +129,15 @@ public class IMDB extends CommandInterface {
             searchstring = searchstring.substring(2).trim();
         }
 
-        searchstring = IMDBUtils.filterTitle(searchstring);
+        searchstring = IMDBUtils.cleanTitle(searchstring);
 
         IMDBParser imdb = new IMDBParser();
-        imdb.doSEARCH(searchstring);
+        imdb.setSearchString(searchstring);
 
         CommandResponse response = StandardCommandManager.genericResponse("RESPONSE_200_COMMAND_OK");
+        // The name search (search.enabled), else an OMDb title search when an OMDb key is set
+        String notFoundKey = lookupTitleAndDetails(IMDBConfig.getInstance().getTitleSearch(), searchstring, imdb,
+                IMDBConfig.getInstance().getOmdbDetails());
         Map<String, Object> env = imdb.getEnv();
         if (imdb.foundMovie()) {
             if (IMDBConfig.getInstance().searchRelease()) {
@@ -128,7 +175,7 @@ public class IMDB extends CommandInterface {
             addResponse(env, request, response, "announce", verbose);
 
         } else {
-            response.addComment(request.getSession().jprintf(_bundle, "notfound", env, request.getUser()));
+            response.addComment(request.getSession().jprintf(_bundle, notFoundKey, env, request.getUser()));
         }
         return response;
     }
