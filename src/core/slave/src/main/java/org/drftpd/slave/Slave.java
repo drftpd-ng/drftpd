@@ -43,6 +43,7 @@ import org.drftpd.common.util.SSLConfigParser;
 import org.drftpd.slave.diskselection.DiskSelectionInterface;
 import org.drftpd.slave.exceptions.FileExistsException;
 import org.drftpd.slave.network.AsyncResponseDiskStatus;
+import org.drftpd.slave.network.MasterStreamFilter;
 import org.drftpd.slave.network.AsyncResponseTransferStatus;
 import org.drftpd.slave.network.Transfer;
 import org.drftpd.slave.protocol.SlaveProtocolCentral;
@@ -114,6 +115,8 @@ public class Slave extends SslConfigurationLoader {
     private static final Object SHUTDOWN_LOCK = new Object();
 
     private ObjectInputStream _sin;
+
+    private MasterStreamFilter _sinFilter;
 
     private ObjectOutputStream _sout;
 
@@ -278,6 +281,8 @@ public class Slave extends SslConfigurationLoader {
         _sout = new ObjectOutputStream(new BufferedOutputStream(_socket.getOutputStream()));
         _sout.flush();
         _sin = new ObjectInputStream(new BufferedInputStream(_socket.getInputStream()));
+        // Only the classes of the master/slave protocol, nothing else is built from what the master sends
+        _sinFilter = MasterStreamFilter.install(_sin);
 
         _sout.writeObject(slaveName);
         _sout.flush();
@@ -588,7 +593,7 @@ public class Slave extends SslConfigurationLoader {
             AsyncCommandArgument ac;
 
             try {
-                ac = (AsyncCommandArgument) _sin.readObject();
+                ac = (AsyncCommandArgument) readFromMaster();
 
                 if (ac == null) {
                     continue;
@@ -912,6 +917,14 @@ public class Slave extends SslConfigurationLoader {
 
     public ObjectInputStream getInputStream() {
         return _sin;
+    }
+
+    /**
+     * Reads the next message from the master. Use this rather than {@link #getInputStream()}: the filter on
+     * the stream limits the number of objects per message, and this is where a message starts.
+     */
+    public Object readFromMaster() throws IOException, ClassNotFoundException {
+        return _sinFilter.readMessage(_sin);
     }
 
     public ObjectOutputStream getOutputStream() {

@@ -65,6 +65,16 @@
   slavemanager.ssl.client_authentication at optional, the default, or required), if a slave uses the same
   TLS key as the master. genkey.sh and genkey.bat now make drftpd.key readable by its owner only. No
   default changes. See UPGRADING.txt.
+* Slaves send their DrFTPD and Java versions when they connect. SITE SLAVES MORE (and the IRC
+  "slave <name> more" command) shows them, "unknown" for a slave older than this change, and the
+  master log warns when a slave runs another DrFTPD version than the master. Mixed versions still
+  connect both ways (4.0.x or older 5.0 slaves to this master and the reverse): an old slave shows
+  "unknown", an old master ignores the new fields. SITE SLAVES MORE used to answer "No slaves are currently
+  loaded" (it took "more" as a slave name prefix); it now lists the slaves. See UPGRADING.txt.
+* Slaves only accept the classes of the master/slave protocol from the master connection (a Java
+  deserialization filter); anything else ends the connection with an ERROR naming the class. Older
+  masters send the same classes, so they still connect; only a third-party plugin sending its own
+  command class is refused. A slave whose protocol handshake fails now stops at once. See UPGRADING.txt.
 * SITE SPEEDTEST locates a slave behind NAT (private address) from the nearest speedtest.net server
   the slave itself gets, instead of failing and advising to set pasv_addr to the public IP, which
   breaks passive transfers. That position is kept in memory, not in lat/lon. lat and lon set by hand
