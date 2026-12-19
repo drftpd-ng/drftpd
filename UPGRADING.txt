@@ -746,5 +746,5 @@ interfaces: use an IP literal, or start the service after network-online.target 
 Restart=on-failure (systemd). A DNS change for that host name needs a restart of the master or the
 slave to be used.
 SITE STATUS NETWORK (FTP only, not IRC) shows the master.ip in use, or "all interfaces" when it is
-not set (it used to show 0.0.0.0), as "FTP listening on <address>, port <port>" (an IPv6 address
-followed by :<port> was hard to read). A custom serverstatus theme that uses ${net.bindip} still works.
+not set (it used to show 0.0.0.0), as "FTP listening on all interfaces:2121". A custom serverstatus
+theme that uses ${net.bindip} still works.
