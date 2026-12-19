@@ -8,12 +8,22 @@
     with the EPSV ADDRESS extension below.
   - EPSV ADDRESS extension (docs/rfc/0007-epsv-address-extension.md): clients that send
     "OPTS EPSV ADDRESS ON" get passive file transfers over EPSV too. After PRET RETR/STOR the reply
-    names the slave, e.g. (|2|2001:db8::20|6446|), using its pasv_addr. FEAT lists "EPSV ADDRESS".
+    names the slave, e.g. (|2|2001:db8::20|6446|), using its pasv_addr or, for IPv6 clients, its
+    pasv_addr6. FEAT lists "EPSV ADDRESS".
     Other clients get the RFC 2428 reply format, but the EPSV error codes below apply to them too.
     EPSV errors use the codes of the draft for every client, with or without the extension (503
     without PRET, 425 when no slave can serve the transfer); PASV keeps its codes. See UPGRADING.txt.
   - PASV now answers with an error instead of a broken reply when it would have to report an
     IPv6 address.
+  - Two passive addresses per slave: SITE SLAVE <name> SET pasv_addr6 <IPv6 address> adds the
+    address announced to IPv6 clients by EPSV ADDRESS; pasv_addr stays the IPv4 one used by PASV.
+    pasv_addr6 is checked when set, which pasv_addr is not. Without pasv_addr6 nothing changes.
+    See UPGRADING.txt.
+  - epsv_prefer_ipv6=1 in master.conf (0 = off, the default; true/false also accepted): a bare
+    EPSV (with EPSV ADDRESS) gets the slave's IPv6 address even when the control connection is
+    IPv4, for a master reachable over IPv4 only with dual-stack slaves. A client without IPv6
+    then gets an address it can't reach, so turn it on only if your users have working IPv6.
+    See UPGRADING.txt.
   - IP masks match IPv6 addresses in the short form (*@2001:db8::1, *@::1) as well as the long
     form used so far (*@0:0:0:0:0:0:0:1).
   - New "ipsecurity6" lines in ipsecurity.conf for adding IPv6 masks with site commands; copy the
