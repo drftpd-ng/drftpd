@@ -72,7 +72,8 @@ that network, which you need for `ADDMASK` below.
 
 ```yaml
 # Example for one master and one slave on the same host. See docs/docker.md.
-# To pin a version, use master-5.0.x and slave-5.0.x (or master-4.0.x and slave-4.0.x) instead of master-latest and slave-latest.
+# To pin a version, use an exact release tag instead of master-latest and slave-latest, for example
+# master-4.0.13 and slave-4.0.13, or master-5.0.0-beta1 and slave-5.0.0-beta1 once 5.0 betas are out.
 services:
   drftpd-master:
     image: ghcr.io/drftpd-ng/drftpd:master-latest
@@ -173,9 +174,11 @@ networks:
    docker compose logs -f
    ```
 
-6. The first start creates the user `drftpd`, which may only log in from `127.0.0.1`. Through Docker the
-   master sees connections from the gateway of the network (`172.30.77.1` in the example), so allow that
-   address once, with the master stopped:
+6. The first start creates the user `drftpd`, which may only log in from `127.0.0.1`. Allow the address
+   you connect from instead, once, with the master stopped. A client on the Docker host itself reaches
+   the master through the gateway of the network (`172.30.77.1` in the example), which is what the
+   command below allows; a client on another machine keeps its own address, so use that address (or a
+   mask such as `192.168.1.*`) instead:
 
    ```sh
    docker compose stop drftpd-master
