@@ -426,7 +426,8 @@ public class SlaveManagement extends CommandInterface {
      * The value SITE SLAVE name SET pasv_addr6 stores: an IPv6 address literal, in short form.
      *
      * @return null when the value is refused: an IPv4 address, an IPv4-mapped address (::ffff:a.b.c.d,
-     * which Java turns into IPv4), a host name, or anything else that is not an IPv6 literal
+     * which Java turns into IPv4), a host name, anything else that is not an IPv6 literal, or an address
+     * no client can connect to (see {@link PassiveAddresses#unusableReason})
      */
     static String pasvAddr6Value(String value) {
         InetAddress address6 = PassiveAddresses.parsePasvAddr6(value);
@@ -515,8 +516,11 @@ public class SlaveManagement extends CommandInterface {
                 // an IPv6 literal only: a wrong value is refused now, not ignored later at PASV time
                 String address6 = pasvAddr6Value(value);
                 if (address6 == null) {
+                    InetAddress literal = PassiveAddresses.parseIpv6Literal(value);
+                    String why = literal == null ? null : PassiveAddresses.unusableReason(literal);
                     response.addComment("Invalid " + PassiveAddresses.PASV_ADDR6 + " " + value
-                            + ": expected an IPv6 address, such as 2001:db8::5");
+                            + (why == null ? ": expected an IPv6 address, such as 2001:db8::5"
+                            : ": " + why + " can't be reached by a client, expected an IPv6 address such as 2001:db8::5"));
                     return response;
                 }
                 key = PassiveAddresses.PASV_ADDR6;
