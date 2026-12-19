@@ -53,7 +53,8 @@ final class SpeedTestLocation {
     /**
      * @param manual          lat/lon properties of the slave, 0/0 if not set
      * @param update          the -update option: look the location up again
-     * @param askedSlave      the slave was already asked for its servers (and failed): do not ask it again
+     * @param askedSlave      the slave was already asked for its servers (and failed): do not ask it again,
+     *                        use the cached derived location if there is one
      * @param cachedDerived   derived location kept in memory for this slave, may be null
      * @param geoip           ipinfo.io lookup, only called when needed
      * @param nearestFromSlave location of the nearest server asked from the slave, only called when needed
@@ -71,7 +72,9 @@ final class SpeedTestLocation {
             return new Result(manual, Source.MANUAL);
         }
         if (askedSlave) {
-            return new Result(new SlaveLocation(), Source.UNKNOWN);
+            // the slave just failed to answer: do not ask it again, but the last known area is better than nothing
+            return isKnown(cachedDerived) ? new Result(cachedDerived, Source.DERIVED_CACHED)
+                    : new Result(new SlaveLocation(), Source.UNKNOWN);
         }
         if (isKnown(cachedDerived) && !update) {
             return new Result(cachedDerived, Source.DERIVED_CACHED);
