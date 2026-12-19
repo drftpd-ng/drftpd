@@ -186,7 +186,7 @@ The default theme gets one more line for the slave listener. Values are the addr
 
 ## Implementation phases
 
-1. **`master.slave.ip`, and the `pasv_addr` warning.** Master only, no protocol change. This alone covers the main use case, since the slave's link usually goes to the VPN by routing once `master.host` points at the master's VPN address. Small enough for 4.0.x as well as 5.0.
+1. **`master.slave.ip`, and the `pasv_addr` warning.** Master only, no protocol change. This alone covers the main use case, since the slave's link usually goes to the VPN by routing once `master.host` points at the master's VPN address. 5.0 only: 4.0.x is feature-frozen, and a new config key is a feature.
 2. **`master.data.ip`, `bind.master.ip`, `bind.data.ip`, lists in every key, and the new `pasv_addr` default.** Needs the optional field on the slave link.
 3. **Family-aware slave passive listeners.** `listen` gets the family the master will advertise, together with RFC 0007 and the `pasv_addr` per family decision.
 
@@ -203,7 +203,7 @@ The default theme gets one more line for the slave listener. Values are the addr
 
 ## Test plan
 
-Each phase is tested on the test bed before its PR, on JDK 17 (4.0.x) and JDK 25 (5.0).
+Each phase is tested on the test bed before its PR, on JDK 25 (5.0).
 
 ### Unit tests
 
@@ -231,6 +231,6 @@ Each phase is tested on the test bed before its PR, on JDK 17 (4.0.x) and JDK 25
 2. Should lists be allowed in `master.ip` and `bind.ip` themselves, or only in the new keys?
 3. Is the `*` value for "all interfaces" acceptable, or should an explicit `0.0.0.0` / `::` be used? (In Java these bind one family only on some systems.)
 4. Should host names be refused in the new keys and only IP literals accepted, so there is no DNS dependency at startup?
-5. Should phase 1 go to 4.0.x as well as 5.0, or only to 5.0?
+5. Should phase 1 go to 4.0.x as well as 5.0, or only to 5.0? **Answered in review:** 5.0 only, as 4.0.x is feature-frozen. The `pasv_addr` warning stays with phase 1.
 6. Phase 2: how should the slave send its `bind.data.ip` addresses to the master: a new field in the handshake, a property sent after connect, or something else that an old master ignores?
 7. Should the `pasv_addr` warning also be sent to the sitebot (admin channel), or only logged?
