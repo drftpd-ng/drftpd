@@ -132,6 +132,10 @@ public final class PassiveAddresses {
         if (address.isAnyLocalAddress()) {
             return "the unspecified address";
         }
+        if (address.isLoopbackAddress()) {
+            // ::1, before the IPv4-compatible check below that would take it for ::0.0.0.1
+            return null;
+        }
         if (address.isMulticastAddress()) {
             return "a multicast address";
         }
