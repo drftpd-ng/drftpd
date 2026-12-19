@@ -189,8 +189,10 @@ keys are taken from the .default files.
 Before 4.0.14, SITE SPEEDTEST could not locate a slave with a private address and advised to set
 its pasv_addr to the public IP. If you did that only for the speed test, remove it again
 (SITE SLAVE <name> UNSET pasv_addr), or set it back to what your clients need: clients connect to
-pasv_addr for passive transfers. The slave is now located from its nearest speedtest.net server;
-to set its position by hand instead:
+pasv_addr for passive transfers. The slave is now located from its nearest speedtest.net server.
+That position is kept in memory only, not in the slave properties lat and lon: it is asked again after
+a master restart or with SITE SPEEDTEST -update. lat and lon set by hand always win. To set the
+position by hand:
   SITE SLAVE <name> SET lat 48.8566
   SITE SLAVE <name> SET lon 2.3522
 

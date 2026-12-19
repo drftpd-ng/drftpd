@@ -49,6 +49,8 @@ public class SpeedTest extends CommandInterface {
     private char _unit;
     private String _unitSuffix;
     private boolean _slaveSelection;
+    /** Locations derived from the nearest speedtest.net server (slaves behind NAT), by slave name. Not persisted. */
+    private final Map<String, SlaveLocation> _derivedLocations = new ConcurrentHashMap<>();
     private final Set<String> _warnedSettings = ConcurrentHashMap.newKeySet();
 
     public void initialize(String method, String pluginName, StandardCommandManager cManager) {
@@ -213,30 +215,36 @@ public class SpeedTest extends CommandInterface {
                     request.getSession().printOutput(500, request.getSession().jprintf(_bundle, "speedtest.servers.empty", env, request.getUser()));
                     continue;
                 }
-                if (updateLocation || (slaveLocation.getLatitude() == 0 && slaveLocation.getLongitude() == 0)) {
-                    // Location not set yet, let's find it
-                    slaveLocation = SpeedTestUtils.getSlaveLocation(rslave);
-                    if (slaveLocation.getLatitude() == 0 && slaveLocation.getLongitude() == 0 && !askedSlave) {
+                SpeedTestLocation.Result located = SpeedTestLocation.resolve(slaveLocation, updateLocation, askedSlave,
+                        _derivedLocations.get(rslave.getName()),
+                        () -> SpeedTestUtils.getSlaveLocation(rslave),
                         // Typically a slave behind NAT: its address is private, so ipinfo.io can't place it.
                         // speedtest.net picks the servers nearest to the public IP the slave calls from,
                         // so the nearest one gives the slave's area, without touching pasv_addr.
-                        slaveLocation = SpeedTestUtils.locationFromNearestServer(
-                                SpeedTestUtils.getServersFromSlave(rslave, 1));
-                        if (slaveLocation.getLatitude() != 0 || slaveLocation.getLongitude() != 0) {
-                            logger.info("Located slave {} from its nearest speedtest.net server [{}]",
-                                    rslave.getName(), slaveLocation);
-                        }
-                    }
-                }
-                if (slaveLocation.getLatitude() == 0 && slaveLocation.getLongitude() == 0) {
+                        () -> SpeedTestUtils.locationFromNearestServer(SpeedTestUtils.getServersFromSlave(rslave, 1)));
+                slaveLocation = located.location();
+                if (!SpeedTestLocation.isKnown(slaveLocation)) {
                     logger.warn("Slave location not found [{}]", slaveLocation);
                     request.getSession().printOutput(500, request.getSession().jprintf(_bundle, "speedtest.slave.geoip.error", env, request.getUser()));
                     continue;
                 }
-                logger.debug("Found location for slave {} -> [{}]", rslave.getName(), slaveLocation);
-                // Persist the lat/lon
-                rslave.setProperty("lat", String.valueOf(slaveLocation.getLatitude()));
-                rslave.setProperty("lon", String.valueOf(slaveLocation.getLongitude()));
+                logger.debug("Found location for slave {} -> [{}] ({})", rslave.getName(), slaveLocation, located.source());
+                switch (located.source()) {
+                    case GEOIP -> {
+                        // Persist the lat/lon
+                        rslave.setProperty("lat", String.valueOf(slaveLocation.getLatitude()));
+                        rslave.setProperty("lon", String.valueOf(slaveLocation.getLongitude()));
+                    }
+                    case DERIVED_NEAREST -> {
+                        // Kept in memory only: lat/lon stay reserved for values set by hand or by ipinfo.io,
+                        // and it is looked up again with -update (or after a master restart)
+                        _derivedLocations.put(rslave.getName(), slaveLocation);
+                        logger.info("Located slave {} from its nearest speedtest.net server [{}]",
+                                rslave.getName(), slaveLocation);
+                    }
+                    default -> {
+                    }
+                }
 
                 slaveLocations.put(rslave.getName(), slaveLocation);
 

@@ -11,7 +11,10 @@ distance.unit=K
 #         to the slave location, which is looked up on ipinfo.io from the slave PASV address.
 #         When that address is private (a slave behind NAT), the slave asks speedtest.net for
 #         its nearest server instead, and that server's position is used as the slave location.
-#         The location is kept in the slave properties lat and lon. To set it by hand:
+#         That position is only kept in memory (never written to the slave properties): it is
+#         asked again after a master restart or with SITE SPEEDTEST -update, so it follows a slave
+#         that moves. A location found from the PASV address on ipinfo.io is saved in the slave
+#         properties lat and lon. lat and lon set by hand always win over both. To set them:
 #           SITE SLAVE <slavename> SET lat 48.8566
 #           SITE SLAVE <slavename> SET lon 2.3522
 #         Do not set pasv_addr to a public IP just for this: clients connect to pasv_addr

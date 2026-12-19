@@ -8,7 +8,8 @@
   interface. master.ip is resolved once at startup. See UPGRADING.txt.
 * SITE SPEEDTEST locates a slave behind NAT (private address) from the nearest speedtest.net server the
   slave itself gets, instead of failing and advising to set pasv_addr to the public IP, which breaks
-  passive transfers. lat/lon set by hand still win. See UPGRADING.txt.
+  passive transfers. That position is kept in memory, not in lat/lon, which set by hand always win.
+  See UPGRADING.txt.
 
 ==== 4.0.13
 * Going back from 5.0: directories whose .dirProperties were saved by 5.0 now load instead of being

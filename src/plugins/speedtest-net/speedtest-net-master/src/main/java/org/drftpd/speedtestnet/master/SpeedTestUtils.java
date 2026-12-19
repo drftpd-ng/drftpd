@@ -126,6 +126,9 @@ public class SpeedTestUtils {
         return serverList;
     }
 
+    /** How long to wait for the slave to answer speedTestServers (one HTTPS call from the slave). */
+    static final int SLAVE_REPLY_TIMEOUT_MS = 30000;
+
     /**
      * Ask the slave itself for the speedtest.net servers closest to it. The speedtest.net API
      * picks servers based on the IP of the caller, so the request must be made by the slave.
@@ -137,7 +140,7 @@ public class SpeedTestUtils {
             SpeedTestIssuer issuer = (SpeedTestIssuer) GlobalContext.getGlobalContext().getSlaveManager()
                     .getProtocolCentral().getIssuerForClass(SpeedTestIssuer.class);
             String index = issuer.issueSpeedTestServersToSlave(rslave, limit);
-            AsyncResponseSpeedTestServers response = (AsyncResponseSpeedTestServers) rslave.fetchResponse(index, 30000);
+            AsyncResponseSpeedTestServers response = (AsyncResponseSpeedTestServers) rslave.fetchResponse(index, SLAVE_REPLY_TIMEOUT_MS);
             List<SpeedTestServer> servers = parseServersJson(response.getJson());
             if (servers.isEmpty()) {
                 logger.warn("Slave {} returned no usable speedtest.net servers", rslave.getName());
