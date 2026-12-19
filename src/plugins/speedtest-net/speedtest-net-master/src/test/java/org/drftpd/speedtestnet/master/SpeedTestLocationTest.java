@@ -114,11 +114,23 @@ class SpeedTestLocationTest {
     @Test
     void slaveAlreadyAskedIsNotAskedAgain() {
         AtomicInteger near = new AtomicInteger();
-        SpeedTestLocation.Result r = SpeedTestLocation.resolve(NONE, false, true, CACHED,
+        SpeedTestLocation.Result r = SpeedTestLocation.resolve(NONE, false, true, null,
                 () -> NONE, counting(near, NEAREST));
         assertEquals(UNKNOWN, r.source());
         assertFalse(SpeedTestLocation.isKnown(r.location()));
         assertEquals(0, near.get());
+    }
+
+    @Test
+    void slaveAlreadyAskedFallsBackToTheCachedDerivedLocation() {
+        for (boolean update : new boolean[]{false, true}) {
+            AtomicInteger near = new AtomicInteger();
+            SpeedTestLocation.Result r = SpeedTestLocation.resolve(NONE, update, true, CACHED,
+                    () -> NONE, counting(near, NEAREST));
+            assertEquals(DERIVED_CACHED, r.source());
+            assertSame(CACHED, r.location());
+            assertEquals(0, near.get());
+        }
     }
 
     @Test
