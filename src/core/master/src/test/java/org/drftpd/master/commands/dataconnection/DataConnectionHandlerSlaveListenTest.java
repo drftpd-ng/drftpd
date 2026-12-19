@@ -54,6 +54,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -675,20 +676,20 @@ public class DataConnectionHandlerSlaveListenTest {
         assertTrue(ts().isPASVDownload());
     }
 
-    // prioritize_ipv6=1 in master.conf
+    // epsv_prefer_ipv6=1 in master.conf
 
-    private void prioritizeIpv6() {
+    private void epsvPreferIpv6() {
         _handler = new DataConnectionHandler() {
             @Override
-            boolean prioritizeIpv6() {
+            boolean epsvPreferIpv6() {
                 return true;
             }
         };
     }
 
     @Test
-    public void prioritizeIpv6GivesAnIpv4ClientTheIpv6Address() {
-        prioritizeIpv6();
+    public void epsvPreferIpv6GivesAnIpv4ClientTheIpv6Address() {
+        epsvPreferIpv6();
         enableExtension();
         dualSlave();
         assertCode(200, send("PRET", "RETR file.bin"));
@@ -698,8 +699,8 @@ public class DataConnectionHandlerSlaveListenTest {
     }
 
     @Test
-    public void prioritizeIpv6FallsBackToIpv4WhenTheSlaveHasNoIpv6() {
-        prioritizeIpv6();
+    public void epsvPreferIpv6FallsBackToIpv4WhenTheSlaveHasNoIpv6() {
+        epsvPreferIpv6();
         enableExtension();
         assertCode(200, send("PRET", "RETR file.bin"));
         CommandResponse r = send("EPSV", null);
@@ -708,8 +709,8 @@ public class DataConnectionHandlerSlaveListenTest {
     }
 
     @Test
-    public void prioritizeIpv6KeepsAnExplicitEpsv1() {
-        prioritizeIpv6();
+    public void epsvPreferIpv6KeepsAnExplicitEpsv1() {
+        epsvPreferIpv6();
         enableExtension();
         dualSlave();
         assertCode(200, send("PRET", "RETR file.bin"));
@@ -717,8 +718,8 @@ public class DataConnectionHandlerSlaveListenTest {
     }
 
     @Test
-    public void prioritizeIpv6LeavesPasvOnIpv4() {
-        prioritizeIpv6();
+    public void epsvPreferIpv6LeavesPasvOnIpv4() {
+        epsvPreferIpv6();
         dualSlave();
         assertCode(200, send("PRET", "RETR file.bin"));
         CommandResponse r = send("PASV", null);
@@ -727,24 +728,63 @@ public class DataConnectionHandlerSlaveListenTest {
     }
 
     @Test
-    public void prioritizeIpv6WithoutTheExtensionStillRefusesEpsv() {
-        prioritizeIpv6();
+    public void epsvPreferIpv6WithoutTheExtensionStillRefusesEpsv() {
+        epsvPreferIpv6();
         dualSlave();
         assertCode(200, send("PRET", "RETR file.bin"));
         assertCode(500, send("EPSV", null));
     }
 
     @Test
-    public void parsePrioritizeIpv6() {
-        assertFalse(DataConnectionHandler.parsePrioritizeIpv6(null));
-        assertFalse(DataConnectionHandler.parsePrioritizeIpv6(""));
-        assertFalse(DataConnectionHandler.parsePrioritizeIpv6("0"));
-        assertFalse(DataConnectionHandler.parsePrioritizeIpv6("false"));
-        assertTrue(DataConnectionHandler.parsePrioritizeIpv6("1"));
-        assertTrue(DataConnectionHandler.parsePrioritizeIpv6(" 1 "));
-        assertTrue(DataConnectionHandler.parsePrioritizeIpv6("TRUE"));
+    public void parseEpsvPreferIpv6() {
+        assertFalse(DataConnectionHandler.parseEpsvPreferIpv6(null));
+        assertFalse(DataConnectionHandler.parseEpsvPreferIpv6(""));
+        assertFalse(DataConnectionHandler.parseEpsvPreferIpv6("0"));
+        assertFalse(DataConnectionHandler.parseEpsvPreferIpv6("false"));
+        assertTrue(DataConnectionHandler.parseEpsvPreferIpv6("1"));
+        assertTrue(DataConnectionHandler.parseEpsvPreferIpv6(" 1 "));
+        assertTrue(DataConnectionHandler.parseEpsvPreferIpv6("TRUE"));
         // a typo keeps the old behaviour
-        assertFalse(DataConnectionHandler.parsePrioritizeIpv6("yes"));
-        assertFalse(DataConnectionHandler.parsePrioritizeIpv6("2"));
+        assertFalse(DataConnectionHandler.parseEpsvPreferIpv6("yes"));
+        assertFalse(DataConnectionHandler.parseEpsvPreferIpv6("2"));
+    }
+
+    @Test
+    public void epsvPreferIpv6AcceptsTrueAndFalse() {
+        // documented as 1/0; true/false are accepted too, in any case
+        assertTrue(DataConnectionHandler.parseEpsvPreferIpv6("true"));
+        assertTrue(DataConnectionHandler.parseEpsvPreferIpv6("True"));
+        assertFalse(DataConnectionHandler.parseEpsvPreferIpv6("FALSE"));
+        assertFalse(DataConnectionHandler.epsvPreferIpv6((Properties) null));
+        assertFalse(DataConnectionHandler.epsvPreferIpv6(new Properties()));
+    }
+
+    private static Properties masterConf(String epsvPreferIpv6) {
+        Properties p = new Properties();
+        p.setProperty(DataConnectionHandler.EPSV_PREFER_IPV6, epsvPreferIpv6);
+        return p;
+    }
+
+    @Test
+    public void siteReloadAppliesEpsvPreferIpv6WithoutRestart() {
+        // SITE RELOAD replaces master.conf's Properties (ConfigManager.reload); the handler, built once
+        // at startup, must see the new value on the next EPSV
+        AtomicReference<Properties> loaded = new AtomicReference<>(masterConf("0"));
+        _handler = new DataConnectionHandler() {
+            @Override
+            Properties masterConf() {
+                return loaded.get();
+            }
+        };
+        enableExtension();
+        dualSlave();
+        assertCode(200, send("PRET", "RETR file.bin"));
+        assertTrue(send("EPSV", null).getMessage().startsWith("Entering Extended Passive Mode (|1|192.0.2.30|"));
+
+        loaded.set(masterConf("1"));
+        assertTrue(send("EPSV", null).getMessage().startsWith("Entering Extended Passive Mode (|2|2001:db8::20|"));
+
+        loaded.set(masterConf("0"));
+        assertTrue(send("EPSV", null).getMessage().startsWith("Entering Extended Passive Mode (|1|192.0.2.30|"));
     }
 }

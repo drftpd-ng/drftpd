@@ -591,12 +591,12 @@ public class DataConnectionHandler extends CommandInterface {
      */
     private CommandResponse epsvOnSlave(BaseFtpConnection conn, TransferState ts, Integer protocol) {
         // the net-prt and the slave's address are checked before the slave listens (draft 4.5 item 3).
-        // The address is of the family the client asked for, else IPv6 with prioritize_ipv6=1, else of
+        // The address is of the family the client asked for, else IPv6 with epsv_prefer_ipv6=1, else of
         // the control connection's; a slave without an address of the wanted family gets the other one,
         // which epsvSlaveReply refuses with 522 only when the client asked for a protocol
         int controlFamily = InetAddressUtils.getAddressFamily(conn.getControlSocket().getLocalAddress());
         int wanted = protocol != null ? protocol
-                : prioritizeIpv6() ? InetAddressUtils.AF_INET6 : controlFamily;
+                : epsvPreferIpv6() ? InetAddressUtils.AF_INET6 : controlFamily;
         SlaveListen listen = listenOnSlave(conn, ts, "EPSV", addresses -> addresses.preferring(wanted), (slave, announced) -> {
             CommandResponse check = epsvSlaveReply(announced, protocol, slave.getName());
             return check.getCode() == 229 ? null : check;
@@ -618,22 +618,42 @@ public class DataConnectionHandler extends CommandInterface {
         return response;
     }
 
-    /** master.conf key: 1 makes a bare EPSV (with EPSV ADDRESS) announce the slave's IPv6 address first. */
-    static final String PRIORITIZE_IPV6 = "prioritize_ipv6";
+    /**
+     * master.conf key, 1 (or true) to turn on: a bare EPSV (with EPSV ADDRESS) gets the slave's IPv6
+     * address when it has one, even when the control connection is IPv4. For a master reachable over
+     * IPv4 only, with dual-stack slaves and clients that send a bare EPSV. A client without an IPv6
+     * route then gets an address it can't reach, so it is off by default.
+     */
+    static final String EPSV_PREFER_IPV6 = "epsv_prefer_ipv6";
 
-    private static final Set<String> WARNED_PRIORITIZE_IPV6 = ConcurrentHashMap.newKeySet();
+    private static final Set<String> WARNED_EPSV_PREFER_IPV6 = ConcurrentHashMap.newKeySet();
 
-    /** Whether prioritize_ipv6 is on in master.conf. Package-private so tests can override it. */
-    boolean prioritizeIpv6() {
-        ConfigInterface config = GlobalContext.getConfig();
-        return config != null && parsePrioritizeIpv6(config.getMainProperties().getProperty(PRIORITIZE_IPV6));
+    /**
+     * Whether epsv_prefer_ipv6 is on in master.conf. Read on each EPSV, so SITE RELOAD applies a change
+     * without a restart.
+     */
+    boolean epsvPreferIpv6() {
+        return epsvPreferIpv6(masterConf());
     }
 
     /**
-     * Parses prioritize_ipv6: 1/true on, missing/0/false off. Anything else is off, with a warning
-     * logged once per value, so a typo keeps the old behaviour.
+     * master.conf as loaded now. SITE RELOAD replaces it with a new Properties object, so it must not be
+     * kept between commands. Package-private so tests can replace it.
      */
-    static boolean parsePrioritizeIpv6(String value) {
+    Properties masterConf() {
+        ConfigInterface config = GlobalContext.getConfig();
+        return config == null ? null : config.getMainProperties();
+    }
+
+    static boolean epsvPreferIpv6(Properties masterConf) {
+        return masterConf != null && parseEpsvPreferIpv6(masterConf.getProperty(EPSV_PREFER_IPV6));
+    }
+
+    /**
+     * Parses epsv_prefer_ipv6: 1 or true on, missing, 0 or false off. Anything else is off, with a
+     * warning logged once per value, so a typo keeps the default behaviour.
+     */
+    static boolean parseEpsvPreferIpv6(String value) {
         if (value == null || value.isBlank()) {
             return false;
         }
@@ -641,8 +661,9 @@ public class DataConnectionHandler extends CommandInterface {
         if (v.equals("1") || v.equalsIgnoreCase("true")) {
             return true;
         }
-        if (!v.equals("0") && !v.equalsIgnoreCase("false") && WARNED_PRIORITIZE_IPV6.add(v)) {
-            logger.warn("Invalid {}={} in master.conf: expected 0 or 1, using 0", PRIORITIZE_IPV6, v);
+        if (!v.equals("0") && !v.equalsIgnoreCase("false") && WARNED_EPSV_PREFER_IPV6.add(v)) {
+            logger.warn("Invalid {}={} in master.conf: expected 1 (on) or 0 (off), true or false; using 0",
+                    EPSV_PREFER_IPV6, v);
         }
         return false;
     }
