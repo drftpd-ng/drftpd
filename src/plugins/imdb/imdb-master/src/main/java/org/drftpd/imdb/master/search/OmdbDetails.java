@@ -69,7 +69,7 @@ public final class OmdbDetails {
     private final SearchCache _cache;
     private final Set<String> _warned = new HashSet<>();
     private final java.util.concurrent.atomic.AtomicBoolean _limitWarned = new java.util.concurrent.atomic.AtomicBoolean();
-    private SearchRateLimiter _limiter;
+    private final SearchRateLimiter _limiter;
 
     public OmdbDetails(String apiKey, HttpFetcher fetcher, long hitMillis, long missMillis, LongSupplier clock) {
         this(apiKey, fetcher, hitMillis, missMillis, clock, new SearchRateLimiter(30, clock));

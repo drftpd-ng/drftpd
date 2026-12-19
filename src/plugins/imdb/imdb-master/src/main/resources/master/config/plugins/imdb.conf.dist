@@ -90,11 +90,11 @@ search.accept_without_year=false
 search.tvmovie=false
 
 # At most this many searches a minute (1-1000). Over that, searches wait in the IMDB queue.
-# With search.source=omdb, the name search and the OMDb detail requests (cache misses only) draw on this
-# one budget, not one each; with tmdb or suggest the name search counts its own requests, and the
-# OMDb detail requests (and the SITE IMDB title search through OMDb, when search.enabled=false) the others.
-# Over the budget an NFO is left
-# unresolved for now (not cached, so a later NFO or rescan retries) and SITE IMDB says it is busy.
+# With search.source=omdb, the name search and the OMDb detail requests (cache misses only)
+# draw on this one budget, not one each; with tmdb or suggest the name search counts its own
+# requests, and the OMDb detail requests (and the SITE IMDB title search through OMDb, when
+# search.enabled=false) the others. Over the budget an NFO is left unresolved for now (not
+# cached, so a later NFO or rescan retries) and SITE IMDB says it is busy.
 search.max_per_minute=30
 
 # Cache lifetime of found ids in days (0-365) and of searches that found nothing or failed,
