@@ -7,7 +7,7 @@
 Let admins choose a different local address for each kind of socket: FTP clients, the slave link and data connections. Today one key per process sets them all.
 
 - **Status:** Draft
-- **Addresses:** no issue yet. It builds on [PR #725](https://github.com/drftpd-ng/drftpd/pull/725) (fail closed on an invalid `master.ip` / `bind.ip`).
+- **Addresses:** [#752](https://github.com/drftpd-ng/drftpd/issues/752). It builds on [PR #725](https://github.com/drftpd-ng/drftpd/pull/725) (fail closed on an invalid `master.ip` / `bind.ip`).
 - **Scope:** local (bind) addresses of the master and the slaves. Advertised addresses (`pasv_addr`) stay as they are, apart from a new default and a warning described below. The IPv6 advertising side is [RFC 0007](https://github.com/drftpd-ng/drftpd/pull/689) (EPSV ADDRESS).
 
 The existing keys stay, and each new key defaults to them. A site that sets none of the new keys behaves exactly as today.
