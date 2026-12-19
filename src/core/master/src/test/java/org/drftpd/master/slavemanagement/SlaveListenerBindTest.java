@@ -11,6 +11,8 @@ import org.junit.jupiter.api.Test;
 
 import javax.net.ssl.SSLServerSocketFactory;
 import java.lang.reflect.Field;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.net.InetAddress;
 import java.net.ServerSocket;
@@ -119,6 +121,35 @@ class SlaveListenerBindTest {
             FatalException e = assertThrows(FatalException.class, this::bind);
             assertTrue(e.getMessage().contains("master.bindport"), e.getMessage());
             assertTrue(e.getMessage().contains("127.0.0.1 port " + taken.getLocalPort()), e.getMessage());
+        }
+    }
+
+    @Test
+    void globalContextStartupPropagatesTheBindFailureAndStartsNoAcceptThread() throws Exception {
+        _cfg.setProperty("master.slave.ip", "192.0.2.1");
+        SlaveManager manager = new SlaveManager("slave listener startup test") {
+            @Override
+            public void bindSlaveListener() {
+                bindSlaveListener((SSLServerSocketFactory) SSLServerSocketFactory.getDefault());
+            }
+        };
+        Field port = SlaveManager.class.getDeclaredField("_port");
+        port.setAccessible(true);
+        port.setInt(manager, 0);
+        GlobalContext gctx = (GlobalContext) gctxField().get(null);
+        Field sm = GlobalContext.class.getDeclaredField("_slaveManager");
+        sm.setAccessible(true);
+        sm.set(gctx, manager);
+        Method listen = GlobalContext.class.getDeclaredMethod("listenForSlaves");
+        listen.setAccessible(true);
+
+        InvocationTargetException e = assertThrows(InvocationTargetException.class, () -> listen.invoke(gctx));
+        assertInstanceOf(FatalException.class, e.getCause());
+        assertTrue(e.getCause().getMessage().contains("master.slave.ip"), e.getCause().getMessage());
+        assertNull(manager._serverSocket);
+        for (Thread t : Thread.getAllStackTraces().keySet()) {
+            assertFalse(t.getName().equals("Listening for slave connections - " + manager),
+                    "accept thread started: " + t.getName());
         }
     }
 }

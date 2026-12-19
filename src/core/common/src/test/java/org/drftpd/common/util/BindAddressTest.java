@@ -126,6 +126,13 @@ class BindAddressTest {
     }
 
     @Test
+    void roleIpv4MappedValueIsAcceptedAsIpv4() throws Exception {
+        InetAddress a = BindAddress.resolveRole(role("::ffff:10.8.0.1"), "master.slave.ip", "master.conf", null);
+        assertEquals(InetAddress.getByName("10.8.0.1"), a);
+        assertInstanceOf(java.net.Inet4Address.class, a);
+    }
+
+    @Test
     void roleInvalidValueIsRefusedNamingKeyValueAndFile() {
         for (String bad : new String[]{"no.such.host.invalid", "300.1.1.1", "127.0.0.1.5"}) {
             IllegalArgumentException e = assertThrows(IllegalArgumentException.class,

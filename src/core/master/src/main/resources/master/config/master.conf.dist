@@ -15,6 +15,8 @@ master.bindport=1099
 #  otherwise enter a VALID IP ADDRESS of this host (a host name is resolved once, at startup).
 # A value that cannot be resolved stops the master at startup, with an error naming 'master.ip'.
 # It is read at startup only: a change needs a restart of the master.
+# A host name must resolve when the master starts: use an IP address, or start the master after
+#  the network is up. A DNS change for that host name also needs a restart of the master.
 # Default: [2121]
 #master.ip=xxx.xxx.xxx.xxx
 master.port=2121

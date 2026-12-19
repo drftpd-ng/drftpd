@@ -28,6 +28,16 @@ class ServerStatusNetworkTest {
         assertEquals("2121", env.get("net.port"));
         assertEquals("10.8.0.1", env.get("net.slavebindip"));
         assertEquals("1099", env.get("net.slaveport"));
+        assertEquals("203.0.113.10:2121", env.get("net.listen"));
+        assertEquals("10.8.0.1:1099", env.get("net.slavelisten"));
+    }
+
+    @Test
+    void ipv6ListenersAreBracketed() throws Exception {
+        Map<String, Object> env = ServerStatus.listenerEnv(ports(), true,
+                InetAddress.getByName("2001:db8::10"), InetAddress.getByName("fd00::1"));
+        assertEquals("[2001:db8:0:0:0:0:0:10]:2121", env.get("net.listen"));
+        assertEquals("[fd00:0:0:0:0:0:0:1]:1099", env.get("net.slavelisten"));
     }
 
     @Test
@@ -35,6 +45,8 @@ class ServerStatusNetworkTest {
         Map<String, Object> env = ServerStatus.listenerEnv(ports(), true, null, null);
         assertEquals("all interfaces", env.get("net.bindip"));
         assertEquals("all interfaces", env.get("net.slavebindip"));
+        assertEquals("all interfaces, port 2121", env.get("net.listen"));
+        assertEquals("all interfaces, port 1099", env.get("net.slavelisten"));
     }
 
     @Test
@@ -43,6 +55,8 @@ class ServerStatusNetworkTest {
                 InetAddress.getByName("203.0.113.10"), InetAddress.getByName("10.8.0.1"));
         assertFalse(env.containsKey("net.bindip"));
         assertFalse(env.containsKey("net.slavebindip"));
+        assertFalse(env.containsKey("net.listen"));
+        assertFalse(env.containsKey("net.slavelisten"));
         assertEquals("2121", env.get("net.port"));
         assertEquals("1099", env.get("net.slaveport"));
     }
