@@ -6,6 +6,20 @@
 * An invalid master.ip (master.conf) or bind.ip (slave.conf) now stops the master or the slave at
   startup with an error naming the key and the value, instead of silently listening on every
   interface. master.ip is resolved once at startup. See UPGRADING.txt.
+* IMDB: IMDb blocks scraping from servers (HTTP 202 bot challenge), so NFO links, SITE IMDB / !imdb
+  and the autonuke IMDB rules found nothing. With the new key omdb.apikey in imdb.conf (free OMDb key,
+  1000 requests a day) the details come from the OMDb API in the same formats and SITE IMDB / !imdb
+  searches OMDb. Without a key NFO links are still scraped and a block is logged once per reload;
+  SITE IMDB / !imdb says the search needs omdb.apikey. url.search is no longer used. OMDb is limited
+  to 30 requests a minute. Votes now come from OMDb (exact count, the scrape gave thousands), which
+  changes autonuke IMDB vote rules. See UPGRADING.txt.
+* SITE SPEEDTEST locates a slave behind NAT (private address) from the nearest speedtest.net server the
+  slave itself gets, instead of failing and advising to set pasv_addr to the public IP, which breaks
+  passive transfers. That position is kept in memory, not in lat/lon. lat and lon set by hand win,
+  unless SITE SPEEDTEST -update is used on a slave with a public address: the ipinfo.io result then
+  replaces them. See UPGRADING.txt.
+* Docker: the initconfig scripts of the master and slave images now start with #!/bin/sh. Without it they
+  failed with "exec format error" when run directly as the container entrypoint.
 
 ==== 4.0.13
 * Going back from 5.0: directories whose .dirProperties were saved by 5.0 now load instead of being

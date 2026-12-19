@@ -9,6 +9,17 @@ distance.unit=K
 # How the speedtest.net servers to test against are selected.
 #  geo:   the master downloads the full server list and picks the closest ones by distance
 #         to the slave location, which is looked up on ipinfo.io from the slave PASV address.
+#         When that address is private (a slave behind NAT), the slave asks speedtest.net for
+#         its nearest server instead, and that server's position is used as the slave location.
+#         That position is only kept in memory (never written to the slave properties): it is
+#         asked again after a master restart or with SITE SPEEDTEST -update, so it follows a slave
+#         that moves. A location found from the PASV address on ipinfo.io is saved in the slave
+#         properties lat and lon. lat and lon set by hand win over both, unless -update is used on
+#         a slave with a public address: the ipinfo.io result then replaces them. To set them:
+#           SITE SLAVE <slavename> SET lat 48.8566
+#           SITE SLAVE <slavename> SET lon 2.3522
+#         Do not set pasv_addr to a public IP just for this: clients connect to pasv_addr
+#         for passive transfers, and a slave behind NAT is usually not reachable there.
 #  slave: each slave asks speedtest.net itself for the servers closest to it (speedtest.net
 #         selects them based on the IP of the caller). The slave needs outbound HTTPS access to
 #         www.speedtest.net. If a slave cannot provide a list, selection automatically falls
