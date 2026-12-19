@@ -65,6 +65,10 @@
   slavemanager.ssl.client_authentication at optional, the default, or required), if a slave uses the same
   TLS key as the master. genkey.sh and genkey.bat now make drftpd.key readable by its owner only. No
   default changes. See UPGRADING.txt.
+* SITE STATUS HW (and the IRC hw status): the texts a slave reports (OS, OS and Java versions, Java
+  vendor, DrFTPD version, root paths) are cleaned before they are shown. Control characters (CR/LF
+  included), bidi overrides and zero-width characters become "?"; each text is cut to 128 characters,
+  a root path to 256. Normal values, accented paths included, are shown as before.
 
 ==== 4.0.13
 * Going back from 5.0: directories whose .dirProperties were saved by 5.0 now load instead of being

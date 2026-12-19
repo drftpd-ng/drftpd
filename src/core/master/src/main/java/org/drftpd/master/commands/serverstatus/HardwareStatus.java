@@ -68,8 +68,62 @@ public final class HardwareStatus {
         return value < 0 ? NOT_AVAILABLE : Bytes.formatBytes(value);
     }
 
+    /** Longest text kept from a slave for one field (OS, Java and DrFTPD versions, Java vendor). */
+    static final int MAX_TEXT_LENGTH = 128;
+
+    /** Longest root path kept from a slave. */
+    static final int MAX_PATH_LENGTH = 256;
+
+    /** @return the cleaned value (see {@link #clean}), or N/A when nothing is left */
     public static String text(String value) {
-        return (value == null || value.isEmpty()) ? NOT_AVAILABLE : value;
+        return text(value, MAX_TEXT_LENGTH);
+    }
+
+    private static String text(String value, int maxLength) {
+        String cleaned = clean(value, maxLength);
+        return cleaned.isEmpty() ? NOT_AVAILABLE : cleaned;
+    }
+
+    /**
+     * Cleans a text the slave sent before it goes into an FTP reply or an IRC line. A slave reads these values
+     * from its own system, so a modified or compromised slave can put anything in them. Each control character
+     * (CR and LF included, which would start a new reply or IRC line), format character (bidi overrides,
+     * zero-width characters), line or paragraph separator, private use, surrogate or unassigned code point
+     * becomes a '?'. Other characters are kept, accented letters of a root path included. The result is trimmed,
+     * then cut to {@code maxLength} characters.
+     */
+    static String clean(String value, int maxLength) {
+        if (value == null) {
+            return "";
+        }
+        StringBuilder sb = new StringBuilder(Math.min(value.length(), maxLength + 16));
+        value.codePoints().forEach(cp -> {
+            if (isShown(cp)) {
+                sb.appendCodePoint(cp);
+            } else {
+                sb.append('?');
+            }
+        });
+        String cleaned = sb.toString().trim();
+        if (cleaned.length() > maxLength) {
+            int end = maxLength;
+            if (Character.isHighSurrogate(cleaned.charAt(end - 1))) {
+                end--;
+            }
+            cleaned = cleaned.substring(0, end).trim();
+        }
+        return cleaned;
+    }
+
+    private static boolean isShown(int cp) {
+        if (Character.isISOControl(cp)) {
+            return false;
+        }
+        return switch (Character.getType(cp)) {
+            case Character.FORMAT, Character.LINE_SEPARATOR, Character.PARAGRAPH_SEPARATOR, Character.PRIVATE_USE,
+                 Character.SURROGATE, Character.UNASSIGNED -> false;
+            default -> true;
+        };
     }
 
     /**
@@ -157,7 +211,7 @@ public final class HardwareStatus {
             Map<String, Object> env = new HashMap<>();
             env.put("hw.name", name);
             env.put("hw.root.index", i);
-            env.put("hw.root.label", showPaths ? text(root.getPath()) : "root " + i);
+            env.put("hw.root.label", showPaths ? text(root.getPath(), MAX_PATH_LENGTH) : "root " + i);
             env.put("hw.root.used", bytes(root.getUsed()));
             env.put("hw.root.free", bytes(root.getFree()));
             env.put("hw.root.total", bytes(root.getTotal()));
