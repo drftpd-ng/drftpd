@@ -7,7 +7,7 @@
 An optional master plugin that checks releases against a rule set written by the site admin, modelled on the scene release rules: the release name when the directory is created, the packaging once the race is complete, and the technical data that mediainfo already extracts from the sample. By default it only reports (metadata, announce, audit log). Refusing a directory or nuking a release are per-rule choices that the admin has to make explicitly.
 
 - **Status:** Draft, for discussion
-- **Addresses:** no issue yet. Related to [RFC 0006](0006-pzs-ng-parity.md) (pzs-ng parity), which covers per-file upload checks
+- **Addresses:** [#746](https://github.com/drftpd-ng/drftpd/issues/746). Related to [RFC 0006](0006-pzs-ng-parity.md) (pzs-ng parity), which covers per-file upload checks
 - **Scope:** a new master-only plugin (proposed name `rulescheck`, package `org.drftpd.rulescheck.master`), a rule-file format, three SITE commands, one announcer, and two small additive changes in other plugins (autonuke, mediainfo-common). No slave protocol change. 5.x only.
 
 ## Motivation
