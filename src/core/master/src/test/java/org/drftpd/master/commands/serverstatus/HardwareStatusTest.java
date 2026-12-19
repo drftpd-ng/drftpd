@@ -54,6 +54,40 @@ public class HardwareStatusTest {
     }
 
     @Test
+    public void ordinaryTextsAreKeptAsTheyAre() {
+        for (String v : Arrays.asList("Linux", "Windows 11", "6.6.87.2-microsoft-standard-WSL2", "10.0.26300",
+                "25.0.1", "17.0.12+7", "Azul Systems, Inc.", "Amazon.com Inc.", "5.0.0-SNAPSHOT (4fb26ee)")) {
+            assertEquals(v, HardwareStatus.text(v));
+        }
+        assertEquals("/mnt/données/site", HardwareStatus.clean("/mnt/données/site", HardwareStatus.MAX_PATH_LENGTH));
+    }
+
+    @Test
+    public void controlAndInvisibleCharactersFromASlaveBecomeQuestionMarks() {
+        // CR LF would start a new FTP reply or IRC line
+        assertEquals("Linux??200 fake reply", HardwareStatus.text("Linux\r\n200 fake reply"));
+        assertEquals("a?b", HardwareStatus.text("a\u0007b"));
+        assertEquals("a?b", HardwareStatus.text("a\u0085b"));
+        // bidi override, zero-width space, line separator
+        assertEquals("1.0?gpj.exe", HardwareStatus.text("1.0\u202Egpj.exe"));
+        assertEquals("a?b", HardwareStatus.text("a\u200Bb"));
+        assertEquals("a?b", HardwareStatus.text("a\u2028b"));
+        assertEquals("N/A", HardwareStatus.text("   "));
+    }
+
+    @Test
+    public void longTextsAreCut() {
+        String longValue = "x".repeat(1000);
+        assertEquals(HardwareStatus.MAX_TEXT_LENGTH, HardwareStatus.text(longValue).length());
+        SystemInfo si = SystemInfo.collect("x", List.of("/" + "d".repeat(1000)));
+        Object label = HardwareStatus.rootEnvs("slave1", si, true).get(0).get("hw.root.label");
+        assertEquals(HardwareStatus.MAX_PATH_LENGTH, label.toString().length());
+        // a cut never leaves half of a surrogate pair
+        String emoji = "a".repeat(HardwareStatus.MAX_TEXT_LENGTH - 1) + "\uD83D\uDE00";
+        assertEquals(HardwareStatus.MAX_TEXT_LENGTH - 1, HardwareStatus.text(emoji).length());
+    }
+
+    @Test
     public void summaryOfAnEmptyInfoIsAllUnknown() {
         Map<String, Object> env = HardwareStatus.summaryEnv("slave1", new SystemInfo());
         assertEquals("slave1", env.get("hw.name"));
