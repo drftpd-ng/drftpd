@@ -746,8 +746,8 @@ interfaces: use an IP literal, or start the service after network-online.target 
 Restart=on-failure (systemd). A DNS change for that host name needs a restart of the master or the
 slave to be used.
 SITE STATUS NETWORK (FTP only, not IRC) shows the master.ip in use, or "all interfaces" when it is
-not set (it used to show 0.0.0.0), as "FTP listening on <address>, port <port>" (an IPv6 address
-followed by :<port> was hard to read). A custom serverstatus theme that uses ${net.bindip} still works.
+not set (it used to show 0.0.0.0), as "FTP listening on all interfaces:2121". A custom serverstatus
+theme that uses ${net.bindip} still works.
 
 ### Slave listener address: master.slave.ip (5.0)
 
@@ -775,7 +775,7 @@ master.ip=203.0.113.10 and master.slave.ip=10.8.0.1, then on each slave master.h
   and start the master after the VPN, e.g. with systemd: After= the VPN unit and
   network-online.target (Wants=network-online.target), and Restart=on-failure.
 - SITE STATUS NETWORK shows the slave listener address ("all interfaces" when it uses every
-  interface) and port, as "slave listener on <address>, port <port>" (on FTP only, not on IRC).
+  interface) and port, as "slave listener on all interfaces:1099" (on FTP only, not on IRC).
 - Slave IP masks: a slave whose link moves to the VPN connects from its VPN address. Its masks
   (SITE SLAVE <name> ADDMASK) must match that address, or the master refuses it with "... is not a
   valid ip for <name>". Add the new mask before you restart.
