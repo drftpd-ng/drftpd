@@ -31,6 +31,8 @@ import org.junit.jupiter.api.Test;
 
 import java.io.InputStream;
 import java.lang.reflect.Field;
+import java.util.List;
+import java.util.Map;
 import java.util.PropertyResourceBundle;
 import java.util.Properties;
 
@@ -53,6 +55,30 @@ public class SlaveManagementPasvAddr6Test {
 
         @Override
         public void commit() {
+        }
+    }
+
+    /**
+     * An online slave that connected from 10.8.0.5 (a VPN address): getPASVIP() is pasv_addr when set, else
+     * that address, as in RemoteSlave.
+     */
+    private static final class OnlineSlave extends RemoteSlave {
+        OnlineSlave() {
+            super("slave1");
+        }
+
+        @Override
+        public void commit() {
+        }
+
+        @Override
+        public boolean isOnline() {
+            return true;
+        }
+
+        @Override
+        public String getPASVIP() {
+            return getProperty("pasv_addr", "10.8.0.5");
         }
     }
 
@@ -205,5 +231,67 @@ public class SlaveManagementPasvAddr6Test {
 
         CommandResponse again = siteSlave(rslave, "slave1 UNSET pasv_addr6");
         assertFalse(again.getComment().get(0).startsWith("Removed"), again.getComment().toString());
+    }
+
+    // SITE SLAVE <name>: the lines about the addresses passive transfers give clients
+
+    @Test
+    public void passiveAddressEnvWithoutPasvAddr() {
+        Map<String, Object> env = SlaveManagement.passiveAddressEnv("10.8.0.5", null, null);
+        assertEquals("10.8.0.5", env.get("slaveip"));
+        assertEquals("address the slave connected from", env.get("slaveipsource"));
+        assertFalse(env.containsKey("slaveip6"));
+    }
+
+    @Test
+    public void passiveAddressEnvWithPasvAddrAndPasvAddr6() {
+        Map<String, Object> env = SlaveManagement.passiveAddressEnv("203.0.113.5", "203.0.113.5", "2001:DB8:0:0:0:0:0:5");
+        assertEquals("203.0.113.5", env.get("slaveip"));
+        assertEquals("pasv_addr", env.get("slaveipsource"));
+        assertEquals("2001:db8::5", env.get("slaveip6"));
+    }
+
+    @Test
+    public void passiveAddressEnvIgnoresAnUnusablePasvAddr6() {
+        // ignored at PASV time too (PassiveAddresses), so not shown as given to clients
+        assertFalse(SlaveManagement.passiveAddressEnv("203.0.113.5", "203.0.113.5", "ff02::1").containsKey("slaveip6"));
+        assertFalse(SlaveManagement.passiveAddressEnv("203.0.113.5", "203.0.113.5", "").containsKey("slaveip6"));
+    }
+
+    @Test
+    public void siteSlaveOnlineWithoutPasvAddrShowsTheConnectionAddress() throws Exception {
+        List<String> lines = siteSlave(new OnlineSlave(), "slave1").getComment();
+        assertTrue(lines.contains("slave1: passive transfers give clients 10.8.0.5 (from address the slave connected from)."),
+                lines.toString());
+        assertTrue(lines.stream().noneMatch(l -> l.contains("IPv6 clients")), lines.toString());
+    }
+
+    @Test
+    public void siteSlaveOnlineWithPasvAddrShowsIt() throws Exception {
+        RemoteSlave rslave = new OnlineSlave();
+        rslave.setProperty("pasv_addr", "203.0.113.5");
+        List<String> lines = siteSlave(rslave, "slave1").getComment();
+        assertTrue(lines.contains("slave1: passive transfers give clients 203.0.113.5 (from pasv_addr)."), lines.toString());
+        assertTrue(lines.stream().noneMatch(l -> l.contains("IPv6 clients")), lines.toString());
+    }
+
+    @Test
+    public void siteSlaveOnlineWithPasvAddr6ShowsBothLines() throws Exception {
+        RemoteSlave rslave = new OnlineSlave();
+        rslave.setProperty("pasv_addr", "203.0.113.5");
+        rslave.setProperty(PassiveAddresses.PASV_ADDR6, "2001:db8::5");
+        List<String> lines = siteSlave(rslave, "slave1").getComment();
+        assertTrue(lines.contains("slave1: passive transfers give clients 203.0.113.5 (from pasv_addr)."), lines.toString());
+        assertTrue(lines.contains("slave1: IPv6 clients using EPSV ADDRESS get 2001:db8::5 (from pasv_addr6)."),
+                lines.toString());
+    }
+
+    @Test
+    public void siteSlaveOfflineShowsNoPassiveAddressLine() throws Exception {
+        RemoteSlave rslave = new MemorySlave();
+        rslave.setProperty(PassiveAddresses.PASV_ADDR6, "2001:db8::5");
+        List<String> lines = siteSlave(rslave, "slave1").getComment();
+        assertTrue(lines.stream().noneMatch(l -> l.contains("passive transfers give") || l.contains("IPv6 clients")),
+                lines.toString());
     }
 }

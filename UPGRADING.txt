@@ -777,3 +777,72 @@ Nothing changes; this only writes down how DrFTPD already behaves (issue #756).
 - The slave -> master link is not affected: set master.ssl.verification_mode=certificate in
   slave.conf (see slave.conf.dist). The sitebot checks IRC servers with server.N.ssl.verify.
 - An opt-in check of the other site's certificate may come later if sites need it.
+
+### Invalid master.ip / bind.ip stop the master / slave (4.0.14 and 5.0)
+
+master.ip (master.conf) and bind.ip (slave.conf) used to fall back silently to every interface when
+the value could not be resolved (a typo for example): the FTP port, the slave port and the data
+connections were then open on all interfaces while the admin thought they were restricted.
+Now a value that is set but cannot be resolved stops the master (or the slave) at startup, with an
+error that names the key and the value. Fix the value, or comment the line out (or leave it empty) to
+use all interfaces as before. An unset or empty value, or a valid address, works as before.
+master.ip is read once at startup: a change made in master.conf and reloaded with SITE RELOAD is
+logged as needing a restart, the master keeps the startup address until then.
+A host name in master.ip or bind.ip is resolved once, at startup. A host name that only resolves
+after boot (DNS not ready yet) now stops the master or the slave, where it used to fall back to all
+interfaces: use an IP literal, or start the service after network-online.target with
+Restart=on-failure (systemd). A DNS change for that host name needs a restart of the master or the
+slave to be used.
+SITE STATUS NETWORK (FTP only, not IRC) shows the master.ip in use, or "all interfaces" when it is
+not set (it used to show 0.0.0.0). The line now uses the new theme variable ${net.listen}:
+"FTP listening on 192.0.2.10:2121" for an IPv4 address (as before), "FTP listening on
+[2001:db8::10]:2121" for an IPv6 address (short form), and "FTP listening on all interfaces, port
+2121" when master.ip is not set. A custom serverstatus theme that uses ${net.bindip} and
+${net.port} still works (${net.bindip} shows the address without brackets, IPv6 in the short form,
+or "all interfaces"); use ${net.listen} to get the new format.
+
+### Slave listener address: master.slave.ip (5.0)
+
+New optional master.conf setting master.slave.ip: the local address of the slave listener
+(master.bindport). It lets the FTP port stay on a public address while the slaves connect over a
+private network or a VPN, so the slave port is no longer reachable from the internet. For example:
+master.ip=203.0.113.10 and master.slave.ip=10.8.0.1, then on each slave master.host=10.8.0.1.
+
+- Unset or empty (the default), the slave listener uses master.ip as before: nothing changes for a
+  site that does not set it.
+- '*' means all interfaces, so a site can set master.ip for FTP and still keep the slave listener on
+  every interface.
+- One IP address or host name only; a comma-separated list is refused (lists may come later).
+- An IPv6 address with a zone id (fe80::1%eth0) is refused, with an error naming master.slave.ip.
+- Like master.ip, a host name is resolved once at startup, and a value that cannot be resolved (or a
+  list) stops the master with an error naming master.slave.ip, the value and master.conf. A change
+  reloaded with SITE RELOAD is logged as needing a restart; the master keeps the startup address.
+  A DNS change for a host name also needs a restart.
+- The slave listener is bound at startup, before the FTP listener: if that fails (the address is not
+  up on this host, or master.bindport is in use) the master stops with an error naming
+  master.slave.ip, master.bindport and the address. Before, the master went on serving FTP without
+  a slave listener.
+- A VPN interface often comes up late at boot, after the master: its address is then not up yet (or
+  a host name does not resolve yet) and the master stops. Use an IP address rather than a host name,
+  and start the master after the VPN, e.g. with systemd: After= the VPN unit and
+  network-online.target (Wants=network-online.target), and Restart=on-failure.
+- SITE STATUS NETWORK shows the slave listener (on FTP only, not on IRC), in the same format as the
+  FTP listener (new theme variable ${net.slavelisten}): "slave listener on 10.8.0.1:1099", "slave
+  listener on [fd00::1]:1099" for an IPv6 address (short form), or "slave listener on all
+  interfaces, port 1099".
+- Slave IP masks: a slave whose link moves to the VPN connects from its VPN address. Its masks
+  (SITE SLAVE <name> ADDMASK) must match that address, or the master refuses it with "... is not a
+  valid ip for <name>". Add the new mask before you restart.
+
+A slave without pasv_addr is advertised to clients at the address it connected from. Once its link
+goes over a VPN, that is a private address, and clients outside the VPN can't open passive data
+connections. When a slave without pasv_addr connects from a private (10/8, 172.16/12, 192.168/16,
+IPv6 fc00::/7), loopback, link-local or shared (100.64.0.0/10) address, the master now logs a WARN
+naming the slave, the address clients will be given and the fix: SITE SLAVE <name> SET pasv_addr
+<address>, with the address clients should connect to. This can happen without master.slave.ip too
+(a slave on the same LAN as the master). It is only a log line, once per slave connect. If your clients
+really are on that network, set pasv_addr to that address to silence it. SITE SLAVE <name> now shows
+the address given to clients and where it comes from: "pasv_addr" or "address the slave connected
+from" (new FTP theme line slave.pasvaddr). When pasv_addr6 is set, a second line shows the address
+IPv6 clients using EPSV ADDRESS get (new FTP theme line slave.pasvaddr6). SITE SLAVES and the IRC
+commands do not change.

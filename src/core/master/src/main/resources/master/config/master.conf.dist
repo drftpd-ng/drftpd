@@ -7,11 +7,33 @@
 master.bindport=1099
 
 # The IP and Port where master will listen for FTP connections.
-# If you want to listen on all interfaces, leave the 'master.ip' field commented,
-#  otherwise enter a VALID IP ADDRESS!
+# 'master.ip' is the local address the master uses for:
+#  - FTP clients (master.port),
+#  - slave connections (master.bindport above), unless master.slave.ip below is set,
+#  - the master's own data connections (its PASV listeners and its active connections).
+# If you want to listen on all interfaces, leave the 'master.ip' field commented (or empty),
+#  otherwise enter a VALID IP ADDRESS of this host (a host name is resolved once, at startup).
+# A value that cannot be resolved stops the master at startup, with an error naming 'master.ip'.
+# It is read at startup only: a change needs a restart of the master.
+# A host name must resolve when the master starts: use an IP address, or start the master after
+#  the network is up. A DNS change for that host name also needs a restart of the master.
 # Default: [2121]
 #master.ip=xxx.xxx.xxx.xxx
 master.port=2121
+
+# The local address of the slave listener (master.bindport), for example a VPN or private address
+#  so the slave port is not reachable from the internet while FTP clients use master.ip.
+# Leave it commented (or empty) to use master.ip, as before; '*' means all interfaces even when
+#  master.ip is set. One IP address or host name only (a list is refused).
+# A value that cannot be resolved stops the master at startup, with an error naming 'master.slave.ip'.
+# It is read at startup only: a change needs a restart of the master, and so does a DNS change for
+#  a host name. An address that is not up on this host when the master starts (a VPN interface
+#  often comes up late) stops the master too: use an IP address rather than a host name, and start
+#  the master after the VPN (systemd: After= the VPN unit and network-online.target, with
+#  Restart=on-failure).
+# Slaves that now connect from another address need a matching mask (SITE SLAVE <name> ADDMASK), and
+#  pasv_addr (SITE SLAVE <name> SET pasv_addr <address>) if clients can't reach that address.
+#master.slave.ip=10.8.0.1
 
 # Show offline files?
 # Default: [true]
