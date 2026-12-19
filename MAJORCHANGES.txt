@@ -10,7 +10,9 @@
   and the autonuke IMDB rules found nothing. With the new key omdb.apikey in imdb.conf (free OMDb key,
   1000 requests a day) the details come from the OMDb API in the same formats and SITE IMDB / !imdb
   searches OMDb. Without a key NFO links are still scraped and a block is logged once per reload;
-  SITE IMDB / !imdb says the search needs omdb.apikey. url.search is no longer used. See UPGRADING.txt.
+  SITE IMDB / !imdb says the search needs omdb.apikey. url.search is no longer used. OMDb is limited
+  to 30 requests a minute. Votes now come from OMDb (exact count, the scrape gave thousands), which
+  changes autonuke IMDB vote rules. See UPGRADING.txt.
 
 ==== 4.0.13
 * Going back from 5.0: directories whose .dirProperties were saved by 5.0 now load instead of being

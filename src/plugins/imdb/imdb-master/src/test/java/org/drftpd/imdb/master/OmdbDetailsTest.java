@@ -88,7 +88,8 @@ class OmdbDetailsTest {
     }
 
     static OmdbDetails details(OmdbDetails.Fetcher fetcher, AtomicLong clock) {
-        return new OmdbDetails(KEY, fetcher, clock::get);
+        // no request limit, except in the tests of the limit
+        return new OmdbDetails(KEY, fetcher, clock::get, Integer.MAX_VALUE);
     }
 
     static OmdbDetails details(OmdbDetails.Fetcher fetcher) {
@@ -250,6 +251,67 @@ class OmdbDetailsTest {
             d.get(String.format("tt%07d", i));
         }
         assertEquals(OmdbDetails.MAX_ENTRIES, d.cacheSize());
+    }
+
+    @Test
+    void runtimeIsInMinutes() {
+        assertEquals(148, OmdbDetails.runtime("148 min"));
+        assertEquals(148, OmdbDetails.runtime("2 h 28 min"));
+        assertEquals(148, OmdbDetails.runtime("2h 28min"));
+        assertEquals(120, OmdbDetails.runtime("2h"));
+        assertEquals(120, OmdbDetails.runtime("2 hours"));
+        assertEquals(60, OmdbDetails.runtime("1 h"));
+        assertEquals(90, OmdbDetails.runtime("90 min"));
+        assertEquals(90, OmdbDetails.runtime(" 90 "));
+        assertEquals(5, OmdbDetails.runtime("5 minutes"));
+        assertNull(OmdbDetails.runtime(null));
+        assertNull(OmdbDetails.runtime(""));
+        assertNull(OmdbDetails.runtime("N/A"));
+        assertNull(OmdbDetails.runtime("long"));
+        assertNull(OmdbDetails.runtime("2 days"));
+    }
+
+    @Test
+    void hoursAndMinutesRuntimeIsMappedToMinutes() {
+        OmdbDetails.Details d = details(new FakeFetcher(INCEPTION.replace("148 min", "2 h 28 min")))
+                .get("tt1375666");
+        assertNotNull(d);
+        assertEquals(148, d.runtime());
+        assertEquals(2345678, d.votes());
+    }
+
+    @Test
+    void requestsAreLimitedPerMinuteWithoutCachingTheRefusal() {
+        FakeFetcher f = new FakeFetcher(INCEPTION);
+        AtomicLong clock = new AtomicLong();
+        OmdbDetails d = new OmdbDetails(KEY, f, clock::get, 3);
+        d.get("tt0000001");
+        d.get("tt0000002");
+        d.get("tt0000003");
+        assertThrows(OmdbDetails.Busy.class, () -> d.get("tt0000004"));
+        assertThrows(OmdbDetails.Busy.class, () -> d.searchId("inception"));
+        assertEquals(3, f.uris.size(), "no request past the limit");
+        // cache hits cost nothing
+        assertNotNull(d.get("tt0000001"));
+        assertEquals(3, f.uris.size());
+        // the refusal was not cached: once the minute is over the lookup is made
+        clock.addAndGet(OmdbDetails.WINDOW_MILLIS);
+        assertNotNull(d.get("tt0000004"));
+        assertEquals(4, f.uris.size());
+        assertEquals(4, d.cacheSize());
+    }
+
+    @Test
+    void searchAndDetailsShareTheLimitAndTheKeyIsNeverInTheException() {
+        FakeFetcher f = new FakeFetcher(NOT_FOUND);
+        OmdbDetails d = new OmdbDetails(KEY, f, new AtomicLong()::get, 2);
+        assertNull(d.searchId("a title"));
+        assertNull(d.get("tt0000001"));
+        OmdbDetails.Busy e = assertThrows(OmdbDetails.Busy.class, () -> d.searchId("another title"));
+        assertFalse(String.valueOf(e.getMessage()).contains(KEY));
+        // the first (not found) answers are still cached
+        assertNull(d.searchId("a title"));
+        assertNull(d.get("tt0000001"));
     }
 
     private static Properties props(String... kv) {

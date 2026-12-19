@@ -33,6 +33,25 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class IMDBParserTest {
     @Test
+    void busyOmdbIsNotAMissAndIsReported() {
+        OmdbDetails busy = new OmdbDetails(OmdbDetailsTest.KEY, uri -> OmdbDetailsTest.INCEPTION,
+                new AtomicLong()::get, 0);
+        IMDBParser nfo = new IMDBParser();
+        nfo.doNFO("https://www.imdb.com/title/tt1375666/", busy, "https://imdb.com");
+        assertFalse(nfo.foundMovie());
+        assertTrue(nfo.isBusy());
+        IMDBParser search = new IMDBParser();
+        search.doSEARCH("inception", busy, "https://imdb.com");
+        assertFalse(search.foundMovie());
+        assertTrue(search.isBusy());
+        // an ordinary miss is not busy
+        IMDBParser miss = new IMDBParser();
+        miss.doSEARCH("no+such+movie", OmdbDetailsTest.details(uri -> OmdbDetailsTest.NOT_FOUND), "https://imdb.com");
+        assertFalse(miss.foundMovie());
+        assertFalse(miss.isBusy());
+    }
+
+    @Test
     void titleUrlUsesConfiguredBase() {
         assertEquals("https://mirror.example/title/tt0133093",
                 IMDBParser.toTitleUrl("https://mirror.example", "https://imdb.com/title/tt0133093"));

@@ -298,8 +298,17 @@ Set the new key omdb.apikey in config/plugins/imdb.conf to take the details from
   not contacted. Stored values keep their old formats (lists separated by |, rating in tenths, N|A
   when missing). Votes are now the exact count. Series, episodes and games are refused as TV shows
   were. Answers are kept in memory by IMDB id (7 days, 60 minutes for ids OMDb does not know), so the
-  releases of one movie cost one request. An invalid key, "Request limit reached!" or a failed request
-  is logged once at WARN (without the key) and the movie is treated as not found.
+  releases of one movie cost one request. The cache holds at most 10000 entries and evicts
+  first-in-first-out (the oldest inserted goes first, a lookup does not refresh an entry). An invalid
+  key, "Request limit reached!" or a failed request is logged once at WARN (without the key) and the
+  movie is treated as not found.
+- At most 30 requests a minute are made to OMDb (details and title searches, cache misses only), so
+  a burst of NFOs cannot use up the free quota. Past the limit an NFO is not looked up (the miss is
+  not cached, so it can be looked up again later; one WARN per reload, DEBUG after) and SITE IMDB /
+  !imdb answers with the new theme key notfound.busy ("OMDb is busy, try again").
+- Votes now come from OMDb (exact count) where the scrape gave thousands, and runtime is in minutes
+  as before (also for "2 h 28 min"). This changes autonuke IMDB vote rules: check the votes
+  conditions of your autonuke IMDB rules.
 - SITE IMDB / !imdb <title> [year] searches OMDb (type movie, the year when given). It takes the first
   result whose title equals the searched title (ignoring case, accents and punctuation), else the
   first result, as the old imdb.com/find scraping did; then it shows the details as before.
@@ -308,7 +317,8 @@ Set the new key omdb.apikey in config/plugins/imdb.conf to take the details from
   from some addresses). When IMDb blocks it, one WARN per reload says so and asks for omdb.apikey; the
   movie is treated as not found, as before. SITE IMDB / !imdb no longer scrapes imdb.com/find (which
   found nothing any more) and answers with the new theme key notfound.nosearch, shipped in
-  imdb.theme.default (irc and ftp). url.search is no longer read and can be removed.
+  imdb.theme.default (irc and ftp), plus notfound.busy for the request limit (add both keys to a
+  customized theme). url.search is no longer read and can be removed.
 
 ### Slave: optional expiry of unused PASV listeners
 

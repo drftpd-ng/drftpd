@@ -90,13 +90,12 @@ public class IMDB extends CommandInterface {
         IMDBParser imdb = new IMDBParser();
         // imdb.com/find cannot be scraped any more: SITE IMDB searches through OMDb (omdb.apikey)
         OmdbDetails omdb = IMDBConfig.getInstance().getOmdbDetails();
-        String notFoundKey = "notfound";
         if (omdb != null) {
             imdb.doSEARCH(searchstring, omdb);
         } else {
             imdb.setSearchString(searchstring);
-            notFoundKey = "notfound.nosearch";
         }
+        String notFoundKey = notFoundKey(omdb != null, imdb);
 
         CommandResponse response = StandardCommandManager.genericResponse("RESPONSE_200_COMMAND_OK");
         Map<String, Object> env = imdb.getEnv();
@@ -139,6 +138,22 @@ public class IMDB extends CommandInterface {
             response.addComment(request.getSession().jprintf(_bundle, notFoundKey, env, request.getUser()));
         }
         return response;
+    }
+
+    /**
+     * @param hasKey whether omdb.apikey is set
+     * @param imdb   the parser after the search
+     * @return the theme key to answer with when no movie was found: notfound.nosearch without a key,
+     * notfound.busy when the OMDb request limit stopped the lookup, else notfound; null when found
+     */
+    static String notFoundKey(boolean hasKey, IMDBParser imdb) {
+        if (!hasKey) {
+            return "notfound.nosearch";
+        }
+        if (imdb.foundMovie()) {
+            return null;
+        }
+        return imdb.isBusy() ? "notfound.busy" : "notfound";
     }
 
     public CommandResponse doSITE_CREATEIMDB(CommandRequest request) throws ImproperUsageException {

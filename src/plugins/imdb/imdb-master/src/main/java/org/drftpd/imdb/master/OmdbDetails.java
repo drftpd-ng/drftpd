@@ -37,6 +37,7 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.text.Normalizer;
 import java.time.Duration;
+import java.util.ArrayDeque;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
@@ -61,6 +62,14 @@ import java.util.regex.Pattern;
  * (HTTP 202, empty body). Also searches a title for SITE IMDB / !imdb ({@code ?s=...&type=movie}).
  * Values are returned in the formats the IMDB plugin has always stored (see {@link Details}).
  * Only https://www.omdbapi.com is contacted. The API key is never logged.
+ * <p>
+ * Requests are limited to {@value #MAX_REQUESTS_PER_MINUTE} a minute (details and title searches, cache
+ * misses only) so that a burst of NFOs cannot use up the free quota; past the limit {@link Busy} is
+ * thrown and nothing is cached. The cache evicts first-in-first-out: when it is full the oldest
+ * inserted entries go first, a {@code get} does not refresh an entry.
+ * <p>
+ * {@link JdkFetcher} and the cache are a 4.x copy of the 5.0 search package code
+ * (org.drftpd.imdb.master.search, #697): a fix made in one place must be applied to both.
  */
 public final class OmdbDetails {
     private static final Logger logger = LogManager.getLogger(OmdbDetails.class);
@@ -75,11 +84,21 @@ public final class OmdbDetails {
     static final long NOT_FOUND_MILLIS = TimeUnit.MINUTES.toMillis(60);
     static final Duration TIMEOUT = Duration.ofSeconds(10);
     static final int MAX_BODY = 1024 * 1024;
+    /** At most this many requests to OMDb in any 60 seconds */
+    static final int MAX_REQUESTS_PER_MINUTE = 30;
+    static final long WINDOW_MILLIS = TimeUnit.MINUTES.toMillis(1);
 
     private static final Pattern KEY_CHARS = Pattern.compile("[A-Za-z0-9._-]{1,512}");
     private static final Pattern IMDB_ID = Pattern.compile("tt\\d{7,10}");
     /** "inception 2010", "inception (2010)": a title followed by a year */
     private static final Pattern TITLE_YEAR = Pattern.compile("^(.*\\S)\\s+[(\\[]?((?:19|20)\\d{2})[)\\]]?$");
+
+    /** The request limit is reached: the lookup was not made and nothing was cached */
+    static final class Busy extends RuntimeException {
+        Busy() {
+            super("OMDb request limit reached", null, false, false);
+        }
+    }
 
     /** Fetches a URI; failures are reported without the URI (it carries the API key) */
     @FunctionalInterface
@@ -104,11 +123,21 @@ public final class OmdbDetails {
     /** search query to id (null value: not found) */
     private final Cache<String> _searches;
     private final Set<String> _warned = new HashSet<>();
+    private final int _maxPerMinute;
+    /** times of the requests made in the last minute, oldest first */
+    private final ArrayDeque<Long> _requests = new ArrayDeque<>();
+    /** this object is replaced on each config reload, so this warns once per reload */
+    private final OncePerReload _busyWarning = new OncePerReload();
 
     OmdbDetails(String apiKey, Fetcher fetcher, LongSupplier clock) {
+        this(apiKey, fetcher, clock, MAX_REQUESTS_PER_MINUTE);
+    }
+
+    OmdbDetails(String apiKey, Fetcher fetcher, LongSupplier clock, int maxPerMinute) {
         _apiKey = apiKey;
         _fetcher = fetcher;
         _clock = clock;
+        _maxPerMinute = maxPerMinute;
         _details = new Cache<>(clock);
         _searches = new Cache<>(clock);
     }
@@ -136,6 +165,27 @@ public final class OmdbDetails {
         return value;
     }
 
+    /** Takes one request from the per-minute budget. @throws Busy when it is used up */
+    private void acquire() {
+        long now = _clock.getAsLong();
+        synchronized (_requests) {
+            while (!_requests.isEmpty() && _requests.peekFirst() <= now - WINDOW_MILLIS) {
+                _requests.removeFirst();
+            }
+            if (_requests.size() < _maxPerMinute) {
+                _requests.addLast(now);
+                return;
+            }
+        }
+        if (_busyWarning.first()) {
+            logger.warn("IMDB: OMDb request limit of {} a minute reached, lookups are refused until it drops "
+                    + "(logged once until the next reload)", _maxPerMinute);
+        } else {
+            logger.debug("IMDB: OMDb request limit of {} a minute reached", _maxPerMinute);
+        }
+        throw new Busy();
+    }
+
     private static String encode(String value) {
         return URLEncoder.encode(value, StandardCharsets.UTF_8);
     }
@@ -157,6 +207,7 @@ public final class OmdbDetails {
      * @param imdbId tt followed by digits
      * @return the details, or null when the id is unknown, is not a movie (series, episode, game) or
      * the request failed (logged at WARN, once per distinct message)
+     * @throws Busy when the request limit is reached (not cached)
      */
     Details get(String imdbId) {
         if (!isImdbId(imdbId)) {
@@ -166,6 +217,7 @@ public final class OmdbDetails {
         if (hit != null) {
             return hit.value();
         }
+        acquire();
         Details details;
         try {
             details = fetch(imdbId);
@@ -205,6 +257,7 @@ public final class OmdbDetails {
      * part of the title, as in "blade runner 2049").
      *
      * @return the IMDB id of the best match (see {@link #pick}), or null
+     * @throws Busy when the request limit is reached (not cached)
      */
     String searchId(String query) {
         if (query == null || query.isBlank()) {
@@ -230,6 +283,7 @@ public final class OmdbDetails {
         if (hit != null) {
             return hit.value();
         }
+        acquire();
         String id;
         try {
             JsonObject root = parseObject(_fetcher.get(searchUri(title, year)));
@@ -304,7 +358,7 @@ public final class OmdbDetails {
                 text(string(o, "Plot")),
                 rating(available(string(o, "imdbRating"))),
                 number(available(string(o, "imdbVotes"))),
-                number(available(string(o, "Runtime"))));
+                runtime(available(string(o, "Runtime"))));
     }
 
     /** @return null for a missing value or "N/A" */
@@ -355,7 +409,33 @@ public final class OmdbDetails {
                 : Integer.parseInt(value.substring(0, dot)) * 10 + (value.charAt(dot + 1) - '0');
     }
 
-    /** "2,345,678" becomes 2345678, "148 min" becomes 148 */
+    private static final Pattern RUNTIME = Pattern.compile(
+            "^(?:(\\d{1,3})\\s*h(?:ours?|rs?)?)?\\s*(?:(\\d{1,4})\\s*m(?:in(?:ute)?s?)?)?$", Pattern.CASE_INSENSITIVE);
+
+    /**
+     * Minutes, the unit the plugin has always stored (the /reference scraping read "(148 min)"):
+     * "148 min", "2 h 28 min", "2h" and "90 min" become 148, 148, 120 and 90; a bare number is minutes.
+     *
+     * @return the minutes, or null when the text is not a runtime
+     */
+    static Integer runtime(String value) {
+        if (value == null) {
+            return null;
+        }
+        value = value.trim();
+        if (value.matches("\\d{1,5}")) {
+            return Integer.valueOf(value);
+        }
+        Matcher m = RUNTIME.matcher(value);
+        if (value.isEmpty() || !m.matches()) {
+            return null;
+        }
+        int hours = m.group(1) == null ? 0 : Integer.parseInt(m.group(1));
+        int minutes = m.group(2) == null ? 0 : Integer.parseInt(m.group(2));
+        return hours * 60 + minutes;
+    }
+
+    /** "2,345,678" becomes 2345678 (votes) */
     private static Integer number(String value) {
         if (value == null) {
             return null;
@@ -413,7 +493,10 @@ public final class OmdbDetails {
         return _details.size();
     }
 
-    /** Small expiring cache: found values for 7 days, not found for 60 minutes, at most 10000 entries */
+    /**
+     * Small expiring cache: found values for 7 days, not found for 60 minutes, at most 10000 entries,
+     * evicted first-in-first-out (a get does not reorder)
+     */
     private static final class Cache<V> {
         record Hit<V>(V value) {
         }

@@ -40,6 +40,7 @@ public class IMDBParser {
     /** HttpUtils reports a status other than 200 as "Error <status> for URL <url>" */
     private static final Pattern HTTP_STATUS = Pattern.compile("^Error (\\d{3}) ");
 
+    private boolean _busy;
     private String _title;
     private Integer _year;
     private String _language;
@@ -78,6 +79,9 @@ public class IMDBParser {
 
     public boolean foundMovie() { return _foundMovie; }
 
+    /** @return true when the lookup was not made because the OMDb request limit is reached */
+    public boolean isBusy() { return _busy; }
+
     /**
      * SITE IMDB / !imdb: searches the title through OMDb (omdb.apikey is set), then reads the details
      * of the best match from OMDb. imdb.com/find is not scraped any more: IMDb answers it with a bot
@@ -92,7 +96,14 @@ public class IMDBParser {
 
     void doSEARCH(String searchString, OmdbDetails omdb, String baseUrl) {
         _searchString = searchString;
-        String id = omdb.searchId(URLDecoder.decode(searchString, StandardCharsets.UTF_8));
+        String id;
+        try {
+            id = omdb.searchId(URLDecoder.decode(searchString, StandardCharsets.UTF_8));
+        } catch (OmdbDetails.Busy e) {
+            _busy = true;
+            _foundMovie = false;
+            return;
+        }
         if (id == null) {
             _foundMovie = false;
             return;
@@ -142,7 +153,13 @@ public class IMDBParser {
 
     /** Details from OMDb (omdb.apikey is set): imdb.com is not contacted */
     private boolean getInfo(OmdbDetails omdb) {
-        OmdbDetails.Details d = omdb.get(imdbId(_url));
+        OmdbDetails.Details d;
+        try {
+            d = omdb.get(imdbId(_url));
+        } catch (OmdbDetails.Busy e) {
+            _busy = true;
+            return false;
+        }
         if (d == null) {
             return false;
         }

@@ -14,6 +14,12 @@ url.base=https://imdb.com
 # With a key, details come from www.omdbapi.com only (one request per IMDB id, kept in memory for
 # 7 days) and imdb.com is not contacted. SITE IMDB / !imdb <title> [year] searches OMDb.
 # Free key: https://www.omdbapi.com/apikey.aspx (free tier: 1000 requests a day).
+# So that a burst of NFOs cannot use up that quota, at most 30 requests a minute are made to OMDb
+# (details and title searches, cache misses only). Past that, an NFO is not looked up (not cached,
+# it is tried again with the next one; one WARN per reload) and SITE IMDB / !imdb answers
+# notfound.busy ("OMDb is busy, try again").
+# The cache is in memory, holds 10000 entries and evicts first-in-first-out (the oldest inserted
+# entry goes first, reading an entry does not keep it).
 # Without a key imdb.com is still scraped for NFO links (it works from some addresses); a block is
 # logged once (WARN) per reload, and SITE IMDB / !imdb answers that the search is not configured.
 # The key is sent in the request URL (how OMDb works) and is never logged or announced.
