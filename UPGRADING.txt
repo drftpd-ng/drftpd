@@ -718,3 +718,34 @@ ClassNotFoundException instead.
 - This limits what a fake master could make the slave build. It does not replace checking the master's
   certificate: set master.ssl.verification_mode=certificate in slave.conf (see slave.conf.dist) so a
   slave only talks to its own master.
+
+### Slave listener address: master.slave.ip (5.0)
+
+New optional master.conf setting master.slave.ip: the local address of the slave listener
+(master.bindport). It lets the FTP port stay on a public address while the slaves connect over a
+private network or a VPN, so the slave port is no longer reachable from the internet. For example:
+master.ip=203.0.113.10 and master.slave.ip=10.8.0.1, then on each slave master.host=10.8.0.1.
+
+- Unset or empty (the default), the slave listener uses master.ip as before: nothing changes for a
+  site that does not set it.
+- '*' means all interfaces, so a site can set master.ip for FTP and still keep the slave listener on
+  every interface.
+- One IP address or host name only; a comma-separated list is refused (lists may come later).
+- Like master.ip, a host name is resolved once at startup, and a value that cannot be resolved (or a
+  list) stops the master with an error naming master.slave.ip, the value and master.conf. A change
+  reloaded with SITE RELOAD is logged as needing a restart; the master keeps the startup address.
+- SITE STATUS NETWORK shows the slave listener address and port (on FTP only, not on IRC).
+- Slave IP masks: a slave whose link moves to the VPN connects from its VPN address. Its masks
+  (SITE SLAVE <name> ADDMASK) must match that address, or the master refuses it with "... is not a
+  valid ip for <name>". Add the new mask before you restart.
+
+A slave without pasv_addr is advertised to clients at the address it connected from. Once its link
+goes over a VPN, that is a private address, and clients outside the VPN can't open passive data
+connections. When a slave without pasv_addr connects from a private (10/8, 172.16/12, 192.168/16,
+IPv6 fc00::/7), loopback, link-local or shared (100.64.0.0/10) address, the master now logs a WARN
+naming the slave, the address clients will be given and the fix: SITE SLAVE <name> SET pasv_addr
+<address>, with the address clients should connect to. This can happen without master.slave.ip too
+(a slave on the same LAN as the master). It is only a log line, once per slave connect. If your clients
+really are on that network, set pasv_addr to that address to silence it. SITE SLAVE <name> now shows
+the address given to clients and where it comes from: "pasv_addr" or "address the slave connected
+from" (on FTP only, new theme line slave.pasvaddr).

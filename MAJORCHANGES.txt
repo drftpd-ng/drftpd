@@ -94,6 +94,12 @@
 * An invalid master.ip (master.conf) or bind.ip (slave.conf) now stops the master or the slave at
   startup with an error naming the key and the value, instead of silently listening on every
   interface. master.ip is resolved once at startup. Same change as in 4.0.14. See UPGRADING.txt.
+* New optional master.slave.ip (master.conf): the local address of the slave listener, so the slaves
+  can connect over a VPN or a private network while FTP stays on master.ip. Unset, it is master.ip as
+  before; '*' means all interfaces; one address only, an invalid value stops the master. The master
+  logs a WARN when a slave without pasv_addr connects from a private, loopback, link-local or
+  100.64.0.0/10 address, and SITE SLAVE <name> shows where the advertised address comes from. See
+  UPGRADING.txt.
 
 ==== 4.0.13
 * Going back from 5.0: directories whose .dirProperties were saved by 5.0 now load instead of being
