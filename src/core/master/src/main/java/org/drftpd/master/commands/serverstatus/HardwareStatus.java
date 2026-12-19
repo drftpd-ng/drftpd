@@ -68,8 +68,74 @@ public final class HardwareStatus {
         return value < 0 ? NOT_AVAILABLE : Bytes.formatBytes(value);
     }
 
+    /** Longest text kept from a slave for one field (OS, Java and DrFTPD versions, Java vendor). */
+    static final int MAX_TEXT_LENGTH = 128;
+
+    /** Longest root path kept from a slave. */
+    static final int MAX_PATH_LENGTH = 256;
+
+    /** Most leading spaces skipped before a text from a slave; a value padded with more shows only spaces, so N/A. */
+    static final int MAX_LEADING_SPACES = 1024;
+
+    /** @return the cleaned value (see {@link #clean}), or N/A when nothing is left */
     public static String text(String value) {
-        return (value == null || value.isEmpty()) ? NOT_AVAILABLE : value;
+        return text(value, MAX_TEXT_LENGTH);
+    }
+
+    private static String text(String value, int maxLength) {
+        String cleaned = clean(value, maxLength);
+        return cleaned.isEmpty() ? NOT_AVAILABLE : cleaned;
+    }
+
+    /**
+     * Cleans a text the slave sent before it goes into an FTP reply or an IRC line. A slave reads these values
+     * from its own system, so a modified or compromised slave can put anything in them. Each control character
+     * (CR and LF included, which would start a new reply or IRC line, and the IRC formatting codes), format
+     * character (bidi overrides, zero-width characters), line or paragraph separator, private use, surrogate or
+     * unassigned code point becomes a '?'. Other characters are kept. The result is trimmed and holds at most
+     * {@code maxLength} code points (a character outside the BMP, such as an emoji, counts as one and is never cut
+     * in half). Leading spaces are skipped, at most {@link #MAX_LEADING_SPACES} of them, and the scan reads at
+     * most {@code maxLength + MAX_LEADING_SPACES} code points, so a huge value costs no more than a short one.
+     * <p>
+     * This is a deny-list, unlike the ASCII allow-list of {@code RemoteSlave.cleanReported} for the versions a
+     * slave reports in its handshake (SITE SLAVES MORE): these fields are free text from the slave's OS and JVM,
+     * such as the Java vendor "Azul Systems, Inc." (a comma) or a root path with accented letters, which that
+     * allow-list would turn into '?'. The limits differ for the same reason: a version string fits in 64
+     * characters, an OS name or a Java vendor may need up to {@link #MAX_TEXT_LENGTH} and a root path up to
+     * {@link #MAX_PATH_LENGTH}.
+     */
+    static String clean(String value, int maxLength) {
+        if (value == null) {
+            return "";
+        }
+        StringBuilder sb = new StringBuilder(Math.min(value.length(), maxLength));
+        int readLimit = maxLength + MAX_LEADING_SPACES;
+        int read = 0;
+        int kept = 0;
+        boolean leading = true;
+        for (int i = 0; i < value.length() && kept < maxLength && read < readLimit; read++) {
+            int cp = value.codePointAt(i);
+            i += Character.charCount(cp);
+            // leading spaces are dropped, as trim() would: every other character below ' ' is a control and becomes '?'
+            if (leading && cp == ' ') {
+                continue;
+            }
+            leading = false;
+            sb.appendCodePoint(isShown(cp) ? cp : '?');
+            kept++;
+        }
+        return sb.toString().trim();
+    }
+
+    private static boolean isShown(int cp) {
+        if (Character.isISOControl(cp)) {
+            return false;
+        }
+        return switch (Character.getType(cp)) {
+            case Character.FORMAT, Character.LINE_SEPARATOR, Character.PARAGRAPH_SEPARATOR, Character.PRIVATE_USE,
+                 Character.SURROGATE, Character.UNASSIGNED -> false;
+            default -> true;
+        };
     }
 
     /**
@@ -157,7 +223,7 @@ public final class HardwareStatus {
             Map<String, Object> env = new HashMap<>();
             env.put("hw.name", name);
             env.put("hw.root.index", i);
-            env.put("hw.root.label", showPaths ? text(root.getPath()) : "root " + i);
+            env.put("hw.root.label", showPaths ? text(root.getPath(), MAX_PATH_LENGTH) : "root " + i);
             env.put("hw.root.used", bytes(root.getUsed()));
             env.put("hw.root.free", bytes(root.getFree()));
             env.put("hw.root.total", bytes(root.getTotal()));
