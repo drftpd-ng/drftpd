@@ -14,6 +14,10 @@
     without PRET, 425 when no slave can serve the transfer); PASV keeps its codes. See UPGRADING.txt.
   - PASV now answers with an error instead of a broken reply when it would have to report an
     IPv6 address.
+  - Two passive addresses per slave: SITE SLAVE <name> SET pasv_addr6 <IPv6 address> adds the
+    address announced to IPv6 clients by EPSV ADDRESS; pasv_addr stays the IPv4 one used by PASV.
+    pasv_addr6 is checked when set, which pasv_addr is not. Without pasv_addr6 nothing changes.
+    See UPGRADING.txt.
   - IP masks match IPv6 addresses in the short form (*@2001:db8::1, *@::1) as well as the long
     form used so far (*@0:0:0:0:0:0:0:1).
   - New "ipsecurity6" lines in ipsecurity.conf for adding IPv6 masks with site commands; copy the

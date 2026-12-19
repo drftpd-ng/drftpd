@@ -103,6 +103,20 @@ allow_connections        *
 # To be used if your master does not report the correct outside ip for
 #  PASV commands.
 #pasv_addr xxx.xxx.xxx.xxx
+#
+# pasv_addr here is the master's own address (directory listings). The address a slave
+#  announces for passive transfers is set per slave, not in this file:
+#   SITE SLAVE <slavename> SET pasv_addr <address or host name>
+#     used by PASV and CPSV, and by EPSV with the EPSV ADDRESS extension
+#   SITE SLAVE <slavename> SET pasv_addr6 <IPv6 address>
+#     optional: the address EPSV with the EPSV ADDRESS extension announces to IPv6
+#     clients, while pasv_addr stays the IPv4 one for PASV. Deliberately stricter
+#     than pasv_addr: SET refuses everything but an IPv6 address literal a client
+#     can connect to, so no host name, no ::, no multicast, no IPv4-mapped
+#     (::ffff:a.b.c.d), IPv4-compatible (::a.b.c.d) or IPv4-translated
+#     (::ffff:0:a.b.c.d) form, and no zone id. A link-local fe80:: address is
+#     accepted, but a remote client can't use it without a zone.
+#     Remove it with SITE SLAVE <slavename> UNSET pasv_addr6. See UPGRADING.txt.
 
 # If you have (an) ftp bouncer(s), you have to put their IP(s) here so that drftpd
 #  knows if the connection is from a bouncer or a regular user.
