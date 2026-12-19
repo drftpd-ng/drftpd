@@ -98,6 +98,10 @@
   replaces them. A slave that does not answer the nearest-server request in time stays online (the
   last position found for it since the master started is then used, if any), unless it already owes
   8 late replies to the master, as for other slow commands. See UPGRADING.txt.
+* SITE STATUS HW (and the IRC hw status): the texts a slave reports (OS, OS and Java versions, Java
+  vendor, DrFTPD version, root paths) are cleaned before they are shown. Control characters (CR/LF
+  included), bidi overrides and zero-width characters become "?"; each text is cut to 128 characters,
+  a root path to 256. Normal values, accented paths included, are shown as before. See UPGRADING.txt.
 * SITE REQFILLED ignores an .sfv whose uploader did not upload most of the release it lists (or of its
   directory), or whose uploader is not known: a fake .sfv uploaded first into a request directory no
   longer blocks the fill or narrows the credit to its uploader. The reply says which SFV was ignored.

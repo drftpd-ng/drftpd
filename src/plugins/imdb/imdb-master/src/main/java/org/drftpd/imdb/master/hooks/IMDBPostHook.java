@@ -27,8 +27,10 @@ import org.drftpd.imdb.master.vfs.IMDBVFSDataNFO;
 import org.drftpd.master.GlobalContext;
 import org.drftpd.master.commands.CommandRequest;
 import org.drftpd.master.commands.CommandResponse;
+import org.drftpd.master.commands.dataconnection.DataConnectionHandler;
 import org.drftpd.master.sections.SectionInterface;
 import org.drftpd.master.vfs.DirectoryHandle;
+import org.drftpd.master.vfs.FileHandle;
 import org.drftpd.master.vfs.ObjectNotValidException;
 
 import java.io.FileNotFoundException;
@@ -49,7 +51,13 @@ public class IMDBPostHook {
         if (!fileName.endsWith(".nfo") || fileName.endsWith("imdb.nfo"))
             return;
 
-        DirectoryHandle workingDir = request.getCurrentDirectory();
+        // The directory the file was uploaded to, not the client's current directory:
+        // STOR accepts absolute paths and paths relative to the current directory.
+        DirectoryHandle workingDir = uploadDirectory(request, response);
+        if (workingDir.isRoot()) {
+            // The root directory is not part of any section
+            return;
+        }
 
         SectionInterface sec = GlobalContext.getGlobalContext().getSectionManager().lookup(workingDir);
         if (!IMDBUtils.containSection(sec, IMDBConfig.getInstance().getRaceSections())) {
@@ -77,6 +85,19 @@ public class IMDBPostHook {
             return;
         }
         IMDBConfig.getInstance().queueNameSearch(dir, true);
+    }
+
+    /**
+     * Resolves the directory that holds the file targeted by a STOR command.
+     * Uses the transferred file when the command recorded it and otherwise resolves the
+     * argument against the current directory, like the STOR command itself does.
+     */
+    static DirectoryHandle uploadDirectory(CommandRequest request, CommandResponse response) {
+        FileHandle transferFile = response.getObject(DataConnectionHandler.TRANSFER_FILE, null);
+        if (transferFile != null) {
+            return transferFile.getParent();
+        }
+        return request.getCurrentDirectory().getNonExistentFileHandle(request.getArgument()).getParent();
     }
 
     @CommandHook(commands = {"doDELE", "doSITE_WIPE"}, priority = 10, type = HookType.POST)
