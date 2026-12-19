@@ -1,5 +1,6 @@
 @echo off
-rem Creates the keystore (drftpd.key) used for TLS in the current directory.
+rem Creates the keystore (drftpd.key) used for TLS in the current directory, and exports its
+rem public certificate to drftpd.pem. drftpd.key is private: keep it on this machine only.
 rem The keystore password is random unless -p is given, and is never written to a file:
 rem it is printed once at the end together with the lines to put in the config files.
 rem
@@ -10,6 +11,7 @@ rem                 Use letters and digits only, cmd.exe mangles characters like
 rem   -n hostname   add DNS:hostname as Subject Alternative Name
 rem   -d days       validity in days (default 365)
 rem   -f            replace an existing drftpd.key (the old one is kept if keytool fails)
+rem                 drftpd.pem is always rewritten from drftpd.key
 rem Unlike genkey.sh this script never passed extra keytool options on, use -d for the validity.
 setlocal
 
@@ -88,16 +90,65 @@ if not exist "%TMPKEY%" (
     echo Error: keytool failed, drftpd.key was not created or changed 1>&2
     exit /b 1
 )
+rem Export the public certificate (drftpd.pem) so it can be given to other machines or pinned.
+rem It is exported from the new key before that key replaces drftpd.key, so a failure here leaves both
+rem files as they were and no password is lost. drftpd.pem is always rewritten from the new key.
+set "TMPPEM=drftpd.pem.new.%RANDOM%%RANDOM%"
+if exist "%TMPPEM%" del /f /q "%TMPPEM%"
+keytool -exportcert -rfc -alias drftpd -keystore "%TMPKEY%" -storepass:env DRFTPD_KEYPASS -file "%TMPPEM%" >nul 2>&1
+if errorlevel 1 goto pemfail
+if not exist "%TMPPEM%" goto pemfail
+rem The new key holds the private key: drop the permissions inherited from the directory (often readable
+rem by all local users) and give full control only to the current user and to SYSTEM, so that DrFTPD
+rem still starts when it runs as a service under the LocalSystem account. *S-1-5-18 is SYSTEM whatever
+rem the language of Windows. drftpd.pem is public and keeps the permissions of the directory.
+rem It is done before the move so that drftpd.key never has the inherited permissions; a move on
+rem the same volume keeps the ACL.
+icacls "%TMPKEY%" /inheritance:r /grant:r "%USERDOMAIN%\%USERNAME%:F" /grant:r "*S-1-5-18:F" >nul 2>&1
+if errorlevel 1 (
+    echo Warning: could not restrict the permissions of drftpd.key, make sure only the account that runs DrFTPD can read it 1>&2
+)
 move /y "%TMPKEY%" drftpd.key >nul
 if errorlevel 1 (
     if exist "%TMPKEY%" del /f /q "%TMPKEY%"
+    if exist "%TMPPEM%" del /f /q "%TMPPEM%"
     echo Error: could not write drftpd.key 1>&2
     exit /b 1
 )
+move /y "%TMPPEM%" drftpd.pem >nul
+if errorlevel 1 (
+    if exist "%TMPPEM%" del /f /q "%TMPPEM%"
+    echo Warning: drftpd.key was written but drftpd.pem could not be ^(export it with: keytool -exportcert -rfc -alias drftpd -keystore drftpd.key -file drftpd.pem^) 1>&2
+)
+set "FP="
+keytool -J-Duser.language=en -J-Duser.country=US -printcert -file drftpd.pem > "%TMPPEM%.txt" 2>nul
+if exist "%TMPPEM%.txt" (
+    for /f "tokens=2" %%F in ('findstr /c:"SHA256:" "%TMPPEM%.txt"') do if not defined FP set "FP=%%F"
+    del /f /q "%TMPPEM%.txt"
+)
+if not defined FP set "FP=<fingerprint>"
+goto pemok
+:pemfail
+if exist "%TMPPEM%" del /f /q "%TMPPEM%"
+if exist "%TMPKEY%" del /f /q "%TMPKEY%"
+echo Error: the certificate could not be exported, drftpd.key and drftpd.pem were not created or changed 1>&2
+exit /b 1
+:pemok
 
 echo.
-echo Created %CD%\drftpd.key ^(copy it to the config folder of the master and the slaves^).
+echo Created %CD%\drftpd.key ^(PRIVATE: keep it on this machine only, never copy it to another machine^).
+echo Created %CD%\drftpd.pem ^(the public certificate, safe to copy^).
+echo SHA-256 fingerprint: %FP%
 if "%RANDOMPW%"=="1" echo The password was generated at random and is NOT stored anywhere else. Note it down now.
+echo.
+echo Every machine ^(master and each slave^) should have its own drftpd.key, made by running this script on it.
+echo.
+echo On the MASTER: copy drftpd.pem to each slave as config\master.pem, and in each slave's config\slave.conf set:
+echo master.ssl.verification_mode=certificate
+echo master.ssl.certificate_authorities.1=config/master.pem
+echo.
+echo On a SLAVE ^(run this script on the slave itself^): pin its certificate on the master with:
+echo SITE SLAVE ^<slavename^> SET fingerprint SHA256:%FP%
 echo.
 echo In config\master.conf ADD:
 echo ssl.keystore.password=%PW%
@@ -109,6 +160,5 @@ echo ssl.keystore.password=%PW%
 echo and SET ^(replace the existing value of^):
 echo master.ssl.keystore.password=%PW%
 echo.
-echo Running this on a slave to give it its own key ^(needed to pin slave certificates^)?
-echo Then only the slave.conf lines apply on that slave; the master keeps its own key.
+echo ^(Use the master.conf lines on the master and the slave.conf lines on a slave, each with its own password.^)
 endlocal

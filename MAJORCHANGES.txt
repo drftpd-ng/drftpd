@@ -58,6 +58,13 @@
 * New SRR plugin: builds ReScene .srr files for RAR 4 releases on the master, outside the VFS, in the
   sections listed in config/plugins/srr.conf (none by default), plus SITE SRR <dir>. Every slave must
   run a build that contains the plugin. See UPGRADING.txt.
+* TLS keys: genkey.sh and genkey.bat now also write the public certificate to drftpd.pem and print its
+  SHA-256 fingerprint. The documentation now says that each slave gets its own drftpd.key (made on the
+  slave) and only the master's certificate (drftpd.pem, as master.pem), no longer a copy of the master's
+  private key. The slave logs a WARN when it connects, and the master when that slave connects (only with
+  slavemanager.ssl.client_authentication at optional, the default, or required), if a slave uses the same
+  TLS key as the master. genkey.sh and genkey.bat now make drftpd.key readable by its owner only. No
+  default changes. See UPGRADING.txt.
 
 ==== 4.0.13
 * Going back from 5.0: directories whose .dirProperties were saved by 5.0 now load instead of being

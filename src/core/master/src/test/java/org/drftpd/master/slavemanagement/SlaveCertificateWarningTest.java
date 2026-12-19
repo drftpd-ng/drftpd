@@ -104,4 +104,24 @@ public class SlaveCertificateWarningTest {
         assertFalse(w.shouldWarnAtStartup(0, Collections.emptyList()));
         assertFalse(w.shouldWarnAtStartup(2, List.of("slave1")));
     }
+
+    @Test
+    public void aSlaveWithTheMastersKeyWarnsOncePerSlave() {
+        // whatever verification_mode and pin: a copy of the master's key is always worth a warning
+        for (boolean verificationDisabled : new boolean[]{true, false}) {
+            SlaveCertificateWarning w = new SlaveCertificateWarning(verificationDisabled);
+            assertTrue(w.shouldWarnSameKey("slave1", true));
+            assertFalse(w.shouldWarnSameKey("slave1", true));
+            assertFalse(w.shouldWarnSameKey("SLAVE1", true));
+            assertTrue(w.shouldWarnSameKey("slave2", true));
+        }
+    }
+
+    @Test
+    public void aSlaveWithItsOwnKeyDoesNotWarn() {
+        SlaveCertificateWarning w = new SlaveCertificateWarning(true);
+        assertFalse(w.shouldWarnSameKey("slave1", false));
+        // and a later connection with the master's key still warns
+        assertTrue(w.shouldWarnSameKey("slave1", true));
+    }
 }

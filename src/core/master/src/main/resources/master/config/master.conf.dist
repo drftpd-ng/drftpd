@@ -143,7 +143,8 @@ disk.commit.delay=10000
 #homedir.create=false
 
 # Keystore holding the certificate for TLS on FTP control and data connections with clients.
-# Create it with ./genkey.sh (genkey.bat on Windows): it prints the password to put here.
+# Create it with ./genkey.sh (genkey.bat on Windows): it prints the password to put here, and writes the
+# public certificate to drftpd.pem. Keep drftpd.key on the master only: never copy it to a slave.
 # The master <-> slave connection has its own pair of keys (slavemanager.ssl.keystore.* below).
 # Default: [config/drftpd.key] and [drftpd] (the password genkey used before it picked a random one)
 #ssl.keystore.path=config/drftpd.key
@@ -166,8 +167,10 @@ slavemanager.ssl.verification_mode=none
 # on connect. To only accept that certificate from a slave, pin it (in addition to its IP masks) with:
 #   SITE SLAVE <slavename> SET fingerprint SHA256:<fingerprint>
 # A pinned slave that presents no certificate or another one is refused. Pinning only works if each
-# slave has its own key: generate one keystore per slave (e.g. ./genkey.sh on each slave) instead of
-# copying the same drftpd.key everywhere, otherwise all slaves share one fingerprint.
+# slave has its own key: run ./genkey.sh on each slave (it prints the fingerprint) instead of copying
+# the same drftpd.key everywhere, otherwise all slaves share one fingerprint. A slave holding a copy of
+# the master's drftpd.key can pose as the master to slaves that check it, so give slaves only the master's
+# certificate (drftpd.pem, installed on the slave as master.pem, see master.ssl.* in slave.conf).
 # Keep client_authentication at optional or required for pinned slaves.
 # The fingerprint is validated when set (64 hex characters, colons allowed). If the slave is online, its
 # current certificate is checked right away and the slave is disconnected if it does not match.
@@ -177,6 +180,9 @@ slavemanager.ssl.client_authentication=optional
 # slavemanager.ssl.truststore.path=(empty)
 # slavemanager.ssl.certificate=
 # slavemanager.ssl.key=
+# Keep this keystore on the master only. The master logs a WARN when a slave connects with the same key
+# (only when client_authentication above is optional or required: with none the slave sends no
+# certificate, and only the slave itself warns).
 slavemanager.ssl.keystore.path=config/drftpd.key
 slavemanager.ssl.keystore.password=drftpd
 
