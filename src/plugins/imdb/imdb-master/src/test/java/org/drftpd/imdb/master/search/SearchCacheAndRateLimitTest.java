@@ -73,6 +73,25 @@ class SearchCacheAndRateLimitTest {
     }
 
     @Test
+    void stringKeyedValuesAndMissesExpireAndAreBounded() {
+        SearchCache cache = new SearchCache(10_000, 1_000, now::get);
+        cache.putValue("tt1", "details");
+        cache.putMiss("tt2");
+        assertEquals(SearchCache.State.HIT, cache.get("tt1").state());
+        assertEquals("details", cache.get("tt1").value());
+        assertEquals(SearchCache.State.MISS, cache.get("tt2").state());
+        assertEquals(SearchCache.State.UNKNOWN, cache.get("tt3").state());
+        now.addAndGet(1_000);
+        assertEquals(SearchCache.State.UNKNOWN, cache.get("tt2").state());
+        assertEquals(SearchCache.State.HIT, cache.get("tt1").state());
+        for (int i = 0; i < SearchCache.MAX_ENTRIES + 50; i++) {
+            cache.putMiss("k" + i);
+        }
+        assertEquals(SearchCache.MAX_ENTRIES, cache.size());
+        assertEquals(0, new SearchCache(0, 0, now::get).size());
+    }
+
+    @Test
     void rateLimiterSlidesOverOneMinute() {
         SearchRateLimiter limiter = new SearchRateLimiter(2, now::get);
         assertTrue(limiter.tryAcquire());
