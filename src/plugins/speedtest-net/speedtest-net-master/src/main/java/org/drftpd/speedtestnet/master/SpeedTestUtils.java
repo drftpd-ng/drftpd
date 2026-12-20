@@ -126,6 +126,9 @@ public class SpeedTestUtils {
         return serverList;
     }
 
+    /** How long to wait for the slave to answer speedTestServers (one HTTPS call from the slave). */
+    static final int SLAVE_REPLY_TIMEOUT_MS = 30000;
+
     /**
      * Ask the slave itself for the speedtest.net servers closest to it. The speedtest.net API
      * picks servers based on the IP of the caller, so the request must be made by the slave.
@@ -137,7 +140,7 @@ public class SpeedTestUtils {
             SpeedTestIssuer issuer = (SpeedTestIssuer) GlobalContext.getGlobalContext().getSlaveManager()
                     .getProtocolCentral().getIssuerForClass(SpeedTestIssuer.class);
             String index = issuer.issueSpeedTestServersToSlave(rslave, limit);
-            AsyncResponseSpeedTestServers response = (AsyncResponseSpeedTestServers) rslave.fetchResponse(index, 30000);
+            AsyncResponseSpeedTestServers response = (AsyncResponseSpeedTestServers) rslave.fetchResponse(index, SLAVE_REPLY_TIMEOUT_MS);
             List<SpeedTestServer> servers = parseServersJson(response.getJson());
             if (servers.isEmpty()) {
                 logger.warn("Slave {} returned no usable speedtest.net servers", rslave.getName());
@@ -221,6 +224,21 @@ public class SpeedTestUtils {
             return null;
         }
         return e.getAsString();
+    }
+
+    /**
+     * The location of the first server of a list ordered by proximity, as returned by
+     * {@link #getServersFromSlave}: speedtest.net orders it from the public IP of the slave, so the
+     * first server is in the slave's area. Used when the slave's own address can't be geolocated.
+     *
+     * @return the location, or 0/0 (unknown) if the list is null, empty or the server has no position
+     */
+    static SlaveLocation locationFromNearestServer(List<SpeedTestServer> servers) {
+        if (servers == null || servers.isEmpty()) {
+            return new SlaveLocation();
+        }
+        SpeedTestServer nearest = servers.get(0);
+        return new SlaveLocation(nearest.getLatitude(), nearest.getLongitude());
     }
 
     public static SlaveLocation getSlaveLocation(RemoteSlave rslave) {

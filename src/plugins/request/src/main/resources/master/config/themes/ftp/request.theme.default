@@ -16,6 +16,9 @@ reqfilled.nouploader=Nobody who is still a user uploaded at least ${request.mins
 reqfilled.sfverror=Could not check the SFV in ${request.sfvdir}, try again later
 reqfilled.credited=Credited to the uploaders: ${request.credited}
 reqfilled.nocredit=No uploader of ${request.name} qualifies for credit (still a user with at least ${request.minsize} of counted files), nobody was credited
+reqfilled.sfvignored.notuploader=The SFV in ${request.sfvdir} was ignored: whoever uploaded it did not upload most of the files it lists and of its directory
+reqfilled.sfvignored.nothingpresent=The SFV in ${request.sfvdir} was ignored: none of the files it lists is there
+reqfilled.sfvignored.unknownowner=The SFV in ${request.sfvdir} was ignored: who uploaded it is not known
 
 requests.header=REQUESTS:
 requests.list=[${num}] ${request.name} by ${request.user} on ${request.date}

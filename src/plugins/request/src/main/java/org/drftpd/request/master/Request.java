@@ -204,6 +204,7 @@ public class Request extends CommandInterface {
         env.put("request.minsize", Bytes.formatBytes(minSize));
         Permission fillOverridePerm = new Permission(request.getProperties().getProperty("request.fill.override", "=siteop"));
         List<String> credited;
+        List<String> ignoredSfvLines = List.of();
         if (creditMode == RequestFill.CreditMode.RUNNER) {
             // reqfilled.credit=runner, the 4.0.12 rule: only someone who uploaded at least reqfilled.minsize
             // bytes into the request dir may fill it; the override perm (siteop by default) only needs the
@@ -232,6 +233,7 @@ public class Request extends CommandInterface {
                         return u != null && !u.isDeleted();
                     });
             RequestFill.Completeness sfv = decision.completeness();
+            ignoredSfvLines = ignoredSfvLines(session, env, request.getUser(), reqEntry.getName(), sfv.ignored());
             if (decision.status() != RequestFill.Status.ALLOWED) {
                 logger.debug("{} can not be filled by {}: {} {}", reqEntry.getName(), user.getName(), decision.status(), sfv);
                 env.put("request.sfvdir", sfv.dir() == null ? reqEntryDirHandle.getPath() : sfv.dir());
@@ -245,7 +247,9 @@ public class Request extends CommandInterface {
                     case NO_UPLOADER -> "reqfilled.nouploader";
                     default -> "reqfilled.toosmall";
                 };
-                return new CommandResponse(550, session.jprintf(_bundle, key, env, request.getUser()));
+                CommandResponse refused = new CommandResponse(550, session.jprintf(_bundle, key, env, request.getUser()));
+                ignoredSfvLines.forEach(refused::addComment);
+                return refused;
             }
             if (sfv.state() == RequestFill.SfvState.INCOMPLETE || sfv.state() == RequestFill.SfvState.PENDING
                     || sfv.state() == RequestFill.SfvState.ERROR) {
@@ -282,11 +286,39 @@ public class Request extends CommandInterface {
         }
         if (creditMode == RequestFill.CreditMode.UPLOADERS) {
             // reqfilled.credit=runner keeps the 4.0.12 reply
+            ignoredSfvLines.forEach(response::addComment);
             response.addComment(session.jprintf(_bundle, credited.isEmpty() ? "reqfilled.nocredit" : "reqfilled.credited", env, request.getUser()));
         }
         // The post hook gives REQUESTSFILLED to these users
         response.setObject(REQFILLED_CREDITED, credited);
         return response;
+    }
+
+    /**
+     * @return one reply line per SFV that SITE REQFILLED ignored: it names the directory and why, not who
+     * uploaded the .sfv
+     */
+    private List<String> ignoredSfvLines(Session session, Map<String, Object> env, String user,
+                                         String requestName, List<RequestFill.IgnoredSfv> ignored) {
+        List<String> lines = new ArrayList<>();
+        for (RequestFill.IgnoredSfv sfv : ignored) {
+            logger.info("SITE REQFILLED {} ignores the SFV in {}: {}", requestName, sfv.dir(), sfv.reason());
+            Map<String, Object> lineEnv = new HashMap<>(env);
+            lineEnv.put("request.sfvdir", sfv.dir());
+            lines.add(session.jprintf(_bundle, ignoredSfvKey(sfv.reason()), lineEnv, user));
+        }
+        return lines;
+    }
+
+    /**
+     * @return the theme key of the reply line for an SFV ignored for this reason
+     */
+    static String ignoredSfvKey(RequestFill.SfvTrust reason) {
+        return switch (reason) {
+            case UNKNOWN_OWNER -> "reqfilled.sfvignored.unknownowner";
+            case NOTHING_PRESENT -> "reqfilled.sfvignored.nothingpresent";
+            default -> "reqfilled.sfvignored.notuploader";
+        };
     }
 
     /**
