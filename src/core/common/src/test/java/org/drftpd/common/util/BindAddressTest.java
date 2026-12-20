@@ -53,6 +53,19 @@ class BindAddressTest {
         }
     }
 
+    // Characterization (RFC 0008 phase 2 keeps one value in master.ip / bind.ip read exactly as before)
+
+    @Test
+    void singleValueWithANumericZoneIdIsAcceptedAsBefore() throws Exception {
+        // phase 1 refuses zone ids in the role keys only: master.ip and bind.ip keep accepting them
+        assertEquals(InetAddress.getByName("fe80::1%1"), BindAddress.resolve(props("fe80::1%1"), "bind.ip", "slave.conf"));
+    }
+
+    @Test
+    void singleHostNameGivesItsFirstAddress() throws Exception {
+        assertEquals(InetAddress.getByName("localhost"), BindAddress.resolve(props("localhost"), "bind.ip", "slave.conf"));
+    }
+
     // master.slave.ip: a role key that defaults to master.ip
 
     private static Properties role(String value) {

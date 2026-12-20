@@ -33,6 +33,17 @@ class ServerStatusNetworkTest {
     }
 
     @Test
+    void singleAddressStringsAreKeptExactly() throws Exception {
+        // characterization: the strings of one address per listener, as shown before lists existed
+        Map<String, Object> env = ServerStatus.listenerEnv(ports(), true,
+                InetAddress.getByName("127.0.0.1"), InetAddress.getByName("::1"));
+        assertEquals("127.0.0.1", env.get("net.bindip"));
+        assertEquals("::1", env.get("net.slavebindip"));
+        assertEquals("127.0.0.1:2121", env.get("net.listen"));
+        assertEquals("[::1]:1099", env.get("net.slavelisten"));
+    }
+
+    @Test
     void ipv6ListenersAreBracketed() throws Exception {
         Map<String, Object> env = ServerStatus.listenerEnv(ports(), true,
                 InetAddress.getByName("2001:db8::10"), InetAddress.getByName("fd00::1"));
