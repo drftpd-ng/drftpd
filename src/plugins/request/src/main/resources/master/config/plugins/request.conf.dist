@@ -31,10 +31,15 @@ request.deny.1=[^\\p{ASCII}]
 #              count (a Sample or a stray .txt does not), and every SFV must be
 #              complete: an incomplete SFV, an .sfv still being uploaded or an
 #              SFV that cannot be read refuses the fill. The zipscript reads one
-#              SFV per directory (the first finished .sfv). The files that count
-#              must add up to reqfilled.minsize, and each uploader whose own files
-#              that count add up to reqfilled.minsize gets +1 (deleted users get
-#              nothing); if there is no such uploader the fill is refused.
+#              SFV per directory (the first finished .sfv). An SFV is only
+#              trusted if the owner of the .sfv uploaded more than half of the
+#              bytes of the files it lists that are there and of its directory;
+#              an SFV that is not trusted (or whose owner is not known) is
+#              ignored, as if there was no .sfv, and the reply says so.
+#              The files that count must add up to reqfilled.minsize, and each
+#              uploader whose own files that count add up to reqfilled.minsize
+#              gets +1 (deleted users get nothing); if there is no such
+#              uploader the fill is refused.
 #              Users matching request.fill.override (SITE REQFILLED command) can
 #              force a fill: the SFV completeness checks are skipped and nobody
 #              is required to qualify, reqfilled.minsize still applies to the
