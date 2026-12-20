@@ -221,6 +221,8 @@ public class BasicHandler extends AbstractHandler {
 
             // Get the arguments for this command
             String[] argsArray = ac.getArgsArray();
+            // "/", or the directory SITE REMERGE was run in
+            String basePath = argsArray[0];
             boolean instantOnline = Boolean.parseBoolean(argsArray[4]);
             boolean partialRemerge = Boolean.parseBoolean(argsArray[1]) && !getSlaveObject().ignorePartialRemerge() && !instantOnline;
             long skipAgeCutoff = 0L; // We only care for the value the master gave us if we are partial remerging (see below)
@@ -252,13 +254,20 @@ public class BasicHandler extends AbstractHandler {
             for (Root root : roots) {
                 logger.debug("Getting file list for root {}", root);
                 try {
-                    root.getAllInodes(inodeTree, () -> !getSlaveObject().isOnline(),
+                    root.getAllInodes(basePath, inodeTree, () -> !getSlaveObject().isOnline(),
                             problem -> sendResponse(new AsyncResponseSiteBotMessage(problem)));
                 } catch (IOException e) {
                     // one bad root does not stop the remerge of the others
                     logger.error("Error listing root {}", root, e);
                     sendResponse(new AsyncResponseSiteBotMessage("Error listing root " + root.getPath()));
                 }
+            }
+
+            String baseKey = Root.treeKey(basePath);
+            if (!inodeTree.containsKey(baseKey)) {
+                // no root has it: sent empty so that the master drops this slave from what it had there, as the
+                // threaded remerge did
+                inodeTree.put(baseKey, null);
             }
 
             // DirectoryHandle.remerge() on the master needs every subdirectory to be known before the listing of
@@ -275,6 +284,12 @@ public class BasicHandler extends AbstractHandler {
             for (String dir : dirs) {
                 // each listing is built when it is sent and the directory dropped, to keep less in memory
                 Root.DirectoryContent dirContent = inodeTree.remove(dir);
+                if (dirContent == null) {
+                    if (!partialRemerge) {
+                        sendResponse(new AsyncResponseRemerge(basePath, new ArrayList<>(), 0L));
+                    }
+                    continue;
+                }
 
                 // Create a list of inodes sorted by name only, case insensitive: DirectoryHandle.remerge() on the
                 // master walks it side by side with the VFS directory sorted that way. Directories first would make

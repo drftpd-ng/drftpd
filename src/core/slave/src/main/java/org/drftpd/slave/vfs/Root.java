@@ -92,17 +92,25 @@ public class Root {
     }
 
     /**
-     * Adds every directory of this root, with its content, to the tree, keyed by its path relative to the root
-     * ("" for the root itself). A directory found in several roots is merged; for a file found in several roots the
-     * copy of the first root walked is kept. An entry that cannot be read is reported to {@code problems} and left
-     * out (a directory that cannot be opened is listed empty); the walk goes on with the rest.
+     * Adds every directory of this root below {@code basePath} ("/" for all, otherwise a master path such as
+     * "/a/b"), with its content, to the tree, keyed by its path relative to the root ("" for the root itself). Nothing
+     * is added when this root does not have basePath. A directory found in several roots is merged; for a file found
+     * in several roots the copy of the first root walked is kept. An entry that cannot be read is reported to
+     * {@code problems} and left out (a directory that cannot be opened is listed empty); the walk goes on with the
+     * rest.
      */
-    public void getAllInodes(Map<String, DirectoryContent> inodeTree, BooleanSupplier cancelled,
+    public void getAllInodes(String basePath, Map<String, DirectoryContent> inodeTree, BooleanSupplier cancelled,
                              Consumer<String> problems) throws IOException {
         if (inodeTree == null) {
             throw new IllegalArgumentException("inodeTree is null");
         }
-        new FileTreeWalker(inodeTree, cancelled, problems).walk(getPath());
+        new FileTreeWalker(inodeTree, cancelled, problems).walk(getPath(), basePath);
+    }
+
+    /** The key {@link #getAllInodes} uses for a master path: "" for "/", otherwise "/a/b" with the local separator. */
+    public static String treeKey(String masterPath) {
+        String relative = masterPath.replaceAll("^/+|/+$", "");
+        return relative.isEmpty() ? "" : File.separator + relative.replace("/", File.separator);
     }
 
     /** A directory found on disk: its own attributes and its entries by name. */
@@ -120,6 +128,7 @@ public class Root {
         private final BooleanSupplier _cancelled;
         private final Consumer<String> _problems;
         private Path _rootPath;
+        private Path _startPath;
 
         private FileTreeWalker(Map<String, DirectoryContent> inodeTree, BooleanSupplier cancelled,
                                Consumer<String> problems) {
@@ -128,9 +137,17 @@ public class Root {
             _problems = problems;
         }
 
-        private void walk(String path) throws IOException {
-            _rootPath = Paths.get(path).toRealPath();
-            Files.walkFileTree(_rootPath, this);
+        private void walk(String root, String basePath) throws IOException {
+            _rootPath = Paths.get(root).toRealPath();
+            String relative = treeKey(basePath);
+            _startPath = relative.isEmpty() ? _rootPath : _rootPath.resolve(relative.substring(1)).normalize();
+            if (!_startPath.startsWith(_rootPath)) {
+                throw new IllegalArgumentException(String.format("Path %s is not part of root %s", basePath, _rootPath));
+            }
+            if (!Files.isDirectory(_startPath, LinkOption.NOFOLLOW_LINKS)) {
+                return;
+            }
+            Files.walkFileTree(_startPath, this);
         }
 
         /** "" for the root, otherwise the path below the root with a leading separator */
@@ -156,7 +173,7 @@ public class Root {
                 // keep the newest time of a directory found in several roots
                 content.dirAttributes = attrs;
             }
-            if (!path.isEmpty()) {
+            if (!dir.equals(_startPath)) {
                 // the master expects subdirectories in the listing of their parent
                 addEntry(dir, attrs);
             }
