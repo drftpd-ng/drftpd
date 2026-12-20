@@ -92,153 +92,104 @@ public class Root {
     }
 
     /**
-     * Adds every directory of this root, with its content, to the tree. An entry that cannot be read is reported to
-     * {@code problems} and left out; the walk goes on with the rest.
+     * Adds every directory of this root, with its content, to the tree, keyed by its path relative to the root
+     * ("" for the root itself). A directory found in several roots is merged; for a file found in several roots the
+     * copy of the first root walked is kept. An entry that cannot be read is reported to {@code problems} and left
+     * out (a directory that cannot be opened is listed empty); the walk goes on with the rest.
      */
     public void getAllInodes(Map<String, DirectoryContent> inodeTree, BooleanSupplier cancelled,
-                             Consumer<String> problems)
-        throws IllegalArgumentException, IOException
-    {
+                             Consumer<String> problems) throws IOException {
         if (inodeTree == null) {
-            throw new IllegalArgumentException();
+            throw new IllegalArgumentException("inodeTree is null");
         }
-        var walker = new FileTreeWalker(inodeTree, cancelled, problems);
-        walker.Walk(getPath());
+        new FileTreeWalker(inodeTree, cancelled, problems).walk(getPath());
     }
 
-    public class DirectoryContent {
+    /** A directory found on disk: its own attributes and its entries by name. */
+    public static final class DirectoryContent {
         public BasicFileAttributes dirAttributes;
-        public Map<String, BasicFileAttributes> inodes;
+        public final Map<String, BasicFileAttributes> inodes = new TreeMap<>();
 
-        public DirectoryContent(BasicFileAttributes dirAttributes, Map<String, BasicFileAttributes> inodes) {
+        public DirectoryContent(BasicFileAttributes dirAttributes) {
             this.dirAttributes = dirAttributes;
-            this.inodes = inodes;
         }
     }
 
-    private class FileTreeWalker extends SimpleFileVisitor<Path> {
+    private static final class FileTreeWalker extends SimpleFileVisitor<Path> {
         private final Map<String, DirectoryContent> _inodeTree;
         private final BooleanSupplier _cancelled;
         private final Consumer<String> _problems;
+        private Path _rootPath;
 
-        public FileTreeWalker(Map<String, DirectoryContent> inodeTree, BooleanSupplier cancelled,
-                              Consumer<String> problems) {
+        private FileTreeWalker(Map<String, DirectoryContent> inodeTree, BooleanSupplier cancelled,
+                               Consumer<String> problems) {
             _inodeTree = inodeTree;
             _cancelled = cancelled;
             _problems = problems;
         }
 
-        private Path rootPath = null;
-        private String rootPathString = null;
-
-        public void Walk(String path) throws IOException {
-            rootPath = Paths.get(path).toRealPath();
-            rootPathString = rootPath.toString();
-            if (!rootPathString.endsWith(File.separator)) {
-                rootPathString = rootPathString + File.separator;
-            }
-
-            Files.walkFileTree(rootPath, this);
+        private void walk(String path) throws IOException {
+            _rootPath = Paths.get(path).toRealPath();
+            Files.walkFileTree(_rootPath, this);
         }
 
-        public String GetRootRelativePathString(Path path) throws IllegalArgumentException {
+        /** "" for the root, otherwise the path below the root with a leading separator */
+        private String rootRelativePath(Path path) {
             Path normalizedPath = path.normalize();
-            if (!normalizedPath.startsWith(rootPath)) {
-                throw new IllegalArgumentException(String.format("Path {} is not part of rootPath {}", path, rootPath));
+            if (!normalizedPath.startsWith(_rootPath)) {
+                throw new IllegalArgumentException(String.format("Path %s is not part of root %s", path, _rootPath));
             }
-            return normalizedPath.toString().substring(rootPathString.length() - File.separator.length());
+            String relative = _rootPath.relativize(normalizedPath).toString();
+            return relative.isEmpty() ? "" : File.separator + relative;
         }
 
-        private void AddDir(Path dir, BasicFileAttributes attrs) throws IOException {
-            String rootRelativePath = "";
-            try {
-                rootRelativePath = GetRootRelativePathString(dir);
+        /**
+         * Records a directory and lists it in its parent. Files.walkFileTree() visits a directory before what is in
+         * it, so the parent is already known; nothing is read again from disk.
+         */
+        private void addDir(Path dir, BasicFileAttributes attrs) {
+            String path = rootRelativePath(dir);
+            DirectoryContent content = _inodeTree.get(path);
+            if (content == null) {
+                _inodeTree.put(path, new DirectoryContent(attrs));
+            } else if (attrs.lastModifiedTime().compareTo(content.dirAttributes.lastModifiedTime()) > 0) {
+                // keep the newest time of a directory found in several roots
+                content.dirAttributes = attrs;
             }
-            catch (IllegalArgumentException e) {
-                return;
-            }
-
-            // Add parent first
-            AddDir(dir.getParent(), null);
-
-            if ((rootRelativePath != "") && (rootRelativePath != "/")) {
-                // Master expects subdirectories to appear in file list
-                AddFile(dir, null);
-            }
-
-            if (attrs == null) {
-                try {
-                    attrs = Files.readAttributes(dir, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
-                }
-                catch (IOException e) {
-                    logger.fatal("Could not read attributes for directory {}", dir, e);
-                    throw e;
-                }
-            }
-
-            var value = _inodeTree.get(rootRelativePath);
-            if (value == null) {
-                _inodeTree.put(rootRelativePath, new DirectoryContent(attrs, new TreeMap<String, BasicFileAttributes>()));
-            }
-            else if (attrs.lastModifiedTime().compareTo(value.dirAttributes.lastModifiedTime()) > 0) {
-                // keep newest modified time in case directory exists in multiple roots
-                value.dirAttributes = attrs;
-                _inodeTree.put(rootRelativePath, value);
+            if (!path.isEmpty()) {
+                // the master expects subdirectories in the listing of their parent
+                addEntry(dir, attrs);
             }
         }
 
-        private void AddFile(Path path, BasicFileAttributes attrs) throws IOException {
-            if (attrs == null) {
-                try {
-                    attrs = Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
-                }
-                catch (IOException e) {
-                    logger.fatal("Could not read attributes for directory {}", path, e);
-                    throw e;
-                }
+        private void addEntry(Path path, BasicFileAttributes attrs) {
+            DirectoryContent parent = _inodeTree.get(rootRelativePath(path.getParent()));
+            if (parent == null) {
+                throw new IllegalStateException("parent of " + path + " was not visited");
             }
-
-            String rootRelativeParentPath = GetRootRelativePathString(path.getParent());
-
-            AddDir(path.getParent(), null);
-
-            var dirContents = _inodeTree.get(rootRelativeParentPath);
-            if (dirContents == null) {
-                throw new IOException("parent path should exist in hashmap");
-            }
-            else {
-                var inodeAttributes = dirContents.inodes.get(path.getFileName().toString());
-                if ((inodeAttributes == null) || (attrs.isDirectory() && attrs.lastModifiedTime().compareTo(inodeAttributes.lastModifiedTime()) > 0)) {
-                    // keep newest modified time in case directory exists in multiple roots
-                    dirContents.inodes.put(path.getFileName().toString(), attrs);
-                    _inodeTree.put(rootRelativeParentPath, dirContents);
-                } else if (!attrs.isDirectory()) {
-                    // keep the copy of the first root, as the threaded remerge did, and go on
-                    String message = String.format("File found in multiple roots: %s, using the copy of an earlier root",
-                            path);
-                    logger.warn(message);
-                    _problems.accept(message);
-                }
+            String name = path.getFileName().toString();
+            BasicFileAttributes existing = parent.inodes.get(name);
+            if (existing == null || (attrs.isDirectory() && existing.isDirectory()
+                    && attrs.lastModifiedTime().compareTo(existing.lastModifiedTime()) > 0)) {
+                parent.inodes.put(name, attrs);
+            } else if (!attrs.isDirectory() || !existing.isDirectory()) {
+                // keep the copy of the first root, the one RootCollection.getFile() serves, and go on
+                String message = String.format("File found in multiple roots: %s, using the copy of an earlier root",
+                        path);
+                logger.warn(message);
+                _problems.accept(message);
             }
         }
-
 
         @Override
-        public FileVisitResult preVisitDirectory(
-            Path dir,
-            BasicFileAttributes attrs
-        ) throws IOException
-        {
-            try {
-                if (_cancelled.getAsBoolean()) {
-                    return FileVisitResult.TERMINATE;
-                }
-
-                AddDir(dir, attrs);
-
-                return FileVisitResult.CONTINUE;
+        public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) {
+            if (_cancelled.getAsBoolean()) {
+                return FileVisitResult.TERMINATE;
             }
-            catch (IOException | IllegalArgumentException e) {
+            try {
+                addDir(dir, attrs);
+                return FileVisitResult.CONTINUE;
+            } catch (RuntimeException e) {
                 // leave this directory out, go on with the rest
                 logger.warn("Error processing directory {}", dir, e);
                 _problems.accept("Error reading directory " + dir + " check permissions");
@@ -247,65 +198,51 @@ public class Root {
         }
 
         @Override
-        public FileVisitResult visitFile(
-            Path file,
-            BasicFileAttributes attrs) throws IOException
-        {
+        public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
+            if (_cancelled.getAsBoolean()) {
+                return FileVisitResult.TERMINATE;
+            }
             try {
-                if (_cancelled.getAsBoolean()) {
-                    return FileVisitResult.TERMINATE;
-                }
-
                 if (attrs.isSymbolicLink()) {
                     logger.warn("You have a symbolic link {} -- these are ignored by drftpd", file);
+                    _problems.accept("You have a symbolic link " + file + " -- these are ignored by drftpd");
+                } else if (attrs.isDirectory()) {
+                    // only for a directory walkFileTree did not enter
+                    addDir(file, attrs);
+                } else {
+                    addEntry(file, attrs);
                 }
-                else if (attrs.isRegularFile()) {
-                    AddFile(file, attrs);
-                }
-                else if (attrs.isDirectory()) {
-                    // directory should have been added in preVisitDirectory, adding in case preVisitDirectory missed attributes
-                    AddDir(file, attrs);
-                }
-
-                return FileVisitResult.CONTINUE;
-            }
-            catch (IOException | IllegalArgumentException e) {
+            } catch (RuntimeException e) {
                 logger.warn("Error processing file {}", file, e);
                 _problems.accept("Error getting file " + file + " check permissions");
-                return FileVisitResult.CONTINUE;
-            }
-        }
-
-        @Override
-        public FileVisitResult postVisitDirectory(
-            Path path,
-            IOException exc
-        ) throws IOException
-        {
-            if (exc != null) {
-                // the listing stopped part way: what was read so far is kept
-                logger.warn("Error listing directory {}", path, exc);
-                _problems.accept("Error listing directory " + path + " check permissions");
             }
             return FileVisitResult.CONTINUE;
         }
 
         @Override
-        public FileVisitResult visitFileFailed(
-            Path path,
-            IOException exc
-        ) throws IOException
-        {
+        public FileVisitResult postVisitDirectory(Path dir, IOException exc) {
+            if (exc != null) {
+                // the listing stopped part way: what was read so far is kept
+                logger.warn("Error listing directory {}", dir, exc);
+                _problems.accept("Error listing directory " + dir + " check permissions");
+            }
+            return FileVisitResult.CONTINUE;
+        }
+
+        @Override
+        public FileVisitResult visitFileFailed(Path path, IOException exc) {
             // an unreadable directory, or a file deleted during the walk
             logger.warn("Error getting file {}", path, exc);
             _problems.accept("Error getting file " + path + " check permissions");
-            if (Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)) {
-                // a directory that cannot be opened is listed empty, as the threaded remerge did
-                try {
-                    AddDir(path, null);
-                } catch (IOException | IllegalArgumentException e) {
-                    logger.warn("Error processing directory {}", path, e);
+            try {
+                BasicFileAttributes attrs = Files.readAttributes(path, BasicFileAttributes.class,
+                        LinkOption.NOFOLLOW_LINKS);
+                if (attrs.isDirectory()) {
+                    // a directory that cannot be opened is listed empty, as the threaded remerge did
+                    addDir(path, attrs);
                 }
+            } catch (IOException | RuntimeException e) {
+                logger.debug("Cannot read the attributes of {} either", path, e);
             }
             return FileVisitResult.CONTINUE;
         }

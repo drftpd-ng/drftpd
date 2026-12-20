@@ -248,35 +248,7 @@ public class BasicHandler extends AbstractHandler {
 
             var roots = getSlaveObject().getRoots().getRootList();
 
-            SortedSet<Map.Entry<String, Root.DirectoryContent>> sortedInodeSet = new TreeSet<Map.Entry<String, Root.DirectoryContent>>(new Comparator<Map.Entry<String, Root.DirectoryContent>>() {
-                @Override
-                public int compare(Map.Entry<String, Root.DirectoryContent> o1, Map.Entry<String, Root.DirectoryContent> o2) {
-                    var leftKey = o1.getKey();
-                    long leftKeySeparatorCount = leftKey.codePoints().filter(ch -> ch == File.separatorChar).count();
-                    var leftValue = o1.getValue();
-
-                    var rightKey = o2.getKey();
-                    long rightKeySeparatorCount = rightKey.codePoints().filter(ch -> ch == File.separatorChar).count();
-                    var rightValue = o2.getValue();
-
-                    if (leftKeySeparatorCount < rightKeySeparatorCount) {
-                        return 1;
-                    }
-                    else if (leftKeySeparatorCount > rightKeySeparatorCount) {
-                        return -1;
-                    }
-                    else if (leftValue.dirAttributes.isDirectory() && !rightValue.dirAttributes.isDirectory()) {
-                        return 1;
-                    }
-                    else if (!leftValue.dirAttributes.isDirectory() && rightValue.dirAttributes.isDirectory()) {
-                        return -1;
-                    } else {
-                        return leftKey.compareToIgnoreCase(rightKey);
-                    }
-                }
-            });
-        
-            TreeMap<String, Root.DirectoryContent> inodeTree = new TreeMap<>();
+            Map<String, Root.DirectoryContent> inodeTree = new HashMap<>();
             for (Root root : roots) {
                 logger.debug("Getting file list for root {}", root);
                 try {
@@ -289,56 +261,41 @@ public class BasicHandler extends AbstractHandler {
                 }
             }
 
-            var remergeItems = new LinkedList<AsyncResponseRemerge>();
-            
-            inodeTree.forEach((dir, dirContent) -> {
-                var node = new AbstractMap.SimpleEntry<String, Root.DirectoryContent>(dir, dirContent);
-                sortedInodeSet.add(node);
-            });
+            // DirectoryHandle.remerge() on the master needs every subdirectory to be known before the listing of
+            // its parent: deepest directories first
+            List<String> dirs = new ArrayList<>(inodeTree.keySet());
+            Map<String, Long> depths = new HashMap<>();
+            for (String dir : dirs) {
+                depths.put(dir, dir.chars().filter(ch -> ch == File.separatorChar).count());
+            }
+            dirs.sort(Comparator.comparing((String dir) -> depths.get(dir)).reversed()
+                    .thenComparing(String.CASE_INSENSITIVE_ORDER));
 
             final long cutoff = skipAgeCutoff;
-            // master expects results depth first, sortedInodeSet's comparator handles it
-            sortedInodeSet.forEach((node) -> {
-                String dir = node.getKey();
-                if (dir == "") {
-                    dir = "/";
-                }
-                Root.DirectoryContent dirContent = node.getValue();
+            for (String dir : dirs) {
+                // each listing is built when it is sent and the directory dropped, to keep less in memory
+                Root.DirectoryContent dirContent = inodeTree.remove(dir);
 
                 // Create a list of inodes sorted by name only, case insensitive: DirectoryHandle.remerge() on the
                 // master walks it side by side with the VFS directory sorted that way. Directories first would make
                 // it drop every file that sorts before a subdirectory and create it again without owner and CRC.
-                List<LightRemoteInode> sortedInodes = new ArrayList<LightRemoteInode>();
-                dirContent.inodes.forEach((name, attr) -> {
-                    var inode = new LightRemoteInode(
-                        name,
-                        "drftpd",
-                        "drftpd",
-                        attr.isDirectory(),
-                        attr.lastModifiedTime().toMillis(),
-                        attr.size()
-                    );
-    
-                    sortedInodes.add(inode);
-                });
-
+                List<LightRemoteInode> sortedInodes = new ArrayList<>(dirContent.inodes.size());
+                dirContent.inodes.forEach((name, attr) -> sortedInodes.add(new LightRemoteInode(name, "drftpd",
+                        "drftpd", attr.isDirectory(), attr.lastModifiedTime().toMillis(), attr.size())));
                 sortedInodes.sort(Comparator.comparing(LightRemoteInode::getName, String.CASE_INSENSITIVE_ORDER));
 
-                var lastModified = dirContent.dirAttributes.lastModifiedTime().toMillis();
+                long lastModified = dirContent.dirAttributes.lastModifiedTime().toMillis();
                 // A file rewritten in place does not change the time of its directory: a directory is skipped only
                 // when neither it nor anything in it changed after the cutoff, as the threaded remerge did
                 if (partialRemerge && lastModified <= cutoff
                         && sortedInodes.stream().allMatch(inode -> inode.lastModified() <= cutoff)) {
-                    logger.trace("Partial remerge skipping {}, lastModified {} <= cutoff {}", dir, lastModified, cutoff);
+                    logger.trace("Partial remerge skipping {}, lastModified {} <= cutoff {}", dir, lastModified,
+                            cutoff);
+                    continue;
                 }
-                else
-                {
-                    var arr = new AsyncResponseRemerge(dir, sortedInodes, lastModified);
-                    remergeItems.add(arr);
-                }
-            });
+                AsyncResponseRemerge remergeItem = new AsyncResponseRemerge(dir.isEmpty() ? "/" : dir, sortedInodes,
+                        lastModified);
 
-            for (var remergeItem : remergeItems) {
                 while (remergePaused.get() && getSlaveObject().isOnline()) {
                     logger.debug("Remerging paused, sleeping");
                     synchronized (remergeWaitObj) {
