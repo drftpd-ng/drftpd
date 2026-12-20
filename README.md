@@ -50,6 +50,12 @@ On the slaves you will need to:
 - Add needed deps that are not present:
   - MediaInfo (CLI): https://mediaarea.net/en/MediaInfo
 
+DrFTPD 4.x is built and tested on Java 17. On Java 24 or later the master prints a warning about
+`sun.misc.Unsafe` at startup: it comes from the Lucene 3 library of the search index, and later Java
+versions will remove that access, so run 4.x on Java 17. To hide the warning on a newer Java, add
+`--sun-misc-unsafe-memory-access=allow` to the master's JVM options (see below). 5.0 uses Lucene 10 and
+Java 25, without this warning.
+
 ## Stable version
 ### Git (better way) or Release
 
