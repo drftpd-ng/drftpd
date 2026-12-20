@@ -17,6 +17,7 @@ reqfilled.nocredit=${color}15${bold}REQFILLED${bold}${coloroff} -> No uploader o
 reqfilled.sfvignored.notuploader=${color}15${bold}REQFILLED${bold}${coloroff} -> The SFV in ${bold}${request.sfvdir}${bold} was ignored: whoever uploaded it did not upload most of the files it lists and of its directory
 reqfilled.sfvignored.nothingpresent=${color}15${bold}REQFILLED${bold}${coloroff} -> The SFV in ${bold}${request.sfvdir}${bold} was ignored: none of the files it lists is there
 reqfilled.sfvignored.unknownowner=${color}15${bold}REQFILLED${bold}${coloroff} -> The SFV in ${bold}${request.sfvdir}${bold} was ignored: who uploaded it is not known
+reqfilled.sfvignored.pendingnotuploader=${color}15${bold}REQFILLED${bold}${coloroff} -> The unfinished .sfv in ${bold}${request.sfvdir}${bold} was ignored: whoever uploaded it did not upload most of the files of its directory
 
 requests.header=${color}15${bold}REQUESTS${bold}${coloroff}:
 requests.list=${color}15[${coloroff}${num}${color}15]${coloroff} ${request.name} by ${bold}${request.user}${bold} on ${bold}${request.date}${bold}

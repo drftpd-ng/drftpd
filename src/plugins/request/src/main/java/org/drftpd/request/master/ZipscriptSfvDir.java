@@ -40,7 +40,8 @@ import java.util.List;
  * compute one. The SFV itself is read from the zipscript data stored on the directory; only if the
  * zipscript has not stored it yet is it read through the zipscript, which asks a slave to parse the .sfv.
  * The owner of that .sfv file and of the files of the directory decide whether the SFV is trusted, see
- * {@link RequestFill#sfvTrust}.
+ * {@link RequestFill#sfvTrust}. An .sfv file that is not finished cannot be read, so only its owner and the
+ * files of the directory decide whether it blocks, see {@link RequestFill#ignorePendingSfv}.
  */
 final class ZipscriptSfvDir implements RequestFill.Dir {
 
@@ -54,6 +55,8 @@ final class ZipscriptSfvDir implements RequestFill.Dir {
     public RequestFill.SfvCount sfv() throws Exception {
         List<RequestFill.DirFile> files = new ArrayList<>();
         boolean hasSfv = false;
+        String pending = null;
+        String pendingOwner = null;
         for (FileHandle file : _dir.getFilesUnchecked()) {
             try {
                 if (!file.isFile()) {
@@ -61,15 +64,26 @@ final class ZipscriptSfvDir implements RequestFill.Dir {
                 }
                 boolean uploading = file.isUploading();
                 if (file.getName().toLowerCase().endsWith(".sfv")) {
-                    hasSfv = true;
                     if (uploading || file.getSize() <= 0 || file.getXfertime() == -1) {
-                        throw new RequestFill.SfvPendingException(file.getPath());
+                        if (pending == null) {
+                            pending = file.getPath();
+                            pendingOwner = file.getUsername();
+                        }
+                    } else {
+                        hasSfv = true;
                     }
                 }
                 files.add(new RequestFill.DirFile(file.getName(), file.getSize(), uploading, file.getCheckSumCached(),
                         file.getUsername()));
             } catch (FileNotFoundException e) {
                 // vanished meanwhile: missing
+            }
+        }
+        if (pending != null) {
+            // blocks (throws) unless its owner is not the main uploader of the files that are there
+            RequestFill.SfvCount ignored = RequestFill.ignorePendingSfv(files, pendingOwner, pending);
+            if (!hasSfv) {
+                return ignored;
             }
         }
         if (!hasSfv) {
