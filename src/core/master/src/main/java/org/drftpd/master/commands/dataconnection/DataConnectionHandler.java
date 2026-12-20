@@ -735,6 +735,11 @@ public class DataConnectionHandler extends CommandInterface {
             throw new IllegalStateException("PRET was not called before setTransferFileFromPRETRequest()");
         }
         String cmd = ghostRequest.getCommand();
+        if (!cmd.equals("RETR") && !cmd.equals("STOR")) {
+            // Refused, but the PRET stays like after any refused PRET (RFC 0007): PASV and EPSV answer for it.
+            // No transfer is planned, so no path is remembered and RETR/STOR are not checked against it.
+            return StandardCommandManager.genericResponse("RESPONSE_504_COMMAND_NOT_IMPLEMENTED_FOR_PARM");
+        }
         User user = request.getSession().getUserNull(request.getUser());
         if (user == null) {
             reset(conn);
@@ -1026,6 +1031,10 @@ public class DataConnectionHandler extends CommandInterface {
     static CommandResponse checkPretMatchesTransfer(TransferState ts, String cmd, DirectoryHandle cwd,
                                                     String argument) {
         if (!ts.isPreTransfer()) {
+            return null;
+        }
+        if (ts.getPretPath() == null && !ts.isLocalPreTransfer()) {
+            // a PRET that was refused (504) planned nothing, so there is nothing for RETR/STOR to differ from
             return null;
         }
         if (!ts.getPretRequest().getCommand().equalsIgnoreCase(cmd)) {
