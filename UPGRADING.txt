@@ -776,7 +776,45 @@ Nothing changes; this only writes down how DrFTPD already behaves (issue #756).
   site is not authenticated: someone in the network path can read or change an FXP transfer.
 - The slave -> master link is not affected: set master.ssl.verification_mode=certificate in
   slave.conf (see slave.conf.dist). The sitebot checks IRC servers with server.N.ssl.verify.
-- An opt-in check of the other site's certificate may come later if sites need it.
+- Since 5.0 the other site's certificate can be checked, see the next section. It is off by default.
+
+### Optional check of the FXP peer's TLS certificate (5.0)
+
+New keys, the same in master.conf and slave.conf (issue #756). Without them nothing changes: every
+certificate is accepted on SSCN ON / CPSV data connections, as before. They only act where DrFTPD is
+the TLS client of a data connection; ordinary transfers and AUTH TLS (DrFTPD is the TLS server) are
+not affected.
+
+    ssl.data.verification_mode=certificate
+    ssl.data.fingerprint.1=SHA256:<64 hex digits of the other site's certificate>
+    #ssl.data.certificate_authorities.1=config/fxp-ca.pem
+
+- ssl.data.verification_mode: none (the default) or certificate. full is refused: FXP peers are
+  given by IP address in the PORT / PASV replies, so there is no host name to check, and the host
+  name is never checked.
+- ssl.data.fingerprint.N: the SHA-256 fingerprints of the certificates to accept, in the formats SITE
+  SLAVE <name> SET fingerprint takes (SHA256: prefix optional, any case, colons allowed). Pin the
+  certificates the other site uses on its data connections: for a DrFTPD site that is the certificate
+  of each of its slaves, which is not the one its control connection shows. Ask the other site's admin
+  (genkey.sh prints the fingerprint); a refused certificate is also logged with its fingerprint, but
+  check it with them before you pin it. A pinned certificate is accepted whatever its dates, as for
+  the slave and sitebot pins. This is the mode to use with self-signed certificates.
+- ssl.data.certificate_authorities.N: PEM files (relative to the DrFTPD directory) of CAs whose
+  certificates are accepted, dates checked, no revocation check. Use it only with a private CA that
+  signs the certificates of the sites you trade with: any certificate it signed is accepted, for
+  any address.
+- A certificate is accepted when it is pinned or when a configured CA signed it.
+- With certificate, at least one fingerprint or CA is needed: the JDK's public CAs are never used,
+  since without a host name check they would accept any site's certificate.
+- The master checks the peer on directory listings with SSCN ON; each slave checks it on the file
+  transfers it makes, so FXP file transfers need the keys in every slave.conf.
+- A refused certificate fails the data connection: the transfer fails with the usual FTP error and
+  the master or the slave logs a WARN with the peer address, the certificate fingerprint and subject,
+  and which key to change.
+- An unknown ssl.data.* key, an invalid value, a gap in the numbering (.1 and .3 without .2), fingerprints
+  or CAs without ssl.data.verification_mode, or an unreadable or expired CA file stop the master or
+  the slave at startup with an error naming the key. The keys are read at startup only: a change needs
+  a restart.
 
 ### Invalid master.ip / bind.ip stop the master / slave (4.0.14 and 5.0)
 

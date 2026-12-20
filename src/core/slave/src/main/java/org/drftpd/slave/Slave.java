@@ -20,6 +20,7 @@ package org.drftpd.slave;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.drftpd.common.exceptions.SSLServiceException;
+import org.drftpd.common.network.DataTlsPeerCheck;
 import org.drftpd.common.network.SSLGetContext;
 import org.drftpd.common.network.SharedTlsKey;
 import org.drftpd.common.network.SSLService;
@@ -156,6 +157,9 @@ public class Slave extends SslConfigurationLoader {
         // bind.ip is used for the master link, the PASV listeners and the active connections:
         // a value that is set but invalid stops the slave instead of using every interface
         _bindIP = resolveBindIP(p);
+        // the TLS data connections are set up on the first transfer: check the ssl.data.* keys now, so that a
+        // bad value stops the slave at startup instead of failing (or running unchecked) later
+        DataTlsPeerCheck.fromConfig(p, null, "slave.conf");
         try {
             _sslConfig = load(Paths.get(""));
             SSLService.getSSLService().registerSSLConfiguration(SETTING_PREFIX, _sslConfig);

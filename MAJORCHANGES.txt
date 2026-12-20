@@ -115,6 +115,11 @@
   address that can't be bound at startup stops the master. The master logs a WARN when a slave
   without pasv_addr connects from a private, loopback, link-local or 100.64.0.0/10 address, and SITE
   SLAVE <name> shows where the advertised address comes from. See UPGRADING.txt.
+* New optional check of the other site's TLS certificate on FXP data connections where DrFTPD is the
+  TLS client (SSCN ON / CPSV), issue #756: ssl.data.verification_mode=certificate with pinned SHA-256
+  fingerprints (ssl.data.fingerprint.N) or CA files (ssl.data.certificate_authorities.N), in master.conf
+  and slave.conf. Off by default: every certificate is accepted as before. An invalid ssl.data.* key
+  stops the master or the slave at startup. See UPGRADING.txt.
 
 ==== 4.0.13
 * Going back from 5.0: directories whose .dirProperties were saved by 5.0 now load instead of being

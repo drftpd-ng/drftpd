@@ -23,7 +23,6 @@ import org.apache.logging.log4j.Logger;
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.TrustManager;
-import javax.net.ssl.X509TrustManager;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -87,6 +86,17 @@ public class SSLGetContext {
         return password == null ? DEFAULT_KEYSTORE_PASSWORD : password;
     }
 
+    /**
+     * "master.conf" or "slave.conf", for the messages about the ssl.data.* keys: slave.conf always has
+     * master.host (the slave cannot start without it), master.conf never has it.
+     */
+    private static String confName(Properties cfg) {
+        if (cfg == null) {
+            return "the configuration";
+        }
+        return cfg.getProperty("master.host") != null ? "slave.conf" : "master.conf";
+    }
+
     static SSLContext createSSLContext(Properties cfg) throws GeneralSecurityException, IOException {
         return createSSLContext(cfg, null);
     }
@@ -105,27 +115,15 @@ public class SSLGetContext {
         Path keystoreFile = baseDir == null ? Paths.get(path) : baseDir.resolve(path);
 
         // This context serves FTP clients: AUTH TLS on the control connection and the data connections, on the
-        // master and on the slaves. Its trust manager accepts every certificate, on purpose:
-        // - when DrFTPD is the TLS server (the usual case), no client certificate is asked for, so it is not used;
-        // - it is used only when DrFTPD is the TLS client of a data connection, with SSCN ON / CPSV for FXP
-        //   between two sites. Their certificates are nearly always self-signed, so checking them against the
-        //   JDK's CA list would break FXP. The FXP data is encrypted but the other site is not authenticated:
-        //   someone in the path can read or change it (see UPGRADING.txt and issue #756).
+        // master and on the slaves. Its trust manager is only consulted when DrFTPD is the TLS client of a data
+        // connection, with SSCN ON / CPSV for FXP between two sites: as TLS server, no client certificate is
+        // asked for. By default it accepts every certificate, as it always did: other sites' certificates are
+        // nearly always self-signed, so checking them against the JDK's CA list would break FXP. The FXP data is
+        // then encrypted but the other site is not authenticated (see UPGRADING.txt and issue #756).
+        // ssl.data.verification_mode=certificate with ssl.data.fingerprint.N (or ssl.data.certificate_authorities.N)
+        // turns the check on, see DataTlsPeerCheck.
         // The slave -> master link does not use this context: it has master.ssl.verification_mode (slave.conf).
-        // An opt-in check of the peer (CA or pinned fingerprints) may be added later if sites ask for it.
-        TrustManager[] trustAllCerts = new TrustManager[]{new X509TrustManager() {
-            public java.security.cert.X509Certificate[] getAcceptedIssuers() {
-                return null;
-            }
-
-            public void checkClientTrusted(
-                java.security.cert.X509Certificate[] certs, String authType) {
-            }
-
-            public void checkServerTrusted(
-                java.security.cert.X509Certificate[] certs, String authType) {
-            }
-        }};
+        TrustManager[] trustManagers = new TrustManager[]{DataTlsPeerCheck.fromConfig(cfg, baseDir, confName(cfg))};
 
         KeyManagerFactory kmf = KeyManagerFactory.getInstance("PKIX");
 
@@ -151,7 +149,11 @@ public class SSLGetContext {
         }
 
         SSLContext context = SSLContext.getInstance("TLSv1.3");
-        context.init(kmf.getKeyManagers(), trustAllCerts, null);
+        context.init(kmf.getKeyManagers(), trustManagers, null);
+        if (DataTlsPeerCheck.isChecking(trustManagers[0])) {
+            logger.info("TLS data connections where this server is the client (SSCN ON / CPSV): the other site's "
+                    + "certificate is {}", DataTlsPeerCheck.describe(trustManagers[0]));
+        }
         logger.debug("Globally supported ciphers on this host are as follows: '{}'", Arrays.toString(context.createSSLEngine().getSupportedCipherSuites()));
         logger.debug("Globally supported protocols on this host are as follows: '{}'", Arrays.toString(context.createSSLEngine().getSupportedProtocols()));
         return context;

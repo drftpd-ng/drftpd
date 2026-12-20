@@ -32,6 +32,21 @@ slave.masterSSL=true
 #ssl.keystore.password=drftpd
 # The password is used exactly as written, a trailing space on the line is part of it.
 
+# Check of the other site's certificate on TLS data connections where this slave is the TLS client:
+# SSCN ON / CPSV, used for FXP between two sites (issue #756). Ordinary transfers and AUTH TLS, where
+# DrFTPD is the TLS server, are not affected.
+# none (the default) accepts every certificate: the FXP data is encrypted but the other site is not
+# authenticated. certificate accepts only a certificate whose SHA-256 fingerprint is listed in
+# ssl.data.fingerprint.N (same formats as SITE SLAVE <name> SET fingerprint; for a DrFTPD site pin
+# each of its slaves' certificates), or one signed by a CA in ssl.data.certificate_authorities.N
+# (PEM files, a private CA only). The host name is never checked (FXP peers are given by IP), so
+# certificate needs at least one fingerprint or CA. An invalid value stops the slave at startup.
+# Read at startup only. See UPGRADING.txt.
+# Default: [none]
+#ssl.data.verification_mode=certificate
+#ssl.data.fingerprint.1=SHA256:<64 hex digits>
+#ssl.data.certificate_authorities.1=config/fxp-ca.pem
+
 # PASV port range.
 #slave.portfrom=30000
 #slave.portto=33000
