@@ -21,7 +21,9 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.drftpd.common.exceptions.SSLServiceException;
 import org.drftpd.common.network.SSLService;
+import org.drftpd.common.network.InetAddressUtils;
 import org.drftpd.common.network.SharedTlsKey;
+import org.drftpd.common.util.BindAddressList;
 import org.drftpd.master.Master;
 import org.elasticsearch.common.ssl.SslConfiguration;
 import org.elasticsearch.common.ssl.SslConfigurationLoader;
@@ -73,7 +75,11 @@ public class SlaveManager extends SslConfigurationLoader implements Runnable, Ti
 
     private SslConfiguration _sslConfig;
     protected Map<String, RemoteSlave> _rSlaves = new ConcurrentHashMap<>();
+    /** the slave listener on the first address of master.slave.ip (or on all interfaces) */
     protected SSLServerSocket _serverSocket;
+    /** every slave listener, one per address of master.slave.ip, _serverSocket first */
+    protected final List<SSLServerSocket> _serverSockets = new ArrayList<>();
+    private final Object _acceptLock = new Object();
     protected MasterProtocolCentral _central;
     private int _port;
     private boolean _listForSlaves = true;
@@ -412,14 +418,31 @@ public class SlaveManager extends SslConfigurationLoader implements Runnable, Ti
 
     /** {@link #bindSlaveListener()} with the given factory, for tests */
     void bindSlaveListener(SSLServerSocketFactory factory) {
-        InetAddress address = Master.getSlaveBindIP();
-        try {
-            _serverSocket = (SSLServerSocket) factory.createServerSocket(_port, 0, address);
-        } catch (IOException e) {
-            throw new FatalException(bindFailureMessage(address, _port, e), e);
+        BindAddressList addresses = Master.getSlaveBindIPs();
+        List<InetAddress> toBind = new ArrayList<>(addresses.getAddresses());
+        if (toBind.isEmpty()) {
+            toBind.add(null); // all interfaces, as before lists existed
         }
-        logger.info("Listening for slaves on {}:{}", _serverSocket.getInetAddress().getHostAddress(),
-                _serverSocket.getLocalPort());
+        List<SSLServerSocket> bound = new ArrayList<>();
+        for (InetAddress address : toBind) {
+            try {
+                bound.add((SSLServerSocket) factory.createServerSocket(_port, 0, address));
+            } catch (IOException e) {
+                for (SSLServerSocket ss : bound) {
+                    try {
+                        ss.close();
+                    } catch (IOException ignored) {
+                    }
+                }
+                throw new FatalException(bindFailureMessage(address, _port, e), e);
+            }
+        }
+        _serverSockets.clear();
+        _serverSockets.addAll(bound);
+        _serverSocket = bound.get(0);
+        for (SSLServerSocket ss : bound) {
+            logger.info("Listening for slaves on {}:{}", ss.getInetAddress().getHostAddress(), ss.getLocalPort());
+        }
     }
 
     static String bindFailureMessage(InetAddress address, int port, IOException e) {
@@ -435,100 +458,124 @@ public class SlaveManager extends SslConfigurationLoader implements Runnable, Ti
             // normally bound by GlobalContext.init(), before this thread starts
             bindSlaveListener();
         }
-
-        SSLSocket socket = null;
-
-        while (_listForSlaves) {
-            RemoteSlave rSlave;
-            ObjectInputStream in;
-            ObjectOutputStream out;
-            SlaveHandshakeFilter filter;
-
-            try {
-                socket = (SSLSocket) _serverSocket.accept();
-                logger.debug("[{}] Accepted new connection", socket.getRemoteSocketAddress());
-                socket.setSoTimeout(socketTimeout);
-                // Small commands and replies go both ways on this connection, often from several threads at
-                // once: don't let Nagle's algorithm hold a reply back until the previous message is acknowledged
-                socket.setTcpNoDelay(true);
-                logger.debug("[{}] Enabled ciphers for this new connection are as follows: '{}'",
-                        socket.getRemoteSocketAddress(), Arrays.toString(socket.getEnabledCipherSuites()));
-                logger.debug("[{}] Enabled protocols for this new connection are as follows: '{}'",
-                        socket.getRemoteSocketAddress(), Arrays.toString(socket.getEnabledProtocols()));
-                socket.setUseClientMode(false);
-                socket.startHandshake();
-
-                out = new ObjectOutputStream(new BufferedOutputStream(socket.getOutputStream()));
-                out.flush();
-                filter = new SlaveHandshakeFilter();
-                in = new ObjectInputStream(filter.limit(new BufferedInputStream(socket.getInputStream())));
-                in.setObjectInputFilter(filter);
-
-                String slaveName = RemoteSlave.getSlaveNameFromObjectInput(in);
-
-                try {
-                    rSlave = getRemoteSlave(slaveName);
-                } catch (ObjectNotFoundException e) {
-                    out.writeObject(new AsyncCommandArgument("", "error", "Connection refused"));
-                    out.flush();
-                    logger.error("Slave {} does not exist, use \"site addslave\"", slaveName);
-                    socket.close();
-                    continue;
-                }
-
-                if (rSlave.isOnline()) {
-                    out.writeObject(new AsyncCommandArgument("", "error", "Connection refused"));
-                    out.flush();
-                    socket.close();
-                    throw new IOException("Already online: " + slaveName);
-                }
-            } catch (Exception e) {
-                if (socket != null) {
-                    try {
-                        socket.close();
-                    } catch (IOException ignored) {
-                    }
-                }
-
-                logger.error("", e);
-
+        // one accept thread per extra address of master.slave.ip (RFC 0008 phase 2); this thread serves the first
+        for (SSLServerSocket other : _serverSockets) {
+            if (other == _serverSocket) {
                 continue;
             }
+            Thread t = new Thread(() -> acceptLoop(other), "Listening for slave connections on "
+                    + InetAddressUtils.toShortString(other.getInetAddress()) + ":" + other.getLocalPort());
+            t.setDaemon(true);
+            t.start();
+        }
+        acceptLoop(_serverSocket);
+    }
+
+    private void acceptLoop(SSLServerSocket serverSocket) {
+        while (_listForSlaves) {
+            SSLSocket socket;
+            try {
+                socket = (SSLSocket) serverSocket.accept();
+            } catch (Exception e) {
+                logger.error("", e);
+                continue;
+            }
+            // connections are handled one at a time, whichever listener accepted them, as with a single listener
+            synchronized (_acceptLock) {
+                handleSlaveConnection(socket);
+            }
+        }
+    }
+
+    private void handleSlaveConnection(SSLSocket socket) {
+        RemoteSlave rSlave;
+        ObjectInputStream in;
+        ObjectOutputStream out;
+        SlaveHandshakeFilter filter;
+
+        try {
+            logger.debug("[{}] Accepted new connection", socket.getRemoteSocketAddress());
+            socket.setSoTimeout(socketTimeout);
+            // Small commands and replies go both ways on this connection, often from several threads at
+            // once: don't let Nagle's algorithm hold a reply back until the previous message is acknowledged
+            socket.setTcpNoDelay(true);
+            logger.debug("[{}] Enabled ciphers for this new connection are as follows: '{}'",
+                    socket.getRemoteSocketAddress(), Arrays.toString(socket.getEnabledCipherSuites()));
+            logger.debug("[{}] Enabled protocols for this new connection are as follows: '{}'",
+                    socket.getRemoteSocketAddress(), Arrays.toString(socket.getEnabledProtocols()));
+            socket.setUseClientMode(false);
+            socket.startHandshake();
+
+            out = new ObjectOutputStream(new BufferedOutputStream(socket.getOutputStream()));
+            out.flush();
+            filter = new SlaveHandshakeFilter();
+            in = new ObjectInputStream(filter.limit(new BufferedInputStream(socket.getInputStream())));
+            in.setObjectInputFilter(filter);
+
+            String slaveName = RemoteSlave.getSlaveNameFromObjectInput(in);
 
             try {
-                if (!rSlave.checkConnect(socket)) {
-                    out.writeObject(new AsyncCommandArgument("", "error", "Connection refused"));
-                    out.flush();
-                    logger.error("{} is not a valid ip for {}", socket.getInetAddress(), rSlave.getName());
-                    socket.close();
-
-                    continue;
-                }
-
-                if (!rSlave.checkCertificate(socket)) {
-                    out.writeObject(new AsyncCommandArgument("", "error", "Connection refused"));
-                    out.flush();
-                    logger.error("Refused connection from {} for {}: TLS client certificate does not match the pinned fingerprint", socket.getInetAddress(), rSlave.getName());
-                    socket.close();
-
-                    continue;
-                }
-
-                _certificateWarning.slaveConnected(rSlave.getName(), rSlave.getProperty(SlaveCertificatePin.PROPERTY),
-                        SlaveCertificatePin.peerCertificate(socket));
-                _certificateWarning.slaveKeyChecked(rSlave.getName(), SharedTlsKey.sameKey(socket));
-
-                // Only now that the mask and the pinned certificate are checked may the slave send other objects
-                filter.authenticated();
-                PasvAddrWarning.logIfNeeded(rSlave.getName(), rSlave.getProperty(PasvAddrWarning.PASV_ADDR, null),
-                        socket.getInetAddress());
-                rSlave.connect(socket, in, out);
-            } catch (Exception e) {
-                rSlave.setOffline(e);
-                logger.error(e);
-            } catch (Throwable t) {
-                logger.fatal("Throwable in SlaveManager loop", t);
+                rSlave = getRemoteSlave(slaveName);
+            } catch (ObjectNotFoundException e) {
+                out.writeObject(new AsyncCommandArgument("", "error", "Connection refused"));
+                out.flush();
+                logger.error("Slave {} does not exist, use \"site addslave\"", slaveName);
+                socket.close();
+                return;
             }
+
+            if (rSlave.isOnline()) {
+                out.writeObject(new AsyncCommandArgument("", "error", "Connection refused"));
+                out.flush();
+                socket.close();
+                throw new IOException("Already online: " + slaveName);
+            }
+        } catch (Exception e) {
+            if (socket != null) {
+                try {
+                    socket.close();
+                } catch (IOException ignored) {
+                }
+            }
+
+            logger.error("", e);
+
+            return;
+        }
+
+        try {
+            if (!rSlave.checkConnect(socket)) {
+                out.writeObject(new AsyncCommandArgument("", "error", "Connection refused"));
+                out.flush();
+                logger.error("{} is not a valid ip for {}", socket.getInetAddress(), rSlave.getName());
+                socket.close();
+
+                return;
+            }
+
+            if (!rSlave.checkCertificate(socket)) {
+                out.writeObject(new AsyncCommandArgument("", "error", "Connection refused"));
+                out.flush();
+                logger.error("Refused connection from {} for {}: TLS client certificate does not match the pinned fingerprint", socket.getInetAddress(), rSlave.getName());
+                socket.close();
+
+                return;
+            }
+
+            _certificateWarning.slaveConnected(rSlave.getName(), rSlave.getProperty(SlaveCertificatePin.PROPERTY),
+                    SlaveCertificatePin.peerCertificate(socket));
+            _certificateWarning.slaveKeyChecked(rSlave.getName(), SharedTlsKey.sameKey(socket));
+
+            // Only now that the mask and the pinned certificate are checked may the slave send other objects
+            filter.authenticated();
+            PasvAddrWarning.logIfNeeded(rSlave.getName(), rSlave.getProperty(PasvAddrWarning.PASV_ADDR, null),
+                    socket.getInetAddress());
+            rSlave.connect(socket, in, out);
+        } catch (Exception e) {
+            rSlave.setOffline(e);
+            logger.error(e);
+        } catch (Throwable t) {
+            logger.fatal("Throwable in SlaveManager loop", t);
         }
     }
 

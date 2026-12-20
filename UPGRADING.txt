@@ -812,10 +812,10 @@ master.ip=203.0.113.10 and master.slave.ip=10.8.0.1, then on each slave master.h
   site that does not set it.
 - '*' means all interfaces, so a site can set master.ip for FTP and still keep the slave listener on
   every interface.
-- One IP address or host name only; a comma-separated list is refused (lists may come later).
+- A comma-separated list opens one slave listener per address (see "Bind addresses per role" below).
 - An IPv6 address with a zone id (fe80::1%eth0) is refused, with an error naming master.slave.ip.
-- Like master.ip, a host name is resolved once at startup, and a value that cannot be resolved (or a
-  list) stops the master with an error naming master.slave.ip, the value and master.conf. A change
+- Like master.ip, a host name is resolved once at startup, and a value that cannot be resolved
+  stops the master with an error naming master.slave.ip, the value and master.conf. A change
   reloaded with SITE RELOAD is logged as needing a restart; the master keeps the startup address.
   A DNS change for a host name also needs a restart.
 - The slave listener is bound at startup, before the FTP listener: if that fails (the address is not
@@ -846,3 +846,52 @@ the address given to clients and where it comes from: "pasv_addr" or "address th
 from" (new FTP theme line slave.pasvaddr). When pasv_addr6 is set, a second line shows the address
 IPv6 clients using EPSV ADDRESS get (new FTP theme line slave.pasvaddr6). SITE SLAVES and the IRC
 commands do not change.
+
+### Bind addresses per role and lists of addresses (5.0)
+
+RFC 0008 phase 2 (docs/rfc/0008-bind-addresses-per-role.md). Three new optional keys, and lists of
+addresses in every bind address setting. A site that sets none of the new keys and keeps one address
+(or none) in master.ip, master.slave.ip and bind.ip behaves as before.
+
+- master.data.ip (master.conf): the master's own PASV/EPSV listeners and the source of its active
+  (PORT/EPRT) connections, used for directory listings. Unset or empty, it is master.ip, as before.
+- bind.master.ip (slave.conf): the source address of the slave's connection to the master, for
+  example its VPN address. Unset or empty, it is bind.ip, as before.
+- bind.data.ip (slave.conf): the slave's PASV listeners and the source of its active connections to
+  clients. Unset or empty, it is bind.ip, as before.
+- '*' in a role key (master.slave.ip, master.data.ip, bind.master.ip, bind.data.ip) means all
+  interfaces, even when master.ip or bind.ip is set.
+- Lists: master.ip, master.slave.ip, master.data.ip, bind.ip, bind.master.ip and bind.data.ip accept a
+  comma-separated list, for example master.ip=203.0.113.10, 2001:db8::10. A host name in a list gives
+  its first address, resolved once at startup.
+  - The FTP listener (master.ip) and the slave listener (master.slave.ip) open one socket per
+    address, all on the same port.
+  - A data connection or the link to the master uses the first address of the peer's family (IPv4
+    or IPv6): the client's address for an active connection, the client's control connection for the
+    master's passive listener, master.host's address for the slave's link. When the list has no
+    address of that family, the connection is refused with an error naming the key; it never falls
+    back to an unbound socket. Before, such a connection failed too, with a less clear error.
+  - A slave's passive listener uses the first address of bind.data.ip, whatever the client's family
+    (the slave isn't told the family yet).
+  - A list is checked strictly: an empty entry (a,,b), '*' mixed with addresses, an IPv6 zone id
+    (fe80::1%eth0), an entry that can't be resolved, or two entries giving the same address stop the
+    master or the slave at startup, with an error naming the key, the entry and the file.
+  - An older version given a list refuses to start (it can't resolve it), rather than listening on
+    every interface.
+- One address keeps the old rules: master.ip and bind.ip still accept a single address with a numeric
+  zone id, and a single value in master.slave.ip is read as in the previous section.
+- Each address of master.data.ip, bind.master.ip and bind.data.ip when they are set, and of a list in
+  master.ip or bind.ip, is checked at startup with a test bind on a free port, closed at once. An
+  address that isn't up on this host stops the process with an error naming the key and the address,
+  instead of failing at the first transfer. Where the kernel allows binding an address that isn't up
+  yet (net.ipv4.ip_nonlocal_bind / net.ipv6.ip_nonlocal_bind), the test bind passes. One address in
+  master.ip or bind.ip with the role keys unset is not test bound, as before.
+- master.data.ip is read once at startup like master.ip: a change reloaded with SITE RELOAD is logged
+  as needing a restart. slave.conf is read at startup only, as before.
+- SITE STATUS NETWORK (FTP only): with a list, ${net.listen} and ${net.slavelisten} show each address,
+  separated by ", " (for example "127.0.0.1:2121, [::1]:2121"), and ${net.bindip} / ${net.slavebindip}
+  the addresses. With one address the text is unchanged. New theme variable ${net.databindip}: the
+  addresses of master.data.ip (or "all interfaces"); the default theme doesn't use it.
+- What clients are told to connect to doesn't change: the slave's pasv_addr (or pasv_addr6), else the
+  address it connected from. bind.data.ip is not sent to the master yet, so a slave whose link moves to
+  a VPN still needs pasv_addr (see the WARN described in the previous section).

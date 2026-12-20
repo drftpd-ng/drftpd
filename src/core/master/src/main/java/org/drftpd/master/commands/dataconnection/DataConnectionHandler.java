@@ -39,6 +39,7 @@ import org.drftpd.master.exceptions.SlaveUnavailableException;
 import org.drftpd.master.network.BaseFtpConnection;
 import org.drftpd.master.network.Checksum;
 import org.drftpd.common.network.InetAddressUtils;
+import org.drftpd.common.util.BindAddressList;
 import org.drftpd.master.network.FtpReply;
 import org.drftpd.master.network.TransferState;
 import org.drftpd.master.slavemanagement.PassiveAddresses;
@@ -198,7 +199,7 @@ public class DataConnectionHandler extends CommandInterface {
             // setup a PassiveConnection for a local transfer, LIST/NLST
             PassiveConnection pc;
             try {
-                pc = new PassiveConnection(ts.getSendFilesEncrypted() ? conn.getGlobalContext().getSSLContext() : null, conn.getGlobalContext().getPortRange(), false, Master.getBindIP());
+                pc = new PassiveConnection(ts.getSendFilesEncrypted() ? conn.getGlobalContext().getSSLContext() : null, conn.getGlobalContext().getPortRange(), false, masterDataBindIP(conn));
             } catch (IOException e1) {
                 reset(conn);
                 return new CommandResponse(500, e1.getMessage());
@@ -251,6 +252,22 @@ public class DataConnectionHandler extends CommandInterface {
         CommandResponse response = new CommandResponse(227, "Entering Passive Mode (" + addrStr + ").");
         response.addComment("Using " + (ts.isLocalPreTransfer() ? "master" : transferSlave.getName()) + " for upcoming transfer");
         return response;
+    }
+
+    /**
+     * The address of the master's own passive listener for this session: the first address of master.data.ip in
+     * the family of the client's control connection (EPSV requires the control connection's address), or null for
+     * all interfaces (RFC 0008 phase 2).
+     *
+     * @throws IOException when master.data.ip has no address of that family
+     */
+    static InetAddress masterDataBindIP(BaseFtpConnection conn) throws IOException {
+        BindAddressList addresses = Master.getDataBindIPs();
+        if (addresses.isAllInterfaces()) {
+            return null;
+        }
+        Socket control = conn.getControlSocket();
+        return addresses.forPeer(control == null ? null : control.getLocalAddress());
     }
 
     /** The outcome of {@link #listenOnSlave}: the address the client connects to, or an error reply. */
@@ -571,7 +588,7 @@ public class DataConnectionHandler extends CommandInterface {
         PassiveConnection pc;
         try {
             pc = new PassiveConnection(ts.getSendFilesEncrypted() ? conn.getGlobalContext().getSSLContext() : null,
-                    conn.getGlobalContext().getPortRange(), false, Master.getBindIP());
+                    conn.getGlobalContext().getPortRange(), false, masterDataBindIP(conn));
         } catch (IOException e) {
             reset(conn);
             return new CommandResponse(500, e.getMessage());

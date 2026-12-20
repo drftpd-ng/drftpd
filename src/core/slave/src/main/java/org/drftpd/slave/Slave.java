@@ -24,7 +24,7 @@ import org.drftpd.common.network.SSLGetContext;
 import org.drftpd.common.network.SharedTlsKey;
 import org.drftpd.common.network.SSLService;
 import org.drftpd.common.slave.SystemInfo;
-import org.drftpd.common.util.BindAddress;
+import org.drftpd.common.util.BindAddressList;
 import org.elasticsearch.common.ssl.SslConfiguration;
 import org.elasticsearch.common.ssl.SslConfigurationLoader;
 
@@ -144,6 +144,12 @@ public class Slave extends SslConfigurationLoader {
 
     private final InetAddress _bindIP;
 
+    /** bind.master.ip (default bind.ip): the source address of the link to the master */
+    private final BindAddressList _masterBindIPs;
+
+    /** bind.data.ip (default bind.ip): the passive listeners and the active connections to clients */
+    private final BindAddressList _dataBindIPs;
+
     private boolean _online;
 
     private Properties _cfg;
@@ -153,9 +159,12 @@ public class Slave extends SslConfigurationLoader {
     public Slave(Properties p) throws IOException, SSLUnavailableException {
         super(SETTING_PREFIX);
         _cfg = p;
-        // bind.ip is used for the master link, the PASV listeners and the active connections:
-        // a value that is set but invalid stops the slave instead of using every interface
-        _bindIP = resolveBindIP(p);
+        // bind.ip is the default of bind.master.ip (the master link) and bind.data.ip (the PASV listeners and the
+        // active connections): a value that is set but invalid stops the slave instead of using every interface
+        BindAddressList bindIPs = resolveBindIPs(p);
+        _bindIP = bindIPs.first();
+        _masterBindIPs = resolveRoleBindIPs(p, "bind.master.ip", bindIPs, "the link to the master");
+        _dataBindIPs = resolveRoleBindIPs(p, "bind.data.ip", bindIPs, "the data connections");
         try {
             _sslConfig = load(Paths.get(""));
             SSLService.getSSLService().registerSSLConfiguration(SETTING_PREFIX, _sslConfig);
@@ -241,11 +250,13 @@ public class Slave extends SslConfigurationLoader {
             throw new RuntimeException("Something went wrong connecting to master", e);
         }
 
-        if (getBindIP() != null) {
+        // the first address of bind.master.ip in the family of the master's address
+        InetAddress masterLinkIP = _masterBindIPs.forPeer(masterIsa.getAddress());
+        if (masterLinkIP != null) {
             try {
-                _socket.bind(new InetSocketAddress(getBindIP(), 0));
+                _socket.bind(new InetSocketAddress(masterLinkIP, 0));
             } catch (IOException e) {
-                throw new IOException("Unable to bind to ["+getBindIP()+":0]", e);
+                throw new IOException("Unable to bind to ["+masterLinkIP+":0]", e);
             }
         }
 
@@ -908,10 +919,52 @@ public class Slave extends SslConfigurationLoader {
      * @throws IllegalArgumentException when bind.ip is set but cannot be resolved; the slave refuses to start
      */
     static InetAddress resolveBindIP(Properties p) {
-        InetAddress bindIP = BindAddress.resolve(p, "bind.ip", "slave.conf");
-        logger.info("'bind.ip' is {}", bindIP == null ? "not set, using all interfaces"
-                : "'" + p.getProperty("bind.ip").trim() + "', using " + bindIP.getHostAddress());
-        return bindIP;
+        return resolveBindIPs(p).first();
+    }
+
+    /**
+     * Reads bind.ip from slave.conf: one address as before, or a comma-separated list (RFC 0008 phase 2).
+     *
+     * @return the addresses, empty for all interfaces when bind.ip is unset or empty
+     * @throws IllegalArgumentException when bind.ip is set but invalid; the slave refuses to start
+     */
+    static BindAddressList resolveBindIPs(Properties p) {
+        BindAddressList bindIPs = BindAddressList.resolve(p, "bind.ip", "slave.conf");
+        logger.info("'bind.ip' is {}", bindIPs.isAllInterfaces() ? "not set, using all interfaces"
+                : "'" + bindIPs.getSetting() + "', using " + bindIPs.toText());
+        return bindIPs;
+    }
+
+    /**
+     * Reads bind.master.ip or bind.data.ip from slave.conf. Unset or empty means bind.ip ({@code bindIPs}), as
+     * before these settings existed; {@code *} means all interfaces. When the setting is given (not inherited from
+     * one bind.ip address), each address is checked at startup with a test bind.
+     *
+     * @throws IllegalArgumentException when the setting is invalid or an address can't be bound; the slave refuses
+     *                                  to start
+     */
+    static BindAddressList resolveRoleBindIPs(Properties p, String key, BindAddressList bindIPs, String roleName) {
+        BindAddressList role = BindAddressList.resolveRole(p, key, "slave.conf", bindIPs);
+        String setting = p.getProperty(key, "").trim();
+        if (!setting.isEmpty() || role.isList()) {
+            role.checkBindable("slave.conf");
+        }
+        if (setting.isEmpty()) {
+            logger.info("'{}' is not set, {} use bind.ip: {}", key, roleName, role.toText());
+        } else {
+            logger.info("'{}' is '{}', {} use {}", key, setting, roleName, role.toText());
+        }
+        return role;
+    }
+
+    /** @return the addresses of bind.master.ip (or bind.ip), empty for all interfaces */
+    public BindAddressList getMasterBindIPs() {
+        return _masterBindIPs;
+    }
+
+    /** @return the addresses of bind.data.ip (or bind.ip), empty for all interfaces */
+    public BindAddressList getDataBindIPs() {
+        return _dataBindIPs;
     }
 
     public InetAddress getBindIP() {

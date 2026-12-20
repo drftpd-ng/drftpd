@@ -139,8 +139,15 @@ public class BasicHandler extends AbstractHandler {
         }
 
         int port = Integer.parseInt(data[1]);
+        // the first address of bind.data.ip in the client's family
+        InetAddress bindIP;
+        try {
+            bindIP = getSlaveObject().getDataBindIPs().forPeer(address);
+        } catch (IOException e) {
+            return new AsyncResponseException(ac.getIndex(), e);
+        }
         Transfer t = new Transfer(new ActiveConnection(encrypted ? getSlaveObject().getSSLContext() : null,
-                new InetSocketAddress(address, port), useSSLClientHandshake, getSlaveObject().getBindIP()),
+                new InetSocketAddress(address, port), useSSLClientHandshake, bindIP),
                 getSlaveObject(), new TransferIndex());
 
         getSlaveObject().addTransfer(t);
@@ -168,7 +175,7 @@ public class BasicHandler extends AbstractHandler {
 
         try {
             c = new PassiveConnection(encrypted ? getSlaveObject().getSSLContext() : null,
-                    getSlaveObject().getPortRange(), useSSLClientMode, getSlaveObject().getBindIP());
+                    getSlaveObject().getPortRange(), useSSLClientMode, getSlaveObject().getDataBindIPs().first());
 
         } catch (IOException e) {
             return new AsyncResponseException(ac.getIndex(), e);
