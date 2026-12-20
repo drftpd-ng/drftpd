@@ -298,9 +298,9 @@ public class BasicHandler extends AbstractHandler {
                 }
                 Root.DirectoryContent dirContent = node.getValue();
 
-                // Create a sorted list of inodes
-                // -directories before files
-                // -ordered alphabetically, case insensitive
+                // Create a list of inodes sorted by name only, case insensitive: DirectoryHandle.remerge() on the
+                // master walks it side by side with the VFS directory sorted that way. Directories first would make
+                // it drop every file that sorts before a subdirectory and create it again without owner and CRC.
                 List<LightRemoteInode> sortedInodes = new ArrayList<LightRemoteInode>();
                 dirContent.inodes.forEach((name, attr) -> {
                     var inode = new LightRemoteInode(
@@ -315,18 +315,7 @@ public class BasicHandler extends AbstractHandler {
                     sortedInodes.add(inode);
                 });
 
-                sortedInodes.sort(new Comparator<LightRemoteInode>() {
-                    public int compare(LightRemoteInode o1, LightRemoteInode o2) {
-                        if (o1.isDirectory() && !o2.isDirectory()) {
-                            return -1;
-                        }
-                        else if (!o1.isDirectory() && o2.isDirectory()) {
-                            return 1;
-                        } else {
-                            return String.CASE_INSENSITIVE_ORDER.compare(o1.getName(), o2.getName());
-                        }
-                    }
-                });
+                sortedInodes.sort(Comparator.comparing(LightRemoteInode::getName, String.CASE_INSENSITIVE_ORDER));
 
                 var lastModified = dirContent.dirAttributes.lastModifiedTime().toMillis();
                 if (partialRemerge && lastModified <= cutoff) {
