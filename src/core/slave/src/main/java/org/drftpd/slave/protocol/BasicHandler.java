@@ -325,7 +325,10 @@ public class BasicHandler extends AbstractHandler {
                 sortedInodes.sort(Comparator.comparing(LightRemoteInode::getName, String.CASE_INSENSITIVE_ORDER));
 
                 var lastModified = dirContent.dirAttributes.lastModifiedTime().toMillis();
-                if (partialRemerge && lastModified <= cutoff) {
+                // A file rewritten in place does not change the time of its directory: a directory is skipped only
+                // when neither it nor anything in it changed after the cutoff, as the threaded remerge did
+                if (partialRemerge && lastModified <= cutoff
+                        && sortedInodes.stream().allMatch(inode -> inode.lastModified() <= cutoff)) {
                     logger.trace("Partial remerge skipping {}, lastModified {} <= cutoff {}", dir, lastModified, cutoff);
                 }
                 else
