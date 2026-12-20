@@ -81,26 +81,6 @@ public class BasicHandlerRemergeTest {
         }
 
         @Override
-        public boolean threadedRemerge() {
-            return false;
-        }
-
-        @Override
-        public int threadedThreads() {
-            return 1;
-        }
-
-        @Override
-        public boolean concurrentRootIteration() {
-            return false;
-        }
-
-        @Override
-        public int rootCollectionThreads() {
-            return 1;
-        }
-
-        @Override
         public void sendResponse(AsyncResponse response) {
             synchronized (sent) {
                 sent.add(response);
@@ -166,7 +146,7 @@ public class BasicHandlerRemergeTest {
         AsyncCommandArgument ac = new AsyncCommandArgument("0a", "remerge",
                 new String[]{path, Boolean.toString(partial), Long.toString(cutoff), Long.toString(now), "false"});
         AsyncResponse returned = new TestHandler().handleRemerge(ac);
-        // the threaded code of master can still be sending from its pool after the handler returned
+        // the remerge has sent everything when the handler returns; this also waits for anything late
         int last = -1;
         for (int i = 0; i < 100; i++) {
             int size;

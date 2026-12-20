@@ -134,13 +134,9 @@ public class Slave extends SslConfigurationLoader {
 
     private boolean _ignorePartialRemerge;
 
-    private boolean _threadedRemerge;
-
-    private int _threadedThreads;
-
-    private int _rootCollectionThreads;
-
-    private boolean _concurrentRootIteration;
+    /** slave.conf settings of the threaded remerge, no longer read */
+    static final List<String> OBSOLETE_REMERGE_SETTINGS = List.of("threadedremerge", "threadedthreads",
+            "rootCollectionThreads", "concurrent.root.iteration");
 
     private final InetAddress _bindIP;
 
@@ -190,15 +186,6 @@ public class Slave extends SslConfigurationLoader {
         _bufferSize = Integer.parseInt(p.getProperty("bufferSize", "0"));
         _maxPathLength = Integer.parseInt(p.getProperty("maxPathLength", "4096"));
 
-        _concurrentRootIteration = p.getProperty("concurrent.root.iteration", "false").equalsIgnoreCase("true");
-
-        _rootCollectionThreads = 3;
-        try {
-            _rootCollectionThreads = Integer.parseInt(p.getProperty("rootCollectionThreads", "3"));
-        } catch (NumberFormatException e) {
-            logger.warn("Unable to read rootCollectionThreads from config, falling back to 3");
-        }
-
         _roots = getDefaultRootBasket();
         loadDiskSelection(p);
 
@@ -221,16 +208,14 @@ public class Slave extends SslConfigurationLoader {
         _cipherSuites = SSLConfigParser.parseCipherSuites(p);
 
         _ignorePartialRemerge = p.getProperty("ignore.partialremerge", "false").equalsIgnoreCase("true");
-        _threadedRemerge = p.getProperty("threadedremerge", "false").equalsIgnoreCase("true");
-        _threadedThreads = 0;
-        try {
-            _threadedThreads = Integer.parseInt(p.getProperty("threadedthreads", "0"));
-        } catch (NumberFormatException e) {
-            logger.warn("Unable to read threadedthreads from config, falling back to cpu core calculation");
+        // the remerge walks the roots once in a single thread since 5.0: its old thread settings do nothing
+        for (String obsolete : OBSOLETE_REMERGE_SETTINGS) {
+            if (p.getProperty(obsolete) != null) {
+                logger.warn("slave.conf: {} is no longer used and can be removed", obsolete);
+            }
         }
 
-        logger.info("Slave {} connecting to master at {}. Configuration: Conccurrent Root Iteration: {}",
-                slaveName, masterIsa, _concurrentRootIteration);
+        logger.info("Slave {} connecting to master at {}", slaveName, masterIsa);
 
         // Initialize this before we connect a socket
         _central = new SlaveProtocolCentral(this);
@@ -940,22 +925,6 @@ public class Slave extends SslConfigurationLoader {
 
     public boolean ignorePartialRemerge() {
         return _ignorePartialRemerge;
-    }
-
-    public boolean threadedRemerge() {
-        return _threadedRemerge;
-    }
-
-    public int threadedThreads() {
-        return _threadedThreads;
-    }
-
-    public int rootCollectionThreads() {
-        return _rootCollectionThreads;
-    }
-
-    public boolean concurrentRootIteration() {
-        return _concurrentRootIteration;
     }
 
     protected String getSettingAsString(String key) throws Exception {

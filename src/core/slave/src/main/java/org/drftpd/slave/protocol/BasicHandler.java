@@ -430,22 +430,4 @@ public class BasicHandler extends AbstractHandler {
         }
         return new AsyncResponseSystemInfo(ac.getIndex(), SystemInfo.collect(Slave.VERSION, rootPaths));
     }
-
-    static class RemergeItem {
-        private final List<String> _dd;
-        private final AsyncResponseRemerge _arr;
-
-        public RemergeItem(List<String> dd, AsyncResponseRemerge arr) {
-            _dd = dd;
-            _arr = arr;
-        }
-
-        public List<String> getDepthDirectories() {
-            return _dd;
-        }
-
-        public AsyncResponseRemerge getAsyncResponseRemerge() {
-            return _arr;
-        }
-    }
 }
