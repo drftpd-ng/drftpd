@@ -394,6 +394,8 @@ public class BasicHandlerRemergeTest {
 
         assertCompleted(remerge(false, 0L));
         assertEquals(1L, inode(byPath().get("/rel"), "dup.rar").length());
+        assertTrue(sitebotMessages().stream().anyMatch(t -> t.contains("multiple roots") && t.contains("dup.rar")),
+                sitebotMessages().toString());
     }
 
     @Test

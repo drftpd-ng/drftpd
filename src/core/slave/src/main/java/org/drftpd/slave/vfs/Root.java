@@ -212,10 +212,12 @@ public class Root {
                     // keep newest modified time in case directory exists in multiple roots
                     dirContents.inodes.put(path.getFileName().toString(), attrs);
                     _inodeTree.put(rootRelativeParentPath, dirContents);
-                } else if (attrs.isRegularFile()) {
-                    String errorMessage = String.format("File found in multiple roots: {}", path.toString());
-                    logger.fatal(errorMessage);
-                    throw new IOException(errorMessage);
+                } else if (!attrs.isDirectory()) {
+                    // keep the copy of the first root, as the threaded remerge did, and go on
+                    String message = String.format("File found in multiple roots: %s, using the copy of an earlier root",
+                            path);
+                    logger.warn(message);
+                    _problems.accept(message);
                 }
             }
         }
