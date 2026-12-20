@@ -357,7 +357,7 @@ public class RequestFillSfvTrustTest {
                 String line = text.substring(text.indexOf("\n" + key + "=") + 1).lines().findFirst().orElseThrow();
                 assertTrue(line.contains("${request.sfvdir}"), line);
             }
-            assertEquals(3, keys.size());
+            assertEquals(4, keys.size());
         }
     }
 }

@@ -121,7 +121,12 @@ final class RequestFill {
          * its uploader did not upload more than half of the bytes of the files it lists that are there, or
          * of the files of its directory
          */
-        NOT_UPLOADER
+        NOT_UPLOADER,
+        /**
+         * the .sfv file is not finished (see {@link SfvPendingException}) and its uploader did not upload more
+         * than half of the bytes of the files of its directory
+         */
+        PENDING_NOT_UPLOADER
     }
 
     /**
@@ -155,7 +160,7 @@ final class RequestFill {
 
     /**
      * Thrown by {@link Dir#sfv()} when an .sfv file of the directory is still being uploaded, is empty or
-     * was not completely transferred.
+     * was not completely transferred, unless {@link #ignorePendingSfv} ignores it.
      */
     static final class SfvPendingException extends Exception {
         SfvPendingException(String sfv) {
@@ -195,7 +200,7 @@ final class RequestFill {
     interface Dir {
         /**
          * @return the files of the SFV of this directory, null if it has no .sfv file
-         * @throws SfvPendingException if an .sfv file is not finished
+         * @throws SfvPendingException if an .sfv file is not finished and {@link #ignorePendingSfv} does not ignore it
          * @throws RuntimeException    if the zipscript plugin failed, the SFV is then treated as unknown
          * @throws Exception           if the SFV cannot be read now (slave offline...)
          */
@@ -290,6 +295,48 @@ final class RequestFill {
             return SfvTrust.NOT_UPLOADER;
         }
         return SfvTrust.TRUSTED;
+    }
+
+    /**
+     * Decides what to do with an .sfv file that is not finished (being uploaded, empty or without a transfer
+     * time). It cannot be read yet, so the half of the rule of {@link #sfvTrust} that is about the files it
+     * lists cannot apply; only its owner and the files of its directory decide, with the same ownership rule:
+     * <ul>
+     * <li>if no other file (not empty, not being uploaded, not .sfv) is there yet, nothing tells who the
+     * release is from and the .sfv still blocks;</li>
+     * <li>if its owner is not known (UNKNOWN_OWNER), or did not upload more than half of the bytes of those
+     * files (PENDING_NOT_UPLOADER), it is ignored, as an SFV that is not trusted;</li>
+     * <li>otherwise its owner is the main uploader and it blocks, as it always did.</li>
+     * </ul>
+     *
+     * @param files    the files of the directory of the .sfv file
+     * @param sfvOwner owner of the .sfv file, null if not known
+     * @return the SFV to ignore (it lists nothing and is never {@link SfvTrust#TRUSTED})
+     * @throws SfvPendingException if the .sfv file blocks
+     */
+    static SfvCount ignorePendingSfv(Collection<DirFile> files, String sfvOwner, String sfvPath)
+            throws SfvPendingException {
+        long all = 0;
+        long allOwn = 0;
+        for (DirFile f : files) {
+            if (f.size() <= 0 || f.uploading() || f.name().toLowerCase(Locale.ROOT).endsWith(".sfv")) {
+                continue;
+            }
+            all = add(all, f.size());
+            if (sfvOwner != null && sfvOwner.equals(f.owner())) {
+                allOwn = add(allOwn, f.size());
+            }
+        }
+        if (all == 0) {
+            throw new SfvPendingException(sfvPath);
+        }
+        if (sfvOwner == null || sfvOwner.isBlank() || UNKNOWN_OWNER.equals(sfvOwner)) {
+            return new SfvCount(0, 0, Set.of(), SfvTrust.UNKNOWN_OWNER);
+        }
+        if (!moreThanHalf(allOwn, all)) {
+            return new SfvCount(0, 0, Set.of(), SfvTrust.PENDING_NOT_UPLOADER);
+        }
+        throw new SfvPendingException(sfvPath);
     }
 
     private static boolean moreThanHalf(long part, long whole) {
