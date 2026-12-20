@@ -22,6 +22,7 @@ import org.apache.logging.log4j.Logger;
 import org.drftpd.common.dynamicdata.KeyNotFoundException;
 import org.drftpd.common.exceptions.DuplicateElementException;
 import org.drftpd.common.exceptions.RemoteIOException;
+import org.drftpd.common.network.InetAddressUtils;
 import org.drftpd.common.util.Bytes;
 import org.drftpd.master.GlobalContext;
 import org.drftpd.master.commands.*;
@@ -29,6 +30,8 @@ import org.drftpd.master.event.SlaveEvent;
 import org.drftpd.master.exceptions.NoAvailableSlaveException;
 import org.drftpd.master.exceptions.SlaveUnavailableException;
 import org.drftpd.master.network.Session;
+import org.drftpd.master.slavemanagement.PassiveAddresses;
+import org.drftpd.master.slavemanagement.PasvAddrWarning;
 import org.drftpd.master.slavemanagement.RemergeMessage;
 import org.drftpd.master.slavemanagement.RemoteSlave;
 import org.drftpd.master.slavemanagement.SlaveCertificatePin;
@@ -44,6 +47,7 @@ import org.drftpd.slave.exceptions.ObjectNotFoundException;
 import org.drftpd.slave.network.Transfer;
 
 import java.io.IOException;
+import java.net.InetAddress;
 import java.util.*;
 import java.util.Map.Entry;
 import java.util.function.BooleanSupplier;
@@ -184,6 +188,21 @@ public class SlaveManagement extends CommandInterface {
     }
 
     /**
+     * The name prefix SITE SLAVES lists, or "all".
+     * "MORE" is the option that adds the address and versions, not a name prefix: it lists the same
+     * slaves as SITE SLAVES without argument (it used to look for slaves named "more*" and found none).
+     *
+     * @param argument      the command argument, or null
+     * @param defaultOutput default.slave.output from master.conf, or null
+     */
+    static String slaveFilter(String argument, String defaultOutput) {
+        if (argument != null && !argument.equalsIgnoreCase("more")) {
+            return argument.toLowerCase();
+        }
+        return defaultOutput != null ? defaultOutput : "all";
+    }
+
+    /**
      * Lists all slaves used by the master
      * USAGE: SITE SLAVES
      */
@@ -196,12 +215,7 @@ public class SlaveManagement extends CommandInterface {
 
         String slavestofind = GlobalContext.getConfig().getMainProperties().getProperty("default.slave.output");
         int slavesFound = 0;
-        String slave = "all";
-        if (request.hasArgument()) {
-            slave = request.getArgument().toLowerCase();
-        } else if (slavestofind != null) {
-            slave = slavestofind;
-        }
+        String slave = slaveFilter(request.hasArgument() ? request.getArgument() : null, slavestofind);
 
         for (RemoteSlave rslave : GlobalContext.getGlobalContext().getSlaveManager().getSlaves()) {
             String name = rslave.getName().toLowerCase();
@@ -268,11 +282,17 @@ public class SlaveManagement extends CommandInterface {
 
         Map<String, Object> env = new HashMap<>();
         env.put("slavename", rslave.getName());
+        // Not used by the default themes, available to custom slave.online/offline/remerging lines
+        env.put("slaveversion", rslave.getReportedVersion());
+        env.put("slavejava", rslave.getReportedJava());
         try {
             env.put("slaveip", rslave.getPASVIP());
         } catch (SlaveUnavailableException e) {
             env.put("slaveip", "OFFLINE");
         }
+        // where slaveip comes from: "pasv_addr" or "address the slave connected from"
+        env.put("slaveipsource", PasvAddrWarning.advertisedAddressSource(
+                rslave.getProperty(PasvAddrWarning.PASV_ADDR, null)));
 
         if (rslave.isOnline()) {
             if (!rslave.isAvailable()) {
@@ -420,6 +440,39 @@ public class SlaveManagement extends CommandInterface {
     }
 
     /**
+     * The value SITE SLAVE name SET pasv_addr6 stores: an IPv6 address literal, in short form.
+     *
+     * @return null when the value is refused: an IPv4 address, an IPv4-mapped address (::ffff:a.b.c.d,
+     * which Java turns into IPv4), a host name, anything else that is not an IPv6 literal, or an address
+     * no client can connect to (see {@link PassiveAddresses#unusableReason})
+     */
+    static String pasvAddr6Value(String value) {
+        InetAddress address6 = PassiveAddresses.parsePasvAddr6(value);
+        return address6 == null ? null : InetAddressUtils.toShortString(address6);
+    }
+
+    /**
+     * The theme variables of the SITE SLAVE name lines about the passive addresses of an online slave.
+     *
+     * @param advertised the address passive transfers give clients: pasv_addr, or the address the slave
+     *                   connected from when pasv_addr is unset
+     * @param pasvAddr   pasv_addr, null when unset
+     * @param pasvAddr6  pasv_addr6, null when unset
+     * @return slaveip and slaveipsource (line slave.pasvaddr), and slaveip6 (line slave.pasvaddr6) only when
+     * pasv_addr6 is set to a usable IPv6 address: IPv6 clients using EPSV ADDRESS are given that one
+     */
+    static Map<String, Object> passiveAddressEnv(String advertised, String pasvAddr, String pasvAddr6) {
+        Map<String, Object> env = new HashMap<>();
+        env.put("slaveip", advertised);
+        env.put("slaveipsource", PasvAddrWarning.advertisedAddressSource(pasvAddr));
+        String address6 = pasvAddr6Value(pasvAddr6);
+        if (address6 != null) {
+            env.put("slaveip6", address6);
+        }
+        return env;
+    }
+
+    /**
      * Usage: site slave slavename [set,addmask,delmask]
      *
      * @throws ImproperUsageException Thrown when the command is invoked with incorrect instructions
@@ -474,6 +527,22 @@ public class SlaveManagement extends CommandInterface {
                         "slave.data", env, request.getUser()));
             }
 
+            // The addresses given to clients and where they come from (SITE SLAVE is an FTP command only)
+            if (rslave.isOnline()) {
+                try {
+                    Map<String, Object> passive = passiveAddressEnv(rslave.getPASVIP(),
+                            rslave.getProperty(PasvAddrWarning.PASV_ADDR, null),
+                            rslave.getProperty(PassiveAddresses.PASV_ADDR6, null));
+                    env.putAll(passive);
+                    response.addComment(session.jprintf(_bundle, "slave.pasvaddr", env, request.getUser()));
+                    if (passive.containsKey("slaveip6")) {
+                        response.addComment(session.jprintf(_bundle, "slave.pasvaddr6", env, request.getUser()));
+                    }
+                } catch (SlaveUnavailableException e) {
+                    // went offline meanwhile: nothing to show
+                }
+            }
+
             return response;
         }
 
@@ -496,6 +565,20 @@ public class SlaveManagement extends CommandInterface {
                 }
                 key = SlaveCertificatePin.PROPERTY;
                 value = canonical;
+            }
+            if (key.equalsIgnoreCase(PassiveAddresses.PASV_ADDR6)) {
+                // an IPv6 literal only: a wrong value is refused now, not ignored later at PASV time
+                String address6 = pasvAddr6Value(value);
+                if (address6 == null) {
+                    InetAddress literal = PassiveAddresses.parseIpv6Literal(value);
+                    String why = literal == null ? null : PassiveAddresses.unusableReason(literal);
+                    response.addComment("Invalid " + PassiveAddresses.PASV_ADDR6 + " " + value
+                            + (why == null ? ": expected an IPv6 address, such as 2001:db8::5"
+                            : ": " + why + " can't be reached by a client, expected an IPv6 address such as 2001:db8::5"));
+                    return response;
+                }
+                key = PassiveAddresses.PASV_ADDR6;
+                value = address6;
             }
             rslave.setProperty(key, value);
             env.put("key", key);

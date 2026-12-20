@@ -27,6 +27,8 @@ import org.drftpd.imdb.common.IMDBInfo;
 import org.drftpd.imdb.master.search.ImdbNameSearch;
 import org.drftpd.imdb.master.search.ImdbSearchSource;
 import org.drftpd.imdb.master.search.MatchScorer;
+import org.drftpd.imdb.master.search.OmdbDetails;
+import org.drftpd.imdb.master.search.OmdbSource;
 import org.drftpd.imdb.master.search.ReleaseNameParser;
 import org.drftpd.imdb.master.search.SearchCache;
 import org.drftpd.imdb.master.search.SearchConfig;
@@ -42,6 +44,7 @@ import java.time.Year;
 import java.util.ArrayList;
 import java.util.Properties;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * @author scitz0
@@ -56,12 +59,15 @@ public class IMDBConfig {
     private String _exclude;
     private final ArrayList<String> _filters = new ArrayList<>();
     private boolean _bar_enabled, _bar_directory, _sRelease;
-    private String _baseUrl, _searchUrl;
+    private String _baseUrl;
 
     private final IMDBThread _imdbThread = new IMDBThread();
     private final IMDBWorkQueue _parseQueue = new IMDBWorkQueue();
     private volatile SearchConfig _searchConfig = SearchConfig.disabled();
     private volatile ImdbNameSearch _nameSearch;
+    private volatile OmdbDetails _omdbDetails;
+    private volatile ImdbNameSearch _titleSearch;
+    private final AtomicBoolean _scrapeBlockedWarned = new AtomicBoolean();
 
     private IMDBConfig() {
         // Subscribe to events
@@ -102,7 +108,6 @@ public class IMDBConfig {
         _sRelease = cfg.getProperty("search.release", "false").equalsIgnoreCase("true");
         _exclude = cfg.getProperty("exclude", "");
         _baseUrl = cfg.getProperty("url.base", "https://imdb.com").trim();
-        _searchUrl = cfg.getProperty("url.search", "https://imdb.com/find?s=all&q=").trim();
         _startDelay = Integer.parseInt(cfg.getProperty("delay.start", "5"));
         _endDelay = Integer.parseInt(cfg.getProperty("delay.end", "10"));
         if (_startDelay >= _endDelay) {
@@ -123,6 +128,7 @@ public class IMDBConfig {
 
     private void loadSearchConfig(Properties cfg) {
         SearchConfig searchConfig = SearchConfig.parse(cfg, msg -> logger.warn("imdb.conf: {}", msg));
+        OmdbDetails omdbDetails = OmdbDetails.fromConfig(cfg, msg -> logger.warn("imdb.conf: {}", msg));
         ImdbNameSearch nameSearch = null;
         if (searchConfig.isEnabled()) {
             ImdbSearchSource source = searchConfig.createSource(searchConfig.createFetcher());
@@ -133,7 +139,7 @@ public class IMDBConfig {
                     source,
                     new SearchCache(TimeUnit.DAYS.toMillis(searchConfig.getCacheDays()),
                             TimeUnit.MINUTES.toMillis(searchConfig.getFailedCacheMinutes()), System::currentTimeMillis),
-                    new SearchRateLimiter(searchConfig.getMaxPerMinute(), System::currentTimeMillis));
+                    nameSearchLimiter(source, omdbDetails, searchConfig.getMaxPerMinute()));
             logger.info("IMDB name search enabled: {}", searchConfig);
             if (source != null && "suggest".equals(source.name())) {
                 logger.info("IMDB name search uses the undocumented IMDb suggestion endpoint; "
@@ -142,6 +148,33 @@ public class IMDBConfig {
         }
         _searchConfig = searchConfig;
         _nameSearch = nameSearch;
+
+        ImdbNameSearch titleSearch = nameSearch;
+        if (omdbDetails != null) {
+            logger.info("IMDB details come from OMDb (www.omdbapi.com)");
+            if (titleSearch == null) {
+                // SITE IMDB / !imdb can search with the OMDb key even when search.enabled is off
+                titleSearch = omdbDetails.createTitleSearch(_filters, Year.now().getValue() + 1);
+            }
+        } else {
+            logger.info("No OMDb key ({}) set, IMDB details are scraped from imdb.com, which IMDb may block",
+                    OmdbDetails.KEY);
+        }
+        _omdbDetails = omdbDetails;
+        _titleSearch = titleSearch;
+        _scrapeBlockedWarned.set(false);
+    }
+
+    /**
+     * The limiter of the name search. When both the name search and the OMDb details use OMDb they get
+     * the same instance, so search.max_per_minute is one budget for all OMDb requests; another source
+     * (TMDb, suggest) has a budget of its own, as it is a different service.
+     */
+    static SearchRateLimiter nameSearchLimiter(ImdbSearchSource source, OmdbDetails omdbDetails, int maxPerMinute) {
+        if (omdbDetails != null && source != null && OmdbSource.NAME.equals(source.name())) {
+            return omdbDetails.limiter();
+        }
+        return new SearchRateLimiter(maxPerMinute, System::currentTimeMillis);
     }
 
     private void addSectionsFromConf(Properties cfg, String prop, ArrayList<SectionInterface> sections) {
@@ -174,10 +207,6 @@ public class IMDBConfig {
 
     public String getBaseUrl() {
         return _baseUrl;
-    }
-
-    public String getSearchUrl() {
-        return _searchUrl;
     }
 
     public String getExclude() {
@@ -240,6 +269,29 @@ public class IMDBConfig {
      */
     public ImdbNameSearch getNameSearch() {
         return _nameSearch;
+    }
+
+    /**
+     * @return the OMDb details source (omdb.apikey, else search.omdb.apikey), or null when no key is set
+     */
+    public OmdbDetails getOmdbDetails() {
+        return _omdbDetails;
+    }
+
+    /**
+     * @return the search used by SITE IMDB / !imdb: the name search when search.enabled is on, else an
+     * OMDb title search when an OMDb key is set, else null
+     */
+    public ImdbNameSearch getTitleSearch() {
+        return _titleSearch;
+    }
+
+    /**
+     * @return true the first time it is called after a (re)load, so a blocked imdb.com scrape is
+     * logged once per reload
+     */
+    public boolean firstScrapeBlocked() {
+        return _scrapeBlockedWarned.compareAndSet(false, true);
     }
 
     /**

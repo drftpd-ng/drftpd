@@ -113,6 +113,26 @@ class ConfigManagerReloadTest {
     }
 
     @Test
+    void masterConfValuesChangeOnReload() throws IOException {
+        // what an option read from master.conf on each command (such as epsv_prefer_ipv6) relies on
+        write("perms.conf", "max_users 9 4\n");
+        TestManager cm = new TestManager();
+        cm.main.setProperty("epsv_prefer_ipv6", "0");
+        cm.reload();
+        assertEquals("0", cm.getMainProperties().getProperty("epsv_prefer_ipv6"));
+
+        Properties edited = new Properties();
+        edited.setProperty("epsv_prefer_ipv6", "1");
+        cm.main = edited;
+        cm.reload();
+        assertEquals("1", cm.getMainProperties().getProperty("epsv_prefer_ipv6"));
+
+        cm.main = new Properties();
+        cm.reload();
+        assertNull(cm.getMainProperties().getProperty("epsv_prefer_ipv6"));
+    }
+
+    @Test
     void oldConfigurationStaysActiveWhileReloading() throws IOException {
         write("perms.conf", "login_prompt first\nmax_users 5 1\n");
         TestManager cm = new TestManager();

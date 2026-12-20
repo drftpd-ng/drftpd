@@ -32,7 +32,7 @@ import java.util.Properties;
 public final class Version {
 
     static final String RESOURCE = "/org/drftpd/common/version.properties";
-    static final String UNKNOWN = "unknown";
+    public static final String UNKNOWN = "unknown";
 
     private static final Version CURRENT = load();
 

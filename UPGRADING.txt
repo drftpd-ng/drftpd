@@ -149,6 +149,20 @@ config/plugins/request.conf:
   complete: the fill is refused when one is not (the reply names the directory and how many of
   its files are there), when an .sfv is still being uploaded, or when an SFV cannot be read now
   (try again later). Like the zipscript, one SFV is read per directory (the first finished .sfv).
+  4.0.14 and later only trust an SFV whose uploader also uploaded the release: the zipscript
+  refuses a second .sfv in a directory and /REQUESTS/* is not sfv-first, so whoever uploads the
+  first .sfv of a request directory decided, and a fake .sfv could block a fill for ever or
+  narrow the credit to its uploader. An SFV is trusted when the owner of the .sfv file uploaded
+  more than half of the bytes of the files it lists that are there, and more than half of the
+  bytes of the files of its directory (.sfv files, empty files and files being uploaded left out;
+  a listed file weighs by its name, whatever its CRC). An SFV of which none of the listed files
+  is there is not trusted, and neither is one whose owner is not known (no owner, or the
+  "drftpd" owner the VFS gives to files found on a slave at remerge). An SFV that is not trusted
+  is ignored, as if its directory had no .sfv: it does not block the fill and does not narrow
+  the files that count, and the reply has one line per ignored SFV naming its directory and why
+  (not who uploaded it). A trusted SFV works as in 4.0.13.
+  Note that while the uploader of the .sfv is still uploading, someone else who uploaded more
+  into that directory makes it not trusted.
   The files that count must add up to reqfilled.minsize, and each uploader whose own files that
   count add up to reqfilled.minsize gets +1; users that no longer exist get nothing. If no
   uploader qualifies the fill is refused. Without an SFV, or without the zipscript plugin, only
@@ -168,8 +182,10 @@ reqfilled.minsize keeps its meaning and default (1MiB).
 
 If you use your own theme files, the new keys are reqfilled.incomplete, reqfilled.sfvpending,
 reqfilled.sfverror, reqfilled.nouploader, reqfilled.credited and reqfilled.nocredit
-(request.theme, ftp and irc) and reqfilled.uploaders (request.announcer.theme). Missing keys are
-taken from the .default files.
+(request.theme, ftp and irc) and reqfilled.uploaders (request.announcer.theme); 4.0.14 adds
+reqfilled.sfvignored.notuploader, reqfilled.sfvignored.nothingpresent and
+reqfilled.sfvignored.unknownowner (request.theme, ftp and irc, with ${request.sfvdir}). Missing
+keys are taken from the .default files.
 
 ### Log4j 2 master configuration (after 4.0.12)
 
@@ -304,11 +320,57 @@ IPv6 clients to reach a slave this way:
 A slave with an IPv4 pasv_addr still works for IPv6 clients that have IPv4 as well: the reply then
 carries net-prt 1 and the IPv4 address.
 
+A slave can have one passive address per family: keep pasv_addr for IPv4 and add the IPv6 one with
+  SITE SLAVE <name> SET pasv_addr6 <IPv6 address>
+pasv_addr6 is deliberately stricter than pasv_addr, which SITE SLAVE SET stores as given, whatever
+it holds. For pasv_addr6, SITE SLAVE SET refuses anything but an IPv6 address a client can connect
+to: no host name (and no DNS lookup), no :: (unspecified), no multicast (ff00::/8), no IPv4-mapped
+(::ffff:a.b.c.d), IPv4-compatible (::a.b.c.d) or IPv4-translated (::ffff:0:a.b.c.d) form, and no
+zone id (fe80::1%eth0). Loopback (::1), link-local, unique local and global addresses are accepted.
+A link-local address (fe80::/10) is accepted, but a remote client can't use it without a zone id,
+which the reply can't carry: only a client on the same link could. Then PASV and CPSV use the IPv4
+address as before, and EPSV with the extension uses the address of the family the client asks for
+("EPSV 1" or "EPSV 2"), or of its control connection when it asks for none, else the other one. The
+slave must listen on both families: leave its bind.ip unset.
+Compatibility: without pasv_addr6 nothing changes. pasv_addr keeps its meaning, and a host name in
+it still gives its first address only, for every client: an IPv6 client is not sent to the AAAA
+record of a dual-stack name unless that address is set in pasv_addr6. Transfer logs and events
+still name the slave by its pasv_addr, also for transfers made over pasv_addr6.
+Set pasv_addr6 on every slave or on none: the slave for a transfer is chosen at PRET, before the
+client says which family it wants, so on a site where only some slaves have pasv_addr6 an IPv6-only
+client works or fails depending on the slave it gets (it is sent that slave's IPv4 address, or gets
+522 for "EPSV 2").
+
+A bare EPSV (no "1" or "2") gets the address of the control connection's family. To give it the
+slave's IPv6 address even when the control connection is IPv4, set in master.conf:
+  epsv_prefer_ipv6=1
+(1 on, 0 off; true and false are accepted too, any other value counts as 0 and logs a warning.)
+Then a bare EPSV from a client with the extension gets the slave's pasv_addr6 (or IPv6 pasv_addr)
+when it has one, else its IPv4 address. "EPSV 1", "EPSV 2", PASV, CPSV and clients without the
+extension are not affected. The value is read on each EPSV, so SITE RELOAD applies it.
+Use case: the master is reachable over IPv4 only (an IPv4-only host, or a name with only an A
+record) while the slaves are dual-stack, and the clients send a bare EPSV, not "EPSV 2". Without
+the option their transfers never use IPv6, even though the clients and the slaves have it.
+Risk: a client connected over IPv4 that has no IPv6 route gets an address it can't reach, and must
+retry with "EPSV 1". Turn it on only if your users have working IPv6. Default 0: nothing changes.
+With 1, this is a deliberate deviation from the SHOULD in section 4.5 item 3 of the EPSV ADDRESS
+draft (same address family as the control connection).
+
 The slave is chosen as for PASV, without looking at the address family. "EPSV 2" when the chosen
-slave's pasv_addr is IPv4 gets "522 ... use (1)", even if another slave with an IPv6 pasv_addr has
-the file. The check runs before the slave listens, and a refused EPSV keeps the PRET, REST and any
-EPRT/PORT address, so the client can send EPSV (or EPSV 1), or fall back to EPRT, without starting
-over.
+slave has no IPv6 address (pasv_addr6, or an IPv6 pasv_addr) gets "522 ... use (1)", even if
+another slave with one has the file. The check runs before the slave listens, and a refused EPSV
+keeps the PRET, REST and any EPRT/PORT address, so the client can send EPSV (or EPSV 1), or fall
+back to EPRT, without starting over.
+
+EPSV error replies follow the table of the EPSV ADDRESS draft (section 4.8), so they differ from
+PASV in three cases. Scripts or clients that check the codes may need updating:
+- EPSV without PRET: 503 (PASV: 500). This applies to every client, also those that never send
+  OPTS EPSV ADDRESS ON: a client that falls back to PASV or EPRT only on 500 now sees 503 instead.
+- No slave can serve the transfer, or the slave can't do the TLS data connection the client asked
+  for with PROT P: 425 (PASV: 450 and 421).
+- EPSV after a PRET of another command than RETR/STOR (refused with 504): 503 (PASV: 502).
+These codes are untested with real clients (cbftp, FlashFXP, lftp): nobody has checked yet how
+they react to 425 instead of 450, or to 503 instead of 500.
 
 ### SiteBot: IRC TLS certificates are verified by default (5.0)
 
@@ -455,6 +517,35 @@ Reading a file runs code of the DrFTPD classes it names: their static initialize
 constructor without arguments or with one argument (then given a value from the file). Setters are
 not called. Plugin authors: keep the constructors of stored classes free of side effects.
 
+### IMDB: details from OMDb, set omdb.apikey (5.0)
+
+IMDb now answers requests from servers to imdb.com/title/tt.../reference (and imdb.com/find) with a
+bot challenge: HTTP 202 and an empty page. The IMDB plugin scraped that page for every movie (NFO
+links, SITE IMDB / !imdb, the data the autonuke IMDB rules use), so on most sites it silently found
+nothing. 5.0 can take the details from the OMDb API instead: set the new key omdb.apikey in imdb.conf
+(free key from https://www.omdbapi.com/apikey.aspx; the free tier allows 1000 requests a day).
+
+- With a key, details come from www.omdbapi.com only (?i=<tt id>&plot=short); imdb.com is not
+  contacted. Stored values keep their old formats (lists separated by |, rating in tenths, N|A
+  when missing). Series, episodes and games are refused as TV shows were. Answers are cached
+  in memory by IMDB id for search.cache.days (search.cache.failed_minutes for ids OMDb does
+  not know), so the releases of one movie cost one request. An invalid key or "Request limit
+  reached!" is logged once at WARN (without the key) and the movie is treated as not found.
+  Detail requests count against search.max_per_minute (cache hits do not). With
+  search.source=omdb the name search and the details share that one budget (a TMDb or suggest
+  name search counts its own requests separately); over the limit an NFO is left unresolved
+  (not cached, a later NFO or rescan retries) and SITE IMDB answers notfound.busy.
+- SITE IMDB / !imdb through OMDb: a trailing year is sent as the year, and if that finds nothing the
+  whole text is searched once more ("blade runner 2049"). Unlike the 4.x fix (first exact-title hit,
+  else first hit), 5.0 picks the result with the release-name scorer (min score, ambiguity check),
+  which is stricter.
+- If omdb.apikey is unset (or invalid: WARN naming the key), search.omdb.apikey is used for the
+  details too. search.timeout, search.cache.* and search.max_per_minute apply even when
+  search.enabled=false.
+- Compatibility: without any OMDb key imdb.com is still scraped as before (it works from some
+  addresses). When IMDb blocks it, one WARN per reload says so and asks for omdb.apikey; the movie
+  is treated as not found, as before.
+
 ### IMDB: lookup by release name (5.0)
 
 The IMDB plugin can find a movie from the release directory name on MKD and SITE PRE (issue #56,
@@ -489,12 +580,21 @@ search.timeout and tag.x; in autonuke.conf, x.imdb.search.
   slaves and 5.0 masters still exchange it.
 - Compatibility: autonuke IMDB rules ignore data found by search (the release is treated as having
   no IMDB data) unless the rule sets x.imdb.search=true. Any other value than true is false.
-- SITE IMDB is unchanged (it still scrapes url.search).
+- SITE IMDB (!imdb on IRC) no longer scrapes imdb.com/find, which IMDb blocks for bots and which
+  never found anything. It now looks the title up through the configured name search source
+  ("inception" or "inception 2010"; with a year the usual search.min_score rules apply, without one
+  the best exact title hit is used) and prints the same reply as before. With search.enabled=false
+  (the default) it searches through OMDb when an OMDb key is set (omdb.apikey or search.omdb.apikey,
+  default scoring, search.max_per_minute applies); without any source it answers that the search is
+  not configured: set omdb.apikey (or search.enabled=true with search.tmdb.apikey or
+  search.source=suggest) in imdb.conf. The url.search key is gone (ignored if still present). New theme keys notfound.nosearch
+  and notfound.busy come with imdb.theme.default; an imdb.theme override only needs them to change
+  the text.
 - Any invalid search.* value or tag.x expression logs a WARN naming the key and keeps the search
   off. API keys are never written to the log or announced.
 - Outbound requests only go to the fixed host of the chosen source (www.omdbapi.com,
   api.themoviedb.org or v3.sg.media-imdb.com) over https, with timeouts and no redirects, plus
-  url.base for the details as before. At most search.max_per_minute searches a minute; more wait
+  www.omdbapi.com for the details when an OMDb key is set, else url.base as before. At most search.max_per_minute searches a minute; more wait
   in the IMDB queue. Results are cached in memory (search.cache.days, search.cache.failed_minutes).
 
 ### perms.conf: optional deny reason (5.0)
@@ -546,3 +646,225 @@ a slave without the srr jars. Upgrade the slaves together with the master.
 - Nothing is uploaded to or looked up on srrdb.com: there is no network code in this plugin.
 - Invalid values in srr.conf disable the plugin (ERROR line in the master log) until the file is fixed
   and the configuration reloaded.
+
+### Each slave should have its own TLS key (5.0)
+
+Until now the documentation told you to copy the master's drftpd.key to every slave. That file holds
+the master's private key. Anyone who gets the files of one slave could then pose as the master to
+every slave that checks the master's certificate (master.ssl.verification_mode=certificate), and to FTP
+clients that pinned it: a copied key defeats those checks and slave pinning. Each slave should
+have its own key, and receive only the master's public certificate. Nothing is enforced and no default
+changes: a site that keeps copying drftpd.key keeps working.
+
+To move an existing site:
+- On each slave, run ./genkey.sh (genkey.bat on Windows) in the slave's directory, move the new
+  drftpd.key to config/ and set the printed passwords in config/slave.conf (ssl.keystore.password and
+  master.ssl.keystore.password). Note the SHA-256 fingerprint it prints.
+- On the master, run genkey again only if you want drftpd.pem for a new key; for the existing key export
+  it with: keytool -exportcert -rfc -alias drftpd -keystore config/drftpd.key -file drftpd.pem
+  Copy drftpd.pem to each slave as config/master.pem and set in config/slave.conf:
+    master.ssl.verification_mode=certificate
+    master.ssl.certificate_authorities.1=config/master.pem
+- On the master, pin each slave's certificate: SITE SLAVE <slavename> SET fingerprint SHA256:<fingerprint>
+- Last, make sure no slave still holds the master's drftpd.key (the old copy was replaced in the first
+  step, check backups and old directories as well). If the master's key may have been exposed, create a
+  new key on the master with ./genkey.sh -f and repeat the steps for drftpd.pem.
+
+What changes for clients: on data connections to a slave, FTP clients now see that slave's own
+certificate instead of the master's. A client that checks certificates on data connections may ask
+you to accept the new one (once per slave).
+
+Detection: when a slave "uses the same TLS key as the master", the slave logs a WARN each time it connects
+to the master, and the master logs a WARN when that slave connects (once per slave until the master
+restarts). The slave-side check always works: the slave compares the master's certificate with its own
+keystore. The master-side check needs the slave's certificate, which a slave only sends when
+slavemanager.ssl.client_authentication in master.conf is optional (the default) or required: with none,
+only the slave warns. The warning does not stop the slave. Only the key of the master link
+(master.ssl.keystore.*) is compared: if ssl.keystore.path (data connections) points to another file,
+check that it is not a copy of the master's key either.
+
+If the master already checks slave certificates (slavemanager.ssl.verification_mode=certificate with the
+shared certificate as its CA), it will refuse a slave once that slave has its own key: pin the slave's
+fingerprint instead (SITE SLAVE <slavename> SET fingerprint), or add the slave's drftpd.pem to the
+master's slavemanager.ssl.certificate_authorities.
+
+genkey.sh and genkey.bat now also write the public certificate to drftpd.pem (next to drftpd.key,
+replaced on every run) and print its SHA-256 fingerprint, ready for SITE SLAVE <slavename> SET
+fingerprint. drftpd.key is private: keep it on the machine that made it. genkey.sh now creates it
+readable by its owner only (mode 600), and genkey.bat removes the inherited permissions and gives access
+to the current user and SYSTEM only (it prints a warning and goes on if icacls fails). drftpd.pem keeps the
+usual permissions. A drftpd.key made by an older genkey keeps its permissions: restrict it yourself
+(chmod 600 config/drftpd.key, or icacls on Windows).
+If DrFTPD runs as a Windows service under another account (NetworkService, a dedicated account,
+a service wrapper), grant that account read access to drftpd.key, or the master or slave cannot
+load its key at startup.
+
+### Slave versions in SITE SLAVES MORE (5.0)
+
+A slave now sends its DrFTPD version (with the git commit when known) and its Java version in the
+handshake. Nothing to configure.
+
+- SITE SLAVES MORE (and the IRC commands "slaves more" and "slave <name> more") add them to the
+  existing line:
+  slave1:address=[192.0.2.10]port=[1099]version=[5.0.0 (abc1234)]java=[25.0.1]. The default
+  slave.online, slave.offline and slave.remerging lines of SITE SLAVES do not change; custom themes
+  can use ${slaveversion} and ${slavejava} in them. An offline slave still shows "name:offline".
+- A slave older than this change shows version=[unknown]java=[unknown] and the master logs at WARN
+  "Slave <name> did not report its DrFTPD version, ...". It keeps working: the handshake object
+  keeps the serialVersionUID of older builds, so old slaves can connect to a new master and new
+  slaves to an old master.
+- When a slave reports another DrFTPD version than the master, the master logs at WARN
+  "Slave <name> runs DrFTPD <slave version> but the master runs <master version>". The connection is
+  not refused. Builds that differ only by git commit are not reported.
+- SITE SLAVES MORE used to answer "No slaves are currently loaded": "more" was also taken as a slave
+  name prefix. It now lists the same slaves as SITE SLAVES without argument (default.slave.output if
+  set, otherwise all). A slave whose name starts with "more" is no longer listed alone by
+  SITE SLAVES MORE; SITE SLAVES <prefix> is unchanged.
+- The texts a slave sends are limited and cleaned: the master keeps at most 256 characters of each while
+  reading the handshake, then keeps only ASCII letters, digits, space and . _ + ( ) - (any other
+  character, such as a control, bidi or zero-width character, becomes "?") and cuts each value to
+  64 characters.
+- Log lines that name a slave keep the old "name:address=[...]port=[...]" form.
+- SITE STATUS HW <slave> still asks the slave for its full system information as before; the texts it
+  shows are cleaned (see "SITE STATUS HW cleans what a slave reports" below).
+
+### Slaves filter what they read from the master (5.0)
+
+The slave now reads only the classes of the master/slave protocol from the master connection: the list
+of protocol extensions at the handshake, and command objects (AsyncCommandArgument and AsyncCommand,
+which hold strings). Any other class, nesting deeper than 8 levels, an array of more than 10000
+elements or more than 20000 objects in one message is refused before the object is created. The slave
+logs "Refused ... from the master connection: not part of the master/slave protocol" at ERROR and stops,
+as for any other protocol error. A class the slave does not have at all ends it with a
+ClassNotFoundException instead.
+
+- Nothing to configure. Masters of this version and older ones (4.0.x, earlier 5.0) send nothing else,
+  so a new slave still connects to an old master.
+- A third-party plugin whose master part sends its own command class (a subclass of
+  AsyncCommandArgument) is refused: send an AsyncCommandArgument with string arguments instead. No
+  plugin shipped with DrFTPD does this.
+- A JVM-wide filter set with -Djdk.serialFilter still applies on top: it can refuse more, not less.
+- A slave whose protocol handshake fails (a plugin the master has is missing on the slave) now stops
+  right away with "Protocol handshake with the master failed". Before, it went on and failed at the
+  next read, once the master had dropped it.
+- This limits what a fake master could make the slave build. It does not replace checking the master's
+  certificate: set master.ssl.verification_mode=certificate in slave.conf (see slave.conf.dist) so a
+  slave only talks to its own master.
+
+### SITE SPEEDTEST and slaves behind NAT (5.0)
+
+Before, SITE SPEEDTEST could not locate a slave with a private address and advised to set its
+pasv_addr to the public IP. If you did that only for the speed test, remove it again
+(SITE SLAVE <name> UNSET pasv_addr), or set it back to what your clients need: clients connect to
+pasv_addr for passive transfers. The slave is now located from its nearest speedtest.net server.
+That position is kept in memory only, not in the slave properties lat and lon: it is asked again after
+a master restart or with SITE SPEEDTEST -update. When the slave cannot answer, the last position found
+for it since the master started is used. lat and lon set by hand win, unless -update is used
+on a slave with a public address: the ipinfo.io result then replaces them (and is saved in lat and
+lon). A slave that does not answer the nearest-server request in time (its timeout property, 60 seconds
+by default) is not set offline, unlike in 4.0.14: the request fails and the slave is simply not located.
+The one exception is the usual limit for slow replies: a slave that already owes 8 late replies to the
+master is set offline.
+To set the position by hand:
+  SITE SLAVE <name> SET lat 48.8566
+  SITE SLAVE <name> SET lon 2.3522
+
+### SITE STATUS HW cleans what a slave reports (5.0)
+
+SITE STATUS HW (and the IRC hw status) shows texts a slave reads from its own system: OS name and
+version, Java version and vendor, DrFTPD version and root paths. A modified slave could put a line
+break in them and add lines to the FTP reply or the IRC message. They are now cleaned first. Nothing
+to configure.
+
+- Control characters (CR and LF included, and the IRC colour, bold and reset codes), format characters
+  (bidi overrides, zero-width characters), line and paragraph separators, private use, lone surrogate
+  and unassigned code points each become "?". Every other character is kept: commas ("Azul Systems,
+  Inc."), accented letters in a root path, other scripts.
+- Each text is trimmed and cut to 128 characters (Unicode code points: an emoji counts as one), a
+  root path to 256. An empty text shows "N/A".
+- Normal values show exactly as before. Custom themes need no change.
+- This is looser than the cleaning of the versions in SITE SLAVES MORE (ASCII letters, digits and a few
+  signs, 64 characters), which only ever holds version strings.
+
+### TLS on FXP data connections is encrypted, not authenticated (5.0)
+
+Nothing changes; this only writes down how DrFTPD already behaves (issue #756).
+
+- On ordinary transfers DrFTPD is the TLS server of the data connection, as for the control
+  connection (AUTH TLS), and asks the client for no certificate.
+- With SSCN ON or CPSV (FXP between two sites), the master or the slave is the TLS client of the data
+  connection and accepts any certificate from the other site: other FTP servers nearly always use
+  self-signed certificates, so checking them would break FXP. The data is encrypted, but the other
+  site is not authenticated: someone in the network path can read or change an FXP transfer.
+- The slave -> master link is not affected: set master.ssl.verification_mode=certificate in
+  slave.conf (see slave.conf.dist). The sitebot checks IRC servers with server.N.ssl.verify.
+- An opt-in check of the other site's certificate may come later if sites need it.
+
+### Invalid master.ip / bind.ip stop the master / slave (4.0.14 and 5.0)
+
+master.ip (master.conf) and bind.ip (slave.conf) used to fall back silently to every interface when
+the value could not be resolved (a typo for example): the FTP port, the slave port and the data
+connections were then open on all interfaces while the admin thought they were restricted.
+Now a value that is set but cannot be resolved stops the master (or the slave) at startup, with an
+error that names the key and the value. Fix the value, or comment the line out (or leave it empty) to
+use all interfaces as before. An unset or empty value, or a valid address, works as before.
+master.ip is read once at startup: a change made in master.conf and reloaded with SITE RELOAD is
+logged as needing a restart, the master keeps the startup address until then.
+A host name in master.ip or bind.ip is resolved once, at startup. A host name that only resolves
+after boot (DNS not ready yet) now stops the master or the slave, where it used to fall back to all
+interfaces: use an IP literal, or start the service after network-online.target with
+Restart=on-failure (systemd). A DNS change for that host name needs a restart of the master or the
+slave to be used.
+SITE STATUS NETWORK (FTP only, not IRC) shows the master.ip in use, or "all interfaces" when it is
+not set (it used to show 0.0.0.0). The line now uses the new theme variable ${net.listen}:
+"FTP listening on 192.0.2.10:2121" for an IPv4 address (as before), "FTP listening on
+[2001:db8::10]:2121" for an IPv6 address (short form), and "FTP listening on all interfaces, port
+2121" when master.ip is not set. A custom serverstatus theme that uses ${net.bindip} and
+${net.port} still works (${net.bindip} shows the address without brackets, IPv6 in the short form,
+or "all interfaces"); use ${net.listen} to get the new format.
+
+### Slave listener address: master.slave.ip (5.0)
+
+New optional master.conf setting master.slave.ip: the local address of the slave listener
+(master.bindport). It lets the FTP port stay on a public address while the slaves connect over a
+private network or a VPN, so the slave port is no longer reachable from the internet. For example:
+master.ip=203.0.113.10 and master.slave.ip=10.8.0.1, then on each slave master.host=10.8.0.1.
+
+- Unset or empty (the default), the slave listener uses master.ip as before: nothing changes for a
+  site that does not set it.
+- '*' means all interfaces, so a site can set master.ip for FTP and still keep the slave listener on
+  every interface.
+- One IP address or host name only; a comma-separated list is refused (lists may come later).
+- An IPv6 address with a zone id (fe80::1%eth0) is refused, with an error naming master.slave.ip.
+- Like master.ip, a host name is resolved once at startup, and a value that cannot be resolved (or a
+  list) stops the master with an error naming master.slave.ip, the value and master.conf. A change
+  reloaded with SITE RELOAD is logged as needing a restart; the master keeps the startup address.
+  A DNS change for a host name also needs a restart.
+- The slave listener is bound at startup, before the FTP listener: if that fails (the address is not
+  up on this host, or master.bindport is in use) the master stops with an error naming
+  master.slave.ip, master.bindport and the address. Before, the master went on serving FTP without
+  a slave listener.
+- A VPN interface often comes up late at boot, after the master: its address is then not up yet (or
+  a host name does not resolve yet) and the master stops. Use an IP address rather than a host name,
+  and start the master after the VPN, e.g. with systemd: After= the VPN unit and
+  network-online.target (Wants=network-online.target), and Restart=on-failure.
+- SITE STATUS NETWORK shows the slave listener (on FTP only, not on IRC), in the same format as the
+  FTP listener (new theme variable ${net.slavelisten}): "slave listener on 10.8.0.1:1099", "slave
+  listener on [fd00::1]:1099" for an IPv6 address (short form), or "slave listener on all
+  interfaces, port 1099".
+- Slave IP masks: a slave whose link moves to the VPN connects from its VPN address. Its masks
+  (SITE SLAVE <name> ADDMASK) must match that address, or the master refuses it with "... is not a
+  valid ip for <name>". Add the new mask before you restart.
+
+A slave without pasv_addr is advertised to clients at the address it connected from. Once its link
+goes over a VPN, that is a private address, and clients outside the VPN can't open passive data
+connections. When a slave without pasv_addr connects from a private (10/8, 172.16/12, 192.168/16,
+IPv6 fc00::/7), loopback, link-local or shared (100.64.0.0/10) address, the master now logs a WARN
+naming the slave, the address clients will be given and the fix: SITE SLAVE <name> SET pasv_addr
+<address>, with the address clients should connect to. This can happen without master.slave.ip too
+(a slave on the same LAN as the master). It is only a log line, once per slave connect. If your clients
+really are on that network, set pasv_addr to that address to silence it. SITE SLAVE <name> now shows
+the address given to clients and where it comes from: "pasv_addr" or "address the slave connected
+from" (new FTP theme line slave.pasvaddr). When pasv_addr6 is set, a second line shows the address
+IPv6 clients using EPSV ADDRESS get (new FTP theme line slave.pasvaddr6). SITE SLAVES and the IRC
+commands do not change.

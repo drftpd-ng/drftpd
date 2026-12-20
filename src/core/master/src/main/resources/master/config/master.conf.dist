@@ -7,11 +7,33 @@
 master.bindport=1099
 
 # The IP and Port where master will listen for FTP connections.
-# If you want to listen on all interfaces, leave the 'master.ip' field commented,
-#  otherwise enter a VALID IP ADDRESS!
+# 'master.ip' is the local address the master uses for:
+#  - FTP clients (master.port),
+#  - slave connections (master.bindport above), unless master.slave.ip below is set,
+#  - the master's own data connections (its PASV listeners and its active connections).
+# If you want to listen on all interfaces, leave the 'master.ip' field commented (or empty),
+#  otherwise enter a VALID IP ADDRESS of this host (a host name is resolved once, at startup).
+# A value that cannot be resolved stops the master at startup, with an error naming 'master.ip'.
+# It is read at startup only: a change needs a restart of the master.
+# A host name must resolve when the master starts: use an IP address, or start the master after
+#  the network is up. A DNS change for that host name also needs a restart of the master.
 # Default: [2121]
 #master.ip=xxx.xxx.xxx.xxx
 master.port=2121
+
+# The local address of the slave listener (master.bindport), for example a VPN or private address
+#  so the slave port is not reachable from the internet while FTP clients use master.ip.
+# Leave it commented (or empty) to use master.ip, as before; '*' means all interfaces even when
+#  master.ip is set. One IP address or host name only (a list is refused).
+# A value that cannot be resolved stops the master at startup, with an error naming 'master.slave.ip'.
+# It is read at startup only: a change needs a restart of the master, and so does a DNS change for
+#  a host name. An address that is not up on this host when the master starts (a VPN interface
+#  often comes up late) stops the master too: use an IP address rather than a host name, and start
+#  the master after the VPN (systemd: After= the VPN unit and network-online.target, with
+#  Restart=on-failure).
+# Slaves that now connect from another address need a matching mask (SITE SLAVE <name> ADDMASK), and
+#  pasv_addr (SITE SLAVE <name> SET pasv_addr <address>) if clients can't reach that address.
+#master.slave.ip=10.8.0.1
 
 # Show offline files?
 # Default: [true]
@@ -95,6 +117,27 @@ partial.remerge.mode=off
 # Default: [false]
 delete.upload.on.abort=false
 
+# epsv_prefer_ipv6: for clients using the EPSV ADDRESS extension
+#  (OPTS EPSV ADDRESS ON), which slave address a bare EPSV (no "1" or "2")
+#  gets when the slave has both an IPv4 and an IPv6 one (pasv_addr and
+#  pasv_addr6).
+# 0 = the family of the client's control connection (default)
+# 1 = the IPv6 address, even when the control connection is IPv4
+# true and false are accepted too. Any other value counts as 0.
+# Use case: the master is reachable over IPv4 only (an IPv4-only host, or
+#  a name with only an A record) while the slaves are dual-stack, and the
+#  clients send a bare EPSV, not "EPSV 2". With 0, their transfers never
+#  use IPv6, even though the clients and the slaves have it.
+# Risk: with 1, a client connected over IPv4 that has no IPv6 route gets
+#  an address it can't reach, and must retry with "EPSV 1". Only turn it
+#  on if your users have working IPv6.
+# EPSV 1, EPSV 2, PASV and CPSV are not affected, nor clients without the
+#  extension. Read on each EPSV: SITE RELOAD applies a change.
+# With 1, this is a deliberate deviation from the SHOULD in section 4.5 item 3
+#  of the EPSV ADDRESS draft (same address family as the control connection).
+# Default: [0]
+epsv_prefer_ipv6=0
+
 # This sets the first day of the week for reset days.
 # true = Monday for the first day of the week
 # false = Sunday for the first day of the week
@@ -143,7 +186,8 @@ disk.commit.delay=10000
 #homedir.create=false
 
 # Keystore holding the certificate for TLS on FTP control and data connections with clients.
-# Create it with ./genkey.sh (genkey.bat on Windows): it prints the password to put here.
+# Create it with ./genkey.sh (genkey.bat on Windows): it prints the password to put here, and writes the
+# public certificate to drftpd.pem. Keep drftpd.key on the master only: never copy it to a slave.
 # The master <-> slave connection has its own pair of keys (slavemanager.ssl.keystore.* below).
 # Default: [config/drftpd.key] and [drftpd] (the password genkey used before it picked a random one)
 #ssl.keystore.path=config/drftpd.key
@@ -166,8 +210,10 @@ slavemanager.ssl.verification_mode=none
 # on connect. To only accept that certificate from a slave, pin it (in addition to its IP masks) with:
 #   SITE SLAVE <slavename> SET fingerprint SHA256:<fingerprint>
 # A pinned slave that presents no certificate or another one is refused. Pinning only works if each
-# slave has its own key: generate one keystore per slave (e.g. ./genkey.sh on each slave) instead of
-# copying the same drftpd.key everywhere, otherwise all slaves share one fingerprint.
+# slave has its own key: run ./genkey.sh on each slave (it prints the fingerprint) instead of copying
+# the same drftpd.key everywhere, otherwise all slaves share one fingerprint. A slave holding a copy of
+# the master's drftpd.key can pose as the master to slaves that check it, so give slaves only the master's
+# certificate (drftpd.pem, installed on the slave as master.pem, see master.ssl.* in slave.conf).
 # Keep client_authentication at optional or required for pinned slaves.
 # The fingerprint is validated when set (64 hex characters, colons allowed). If the slave is online, its
 # current certificate is checked right away and the slave is disconnected if it does not match.
@@ -183,6 +229,9 @@ slavemanager.ssl.client_authentication=optional
 # slavemanager.ssl.truststore.path=(empty)
 # slavemanager.ssl.certificate=
 # slavemanager.ssl.key=
+# Keep this keystore on the master only. The master logs a WARN when a slave connects with the same key
+# (only when client_authentication above is optional or required: with none the slave sends no
+# certificate, and only the slave itself warns).
 slavemanager.ssl.keystore.path=config/drftpd.key
 slavemanager.ssl.keystore.password=drftpd
 

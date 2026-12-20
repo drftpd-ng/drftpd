@@ -21,6 +21,7 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.drftpd.common.exceptions.SSLServiceException;
 import org.drftpd.common.network.SSLService;
+import org.drftpd.common.network.SharedTlsKey;
 import org.drftpd.master.Master;
 import org.elasticsearch.common.ssl.SslConfiguration;
 import org.elasticsearch.common.ssl.SslConfigurationLoader;
@@ -43,9 +44,11 @@ import org.drftpd.master.vfs.DirectoryHandle;
 import org.drftpd.slave.exceptions.ObjectNotFoundException;
 
 import javax.net.ssl.SSLServerSocket;
+import javax.net.ssl.SSLServerSocketFactory;
 import javax.net.ssl.SSLSocket;
 import java.beans.XMLDecoder;
 import java.io.*;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.file.Paths;
 import java.util.*;
@@ -396,11 +399,49 @@ public class SlaveManager extends SslConfigurationLoader implements Runnable, Ti
         _listForSlaves = portOpen;
     }
 
-    public void run() {
+    /**
+     * Binds the slave listener (master.bindport on master.slave.ip, see {@link Master#getSlaveBindIP()}).
+     * Called by GlobalContext.init() at startup, before the accept thread ({@link #run()}) starts and before the
+     * FTP listener: when the address can't be bound (not up on this host yet, a VPN interface for example, or the
+     * port is in use) the exception stops the master, instead of only ending the accept thread while FTP keeps
+     * running without a slave listener.
+     *
+     * @throws FatalException when the TLS setup fails or the address and port can't be bound
+     */
+    public void bindSlaveListener() {
+        SSLServerSocketFactory factory;
         try {
-            _serverSocket = (SSLServerSocket) SSLService.getSSLService().sslServerSocketFactory(_sslConfig).createServerSocket(_port, 0, Master.getBindIP());
-        } catch (IOException | SSLServiceException e) {
-            throw new RuntimeException("Something went wrong connecting to master", e);
+            factory = SSLService.getSSLService().sslServerSocketFactory(_sslConfig);
+        } catch (SSLServiceException e) {
+            throw new FatalException("Cannot create the slave listener (master.bindport): TLS setup failed", e);
+        }
+        bindSlaveListener(factory);
+    }
+
+    /** {@link #bindSlaveListener()} with the given factory, for tests */
+    void bindSlaveListener(SSLServerSocketFactory factory) {
+        InetAddress address = Master.getSlaveBindIP();
+        try {
+            _serverSocket = (SSLServerSocket) factory.createServerSocket(_port, 0, address);
+        } catch (IOException e) {
+            throw new FatalException(bindFailureMessage(address, _port, e), e);
+        }
+        logger.info("Listening for slaves on {}:{}", _serverSocket.getInetAddress().getHostAddress(),
+                _serverSocket.getLocalPort());
+    }
+
+    static String bindFailureMessage(InetAddress address, int port, IOException e) {
+        String where = address == null ? "all interfaces" : address.getHostAddress();
+        return "Cannot listen for slaves on " + where + " port " + port + " (master.slave.ip, or master.ip when"
+                + " master.slave.ip is unset, and master.bindport in master.conf): " + e.getMessage()
+                + ". Is this address up on this host (a VPN interface may come up after the master)? Refusing to"
+                + " start without a slave listener";
+    }
+
+    public void run() {
+        if (_serverSocket == null) {
+            // normally bound by GlobalContext.init(), before this thread starts
+            bindSlaveListener();
         }
 
         SSLSocket socket = null;
@@ -483,9 +524,12 @@ public class SlaveManager extends SslConfigurationLoader implements Runnable, Ti
 
                 _certificateWarning.slaveConnected(rSlave.getName(), rSlave.getProperty(SlaveCertificatePin.PROPERTY),
                         SlaveCertificatePin.peerCertificate(socket));
+                _certificateWarning.slaveKeyChecked(rSlave.getName(), SharedTlsKey.sameKey(socket));
 
                 // Only now that the mask and the pinned certificate are checked may the slave send other objects
                 filter.authenticated();
+                PasvAddrWarning.logIfNeeded(rSlave.getName(), rSlave.getProperty(PasvAddrWarning.PASV_ADDR, null),
+                        socket.getInetAddress());
                 rSlave.connect(socket, in, out);
             } catch (Exception e) {
                 rSlave.setOffline(e);

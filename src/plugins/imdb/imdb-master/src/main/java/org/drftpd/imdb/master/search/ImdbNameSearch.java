@@ -72,7 +72,57 @@ public final class ImdbNameSearch {
         if (parsed.isEmpty()) {
             return Outcome.of(Status.SKIPPED);
         }
-        ParsedRelease release = parsed.get();
+        return search(parsed.get(), false);
+    }
+
+    /**
+     * Finds a movie from free text typed by a user (SITE IMDB, !imdb), such as "inception" or
+     * "inception 2010". A trailing year (1900-2099, with at least one word before it) is used as the
+     * release year; if that finds nothing, the whole text is searched once more without a year (the number
+     * may be part of the title, as in "blade runner 2049"). Without a year the best exact title hit is
+     * taken (the source's own order breaks ties); with a year the usual scoring applies. Shares the cache
+     * and the rate limit with {@link #search(String)}.
+     * <p>
+     * Note: the 4.x OMDb title search (PR #745) takes the first OMDb hit whose normalised title equals
+     * the query, else simply the first hit; here {@link MatchScorer} (min score, ambiguity check) picks,
+     * which is stricter and shared with the release-name search.
+     *
+     * @return SKIPPED when the text has no usable title
+     */
+    public Outcome searchTitle(String query) {
+        Optional<ParsedRelease> parsed = parseQuery(query);
+        if (parsed.isEmpty()) {
+            return Outcome.of(Status.SKIPPED);
+        }
+        Outcome outcome = search(parsed.get(), true);
+        if (outcome.status() == Status.NOT_FOUND && parsed.get().year() != null) {
+            String whole = query.trim().replaceAll("\\s+", " ");
+            outcome = search(new ParsedRelease(whole, null, null), true);
+        }
+        return outcome;
+    }
+
+    static Optional<ParsedRelease> parseQuery(String query) {
+        if (query == null) {
+            return Optional.empty();
+        }
+        String text = query.trim().replaceAll("\\s+", " ");
+        Integer year = null;
+        int space = text.lastIndexOf(' ');
+        if (space > 0) {
+            String last = text.substring(space + 1);
+            if (last.matches("(19|20)\\d\\d")) {
+                year = Integer.valueOf(last);
+                text = text.substring(0, space).trim();
+            }
+        }
+        if (!text.matches(".*[\\p{L}\\p{N}].*")) {
+            return Optional.empty();
+        }
+        return Optional.of(new ParsedRelease(text, year, null));
+    }
+
+    private Outcome search(ParsedRelease release, boolean freeText) {
         SearchCache.Lookup cached = _cache.get(release);
         if (cached.state() == SearchCache.State.HIT) {
             return new Outcome(Status.FOUND, cached.imdbId(), cached.score());
@@ -85,7 +135,8 @@ public final class ImdbNameSearch {
         }
         try {
             List<Candidate> candidates = _source.search(release.title(), release.year());
-            Optional<MatchScorer.Match> match = _scorer.select(release, candidates);
+            Optional<MatchScorer.Match> match = freeText && release.year() == null
+                    ? bestExactTitle(release, candidates) : _scorer.select(release, candidates);
             if (match.isEmpty()) {
                 if (logger.isDebugEnabled()) {
                     List<MatchScorer.Match> ranked = _scorer.rank(release, candidates);
@@ -110,5 +161,13 @@ public final class ImdbNameSearch {
             _cache.putMiss(release);
             return Outcome.of(Status.NOT_FOUND);
         }
+    }
+
+    private Optional<MatchScorer.Match> bestExactTitle(ParsedRelease release, List<Candidate> candidates) {
+        List<MatchScorer.Match> ranked = _scorer.rank(release, candidates);
+        if (ranked.isEmpty() || ranked.get(0).score() < MatchScorer.EXACT_TITLE) {
+            return Optional.empty();
+        }
+        return Optional.of(ranked.get(0));
     }
 }

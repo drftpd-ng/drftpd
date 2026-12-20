@@ -239,7 +239,13 @@ public class GlobalContext {
     }
 
     public String reloadFtpConfig() {
-        return _config.reload();
+        try {
+            return _config.reload();
+        } finally {
+            // master.conf is applied even when perms.conf is rejected: master.ip and master.slave.ip are only
+            // read at startup
+            Master.checkBindIPOnReload(_config.getMainProperties());
+        }
     }
 
     private void loadSlaveSelectionManager(Properties cfg) {
@@ -366,6 +372,8 @@ public class GlobalContext {
     }
 
     private void listenForSlaves() {
+        // bind here, on the startup thread: a slave listener that can't be bound stops the master
+        _slaveManager.bindSlaveListener();
         new Thread(_slaveManager, "Listening for slave connections - " + _slaveManager.toString()).start();
     }
 
@@ -422,6 +430,10 @@ public class GlobalContext {
 
         _config = new ConfigManager();
         _config.reload();
+        // resolve master.ip and master.slave.ip once, before any listener uses them: an invalid value stops the
+        // master here
+        Master.getBindIP();
+        Master.getSlaveBindIP();
 
         CommitManager.getCommitManager().start();
         _timeManager = new TimeManager();

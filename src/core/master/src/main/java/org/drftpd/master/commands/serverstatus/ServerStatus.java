@@ -18,9 +18,11 @@
 package org.drftpd.master.commands.serverstatus;
 
 import org.drftpd.common.dynamicdata.Key;
+import org.drftpd.common.network.InetAddressUtils;
 import org.drftpd.common.slave.SystemInfo;
 import org.drftpd.common.util.Bytes;
 import org.drftpd.master.GlobalContext;
+import org.drftpd.master.Master;
 import org.drftpd.master.commands.*;
 import org.drftpd.master.network.BaseFtpConnection;
 import org.drftpd.master.network.Session;
@@ -31,6 +33,8 @@ import org.drftpd.master.vfs.CommitManager;
 import org.drftpd.slave.exceptions.ObjectNotFoundException;
 
 import java.lang.management.*;
+import java.net.Inet6Address;
+import java.net.InetAddress;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -62,6 +66,52 @@ public class ServerStatus extends CommandInterface {
         super.initialize(method, pluginName, cManager);
         StatusSubscriber.checkSubscription();
         _bundle = cManager.getResourceBundle();
+    }
+
+    /**
+     * The network variables of SITE STATUS for the FTP and the slave listeners: net.port and net.slaveport always,
+     * net.bindip and net.slavebindip (the addresses in use, or "all interfaces" when unset) only when
+     * {@code showBindAddresses}, that is on FTP: IRC output can go to a public channel.
+     */
+    static Map<String, Object> listenerEnv(Properties props, boolean showBindAddresses, InetAddress bindIP,
+                                           InetAddress slaveBindIP) {
+        Map<String, Object> env = new HashMap<>();
+        if (showBindAddresses) {
+            env.put("net.bindip", bindAddressText(bindIP));
+            env.put("net.slavebindip", bindAddressText(slaveBindIP));
+        }
+        String port = props.getProperty("master.port", "?");
+        String slavePort = props.getProperty("master.bindport", "?");
+        if (showBindAddresses) {
+            env.put("net.listen", listenText(bindIP, port));
+            env.put("net.slavelisten", listenText(slaveBindIP, slavePort));
+        }
+        env.put("net.port", port);
+        env.put("net.slaveport", slavePort);
+        return env;
+    }
+
+    /**
+     * How a bind address is shown: null (setting unset) binds the wildcard address, which is usually
+     * dual stack (::), not only 0.0.0.0, so say "all interfaces". IPv6 is shown in the RFC 5952 short form.
+     */
+    static String bindAddressText(InetAddress address) {
+        return address == null ? "all interfaces" : InetAddressUtils.toShortString(address);
+    }
+
+    /**
+     * A listener as shown on SITE STATUS NETWORK: "address:port" for an IPv4 address (as before),
+     * "[address]:port" for an IPv6 address so the port can't be read as part of it, and
+     * "all interfaces, port N" when the setting is unset.
+     */
+    static String listenText(InetAddress address, String port) {
+        if (address == null) {
+            return "all interfaces, port " + port;
+        }
+        if (address instanceof Inet6Address) {
+            return "[" + InetAddressUtils.toShortString(address) + "]:" + port;
+        }
+        return address.getHostAddress() + ":" + port;
     }
 
     public CommandResponse doMasterUptime(CommandRequest request) {
@@ -233,11 +283,9 @@ public class ServerStatus extends CommandInterface {
 
             if (arg.equals("network") || isAll) {
                 Properties props = GlobalContext.getConfig().getMainProperties();
-                // The bind address is only shown on FTP: IRC output can go to a public channel
-                if (session instanceof BaseFtpConnection) {
-                    env.put("net.bindip", props.getProperty("master.ip", "0.0.0.0"));
-                }
-                env.put("net.port", props.getProperty("master.port", "?"));
+                // The bind addresses are only shown on FTP: IRC output can go to a public channel
+                boolean showBindAddresses = session instanceof BaseFtpConnection;
+                env.putAll(listenerEnv(props, showBindAddresses, Master.getBindIP(), Master.getSlaveBindIP()));
 
                 List<RemoteSlave> slaves = GlobalContext.getGlobalContext().getSlaveManager().getSlaves();
                 int online = 0;
@@ -248,6 +296,9 @@ public class ServerStatus extends CommandInterface {
                 env.put("net.slaves.online", online);
                 env.put("net.slaves.total", slaves.size());
                 response.addComment(session.jprintf(_bundle, env, "status.netinfo"));
+                if (showBindAddresses) {
+                    response.addComment(session.jprintf(_bundle, env, "status.slavelistener"));
+                }
             }
 
             if (wantHardware && (arg.equals("hardware") || arg.equals("hw") || isAll)) {
