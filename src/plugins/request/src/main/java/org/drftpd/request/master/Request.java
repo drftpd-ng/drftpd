@@ -44,6 +44,7 @@ import java.io.FileNotFoundException;
 import java.text.SimpleDateFormat;
 import java.time.Instant;
 import java.util.*;
+import java.util.function.BiFunction;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -300,12 +301,24 @@ public class Request extends CommandInterface {
      */
     private List<String> ignoredSfvLines(Session session, Map<String, Object> env, String user,
                                          String requestName, List<RequestFill.IgnoredSfv> ignored) {
-        List<String> lines = new ArrayList<>();
         for (RequestFill.IgnoredSfv sfv : ignored) {
             logger.info("SITE REQFILLED {} ignores the SFV in {}: {}", requestName, sfv.dir(), sfv.reason());
+        }
+        return ignoredSfvLines(env, ignored, (key, lineEnv) -> session.jprintf(_bundle, key, lineEnv, user));
+    }
+
+    /**
+     * @param format theme key and environment to the reply line
+     * @return one line per ignored SFV, in the order given: its theme key with request.sfvdir set to its
+     * directory, on a copy of env
+     */
+    static List<String> ignoredSfvLines(Map<String, Object> env, List<RequestFill.IgnoredSfv> ignored,
+                                        BiFunction<String, Map<String, Object>, String> format) {
+        List<String> lines = new ArrayList<>();
+        for (RequestFill.IgnoredSfv sfv : ignored) {
             Map<String, Object> lineEnv = new HashMap<>(env);
             lineEnv.put("request.sfvdir", sfv.dir());
-            lines.add(session.jprintf(_bundle, ignoredSfvKey(sfv.reason()), lineEnv, user));
+            lines.add(format.apply(ignoredSfvKey(sfv.reason()), lineEnv));
         }
         return lines;
     }

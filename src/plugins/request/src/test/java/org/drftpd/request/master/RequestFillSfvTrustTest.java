@@ -257,7 +257,89 @@ public class RequestFillSfvTrustTest {
         assertEquals(List.of("carol"), d.credited());
     }
 
+    @Test
+    public void emptyFilesOfTheSfvOwnerDoNotCount() {
+        Map<String, Long> e = entries("a.rar", 1L, "b.rar", 2L, "c.rar", 3L);
+        // the .sfv owner's 0-byte files are not bytes uploaded: eve's file outweighs carol's
+        assertEquals(RequestFill.SfvTrust.NOT_UPLOADER, RequestFill.sfvTrust(e, List.of(
+                new RequestFill.DirFile("a.rar", 0, false, 0L, "carol"),
+                new RequestFill.DirFile("b.rar", 0, false, 0L, "carol"),
+                new RequestFill.DirFile("c.rar", 10, false, 3L, "eve")), "carol"));
+        // only 0-byte listed files: nothing listed is there
+        assertEquals(RequestFill.SfvTrust.NOTHING_PRESENT, RequestFill.sfvTrust(e, List.of(
+                new RequestFill.DirFile("a.rar", 0, false, 0L, "carol"),
+                new RequestFill.DirFile("x.nfo", 10, false, 0L, "carol")), "carol"));
+    }
+
+    @Test
+    public void filesWithNoOwnerCountInTheTotalsOnly() {
+        Map<String, Long> e = entries("a.rar", 1L, "b.rar", 2L);
+        // an unlisted file with no owner weighs in the directory total, never for the .sfv owner
+        assertEquals(RequestFill.SfvTrust.NOT_UPLOADER, RequestFill.sfvTrust(e, List.of(
+                new RequestFill.DirFile("a.rar", 10, false, 1L, "carol"),
+                new RequestFill.DirFile("big.mkv", 10, false, 0L, null)), "carol"));
+        assertEquals(RequestFill.SfvTrust.TRUSTED, RequestFill.sfvTrust(e, List.of(
+                new RequestFill.DirFile("a.rar", 10, false, 1L, "carol"),
+                new RequestFill.DirFile("a.nfo", 9, false, 0L, null)), "carol"));
+        // the placeholder owner of remerged files does not make them the .sfv owner's
+        assertEquals(RequestFill.SfvTrust.UNKNOWN_OWNER, RequestFill.sfvTrust(e, List.of(
+                new RequestFill.DirFile("a.rar", 10, false, 1L, RequestFill.UNKNOWN_OWNER)),
+                RequestFill.UNKNOWN_OWNER));
+        // listed files with no owner: half of the listed bytes is not enough
+        assertEquals(RequestFill.SfvTrust.NOT_UPLOADER, RequestFill.sfvTrust(e, List.of(
+                new RequestFill.DirFile("a.rar", 10, false, 1L, "carol"),
+                new RequestFill.DirFile("b.rar", 10, false, 2L, null)), "carol"));
+    }
+
+    // --- the owner of the .sfv file
+
+    @Test
+    public void sfvOwnerIsTheOwnerOfTheSfvFileTheZipscriptRead() {
+        List<RequestFill.DirFile> files = List.of(
+                new RequestFill.DirFile("a.rar", 10, false, 1L, "eve"),
+                new RequestFill.DirFile("release.sfv", 50, false, 9L, "carol"));
+        assertEquals("carol", ZipscriptSfvDir.owner(files, "release.sfv"));
+        // the .sfv is gone, or the zipscript stored no name
+        assertNull(ZipscriptSfvDir.owner(files, "other.sfv"));
+        assertNull(ZipscriptSfvDir.owner(files, null));
+        assertNull(ZipscriptSfvDir.owner(List.of(), "release.sfv"));
+        // a stored owner of null stays unknown
+        assertNull(ZipscriptSfvDir.owner(List.of(new RequestFill.DirFile("release.sfv", 50, false, 9L, null)),
+                "release.sfv"));
+    }
+
+    @Test
+    public void sfvOwnerIgnoresTheCaseOfTheStoredName() {
+        List<RequestFill.DirFile> files = List.of(new RequestFill.DirFile("Release.SFV", 50, false, 9L, "carol"));
+        assertEquals("carol", ZipscriptSfvDir.owner(files, "release.sfv"));
+        // a file with exactly the stored name wins over one that differs only in case, whatever the order
+        List<RequestFill.DirFile> both = List.of(
+                new RequestFill.DirFile("RELEASE.sfv", 50, false, 9L, "eve"),
+                new RequestFill.DirFile("release.sfv", 50, false, 9L, "carol"));
+        assertEquals("carol", ZipscriptSfvDir.owner(both, "release.sfv"));
+        assertEquals("eve", ZipscriptSfvDir.owner(both, "RELEASE.sfv"));
+    }
+
     // --- the reply
+
+    @Test
+    public void oneReplyLinePerIgnoredSfvNamingItsDirectory() {
+        Map<String, Object> env = new HashMap<>();
+        env.put("request.owner", "bob");
+        List<RequestFill.IgnoredSfv> ignored = List.of(
+                new RequestFill.IgnoredSfv(DIR + "/CD1", RequestFill.SfvTrust.NOT_UPLOADER),
+                new RequestFill.IgnoredSfv(DIR + "/CD2", RequestFill.SfvTrust.UNKNOWN_OWNER),
+                new RequestFill.IgnoredSfv(DIR, RequestFill.SfvTrust.NOTHING_PRESENT));
+        List<String> lines = Request.ignoredSfvLines(env, ignored,
+                (key, lineEnv) -> key + " " + lineEnv.get("request.sfvdir") + " " + lineEnv.get("request.owner"));
+        assertEquals(List.of(
+                "reqfilled.sfvignored.notuploader " + DIR + "/CD1 bob",
+                "reqfilled.sfvignored.unknownowner " + DIR + "/CD2 bob",
+                "reqfilled.sfvignored.nothingpresent " + DIR + " bob"), lines);
+        // the reply's own environment is left alone
+        assertFalse(env.containsKey("request.sfvdir"));
+        assertEquals(List.of(), Request.ignoredSfvLines(env, List.of(), (key, lineEnv) -> key));
+    }
 
     @Test
     public void everyIgnoredReasonHasAReplyInBothThemes() throws IOException {
