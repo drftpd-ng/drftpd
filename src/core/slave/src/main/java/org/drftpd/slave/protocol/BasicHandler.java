@@ -279,7 +279,14 @@ public class BasicHandler extends AbstractHandler {
             TreeMap<String, Root.DirectoryContent> inodeTree = new TreeMap<>();
             for (Root root : roots) {
                 logger.debug("Getting file list for root {}", root);
-                root.getAllInodes(inodeTree, () -> !getSlaveObject().isOnline());
+                try {
+                    root.getAllInodes(inodeTree, () -> !getSlaveObject().isOnline(),
+                            problem -> sendResponse(new AsyncResponseSiteBotMessage(problem)));
+                } catch (IOException e) {
+                    // one bad root does not stop the remerge of the others
+                    logger.error("Error listing root {}", root, e);
+                    sendResponse(new AsyncResponseSiteBotMessage("Error listing root " + root.getPath()));
+                }
             }
 
             var remergeItems = new LinkedList<AsyncResponseRemerge>();

@@ -29,6 +29,7 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 
 /**
  * @author mog
@@ -90,13 +91,18 @@ public class Root {
         return r.getPath().equals(getPath());
     }
 
-    public void getAllInodes(Map<String, DirectoryContent> inodeTree, BooleanSupplier cancelled)
+    /**
+     * Adds every directory of this root, with its content, to the tree. An entry that cannot be read is reported to
+     * {@code problems} and left out; the walk goes on with the rest.
+     */
+    public void getAllInodes(Map<String, DirectoryContent> inodeTree, BooleanSupplier cancelled,
+                             Consumer<String> problems)
         throws IllegalArgumentException, IOException
     {
         if (inodeTree == null) {
             throw new IllegalArgumentException();
         }
-        var walker = new FileTreeWalker(inodeTree, cancelled);
+        var walker = new FileTreeWalker(inodeTree, cancelled, problems);
         walker.Walk(getPath());
     }
 
@@ -113,10 +119,13 @@ public class Root {
     private class FileTreeWalker extends SimpleFileVisitor<Path> {
         private final Map<String, DirectoryContent> _inodeTree;
         private final BooleanSupplier _cancelled;
+        private final Consumer<String> _problems;
 
-        public FileTreeWalker(Map<String, DirectoryContent> inodeTree, BooleanSupplier cancelled) {
+        public FileTreeWalker(Map<String, DirectoryContent> inodeTree, BooleanSupplier cancelled,
+                              Consumer<String> problems) {
             _inodeTree = inodeTree;
             _cancelled = cancelled;
+            _problems = problems;
         }
 
         private Path rootPath = null;
@@ -227,16 +236,11 @@ public class Root {
 
                 return FileVisitResult.CONTINUE;
             }
-            catch (IOException e) {
-                logger.fatal("Error processing {}", dir, e);
-                throw e;
-                //return FileVisitResult.TERMINATE;
-
-            }
-            catch (IllegalArgumentException e) {
-                logger.fatal("Error getting root relative path for {}", dir, e);
-                throw e;
-                //return FileVisitResult.TERMINATE;
+            catch (IOException | IllegalArgumentException e) {
+                // leave this directory out, go on with the rest
+                logger.warn("Error processing directory {}", dir, e);
+                _problems.accept("Error reading directory " + dir + " check permissions");
+                return FileVisitResult.SKIP_SUBTREE;
             }
         }
 
@@ -263,14 +267,10 @@ public class Root {
 
                 return FileVisitResult.CONTINUE;
             }
-            catch (IOException e) {
-                logger.fatal("Error processing {}", file, e);
-                throw e;
-            }
-            catch (IllegalArgumentException e) {
-                logger.fatal("Error getting root relative path for {}", file, e);
-                throw e;
-                //return FileVisitResult.TERMINATE;
+            catch (IOException | IllegalArgumentException e) {
+                logger.warn("Error processing file {}", file, e);
+                _problems.accept("Error getting file " + file + " check permissions");
+                return FileVisitResult.CONTINUE;
             }
         }
 
@@ -281,8 +281,9 @@ public class Root {
         ) throws IOException
         {
             if (exc != null) {
-                logger.fatal("Failed to visit directory: {}", path, exc);
-                throw exc;
+                // the listing stopped part way: what was read so far is kept
+                logger.warn("Error listing directory {}", path, exc);
+                _problems.accept("Error listing directory " + path + " check permissions");
             }
             return FileVisitResult.CONTINUE;
         }
@@ -293,9 +294,18 @@ public class Root {
             IOException exc
         ) throws IOException
         {
-            logger.fatal("Failed to visit file: {}", path, exc);
-            throw exc;
-            //return FileVisitResult.CONTINUE;
+            // an unreadable directory, or a file deleted during the walk
+            logger.warn("Error getting file {}", path, exc);
+            _problems.accept("Error getting file " + path + " check permissions");
+            if (Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)) {
+                // a directory that cannot be opened is listed empty, as the threaded remerge did
+                try {
+                    AddDir(path, null);
+                } catch (IOException | IllegalArgumentException e) {
+                    logger.warn("Error processing directory {}", path, e);
+                }
+            }
+            return FileVisitResult.CONTINUE;
         }
     }
 }

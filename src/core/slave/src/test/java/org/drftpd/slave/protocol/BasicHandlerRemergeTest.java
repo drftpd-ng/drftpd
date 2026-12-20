@@ -439,6 +439,7 @@ public class BasicHandlerRemergeTest {
             Map<String, AsyncResponseRemerge> m = byPath();
             assertEquals(List.of("file"), names(m.get("/open")));
             assertTrue(m.containsKey("/"));
+            assertTrue(sitebotMessages().stream().anyMatch(t -> t.contains("locked")), sitebotMessages().toString());
         } finally {
             restore.run();
         }
