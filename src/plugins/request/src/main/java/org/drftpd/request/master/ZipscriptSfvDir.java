@@ -80,15 +80,25 @@ final class ZipscriptSfvDir implements RequestFill.Dir {
     }
 
     /**
+     * The .sfv file is found by its name as the zipscript stored it; if no file has exactly that name, a file
+     * whose name differs only in case is taken, so that the SFV is not ignored as UNKNOWN_OWNER for that.
+     *
      * @return the owner of the .sfv file the SFV was read from, null if it is not there any more
      */
-    private static String owner(List<RequestFill.DirFile> files, String sfvName) {
+    static String owner(List<RequestFill.DirFile> files, String sfvName) {
+        if (sfvName == null) {
+            return null;
+        }
+        RequestFill.DirFile otherCase = null;
         for (RequestFill.DirFile f : files) {
             if (f.name().equals(sfvName)) {
                 return f.owner();
             }
+            if (otherCase == null && f.name().equalsIgnoreCase(sfvName)) {
+                otherCase = f;
+            }
         }
-        return null;
+        return otherCase == null ? null : otherCase.owner();
     }
 
     /**
