@@ -39,6 +39,8 @@ import java.util.List;
  * finished .sfv file). File checksums are only taken from the VFS (0 = not verified), no slave is asked to
  * compute one. The SFV itself is read from the zipscript data stored on the directory; only if the
  * zipscript has not stored it yet is it read through the zipscript, which asks a slave to parse the .sfv.
+ * The owner of that .sfv file and of the files of the directory decide whether the SFV is trusted, see
+ * {@link RequestFill#sfvTrust}.
  */
 final class ZipscriptSfvDir implements RequestFill.Dir {
 
@@ -64,7 +66,8 @@ final class ZipscriptSfvDir implements RequestFill.Dir {
                         throw new RequestFill.SfvPendingException(file.getPath());
                     }
                 }
-                files.add(new RequestFill.DirFile(file.getName(), file.getSize(), uploading, file.getCheckSumCached()));
+                files.add(new RequestFill.DirFile(file.getName(), file.getSize(), uploading, file.getCheckSumCached(),
+                        file.getUsername()));
             } catch (FileNotFoundException e) {
                 // vanished meanwhile: missing
             }
@@ -72,7 +75,20 @@ final class ZipscriptSfvDir implements RequestFill.Dir {
         if (!hasSfv) {
             return null;
         }
-        return RequestFill.countSfv(sfvInfo().getEntries(), files);
+        SFVInfo info = sfvInfo();
+        return RequestFill.countSfv(info.getEntries(), files, owner(files, info.getSFVFileName()));
+    }
+
+    /**
+     * @return the owner of the .sfv file the SFV was read from, null if it is not there any more
+     */
+    private static String owner(List<RequestFill.DirFile> files, String sfvName) {
+        for (RequestFill.DirFile f : files) {
+            if (f.name().equals(sfvName)) {
+                return f.owner();
+            }
+        }
+        return null;
     }
 
     /**

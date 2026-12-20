@@ -23,6 +23,7 @@ import org.drftpd.common.exceptions.SSLServiceException;
 import org.drftpd.common.network.SSLGetContext;
 import org.drftpd.common.network.SSLService;
 import org.drftpd.common.slave.SystemInfo;
+import org.drftpd.common.util.BindAddress;
 import org.elasticsearch.common.ssl.SslConfiguration;
 import org.elasticsearch.common.ssl.SslConfigurationLoader;
 
@@ -55,7 +56,6 @@ import java.io.*;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.SocketTimeoutException;
-import java.net.UnknownHostException;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.DirectoryNotEmptyException;
 import java.nio.file.Files;
@@ -110,6 +110,8 @@ public class Slave extends SslConfigurationLoader {
 
     private SSLSocket _socket;
 
+    private static final Object SHUTDOWN_LOCK = new Object();
+
     private ObjectInputStream _sin;
 
     private ObjectOutputStream _sout;
@@ -136,7 +138,7 @@ public class Slave extends SslConfigurationLoader {
 
     private boolean _concurrentRootIteration;
 
-    private InetAddress _bindIP;
+    private final InetAddress _bindIP;
 
     private boolean _online;
 
@@ -147,6 +149,11 @@ public class Slave extends SslConfigurationLoader {
     public Slave(Properties p) throws IOException, SSLUnavailableException {
         super(SETTING_PREFIX);
         _cfg = p;
+        // bind.ip is used for the master link, the PASV listeners and the active connections:
+        // a value that is set but invalid stops the slave instead of using every interface
+        _bindIP = BindAddress.resolve(p, "bind.ip", "slave.conf");
+        logger.info("'bind.ip' is {}", _bindIP == null ? "not set, using all interfaces"
+                : "'" + p.getProperty("bind.ip").trim() + "', using " + _bindIP.getHostAddress());
         try {
             _sslConfig = load(Paths.get(""));
             SSLService.getSSLService().registerSSLConfiguration(SETTING_PREFIX, _sslConfig);
@@ -174,19 +181,6 @@ public class Slave extends SslConfigurationLoader {
         // slave
         String slaveName = PropertyHelper.getProperty(p, "slave.name");
 
-        // Initialize to null
-        _bindIP = null;
-        try {
-            String bindIP = PropertyHelper.getProperty(p, "bind.ip", "");
-            logger.debug("'bind.ip' has been resolved to {}", bindIP);
-            if (bindIP.length() > 0) {
-                _bindIP = InetAddress.getByName(bindIP);
-            }
-        } catch(UnknownHostException e) {
-            logger.warn("'bind.ip' is not a valid ip address");
-        } catch(Exception e) {
-            logger.error("Unknown error occurred trying to get 'bind.ip' config", e);
-        }
         _timeout = Integer.parseInt(PropertyHelper.getProperty(p, "slave.timeout", String.valueOf(actualTimeout)));
 
         _uploadChecksums = p.getProperty("enableuploadchecksums", "true").equals("true");
@@ -355,7 +349,19 @@ public class Slave extends SslConfigurationLoader {
         return new RootCollection(this, roots);
     }
 
+    /**
+     * Closes the connection to the master. The master's SHUTDOWN command and the main thread (whose read
+     * fails once the connection is closed) both call this, at the same time, so the closing is done under
+     * one lock: the second caller finds everything closed already. Static, not per instance: there is one
+     * Slave per JVM, and tests build a Slave without running its constructor.
+     */
     public void shutdown() {
+        synchronized (SHUTDOWN_LOCK) {
+            closeMasterConnection();
+        }
+    }
+
+    private void closeMasterConnection() {
         logger.warn("Shutdown() called");
         if (_sin != null) {
             logger.warn("Closing _sin");
