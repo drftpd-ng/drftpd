@@ -1,3 +1,11 @@
+==== 4.0.15
+* Slave: SITE REMERGE no longer ends early. Within 5 minutes of the slave's connect or of another
+  remerge, the slave could answer before it had listed anything: files deleted from or added to a
+  directory with subdirectories were then not picked up, and the next SITE REMERGE never ended when
+  one of these directories had been renamed or deleted meanwhile (SITE REQFILLED renames them), so
+  every later one was refused with "still remerging" until the slave reconnected. A directory that
+  can't be listed because of an unexpected error is logged and no longer blocks its parents.
+
 ==== 4.0.14
 * Security (GHSA-5mcj-8v4w-f75f): the master no longer uses the name a slave sends when it connects to
   build a file path before the slave is checked. A connecting slave is only looked up among the slaves
