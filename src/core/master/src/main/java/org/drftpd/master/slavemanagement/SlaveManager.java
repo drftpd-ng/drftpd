@@ -243,7 +243,7 @@ public class SlaveManager extends SslConfigurationLoader implements Runnable, Ti
         try {
             rSlave = getRemoteSlave(slaveName);
             File rSlaveFile = getSlaveFile(rSlave.getName());
-            if (!rSlaveFile.delete()) {
+            if (!rSlave.deleteFile(rSlaveFile)) {
                 logger.error("Something did not go right while deleting {}", rSlaveFile);
             }
             rSlave.setOffline("Slave has been deleted");
