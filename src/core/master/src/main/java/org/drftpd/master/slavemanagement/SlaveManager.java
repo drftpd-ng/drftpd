@@ -56,6 +56,7 @@ import java.nio.file.Paths;
 import java.util.*;
 import java.util.Map.Entry;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Pattern;
 
 /**
  * @author mog
@@ -146,7 +147,28 @@ public class SlaveManager extends SslConfigurationLoader implements Runnable, Ti
         }
     }
 
+    /**
+     * Slave names that may be used to build the path of a slave file: letters, digits, '.', '_' and '-', not
+     * starting with '.', at most 128 characters. A name a slave sends before it is authenticated, or a name typed
+     * in SITE ADDSLAVE, must match before it reaches the filesystem.
+     */
+    private static final Pattern VALID_SLAVE_NAME = Pattern.compile("[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}");
+
+    /**
+     * @return true when {@code slaveName} can safely be used in the path of a slave file under userdata/slaves/
+     */
+    public static boolean isValidSlaveName(String slaveName) {
+        return slaveName != null && VALID_SLAVE_NAME.matcher(slaveName).matches();
+    }
+
+    /**
+     * @throws IllegalArgumentException when the name is not a valid slave name, see {@link #isValidSlaveName}
+     */
     public void newSlave(String slaveName) {
+        if (!isValidSlaveName(slaveName)) {
+            throw new IllegalArgumentException("Invalid slave name, use letters, digits, '.', '_' and '-'"
+                    + " (not starting with '.'), at most 128 characters");
+        }
         addSlave(new RemoteSlave(slaveName));
     }
 
@@ -365,7 +387,25 @@ public class SlaveManager extends SslConfigurationLoader implements Runnable, Ti
     public RemoteSlave getRemoteSlave(String s) throws ObjectNotFoundException {
         RemoteSlave rSlave = _rSlaves.get(s);
         if (rSlave == null) {
+            // only a valid name may be used to build the path of a slave file
+            if (!isValidSlaveName(s)) {
+                throw new ObjectNotFoundException("Invalid slave name");
+            }
             return getSlaveByNameUnchecked(s);
+        }
+        return rSlave;
+    }
+
+    /**
+     * The slave of that name among the slaves already loaded (at startup, or added since), without reading
+     * anything from disk: used for the name a slave sends before it is authenticated.
+     *
+     * @throws ObjectNotFoundException when no loaded slave has that name
+     */
+    RemoteSlave getLoadedSlave(String slaveName) throws ObjectNotFoundException {
+        RemoteSlave rSlave = slaveName == null ? null : _rSlaves.get(slaveName);
+        if (rSlave == null) {
+            throw new ObjectNotFoundException("No slave named that is loaded");
         }
         return rSlave;
     }
@@ -515,11 +555,16 @@ public class SlaveManager extends SslConfigurationLoader implements Runnable, Ti
             String slaveName = RemoteSlave.getSlaveNameFromObjectInput(in);
 
             try {
-                rSlave = getRemoteSlave(slaveName);
+                // the slave is not authenticated yet: never read a file from disk for the name it sent
+                rSlave = getLoadedSlave(slaveName);
             } catch (ObjectNotFoundException e) {
                 out.writeObject(new AsyncCommandArgument("", "error", "Connection refused"));
                 out.flush();
-                logger.error("Slave {} does not exist, use \"site addslave\"", slaveName);
+                if (isValidSlaveName(slaveName)) {
+                    logger.error("Slave {} does not exist, use \"site addslave\"", slaveName);
+                } else {
+                    logger.error("Refused connection from {}: invalid slave name", socket.getInetAddress());
+                }
                 socket.close();
                 return;
             }
