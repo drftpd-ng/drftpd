@@ -118,4 +118,25 @@ public class HiddenFilesListingTest {
         assertEquals(List.of("A.rar", "b.rar", "c.rar", "secret.nfo"), names(_base.getSortedFilesUnchecked()));
         assertEquals(4, _base.getFilesUnchecked().size());
     }
+
+    @Test
+    public void hiddenFileIsNotFoundByName() throws Exception {
+        assertEquals("A.rar", _base.getFile("A.rar", _user).getName());
+        // RETR, PRET RETR and XCRC
+        assertThrows(FileNotFoundException.class, () -> _base.getFile("secret.nfo", _user));
+        // MLST, SIZE and MDTM
+        assertThrows(FileNotFoundException.class, () -> _base.getInodeHandle("secret.nfo", _user));
+        // the rule names this user
+        assertEquals("secret.nfo", _base.getFile("secret.nfo", new DummyUser("nobody")).getName());
+        assertEquals("secret.nfo", _base.getFileUnchecked("secret.nfo").getName());
+    }
+
+    @Test
+    public void hiddenFileIsNotFoundThroughALink() throws Exception {
+        _base.createLinkUnchecked("lnk", BASE + "/secret.nfo", "drftpd", "drftpd");
+        assertThrows(FileNotFoundException.class, () -> _base.getFile("lnk", _user));
+        LinkHandle link = _base.getLinkUnchecked("lnk");
+        assertThrows(FileNotFoundException.class, () -> link.getTargetFile(_user));
+        assertEquals("secret.nfo", link.getTargetFile(new DummyUser("nobody")).getName());
+    }
 }

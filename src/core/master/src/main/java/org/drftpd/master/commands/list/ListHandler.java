@@ -175,7 +175,9 @@ public class ListHandler extends CommandInterface {
                 }
 
                 try {
-                    conn.getCurrentDirectory().getInodeHandleUnchecked(request.getArgument());
+                    // a hidden file gets the same reply as a missing one
+                    conn.getCurrentDirectory().getInodeHandle(request.getArgument(),
+                            request.getSession().getUserNull(request.getUser()));
                 } catch (FileNotFoundException e) {
                     return StandardCommandManager.genericResponse("RESPONSE_550_REQUESTED_ACTION_NOT_TAKEN");
                 }
