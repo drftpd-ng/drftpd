@@ -339,6 +339,34 @@ final class RequestFill {
         throw new SfvPendingException(sfvPath);
     }
 
+    /**
+     * An .sfv file that is not finished: its path and its owner (null if not known).
+     */
+    record PendingSfv(String path, String owner) {
+    }
+
+    /**
+     * Decides on every .sfv file of a directory that is not finished, with {@link #ignorePendingSfv}: the
+     * directory blocks if any of them blocks, whatever their order in the listing. More than one can be there,
+     * since the zipscript refuses a second .sfv only once the first one is finished and readable.
+     *
+     * @param files   the files of the directory
+     * @param pending the .sfv files of the directory that are not finished, at least one
+     * @return the SFV to ignore, the first one's (they list nothing and are never {@link SfvTrust#TRUSTED})
+     * @throws SfvPendingException for the first .sfv file that blocks
+     */
+    static SfvCount ignorePendingSfvs(Collection<DirFile> files, List<PendingSfv> pending)
+            throws SfvPendingException {
+        SfvCount ignored = null;
+        for (PendingSfv p : pending) {
+            SfvCount c = ignorePendingSfv(files, p.owner(), p.path());
+            if (ignored == null) {
+                ignored = c;
+            }
+        }
+        return ignored;
+    }
+
     private static boolean moreThanHalf(long part, long whole) {
         return part > whole - part;
     }
