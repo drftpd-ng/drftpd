@@ -15,7 +15,8 @@ master.bindport=1099
 #  otherwise enter a VALID IP ADDRESS of this host (a host name is resolved once, at startup).
 # A value that cannot be resolved stops the master at startup, with an error naming 'master.ip'.
 # A comma-separated list (master.ip=203.0.113.10, 2001:db8::10) opens one FTP listener per address,
-#  all on master.port; an empty entry, a duplicate, '*' or an IPv6 zone id in a list stops the master.
+#  all on master.port; an empty entry, a duplicate, '*', a wildcard address (0.0.0.0, ::) or an IPv6
+#  zone id in a list stops the master.
 # It is read at startup only: a change needs a restart of the master.
 # A host name must resolve when the master starts: use an IP address, or start the master after
 #  the network is up. A DNS change for that host name also needs a restart of the master.
