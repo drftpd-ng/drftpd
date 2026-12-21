@@ -193,6 +193,15 @@ reqfilled.sfvignored.unknownowner and reqfilled.sfvignored.pendingnotuploader (r
 and irc, with ${request.sfvdir}). Missing
 keys are taken from the .default files.
 
+### Slave names (4.0.14 and later, security fix GHSA-5mcj-8v4w-f75f)
+
+SITE ADDSLAVE now only accepts slave names made of letters, digits, '.', '_' and '-', not starting
+with '.', at most 128 characters. Existing slaves are not affected: every slave file in
+userdata/slaves/ is still loaded at startup and its slave can connect, whatever its name.
+A slave that connects is only looked up among the slaves already loaded (at startup or with
+SITE ADDSLAVE): a slave file copied into userdata/slaves/ while the master runs is used after a
+restart.
+
 ### SITE SPEEDTEST and slaves behind NAT (4.0.14 and later)
 
 Before 4.0.14, SITE SPEEDTEST could not locate a slave with a private address and advised to set
