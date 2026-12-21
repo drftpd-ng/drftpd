@@ -145,6 +145,9 @@ public class RemoteSlave extends ExtendedTimedStats implements Runnable, Compara
     interface ConnectionTask {
         void run() throws Exception;
     }
+    // Guards the slave file and _deleted, see deleteFile
+    private final transient Object _fileLock = new Object();
+    private transient boolean _deleted;
     private transient volatile ObjectInputStream _sin;
     private transient volatile Socket _socket;
     private transient volatile ObjectOutputStream _sout;
@@ -2022,7 +2025,30 @@ public class RemoteSlave extends ExtendedTimedStats implements Runnable, Compara
         return getName();
     }
 
+    /**
+     * Deletes the slave file for good: a write that comes later (the hourly reset, the last online time, a transfer
+     * that ends) would bring the deleted slave back at the next start.
+     *
+     * @return false when the file could not be deleted
+     */
+    boolean deleteFile(File file) {
+        synchronized (_fileLock) {
+            _deleted = true;
+            return file.delete();
+        }
+    }
+
     public void writeToDisk() {
+        synchronized (_fileLock) {
+            if (_deleted) {
+                logger.debug("Slave {} was deleted, its file is not written again", getName());
+                return;
+            }
+            writeFile();
+        }
+    }
+
+    private void writeFile() {
         Map<String, Object> params = new HashMap<>();
         params.put(JsonWriter.PRETTY_PRINT, true);
         try (OutputStream out = new SafeFileOutputStream(
