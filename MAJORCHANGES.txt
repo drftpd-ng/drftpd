@@ -121,7 +121,9 @@
   accepts a comma-separated list: listeners open one socket per address, a data connection uses the
   first address of the peer's family. A bad entry, a duplicate, '*' in a list, an IPv6 zone id in a
   list, or an address of a new key that can't be bound stops the master or the slave at startup. One
-  address, or none, works as before. See UPGRADING.txt.
+  address, or none, works as before. See UPGRADING.txt. A wildcard address (0.0.0.0, ::) in a list
+  is refused too, and the slave warns at startup when bind.data.ip lists both families (its passive
+  listeners use only the first address for now).
 
 ==== 4.0.13
 * Going back from 5.0: directories whose .dirProperties were saved by 5.0 now load instead of being
