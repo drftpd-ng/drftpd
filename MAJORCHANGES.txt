@@ -1,3 +1,9 @@
+==== 4.0.15
+* SITE REQFILLED also ignores an unfinished .sfv (being uploaded, empty) whose uploader did not
+  upload most of the other files of its directory, or whose uploader is not known, as it does for a
+  finished .sfv since 4.0.14. An unfinished .sfv of the main uploader still blocks the fill, and
+  every unfinished .sfv of a directory is judged. See UPGRADING.txt.
+
 ==== 4.0.14
 * Security (GHSA-5mcj-8v4w-f75f): the master no longer uses the name a slave sends when it connects to
   build a file path before the slave is checked. A connecting slave is only looked up among the slaves
@@ -8,8 +14,6 @@
 * SITE REQFILLED ignores an .sfv whose uploader did not upload most of the release it lists (or of its
   directory), or whose uploader is not known: a fake .sfv uploaded first into a request directory no
   longer blocks the fill or narrows the credit to its uploader. The reply says which SFV was ignored.
-  The same goes for an unfinished .sfv (being uploaded, empty) whose uploader did not upload most
-  of the other files there.
   See UPGRADING.txt.
 * An invalid master.ip (master.conf) or bind.ip (slave.conf) now stops the master or the slave at
   startup with an error naming the key and the value, instead of silently listening on every

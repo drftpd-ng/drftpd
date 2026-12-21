@@ -149,6 +149,85 @@ public class RequestFillSfvPendingTest {
                 decide("mallory", false, f("r01.rar", "mallory", MIN), f("r02.rar", null, MIN)).status());
     }
 
+    /**
+     * a directory with an unfinished a.sfv of firstOwner and an unfinished b.sfv of secondOwner, judged like
+     * {@link ZipscriptSfvDir} does
+     */
+    private static RequestFill.Decision decideTwo(String firstOwner, String secondOwner,
+                                                  RequestFill.DirFile... files) {
+        List<RequestFill.DirFile> list = new ArrayList<>(List.of(files));
+        list.add(f("a.sfv", firstOwner, 0));
+        list.add(uploading("b.sfv", secondOwner, 0));
+        List<RequestFill.PendingSfv> pending = List.of(new RequestFill.PendingSfv(DIR + "/a.sfv", firstOwner),
+                new RequestFill.PendingSfv(DIR + "/b.sfv", secondOwner));
+        RequestFill.Dir dir = new RequestFill.Dir() {
+            @Override
+            public RequestFill.SfvCount sfv() throws RequestFill.SfvPendingException {
+                return RequestFill.ignorePendingSfvs(list, pending);
+            }
+
+            @Override
+            public Collection<RequestFill.Dir> children() {
+                return List.of();
+            }
+
+            @Override
+            public String path() {
+                return DIR;
+            }
+        };
+        List<RequestFill.CountedFile> counted = new ArrayList<>();
+        for (RequestFill.DirFile d : files) {
+            counted.add(new RequestFill.CountedFile(DIR + "/" + d.name(), d.owner(), d.size()));
+        }
+        return RequestFill.decide(counted, () -> RequestFill.completeness(dir), MIN, false, n -> true);
+    }
+
+    @Test
+    public void mainUploadersPendingSfvBlocksWhenItComesSecond() {
+        // mallory's unfinished .sfv comes first in the listing and is ignored; carol's, second, must still block
+        RequestFill.Decision d = decideTwo("mallory", "carol", f("r01.rar", "carol", MIN),
+                f("r02.rar", "carol", MIN));
+        assertEquals(RequestFill.Status.SFV_PENDING, d.status());
+        assertEquals(RequestFill.SfvState.PENDING, d.completeness().state());
+    }
+
+    @Test
+    public void mainUploadersPendingSfvBlocksWhenItComesFirst() {
+        assertEquals(RequestFill.Status.SFV_PENDING,
+                decideTwo("carol", "mallory", f("r01.rar", "carol", MIN), f("r02.rar", "carol", MIN)).status());
+    }
+
+    @Test
+    public void twoPendingSfvOfOthersAreIgnored() {
+        RequestFill.Decision d = decideTwo("mallory", null, f("r01.rar", "carol", MIN), f("r02.rar", "carol", MIN));
+        assertEquals(RequestFill.Status.ALLOWED, d.status());
+        assertEquals(RequestFill.SfvState.NO_SFV, d.completeness().state());
+        // the directory is listed once, with the reason of the first ignored .sfv
+        assertEquals(List.of(new RequestFill.IgnoredSfv(DIR, RequestFill.SfvTrust.PENDING_NOT_UPLOADER)),
+                d.completeness().ignored());
+        assertEquals(List.of("carol"), d.credited());
+    }
+
+    @Test
+    public void everyPendingSfvIsJudged() throws Exception {
+        List<RequestFill.DirFile> files = List.of(f("r01.rar", "carol", MIN));
+        // one blocking .sfv among ignored ones blocks, wherever it is
+        for (int i = 0; i < 3; i++) {
+            List<RequestFill.PendingSfv> pending = new ArrayList<>();
+            for (int j = 0; j < 3; j++) {
+                pending.add(new RequestFill.PendingSfv(DIR + "/" + j + ".sfv", i == j ? "carol" : "mallory"));
+            }
+            assertThrows(RequestFill.SfvPendingException.class, () -> RequestFill.ignorePendingSfvs(files, pending),
+                    "blocking .sfv at " + i);
+        }
+        RequestFill.SfvCount c = RequestFill.ignorePendingSfvs(files, List.of(
+                new RequestFill.PendingSfv(DIR + "/0.sfv", null),
+                new RequestFill.PendingSfv(DIR + "/1.sfv", "mallory")));
+        assertEquals(RequestFill.SfvTrust.UNKNOWN_OWNER, c.trust());
+        assertEquals(0, c.total());
+    }
+
     @Test
     public void anIgnoredPendingSfvListsNothing() throws Exception {
         RequestFill.SfvCount c = RequestFill.ignorePendingSfv(List.of(f("r01.rar", "carol", MIN)), "mallory", "x");
