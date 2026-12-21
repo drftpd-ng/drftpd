@@ -352,3 +352,11 @@ New optional slave.conf setting passive.listener.timeout.seconds. It is disabled
 unset), so nothing changes unless you set it. Sites with many abandoned PASV connections can set it
 to e.g. 180 (allowed: 30..3600); a client that then waits longer than that between PASV and
 STOR/RETR gets a failed transfer and has to send PASV again.
+
+### Slave day, week and month counters (4.0.15 and later)
+
+The day, week and month transfer counters of the slaves were never reset, so they hold everything the
+slave transferred since it was added. From 4.0.15 they are reset at the start of each day, week and
+month, while the master runs. If you use the monthlytraffic filter (slaveselection-up.conf,
+slaveselection-down.conf), the month counter is right from the next 1st on: until then a slave over
+its limit stays excluded.

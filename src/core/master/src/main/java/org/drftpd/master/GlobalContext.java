@@ -366,8 +366,16 @@ public class GlobalContext {
      * Depends on root loaded if any slaves connect early.
      */
     private void loadSlaveManager() throws SlaveFileException {
-        // register slavemanager
-        _slaveManager = new SlaveManager();
+        registerSlaveManager(new SlaveManager());
+    }
+
+    /**
+     * Installs the slave manager and registers it for the time events: without them the day, week and month
+     * counters of the slaves are never reset.
+     */
+    protected void registerSlaveManager(SlaveManager slaveManager) {
+        _slaveManager = slaveManager;
+        addTimeEvent(slaveManager);
     }
 
     private void listenForSlaves() {
