@@ -139,6 +139,13 @@ public final class BindAddressList {
             if (address instanceof Inet6Address v6 && (v6.getScopeId() != 0 || v6.getScopedInterface() != null)) {
                 throw zoneIdRefused(prefix, entry, suffix);
             }
+            if (address.isAnyLocalAddress()) {
+                // a wildcard address takes the port on every address of its family: the other entries would then
+                // fail with an OS bind error instead of this message
+                throw new IllegalArgumentException(prefix + "the entry '" + entry + "' is a wildcard address (every"
+                        + " interface), it can't be part of a list: use '" + BindAddress.ALL_INTERFACES + "' or leave"
+                        + " the key unset for all interfaces, or list the addresses" + suffix);
+            }
             int seen = addresses.indexOf(address);
             if (seen >= 0) {
                 throw new IllegalArgumentException(prefix + "the entries '" + entries.get(seen) + "' and '" + entry
@@ -166,6 +173,20 @@ public final class BindAddressList {
     /** @return the addresses, in the order of the setting; empty for all interfaces */
     public List<InetAddress> getAddresses() {
         return _addresses;
+    }
+
+    /** @return true when the addresses include both an IPv4 and an IPv6 address */
+    public boolean hasBothFamilies() {
+        boolean v4 = false;
+        boolean v6 = false;
+        for (InetAddress a : _addresses) {
+            if (a instanceof Inet6Address) {
+                v6 = true;
+            } else {
+                v4 = true;
+            }
+        }
+        return v4 && v6;
     }
 
     /** @return the first address, or null for all interfaces */

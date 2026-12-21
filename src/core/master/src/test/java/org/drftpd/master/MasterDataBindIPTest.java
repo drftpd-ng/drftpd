@@ -268,4 +268,19 @@ class MasterDataBindIPTest {
         p.setProperty(key, value);
         return p;
     }
+
+    @Test
+    void acceptFailureOnAnOpenListenerIsRetried() throws Exception {
+        try (ServerSocket s = new ServerSocket(0, 0, ip("127.0.0.1"))) {
+            assertTrue(Master.acceptFailed(s, new IOException("Too many open files")));
+            assertFalse(s.isClosed());
+        }
+    }
+
+    @Test
+    void acceptFailureOnAClosedListenerStopsTheMaster() throws Exception {
+        ServerSocket s = new ServerSocket(0, 0, ip("127.0.0.1"));
+        s.close();
+        assertFalse(Master.acceptFailed(s, new IOException("Socket closed")));
+    }
 }

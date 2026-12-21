@@ -865,17 +865,24 @@ addresses in every bind address setting. A site that sets none of the new keys a
   comma-separated list, for example master.ip=203.0.113.10, 2001:db8::10. A host name in a list gives
   its first address, resolved once at startup.
   - The FTP listener (master.ip) and the slave listener (master.slave.ip) open one socket per
-    address, all on the same port.
+    address, all on the same port. An error accepting a connection on an FTP listener is logged and
+    retried a second later; a listener that is closed stops the master (logged as FATAL) rather than
+    leave one address silently without a listener. Before, the error ended the listener and the master
+    kept running without it.
   - A data connection or the link to the master uses the first address of the peer's family (IPv4
     or IPv6): the client's address for an active connection, the client's control connection for the
     master's passive listener, master.host's address for the slave's link. When the list has no
     address of that family, the connection is refused with an error naming the key; it never falls
     back to an unbound socket. Before, such a connection failed too, with a less clear error.
   - A slave's passive listener uses the first address of bind.data.ip, whatever the client's family
-    (the slave isn't told the family yet).
+    (the slave isn't told the family yet). So for now list one family only in bind.data.ip (or in
+    bind.ip when bind.data.ip is unset): with both, passive transfers of the clients of the other
+    family fail. The slave logs a WARN at startup when the list has both families.
   - A list is checked strictly: an empty entry (a,,b), '*' mixed with addresses, an IPv6 zone id
     (fe80::1%eth0), an entry that can't be resolved, or two entries giving the same address stop the
     master or the slave at startup, with an error naming the key, the entry and the file.
+    A wildcard address (0.0.0.0 or ::) in a list is refused the same way: it would take the port on
+    every address of its family. Use '*' or leave the key unset for all interfaces.
   - An older version given a list refuses to start (it can't resolve it), rather than listening on
     every interface.
 - One address keeps the old rules: master.ip and bind.ip still accept a single address with a numeric

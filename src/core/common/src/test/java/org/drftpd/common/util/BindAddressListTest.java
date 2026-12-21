@@ -235,4 +235,30 @@ class BindAddressListTest {
         assertTrue(BindAddressList.of("master.ip", (InetAddress) null).isAllInterfaces());
         assertEquals(List.of(ip("::1")), BindAddressList.of("master.ip", ip("::1")).getAddresses());
     }
+
+    @Test
+    void wildcardAddressIsRefusedInAList() {
+        for (String v : new String[]{"0.0.0.0,127.0.0.1", "127.0.0.1, ::", "::1, 0:0:0:0:0:0:0:0"}) {
+            IllegalArgumentException e = refusedRole(v);
+            assertTrue(e.getMessage().contains("master.data.ip='" + v + "' in master.conf"), e.getMessage());
+            assertTrue(e.getMessage().contains("wildcard address"), e.getMessage());
+            refusedBase(v);
+        }
+    }
+
+    @Test
+    void wildcardAddressAloneIsReadAsBefore() throws Exception {
+        // one value is read as in phase 1, a list is not involved
+        assertEquals(List.of(ip("0.0.0.0")), base("0.0.0.0").getAddresses());
+        assertFalse(base("0.0.0.0").isList());
+    }
+
+    @Test
+    void hasBothFamiliesOnlyForAMixedList() throws Exception {
+        assertTrue(base("127.0.0.1, ::1").hasBothFamilies());
+        assertTrue(base("::1,127.0.0.1").hasBothFamilies());
+        assertFalse(base("127.0.0.1, 127.0.0.2").hasBothFamilies());
+        assertFalse(base("::1").hasBothFamilies());
+        assertFalse(base(null).hasBothFamilies());
+    }
 }

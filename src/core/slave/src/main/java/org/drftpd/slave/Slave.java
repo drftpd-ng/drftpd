@@ -24,6 +24,7 @@ import org.drftpd.common.network.SSLGetContext;
 import org.drftpd.common.network.SharedTlsKey;
 import org.drftpd.common.network.SSLService;
 import org.drftpd.common.slave.SystemInfo;
+import org.drftpd.common.network.InetAddressUtils;
 import org.drftpd.common.util.BindAddressList;
 import org.elasticsearch.common.ssl.SslConfiguration;
 import org.elasticsearch.common.ssl.SslConfigurationLoader;
@@ -165,6 +166,10 @@ public class Slave extends SslConfigurationLoader {
         _bindIP = bindIPs.first();
         _masterBindIPs = resolveRoleBindIPs(p, "bind.master.ip", bindIPs, "the link to the master");
         _dataBindIPs = resolveRoleBindIPs(p, "bind.data.ip", bindIPs, "the data connections");
+        String mixed = mixedFamilyDataWarning(_dataBindIPs);
+        if (mixed != null) {
+            logger.warn(mixed);
+        }
         try {
             _sslConfig = load(Paths.get(""));
             SSLService.getSSLService().registerSSLConfiguration(SETTING_PREFIX, _sslConfig);
@@ -955,6 +960,25 @@ public class Slave extends SslConfigurationLoader {
             logger.info("'{}' is '{}', {} use {}", key, setting, roleName, role.toText());
         }
         return role;
+    }
+
+    /**
+     * The passive listeners of the slave (PASV, EPSV) bind the first address of bind.data.ip whatever the
+     * family of the client, until RFC 0008 phase 3: with both families in the list, passive transfers in the
+     * family of the other addresses fail.
+     *
+     * @return the startup warning for a bind.data.ip (or inherited bind.ip) list of both families, null otherwise
+     */
+    static String mixedFamilyDataWarning(BindAddressList dataBindIPs) {
+        if (!dataBindIPs.hasBothFamilies()) {
+            return null;
+        }
+        String from = dataBindIPs.getKey().equals("bind.data.ip") ? "bind.data.ip" : "bind.data.ip (unset, so "
+                + dataBindIPs.getKey() + ")";
+        return from + " lists IPv4 and IPv6 addresses (" + dataBindIPs.toText() + "), but the passive listeners"
+                + " of the slave (PASV, EPSV) bind only the first one, "
+                + InetAddressUtils.toShortString(dataBindIPs.first()) + ": passive transfers of clients of the"
+                + " other family will fail. Set bind.data.ip to the addresses of one family, see UPGRADING.txt";
     }
 
     /** @return the addresses of bind.master.ip (or bind.ip), empty for all interfaces */

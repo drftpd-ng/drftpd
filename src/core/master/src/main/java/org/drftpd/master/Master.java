@@ -350,10 +350,36 @@ public class Master {
             } catch(SocketTimeoutException e) {
                 // Ignore
             } catch(IOException e) {
-                logger.error("Caught IOException while accepting new connection", e);
-                break;
+                if (!acceptFailed(server, e)) {
+                    System.exit(1);
+                }
             }
         }
+    }
+
+    /**
+     * An accept() that fails on an open listener (for example when the process is out of file descriptors) is
+     * logged and retried after a second: the address keeps taking connections once the cause is gone. A listener
+     * that is closed can't be used again: the master stops rather than keep running with one of its master.ip
+     * addresses silently lost.
+     *
+     * @return true to keep accepting on this listener, false when the master must stop
+     */
+    static boolean acceptFailed(ServerSocket server, IOException e) {
+        String where = InetAddressUtils.toShortString(server.getInetAddress()) + ":" + server.getLocalPort();
+        if (server.isClosed()) {
+            logger.fatal("The FTP listener on {} is closed and can't accept connections any more, stopping the"
+                    + " master", where, e);
+            return false;
+        }
+        logger.error("Caught IOException while accepting a new connection on {}, retrying in 1 second", where, e);
+        try {
+            Thread.sleep(1000);
+        } catch (InterruptedException ie) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
+        return true;
     }
 
     public static GlobalContext getGlobalContext() {
