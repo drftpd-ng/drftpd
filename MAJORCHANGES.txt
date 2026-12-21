@@ -1,4 +1,10 @@
 ==== 4.0.14
+* Security (GHSA-5mcj-8v4w-f75f): the master no longer uses the name a slave sends when it connects to
+  build a file path before the slave is checked. A connecting slave is only looked up among the slaves
+  already loaded, and slave names are checked before any slave file is read. SITE ADDSLAVE now refuses
+  names other than letters, digits, '.', '_' and '-' (not starting with '.', at most 128 characters).
+  Upgrade as soon as possible; until then, allow only the slaves' IPs to reach master.bindport.
+  See https://github.com/drftpd-ng/drftpd/security/advisories/GHSA-5mcj-8v4w-f75f and UPGRADING.txt.
 * SITE REQFILLED ignores an .sfv whose uploader did not upload most of the release it lists (or of its
   directory), or whose uploader is not known: a fake .sfv uploaded first into a request directory no
   longer blocks the fill or narrows the credit to its uploader. The reply says which SFV was ignored.
