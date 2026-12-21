@@ -731,6 +731,11 @@ public class SlaveManagement extends CommandInterface {
             // only one argument
         }
 
+        if (!SlaveManager.isValidSlaveName(slavename)) {
+            return new CommandResponse(501, "Invalid slave name, use letters, digits, '.', '_' and '-'"
+                    + " (not starting with '.'), at most 128 characters");
+        }
+
         try {
             GlobalContext.getGlobalContext().getSlaveManager().getRemoteSlave(slavename);
             return new CommandResponse(501, session.jprintf(_bundle, "addslave.exists", request.getUser()));
