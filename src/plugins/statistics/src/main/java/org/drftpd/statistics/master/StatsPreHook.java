@@ -58,7 +58,7 @@ public class StatsPreHook {
         }
 
         try {
-            long fileSize = dir.getFileUnchecked(request.getArgument()).getSize();
+            long fileSize = dir.getFile(request.getArgument(), user).getSize();
             long creditsLoss = StatsManager.creditsForBytes(ratio, fileSize);
             long userCredits = user.getCredits();
 

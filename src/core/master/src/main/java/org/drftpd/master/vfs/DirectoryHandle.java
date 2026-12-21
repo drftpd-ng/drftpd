@@ -443,7 +443,8 @@ public class DirectoryHandle extends InodeHandle implements DirectoryHandleInter
     public FileHandle getFile(String name, User user) throws FileNotFoundException, ObjectNotValidException {
         FileHandle file = getFileUnchecked(name);
 
-        checkHiddenPath(file.getParent(), user);
+        // the file itself too, not only its directory: a privpath rule can hide a single file
+        checkHiddenPath(file, user);
 
         return file;
     }
