@@ -35,6 +35,9 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.TreeSet;
+import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -100,15 +103,20 @@ public class BasicHandlerRemergeEndTest {
     /** Fails on one directory, as an unexpected error while it is listed would. */
     static class FailingRoots extends RootCollection {
         private final String _failing;
+        private final boolean _error;
 
-        FailingRoots(Slave slave, List<Root> roots, String failing) throws IOException {
+        FailingRoots(Slave slave, List<Root> roots, String failing, boolean error) throws IOException {
             super(slave, roots);
             _failing = failing;
+            _error = error;
         }
 
         @Override
         public TreeSet<String> getLocalInodes(String path, boolean concurrent) {
             if (path.equals(_failing)) {
+                if (_error) {
+                    throw new OutOfMemoryError("test failure on " + path);
+                }
                 throw new IllegalStateException("test failure on " + path);
             }
             return super.getLocalInodes(path, concurrent);
@@ -209,10 +217,35 @@ public class BasicHandlerRemergeEndTest {
     @Test
     @Timeout(value = 30, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
     public void aDirectoryThatFailsDoesNotBlockItsParents() throws Exception {
-        TestHandler handler = newHandler(1);
-        _slave.roots = new FailingRoots(_slave, List.of(new Root(_root.toString())), "/TV/Rel-1");
+        for (boolean error : new boolean[]{false, true}) {
+            TestHandler handler = newHandler(1);
+            _slave.roots = new FailingRoots(_slave, List.of(new Root(_root.toString())), "/TV/Rel-1", error);
+            remerge(handler);
+            assertAllSentParentsLast(_slave.takeSentPaths(), "/", "/REQUESTS", "/REQUESTS/REQUEST-a",
+                    "/REQUESTS/REQUEST-b", "/TV", "/TV/Rel-2");
+        }
+    }
+
+    @Test
+    @Timeout(value = 30, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    public void remergeEndsWhenThePoolCannotStartAThread() throws Exception {
+        TestHandler handler = newHandler(4);
+        Field f = BasicHandler.class.getDeclaredField("_pool");
+        f.setAccessible(true);
+        ThreadPoolExecutor pool = (ThreadPoolExecutor) f.get(handler);
+        ThreadFactory normal = pool.getThreadFactory();
+        AtomicInteger started = new AtomicInteger();
+        pool.setThreadFactory(r -> {
+            if (started.incrementAndGet() > 1) {
+                throw new OutOfMemoryError("test: unable to create native thread");
+            }
+            return normal.newThread(r);
+        });
+        // the first thread lists "/" and can't hand over its subdirectories
         remerge(handler);
-        assertAllSentParentsLast(_slave.takeSentPaths(), "/", "/REQUESTS", "/REQUESTS/REQUEST-a",
-                "/REQUESTS/REQUEST-b", "/TV", "/TV/Rel-2");
+        assertFalse(_slave.takeSentPaths().contains("/"), "a directory that was not fully listed is not sent");
+        pool.setThreadFactory(normal);
+        remerge(handler);
+        assertAllSentParentsLast(_slave.takeSentPaths(), ALL);
     }
 }
