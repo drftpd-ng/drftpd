@@ -18,6 +18,7 @@
 package org.drftpd.slave.vfs;
 
 import org.drftpd.slave.Slave;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -34,6 +35,15 @@ class RootCollectionTest {
 
     @TempDir
     Path tmp;
+
+    /**
+     * Root keeps the canonical path of its directory. Where the temp directory is reached through a symlink
+     * (/var -> /private/var on macOS), compare with the real path, or every path assertion fails there.
+     */
+    @BeforeEach
+    void useRealTempPath() throws Exception {
+        tmp = tmp.toRealPath();
+    }
 
     /** A Slave without running its constructor (it needs a master connection); only the thread count is used. */
     private static Slave fakeSlave() throws Exception {

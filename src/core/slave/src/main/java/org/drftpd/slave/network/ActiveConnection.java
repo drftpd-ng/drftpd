@@ -20,6 +20,7 @@ package org.drftpd.slave.network;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.drftpd.common.slave.Connection;
+import org.drftpd.common.util.BindAddressList;
 
 import javax.net.SocketFactory;
 import javax.net.ssl.SSLContext;
@@ -45,17 +46,26 @@ public class ActiveConnection extends Connection {
 
     private final boolean _useSSLClientHandshake;
 
-    private final InetAddress _bindIP;
+    private final BindAddressList _bindIPs;
 
     public ActiveConnection(SSLContext ctx, InetSocketAddress addr, boolean useSSLClientHandshake, InetAddress bindIP) {
+        this(ctx, addr, useSSLClientHandshake, BindAddressList.of("bind address", bindIP));
+    }
+
+    /**
+     * @param bindIPs the local addresses to choose from: {@link #connect} binds the first one of the peer's family,
+     *                and fails when there is none, like any other connection that can't be made
+     */
+    public ActiveConnection(SSLContext ctx, InetSocketAddress addr, boolean useSSLClientHandshake, BindAddressList bindIPs) {
         _addr = addr;
         _ctx = ctx;
-        _bindIP = bindIP;
+        _bindIPs = bindIPs;
         _useSSLClientHandshake = useSSLClientHandshake;
     }
 
     public Socket connect(String[] cipherSuites, String[] sslProtocols, int bufferSize) throws IOException {
         logger.debug("Connecting to {}:{}", _addr.getAddress().getHostAddress(), _addr.getPort());
+        InetAddress bindIP = _bindIPs.forPeer(_addr.getAddress());
 
         if (_ctx != null) {
             SSLSocket sslSock = (SSLSocket) _ctx.getSocketFactory().createSocket();
@@ -63,9 +73,9 @@ public class ActiveConnection extends Connection {
                 sslSock.setReceiveBufferSize(bufferSize);
             }
 
-            if (_bindIP != null) {
+            if (bindIP != null) {
                 // local port 0: any free port (getPort() of an unconnected socket is the remote port, 0)
-                sslSock.bind(new InetSocketAddress(_bindIP, 0));
+                sslSock.bind(new InetSocketAddress(bindIP, 0));
             }
 
             sslSock.connect(_addr, TIMEOUT);
@@ -89,8 +99,8 @@ public class ActiveConnection extends Connection {
                 _sock.setReceiveBufferSize(bufferSize);
             }
 
-            if (_bindIP != null) {
-                _sock.bind(new InetSocketAddress(_bindIP, 0));
+            if (bindIP != null) {
+                _sock.bind(new InetSocketAddress(bindIP, 0));
             }
 
             _sock.connect(_addr, TIMEOUT);
