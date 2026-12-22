@@ -197,12 +197,14 @@ public class DataConnectionHandler extends CommandInterface {
             ConnectInfo ci;
             // connection generation of the selected slave, read before the listen is issued
             long generation = 0L;
+            // slaves that could not listen for this transfer, they are not asked again for it
+            List<RemoteSlave> cannotListen = new ArrayList<>();
             if (ts.isPASVDownload()) {
                 logger.debug("PASV Download started");
                 while (slave == null) {
                     try {
                         slave = conn.getGlobalContext().getSlaveSelectionManager().getASlave(conn,
-                                Transfer.TRANSFER_SENDING_DOWNLOAD, ts.getTransferFile());
+                                Transfer.TRANSFER_SENDING_DOWNLOAD, ts.getTransferFile(), cannotListen);
                         logger.debug("PASV Download slave selected {}", slave.getName());
                         generation = slave.getConnectionGeneration();
                         String index = SlaveManager.getBasicIssuer().issueListenToSlave(slave,
@@ -223,10 +225,10 @@ public class DataConnectionHandler extends CommandInterface {
                         logger.error("Slave unavailable for download", e);
                         slave = null;
                     } catch (RemoteIOException e) {
-                        // the error came from the connection the listen was sent on, not from a newer one
-                        slave.setOffline("Slave could not listen for a connection", generation);
-                        logger.error("Slave could not listen for a connection", e);
-                        // make it loop until it finds a good one
+                        // it answered, so it stays online with its running transfers: try another slave for this one
+                        logger.warn("Slave {} could not listen for a connection, trying another slave: {}",
+                                slave.getName(), e.getCause().toString());
+                        cannotListen.add(slave);
                         slave = null;
                     } catch (SSLUnavailableException e) {
                         logger.error("PASV Download SSLUnavailableException", e);
@@ -238,7 +240,7 @@ public class DataConnectionHandler extends CommandInterface {
                 while (slave == null) {
                     try {
                         slave = conn.getGlobalContext().getSlaveSelectionManager().getASlave(
-                                conn, Transfer.TRANSFER_RECEIVING_UPLOAD, ts.getTransferFile());
+                                conn, Transfer.TRANSFER_RECEIVING_UPLOAD, ts.getTransferFile(), cannotListen);
                         logger.debug("PASV Upload slave selected {}", slave.getName());
                         generation = slave.getConnectionGeneration();
                         String index = SlaveManager.getBasicIssuer().issueListenToSlave(slave,
@@ -259,10 +261,10 @@ public class DataConnectionHandler extends CommandInterface {
                         logger.error("Slave unavailable for upload", e);
                         slave = null;
                     } catch (RemoteIOException e) {
-                        // the error came from the connection the listen was sent on, not from a newer one
-                        slave.setOffline("Slave could not listen for a connection", generation);
-                        logger.error("Slave could not listen for a connection", e);
-                        // make it loop until it finds a good one
+                        // it answered, so it stays online with its running transfers: try another slave for this one
+                        logger.warn("Slave {} could not listen for a connection, trying another slave: {}",
+                                slave.getName(), e.getCause().toString());
+                        cannotListen.add(slave);
                         slave = null;
                     } catch (SSLUnavailableException e) {
                         logger.error("PASV Upload SSLUnavailableException", e);
