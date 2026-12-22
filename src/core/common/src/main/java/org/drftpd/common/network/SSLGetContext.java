@@ -134,8 +134,8 @@ public class SSLGetContext {
 
         // This context serves FTP clients: AUTH TLS on the control connection and the data connections, on the
         // master and on the slaves. Its trust manager is only consulted when DrFTPD is the TLS client of a data
-        // connection, with SSCN ON / CPSV for FXP between two sites: as TLS server, no client certificate is
-        // asked for. By default it accepts every certificate, as it always did: other sites' certificates are
+        // connection, with SSCN ON / CPSV for FXP between two sites: as TLS server, a client certificate
+        // is only asked for in AUTH TLS with ssl.client_auth, and checked at login. By default it accepts every certificate, as it always did: other sites' certificates are
         // nearly always self-signed, so checking them against the JDK's CA list would break FXP. The FXP data is
         // then encrypted but the other site is not authenticated (see UPGRADING.txt and issue #756).
         // ssl.data.verification_mode=certificate with ssl.data.fingerprint.N (or ssl.data.certificate_authorities.N)

@@ -147,6 +147,19 @@ New commands in `config/commands/ftp/core.conf` and the IRC command config, with
 - Manual with lftp (`ssl:cert-file`, `ssl:key-file`) and curl (`--cert`, `--key`): enrol with `SITE CERT ADD`, log in with each mode, remove the fingerprint and confirm login fails.
 - Regression: FileZilla and other clients without a certificate still log in with `ssl.client_auth=want`.
 
+## Implementation
+
+The first implementation follows this proposal. Where a question below is open it takes the choice that gives away the least, and each can still be changed:
+
+- Certificate-only login exists, for users matching `usercertlogin` (default: nobody). `PASS` after `232` gets `230`.
+- `SITE CERT ADD` is for siteops only until `selfadd` in `core.conf` is opened up, and is refused through a bouncer.
+- The client always sends `USER`; the certificate alone never selects the account.
+- The fingerprint code is the one of the slave pins (`SlaveCertificatePin`).
+- Fingerprints are kept as one delimited string in the userfile, at most 20 per account.
+- `SITE CHANGE <user> cert` changes one user at a time, not `=group` or `*`.
+
+`usercertrequired` covers FTP logins only. IRC commands that check a password still check only the password.
+
 ## Open questions
 
 1. Should certificate-only login (`232` at `USER`) be offered at all, or only certificate plus password?

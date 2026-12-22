@@ -149,6 +149,11 @@
   fingerprints (ssl.data.fingerprint.N) or CA files (ssl.data.certificate_authorities.N), in master.conf
   and slave.conf. Off by default: every certificate is accepted as before. An invalid ssl.data.* key
   stops the master or the slave at startup. See UPGRADING.txt.
+* TLS client certificates for FTP users (issue #136, RFC 0003): ssl.client_auth=want in master.conf asks
+  clients for a certificate, and its SHA-256 fingerprint is compared with those on the account.
+  usercertrequired in perms.conf requires it on top of the password, usercertlogin accepts it instead of
+  the password. New SITE CERT command and SITE CHANGE <user> cert add|del <fingerprint>. Off by default.
+  See UPGRADING.txt.
 * Bind addresses per role, RFC 0008 phase 2: new optional master.data.ip (master.conf, the master's
   own data connections), bind.master.ip and bind.data.ip (slave.conf, the link to the master and the
   data connections), each defaulting to master.ip or bind.ip as before. Every bind address setting

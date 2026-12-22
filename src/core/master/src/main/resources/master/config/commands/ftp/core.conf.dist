@@ -148,7 +148,8 @@ PASS {
 plugin org.drftpd.master.commands.login
 class LoginHandler
 method doPASS
-perms %
+# * is for clients that send PASS although a certificate already logged them in at USER
+perms % *
 }
 
 PASV {
@@ -425,6 +426,22 @@ help Show total bandwidth use.
 help.specific ${command}
 }
 
+# selfadd - who may add the certificate of the connection to the own account. Whoever logs in with a
+# stolen password could do it too, and with usercertlogin (perms.conf) keep access after the password is
+# changed, so only siteops by default. They add the certificate of a user with SITE CHANGE <user> cert add.
+SITE CERT {
+plugin org.drftpd.master.commands.login
+class CertificateHandler
+method doSITE_CERT
+perms *
+selfadd =siteop
+help Show and manage the TLS client certificates of your account.
+help.specific ${command} - show the certificate of this connection
+help.specific ${command} add - add the certificate of this connection to your account
+help.specific ${command} del <fingerprint>
+help.specific ${command} list [user] (another user: siteop only)
+}
+
 # Backwards compatibility
 SITE CHANGE {
 plugin org.drftpd.master.commands.usermanagement
@@ -437,6 +454,7 @@ help.specific Valid fields: group, created, ratio, idle_time, credits, tagline
 help.specific num_logins # [opt perIP], comment, wkly_allotment, monthly_allotment, max_sim #dn #up
 help.specific homedir <path|none> (user and group placeholders are expanded at login)
 help.specific homedir is NOT a chroot: the user can still CWD / and go anywhere perms.conf allows
+help.specific cert add|del <SHA-256 fingerprint of the TLS client certificate>
 }
 
 SITE CHANGEGROUP {
@@ -469,6 +487,7 @@ help.specific Valid fields: group, created, ratio, idle_time, credits, tagline
 help.specific num_logins # [opt perIP], comment, wkly_allotment, monthly_allotment, max_sim #dn #up
 help.specific homedir <path|none> (user and group placeholders are expanded at login)
 help.specific homedir is NOT a chroot: the user can still CWD / and go anywhere perms.conf allows
+help.specific cert add|del <SHA-256 fingerprint of the TLS client certificate>
 }
 
 SITE CHGRP {

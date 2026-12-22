@@ -113,7 +113,7 @@ These features are opt-in and additive, so they can come in minor releases (5.1,
 | IPv6, phase 1 (EPRT/EPSV, IPv6 masks) and EPSV ADDRESS | #19 | In 5.0: #523 (via #691), RFC 0001; EPSV ADDRESS #713, RFC 0007. Phase 2 next |
 | IPv6, phases 2 and 3 | #19 | Outlined in RFC 0001 |
 | FXP between sites, with SSCN | — | WIP PR #512 |
-| FTP client certificate authentication | #136 | RFC 0003 (#544) |
+| FTP client certificate authentication | #136 | RFC 0003 (#544), implementation in review |
 | IMDB lookup without an .nfo | #56 | RFC 0002 (#544) |
 | srrDB support | #137 | RFC 0004 (#544) |
 | Sorted link views (genre, year, group) | #67 | RFC 0005 (#544) |

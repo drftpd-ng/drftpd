@@ -132,6 +132,15 @@ userrejectinsecure      *
 denydiruncrypted        *
 denydatauncrypted       *
 
+# TLS client certificates of FTP users, needs ssl.client_auth=want in master.conf (see UPGRADING.txt).
+# The SHA-256 fingerprint must be on the account: SITE CHANGE <user> cert add <fingerprint>
+# usercertrequired: only log in with a certificate that is on the account, then the password as usual
+# usercertlogin: a certificate that is on the account logs in without a password; without one the password
+#  is asked, unless usercertrequired matches too
+# Default: nobody
+#usercertrequired       =siteop
+#usercertlogin          =trusted
+
 # Hide IP's in logs?
 # Default: [true]
 hide_ips true
