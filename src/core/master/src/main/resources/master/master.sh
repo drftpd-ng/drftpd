@@ -95,6 +95,35 @@ while [ -h "$SELF" ]; do
 done
 cd "$(dirname "$SELF")" || exit 1
 
+# Stop when lib and build hold two versions of the same jar, as after copying a new version over an old
+# one: java loads every jar it finds there, so the old version (or a mix of both) would run.
+# Other libraries are not checked: a clean build can hold two versions of some of them.
+SEEN=" "
+MIXED=" "
+for JAR in lib/drftpd-*.jar build/drftpd-*.jar lib/lucene-*.jar lib/json-io-*.jar; do
+    [ -f "$JAR" ] || continue
+    NAME=${JAR##*/}
+    BASE=${NAME%%-[0-9]*}
+    case $SEEN in
+        *" $NAME "*) ;;
+        *" $BASE:"*) MIXED="$MIXED$BASE " ;;
+    esac
+    SEEN="$SEEN$BASE: $NAME "
+done
+if [ "$MIXED" != " " ]; then
+    echo "ERROR: lib and build hold jars of two versions, probably an upgrade copied over the old version:" >&2
+    for JAR in lib/drftpd-*.jar build/drftpd-*.jar lib/lucene-*.jar lib/json-io-*.jar; do
+        [ -f "$JAR" ] || continue
+        NAME=${JAR##*/}
+        case $MIXED in
+            *" ${NAME%%-[0-9]*} "*) echo "  $JAR" >&2 ;;
+        esac
+    done
+    echo "  Delete all the jars in $(pwd)/lib and $(pwd)/build, then copy lib and build of the new" >&2
+    echo "  version again (and your own plugins, if you have any). See UPGRADING.txt." >&2
+    exit 1
+fi
+
 # Read the version of a java: sets JAVA_VERSION and JAVA_MAJOR (empty when it cannot be read).
 java_version() {
     JAVA_VERSION=$("$1" -version 2>&1 | sed -n 's/^.* version "\([^"]*\)".*$/\1/p' | head -n 1)

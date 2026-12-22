@@ -21,9 +21,21 @@ Before performing a upgrade of DrFTPD, make sure to delete the following folders
 - src
 
 ### Compile
-- Run mvn clean
+- Run mvn clean (needed: it removes the jars of the old version)
 - Run mvn validate
 - Run mvn install
+
+### Install
+
+If the master or a slave runs from another directory than runtime/master or runtime/slave, stop it and
+delete all the jars in its lib and build directories before you copy the new lib and build. Copying over
+the old ones is not enough: the version is part of the file names, so the old jars stay next to the new
+ones and java loads both. The old version (or a mix of the two) then runs. Put your own plugins back
+afterwards, built for the new version. Copy the start scripts too.
+
+Since 4.0.15 master.sh, master.bat, slave.sh and slave.bat check this: when lib and build hold two versions
+of a DrFTPD, Lucene or json-io jar, they list the files and do not start. If you start java yourself (own
+service file), nothing checks it for you.
 
 Regarding the configuration files, check that you are using the new ones once the build is done.
 

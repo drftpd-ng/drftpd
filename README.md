@@ -74,7 +74,7 @@ Release:
 ### Compile
 
 Maven:
-- Optional (Upgrade only), Run `mvn clean`
+- Upgrade only: run `mvn clean`. It removes the jars of the old version, which must not stay next to the new ones. If DrFTPD runs from another directory, also empty its `lib` and `build` before you copy the new ones (see [UPGRADING.txt](UPGRADING.txt))
 - Run `mvn validate`
 - Run `mvn install`
 
@@ -110,7 +110,7 @@ Git:
 ### Compile
 
 Maven:
-- Optional (Upgrade only), Run `mvn clean`
+- Upgrade only: run `mvn clean`. It removes the jars of the old version, which must not stay next to the new ones. If DrFTPD runs from another directory, also empty its `lib` and `build` before you copy the new ones (see [UPGRADING.txt](UPGRADING.txt))
 - Run `mvn validate`
 - Run `mvn install`
 

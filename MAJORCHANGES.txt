@@ -14,6 +14,9 @@
   (slaveselection-up.conf, slaveselection-down.conf) stayed excluded for good. See UPGRADING.txt.
 * SITE DELSLAVE: a deleted slave no longer comes back after a restart. Its file could be written again
   after it was deleted, for example when the slave was online.
+* The start scripts (master.sh, master.bat, slave.sh, slave.bat) no longer start when lib and build hold
+  the jars of two versions, as after copying a new version over an old one: java could then run the old
+  version, or a mix of both. They list the files instead. See "Install" in UPGRADING.txt.
 
 ==== 4.0.14
 * Security (GHSA-5mcj-8v4w-f75f): the master no longer uses the name a slave sends when it connects to
