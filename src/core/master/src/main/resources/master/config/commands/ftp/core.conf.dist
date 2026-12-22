@@ -607,6 +607,15 @@ help Displays current free space.
 help.specific ${command}
 }
 
+SITE DOCTOR {
+plugin org.drftpd.master.commands.doctor
+class Doctor
+method doSITE_DOCTOR
+perms =siteop
+help Check the configuration and the state of the site.
+help.specific ${command} [config|slaves]
+}
+
 SITE FAIRNESS {
 plugin org.drftpd.master.commands.usermanagement
 class UserManagementHandler
