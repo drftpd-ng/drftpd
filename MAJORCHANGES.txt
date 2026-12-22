@@ -1,4 +1,23 @@
 ==== 4.0.15
+* Security (GHSA-vc9w-mfgq-57g9): seven permission and validation fixes. Upgrade as soon as possible: some
+  of the bugs could be used by any user with an account on the shipped configuration. Some commands that
+  worked before can now be refused, see UPGRADING.txt.
+  - Group admins can only act on users of their own groups, never on a siteop or another group admin
+    (SITE CHANGE ratio, CHPASS, ADDIP, DELIP, DELUSER, PURGE, READD, USER). SITE CHANGE is refused to
+    users who are neither siteop nor group admin.
+  - RETR and STOR must name the same command and file as the PRET before them (503 otherwise).
+  - SITE WIPE of a link checks the link and its target before anything is deleted.
+  - SITE RESCAN obeys privpath and the delete, rename and upload permissions of the user.
+  - Download and upload permissions are checked on the real path of a file, whatever way it is spelled
+    ("..", other case, through a link).
+  - Files hidden with privpath are no longer listed or served by X-DUPE, SITE RESCAN, RETR, XCRC and MLST.
+  - RNTO and SITE LINK refuse the names that MKD and STOR refuse (553).
+  See https://github.com/drftpd-ng/drftpd/security/advisories/GHSA-vc9w-mfgq-57g9
+* Security (GHSA-5w4h-6mpj-vj5v): the master and the slaves log a warning at startup when their TLS settings
+  check less than they suggest (verification_mode=full, or client_authentication=optional with a CA). What
+  connects does not change: 4.0.15 is still affected when you use one of these settings, so apply the
+  workaround in UPGRADING.txt ("Master <-> slave TLS certificate warnings"). 5.0 fixes both. The shipped
+  settings are not affected.
 * SITE REQFILLED also ignores an unfinished .sfv (being uploaded, empty) whose uploader did not
   upload most of the other files of its directory, or whose uploader is not known, as it does for a
   finished .sfv since 4.0.14. An unfinished .sfv of the main uploader still blocks the fill, and

@@ -93,7 +93,7 @@ sides now log a WARN when certificates are not checked:
 
 The existing INFO line with the fingerprint of each connecting slave is unchanged.
 
-After 4.0.12, three more startup lines, with no change in what connects:
+4.0.15 adds three more startup lines, with no change in what connects (GHSA-5w4h-6mpj-vj5v):
 
 - Slave, WARN: master.ssl.verification_mode is full. On this connection full only checks that the
   certificate of the master is trusted, like certificate; the host name (master.host) is not checked.
@@ -105,6 +105,14 @@ After 4.0.12, three more startup lines, with no change in what connects:
   5.0 treats optional as required there.
 - Master, INFO: slavemanager.ssl.verification_mode is full. The master has no host name to check a
   slave certificate against, so full checks the same as certificate.
+
+If you get one of the two warnings, 4.x does not make the check you asked for. Do this instead:
+
+- Slave (full): set master.ssl.verification_mode=certificate and give only the certificate of the master
+  itself in master.ssl.certificate_authorities.1 (exported as config/master.pem, see slave.conf.dist). No
+  other certificate is then accepted as the master.
+- Master (optional with a CA): set slavemanager.ssl.client_authentication=required, or pin the certificate
+  of every slave with SITE SLAVE <slavename> SET fingerprint SHA256:<fingerprint>.
 
 ### Command configuration files (4.0.12 and later)
 
@@ -228,6 +236,30 @@ userdata/slaves/ is still loaded at startup and its slave can connect, whatever 
 A slave that connects is only looked up among the slaves already loaded (at startup or with
 SITE ADDSLAVE): a slave file copied into userdata/slaves/ while the master runs is used after a
 restart.
+
+### Commands that can now be refused (4.0.15 and later, security fix GHSA-vc9w-mfgq-57g9)
+
+No configuration change is needed, but some commands that worked before can now be refused:
+
+- Group admins: SITE CHANGE ratio, CHPASS, ADDIP, DELIP, DELUSER, PURGE, READD and USER only work on
+  members of a group they administer, and never on a siteop or on another group admin, even of the same
+  group. Ask a siteop for those. With * or =group, SITE CHANGE ratio changes nobody when one of the users
+  is refused. A user who is neither siteop nor group admin can't use SITE CHANGE, even if your command
+  configuration allows it.
+- PRET: the RETR or STOR that follows must be the same command for the same file, or it gets a 503. A
+  client that sends another file name after PRET must send a new PRET first.
+- SITE RESCAN works with the permissions of the user who runs it: a bad or empty file is only deleted or
+  renamed if that user may do so (delete/deleteown, rename/renameown in perms.conf), otherwise the reply
+  says "permission denied" and the file stays. makesfv needs the upload permission in the directory.
+  Hidden paths (privpath) are treated as missing. If other users rescan for you, give them these
+  permissions.
+- SITE WIPE of a link needs the wipe permission on the target and the delete permission on the link, and
+  a target directory that is not empty needs -r.
+- download and upload rules in perms.conf are matched against the real path: the stored upper and lower
+  case, with ".." resolved and links followed. Check rules written for the path of a link: they no longer
+  apply, the rule for the target does.
+- RNTO and SITE LINK refuse names that MKD refuses, for example with a backslash or a *. SITE LINK takes
+  a name as link name, not a path.
 
 ### SITE SPEEDTEST and slaves behind NAT (4.0.14 and later)
 
