@@ -1,4 +1,10 @@
 ==== 5.0
+* Security (GHSA-5mcj-8v4w-f75f): the master no longer uses the name a slave sends when it connects to
+  build a file path before the slave is checked. A connecting slave is only looked up among the slaves
+  already loaded, and slave names are checked before any slave file is read. SITE ADDSLAVE now refuses
+  names other than letters, digits, '.', '_' and '-' (not starting with '.', at most 128 characters).
+  Also in 4.0.14. See https://github.com/drftpd-ng/drftpd/security/advisories/GHSA-5mcj-8v4w-f75f and
+  UPGRADING.txt.
 * IPv6, phase 1 (#19):
   - New FTP commands EPRT and EPSV (RFC 2428). Add the EPRT and EPSV entries from
     config/commands/ftp/core.conf.dist to your config/commands/ftp/core.conf, otherwise they
@@ -108,7 +114,7 @@
   Also in 4.0.14 (not released yet). See UPGRADING.txt.
 * An invalid master.ip (master.conf) or bind.ip (slave.conf) now stops the master or the slave at
   startup with an error naming the key and the value, instead of silently listening on every
-  interface. master.ip is resolved once at startup. Also in 4.0.14 (not released yet). See UPGRADING.txt.
+  interface. master.ip is resolved once at startup. Also in 4.0.14. See UPGRADING.txt.
 * New optional master.slave.ip (master.conf): the local address of the slave listener, so the slaves
   can connect over a VPN or a private network while FTP stays on master.ip. Unset, it is master.ip
   as before; '*' means all interfaces; one address only (no IPv6 zone id), an invalid value or an

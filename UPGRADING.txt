@@ -778,6 +778,15 @@ Nothing changes; this only writes down how DrFTPD already behaves (issue #756).
   slave.conf (see slave.conf.dist). The sitebot checks IRC servers with server.N.ssl.verify.
 - An opt-in check of the other site's certificate may come later if sites need it.
 
+### Slave names (4.0.14 and 5.0, security fix GHSA-5mcj-8v4w-f75f)
+
+SITE ADDSLAVE now only accepts slave names made of letters, digits, '.', '_' and '-', not starting
+with '.', at most 128 characters. Existing slaves are not affected: every slave file in
+userdata/slaves/ is still loaded at startup and its slave can connect, whatever its name.
+A slave that connects is only looked up among the slaves already loaded (at startup or with
+SITE ADDSLAVE): a slave file copied into userdata/slaves/ while the master runs is used after a
+restart.
+
 ### Invalid master.ip / bind.ip stop the master / slave (4.0.14 and 5.0)
 
 master.ip (master.conf) and bind.ip (slave.conf) used to fall back silently to every interface when
