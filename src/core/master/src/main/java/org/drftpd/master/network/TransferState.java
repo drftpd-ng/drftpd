@@ -184,7 +184,8 @@ public class TransferState {
         // get socket depending on the selection
         if (isPort()) {
             try {
-                ActiveConnection ac = new ActiveConnection(_encryptedDataChannel ? GlobalContext.getGlobalContext().getSSLContext() : null, _portAddress, getSSLHandshakeClientMode(), Master.getBindIP());
+                ActiveConnection ac = new ActiveConnection(_encryptedDataChannel ? GlobalContext.getGlobalContext().getSSLContext() : null, _portAddress, getSSLHandshakeClientMode(),
+                        Master.getDataBindIPs().forPeer(_portAddress.getAddress()));
 
                 dataSocket = ac.connect(GlobalContext.getConfig().getCipherSuites(), GlobalContext.getConfig().getSSLProtocols(), 0);
             } catch (IOException ex) {

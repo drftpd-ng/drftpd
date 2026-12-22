@@ -13,7 +13,7 @@ The images are published on the GitHub Container Registry when a `4.*` or `5.*` 
 | Master | `ghcr.io/drftpd-ng/drftpd:master-latest`           | `ghcr.io/drftpd-ng/drftpd:master-<version>`   |
 | Slave  | `ghcr.io/drftpd-ng/drftpd:slave-latest`            | `ghcr.io/drftpd-ng/drftpd:slave-<version>`    |
 
-`<version>` is the release tag, for example `4.0.13` or `5.0.0-beta1`. `-latest` only moves for a final
+`<version>` is the release tag, for example `4.0.14` or `5.0.0-beta1`. `-latest` only moves for a final
 release (a tag without `-`), so it stays on 4.x until 5.0.0 is final. A beta such as `5.0.0-beta1` only gets its
 own version tag. To run 5.0 before that, use the version tag of the 5.0 release you want, for example
 `master-5.0.0-beta1` and `slave-5.0.0-beta1`, and the same version on the master and on every slave.
@@ -73,7 +73,7 @@ that network, which you need for `ADDMASK` below.
 ```yaml
 # Example for one master and one slave on the same host. See docs/docker.md.
 # To pin a version, use an exact release tag instead of master-latest and slave-latest, for example
-# master-4.0.13 and slave-4.0.13, or master-5.0.0-beta1 and slave-5.0.0-beta1 once 5.0 betas are out.
+# master-4.0.14 and slave-4.0.14, or master-5.0.0-beta1 and slave-5.0.0-beta1 once 5.0 betas are out.
 services:
   drftpd-master:
     image: ghcr.io/drftpd-ng/drftpd:master-latest

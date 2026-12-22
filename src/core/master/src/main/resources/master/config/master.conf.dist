@@ -14,6 +14,9 @@ master.bindport=1099
 # If you want to listen on all interfaces, leave the 'master.ip' field commented (or empty),
 #  otherwise enter a VALID IP ADDRESS of this host (a host name is resolved once, at startup).
 # A value that cannot be resolved stops the master at startup, with an error naming 'master.ip'.
+# A comma-separated list (master.ip=203.0.113.10, 2001:db8::10) opens one FTP listener per address,
+#  all on master.port; an empty entry, a duplicate, '*', a wildcard address (0.0.0.0, ::) or an IPv6
+#  zone id in a list stops the master.
 # It is read at startup only: a change needs a restart of the master.
 # A host name must resolve when the master starts: use an IP address, or start the master after
 #  the network is up. A DNS change for that host name also needs a restart of the master.
@@ -24,7 +27,7 @@ master.port=2121
 # The local address of the slave listener (master.bindport), for example a VPN or private address
 #  so the slave port is not reachable from the internet while FTP clients use master.ip.
 # Leave it commented (or empty) to use master.ip, as before; '*' means all interfaces even when
-#  master.ip is set. One IP address or host name only (a list is refused).
+#  master.ip is set. A comma-separated list opens one slave listener per address.
 # A value that cannot be resolved stops the master at startup, with an error naming 'master.slave.ip'.
 # It is read at startup only: a change needs a restart of the master, and so does a DNS change for
 #  a host name. An address that is not up on this host when the master starts (a VPN interface
@@ -34,6 +37,18 @@ master.port=2121
 # Slaves that now connect from another address need a matching mask (SITE SLAVE <name> ADDMASK), and
 #  pasv_addr (SITE SLAVE <name> SET pasv_addr <address>) if clients can't reach that address.
 #master.slave.ip=10.8.0.1
+
+# The local address of the master's own data connections: its PASV/EPSV listeners and the source of
+#  its active (PORT/EPRT) connections, used for directory listings.
+# Leave it commented (or empty) to use master.ip, as before; '*' means all interfaces even when
+#  master.ip is set. A comma-separated list gives one address per family: each connection uses the
+#  first address of the client's family (IPv4 or IPv6), and is refused if the list has none.
+# List the addresses of master.ip here too if clients use EPSV for listings: unless the master is
+#  behind a NAT, EPSV only works on the address the client logged in on. PASV answers with the address
+#  used here, or with pasv_addr when that is set.
+# Same rules as master.slave.ip: an invalid value stops the master, and so does an address that
+#  can't be bound at startup (checked with a test bind). Read at startup only.
+#master.data.ip=203.0.113.10
 
 # Show offline files?
 # Default: [true]

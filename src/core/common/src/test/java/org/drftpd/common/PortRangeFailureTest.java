@@ -40,10 +40,10 @@ class PortRangeFailureTest {
     @Test
     void failedBindsCloseEverySocketAndTheRangeStillReportsExhaustion() {
         FailingFactory factory = new FailingFactory(new BindException("Address in use"));
-        RuntimeException e = assertThrows(RuntimeException.class,
+        // an IOException, which a slave can report to the master without being set offline
+        IOException e = assertThrows(IOException.class,
                 () -> new PortRange(40000, 40002, 0).getPort(factory, null));
-        // same exception as before the change
-        assertEquals("PortRange exhausted", e.getMessage());
+        assertEquals("PortRange exhausted, no port from 40000 to 40002 is free", e.getMessage());
         assertEquals(3, factory.sockets.size(), "each port of the range is tried once");
         assertTrue(factory.sockets.stream().allMatch(ServerSocket::isClosed));
     }
@@ -51,17 +51,17 @@ class PortRangeFailureTest {
     @Test
     void otherIoFailuresAlsoCloseTheSocketAndTryTheNextPort() {
         FailingFactory factory = new FailingFactory(new SocketException("Too many open files"));
-        assertThrows(RuntimeException.class, () -> new PortRange(40000, 40002, 0).getPort(factory, null));
+        assertThrows(IOException.class, () -> new PortRange(40000, 40002, 0).getPort(factory, null));
         assertEquals(3, factory.sockets.size());
         assertTrue(factory.sockets.stream().allMatch(ServerSocket::isClosed));
     }
 
     @Test
-    void failedAnonymousBindClosesTheSocketAndKeepsTheWrappedException() {
+    void failedAnonymousBindClosesTheSocketAndThrowsTheFailure() {
         IOException failure = new BindException("Address in use");
         FailingFactory factory = new FailingFactory(failure);
-        RuntimeException e = assertThrows(RuntimeException.class, () -> new PortRange(0).getPort(factory, null));
-        assertSame(failure, e.getCause());
+        IOException e = assertThrows(IOException.class, () -> new PortRange(0).getPort(factory, null));
+        assertSame(failure, e);
         assertEquals(1, factory.sockets.size());
         assertTrue(factory.sockets.get(0).isClosed());
     }
