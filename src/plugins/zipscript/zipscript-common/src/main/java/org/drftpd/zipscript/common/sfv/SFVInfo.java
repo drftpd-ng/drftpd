@@ -23,6 +23,7 @@ import org.drftpd.common.vfs.CaseInsensitiveTreeMap;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.Serializable;
+import java.util.Map;
 
 /**
  * @author mog
@@ -32,6 +33,15 @@ import java.io.Serializable;
 public class SFVInfo implements Serializable {
 
     public static final Key<SFVInfo> SFVINFO = new Key<>(SFVInfo.class, "sfv");
+
+    /**
+     * Second argument of the "sfvFile" slave command to check the SFV with {@link #findProblem}. Older slaves
+     * ignore it and answer as if the SFV was fine.
+     */
+    public static final String STRICT = "strict";
+
+    /** Start of the message of the IOException a slave answers with when the strict check fails. */
+    public static final String STRICT_FAILED = "Invalid SFV: ";
 
     private static final int CRC_LENGTH = 8;
 
@@ -53,9 +63,13 @@ public class SFVInfo implements Serializable {
     public static SFVInfo importSFVInfoFromFile(BufferedReader in) throws IOException {
         CaseInsensitiveTreeMap<String, Long> entries = new CaseInsensitiveTreeMap<>();
         try (in) {
-            String line;
-            while ((line = in.readLine()) != null) {
-                parseLine(line, entries);
+            String rawLine;
+            while ((rawLine = in.readLine()) != null) {
+                String line = clean(rawLine);
+                Map.Entry<String, Long> entry = isIgnored(line) ? null : parseLine(line);
+                if (entry != null) {
+                    entries.put(entry.getKey(), entry.getValue());
+                }
             }
         }
         SFVInfo tmp = new SFVInfo();
@@ -63,30 +77,68 @@ public class SFVInfo implements Serializable {
         return tmp;
     }
 
-    private static void parseLine(String rawLine, CaseInsensitiveTreeMap<String, Long> entries) {
-        // a byte order mark can only be on the first line, strip() does not remove it
-        String line = (rawLine.startsWith("\uFEFF") ? rawLine.substring(1) : rawLine).strip();
-        if (line.isEmpty() || line.charAt(0) == ';') {
-            return;
+    /**
+     * Strict check of an SFV, for sfv.strict in zipscript.conf.
+     *
+     * @return the first problem found, or null: a line that is neither a comment nor "name crc" with a CRC of 8
+     * hex digits, a file name with a path, two different CRCs for the same name, or no entry at all
+     */
+    public static String findProblem(BufferedReader in) throws IOException {
+        CaseInsensitiveTreeMap<String, Long> entries = new CaseInsensitiveTreeMap<>();
+        String rawLine;
+        for (int number = 1; (rawLine = in.readLine()) != null; number++) {
+            String line = clean(rawLine);
+            if (isIgnored(line)) {
+                continue;
+            }
+            Map.Entry<String, Long> entry = parseLine(line);
+            if (entry == null || !line.matches(".*[ \\t][0-9a-fA-F]{8}")) {
+                return "line " + number + " is not a file name and a CRC";
+            }
+            String name = entry.getKey();
+            if (name.indexOf('/') >= 0 || name.indexOf('\\') >= 0) {
+                return "line " + number + " has a path in the file name";
+            }
+            Long previous = entries.put(name, entry.getValue());
+            if (previous != null && !previous.equals(entry.getValue())) {
+                return "line " + number + " has a second CRC for " + name;
+            }
         }
+        return entries.isEmpty() ? "no entries" : null;
+    }
+
+    private static String clean(String line) {
+        // a byte order mark can only be on the first line, strip() does not remove it
+        return (line.startsWith("\uFEFF") ? line.substring(1) : line).strip();
+    }
+
+    private static boolean isIgnored(String line) {
+        return line.isEmpty() || line.charAt(0) == ';';
+    }
+
+    /**
+     * @param line a line without surrounding whitespace, not a comment
+     * @return file name and CRC, or null if the line is not an entry
+     */
+    private static Map.Entry<String, Long> parseLine(String line) {
         int separator = line.length() - 1;
         while (separator >= 0 && !isBlank(line.charAt(separator))) {
             separator--;
         }
         if (separator < 0) {
-            return;
+            return null;
         }
         String checkSumString = line.substring(separator + 1);
         String fileName = line.substring(0, separator).stripTrailing();
         // Free text can end with a short word that happens to be hexadecimal ("made by abc"), so a name with
         // spaces needs a full CRC. Without spaces, shorter ones (no leading zeros) are accepted as before.
         if (fileName.chars().anyMatch(SFVInfo::isBlank) && checkSumString.length() != CRC_LENGTH) {
-            return;
+            return null;
         }
         try {
-            entries.put(fileName, Long.valueOf(checkSumString, 16));
+            return Map.entry(fileName, Long.valueOf(checkSumString, 16));
         } catch (NumberFormatException e) {
-            // not an entry
+            return null;
         }
     }
 

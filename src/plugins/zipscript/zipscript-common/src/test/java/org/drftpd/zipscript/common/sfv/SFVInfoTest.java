@@ -25,6 +25,7 @@ import java.io.StringReader;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 public class SFVInfoTest {
@@ -61,6 +62,28 @@ public class SFVInfoTest {
     @Test
     void linesThatAreNotEntries() throws IOException {
         assertTrue(parse("a.rar", "deadbeef", "a.rar nothex", "this release was made by abc", "   ").isEmpty());
+    }
+
+    private static String problem(String... lines) throws IOException {
+        return SFVInfo.findProblem(new BufferedReader(new StringReader(String.join("\r\n", lines))));
+    }
+
+    @Test
+    void strictAcceptsValidSfv() throws IOException {
+        assertNull(problem("\uFEFF; comment", "", "a.rar 00000001", "My Track.mp3  DEADBEEF ", "A.RAR 00000001"));
+    }
+
+    @Test
+    void strictFindsProblems() throws IOException {
+        assertEquals("line 2 is not a file name and a CRC", problem("a.rar 00000001", "b.r00"));
+        assertEquals("line 1 is not a file name and a CRC", problem("a.rar 1"));
+        assertEquals("line 1 is not a file name and a CRC", problem("a.rar 0000000g"));
+        assertEquals("line 1 is not a file name and a CRC", problem("a.rar -0000001"));
+        assertEquals("line 1 is not a file name and a CRC", problem("deadbeef"));
+        assertEquals("line 3 has a second CRC for A.rar", problem(";", "a.rar 00000001", "A.rar 00000002"));
+        assertEquals("line 1 has a path in the file name", problem("CD1/a.rar 00000001"));
+        assertEquals("line 1 has a path in the file name", problem("CD1\\a.rar 00000001"));
+        assertEquals("no entries", problem("; only a comment"));
     }
 
     @Test

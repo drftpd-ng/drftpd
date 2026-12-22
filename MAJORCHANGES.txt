@@ -175,6 +175,11 @@
   several spaces or tabs before the CRC, or with spaces around them. Those files were refused with
   "File not found in sfv" or never checked. The .sfv is read by the slaves: upgrade them too. An .sfv
   that was already read keeps its old entries until it is uploaded again. Also in 4.0.16.
+* Zipscript: new optional .sfv rules in zipscript.conf (#586), all off by default. sfv.strict deletes an
+  uploaded .sfv with lines that can't be read, two CRCs for the same file, a path in a file name or no
+  entry. sfv.deny.resume refuses a resumed .sfv, and any .sfv while the directory holds another one, even
+  one still uploading or on an offline slave. sfv.lowercase shows the names of the .sfv in lower case.
+  sfv.strict is checked by the slaves: it does nothing on an older slave.
 
 ==== 4.0.13
 * Going back from 5.0: directories whose .dirProperties were saved by 5.0 now load instead of being
