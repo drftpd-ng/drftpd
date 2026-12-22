@@ -465,6 +465,11 @@ public class Dir extends CommandInterface {
                 return StandardCommandManager.genericResponse("RESPONSE_550_REQUESTED_ACTION_NOT_TAKEN");
             }
         }
+        // a new name follows the rules of MKD; one that stays the same is only moved
+        if (!newName.equals(fromInode.getName()) && !ListUtils.isLegalFileName(newName)) {
+            return StandardCommandManager.genericResponse("RESPONSE_553_REQUESTED_ACTION_NOT_TAKEN");
+        }
+
         InodeHandle toInode;
         if (fromInode.isDirectory()) {
             toInode = new DirectoryHandle(toDir.getPath() + VirtualFileSystem.separator + newName);
@@ -594,6 +599,10 @@ public class Dir extends CommandInterface {
 
         String targetName = st.nextToken();
         String linkName = st.nextToken();
+        // the link is made in the current directory: a path here would be used as its name, see MKD
+        if (!ListUtils.isLegalFileName(linkName)) {
+            return StandardCommandManager.genericResponse("RESPONSE_553_REQUESTED_ACTION_NOT_TAKEN");
+        }
         User user = request.getSession().getUserNull(request.getUser());
 
         try {
