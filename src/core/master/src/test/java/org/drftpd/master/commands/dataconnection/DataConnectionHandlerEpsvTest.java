@@ -17,6 +17,7 @@
  */
 package org.drftpd.master.commands.dataconnection;
 
+import org.drftpd.common.util.BindAddressList;
 import org.drftpd.master.commands.CommandRequest;
 import org.drftpd.master.commands.CommandResponse;
 import org.drftpd.master.network.BaseFtpConnection;
@@ -32,6 +33,8 @@ import java.net.Socket;
 import java.util.Properties;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -113,6 +116,51 @@ public class DataConnectionHandlerEpsvTest {
         assertEquals(522, r.getCode());
         assertEquals("Network protocol not supported, use (1)", r.getMessage());
         assertTrue(_conn.getTransferState().isPreTransfer());
+    }
+
+    @Test
+    public void masterListenerIsAnnouncedWhereItListens() throws Exception {
+        InetAddress control = InetAddress.getByName("192.0.2.1");
+        InetAddress other = InetAddress.getByName("192.0.2.2");
+        assertEquals(control, DataConnectionHandler.masterPassiveAddress(null, control));
+        assertEquals(control, DataConnectionHandler.masterPassiveAddress(InetAddress.getByName("0.0.0.0"), control));
+        assertEquals(control, DataConnectionHandler.masterPassiveAddress(control, control));
+        // master.data.ip on another address: PASV names it, EPSV can't
+        assertEquals(other, DataConnectionHandler.masterPassiveAddress(other, control));
+    }
+
+    @Test
+    public void pasvListensOnTheAddressItsReplyNames() throws Exception {
+        InetAddress first = InetAddress.getByName("192.0.2.1");
+        InetAddress second = InetAddress.getByName("192.0.2.2");
+        InetAddress natted = InetAddress.getByName("198.51.100.9");
+        InetAddress v6 = InetAddress.getByName("2001:db8::1");
+        BindAddressList list = BindAddressList.of("master.ip", first, second);
+        // no pasv_addr: where the client logged in
+        assertEquals(second, DataConnectionHandler.masterPasvBindIP(list, second, null));
+        // pasv_addr is one of our addresses: that one, whatever the client logged in on
+        assertEquals(first, DataConnectionHandler.masterPasvBindIP(list, second, first));
+        assertEquals(second, DataConnectionHandler.masterPasvBindIP(list, first, second));
+        // behind a NAT: the first one, as before
+        assertEquals(first, DataConnectionHandler.masterPasvBindIP(list, second, natted));
+        // no address of the family of pasv_addr: as without pasv_addr
+        assertEquals(second, DataConnectionHandler.masterPasvBindIP(list, second, v6));
+        assertNull(DataConnectionHandler.masterPasvBindIP(BindAddressList.allInterfaces(), second, first));
+    }
+
+    @Test
+    public void epsvIsNotRefusedBehindANat() throws Exception {
+        InetAddress control = InetAddress.getByName("10.0.0.5");
+        InetAddress data = InetAddress.getByName("10.0.0.6");
+        assertTrue(DataConnectionHandler.epsvCanReach(control, control, false));
+        assertTrue(DataConnectionHandler.epsvCanReach(null, control, false));
+        assertFalse(DataConnectionHandler.epsvCanReach(data, control, false));
+        assertTrue(DataConnectionHandler.epsvCanReach(data, control, true));
+        BindAddressList list = BindAddressList.of("master.data.ip", data);
+        assertFalse(DataConnectionHandler.isNatAddress(list, null));
+        // pasv_addr is the address of master.data.ip itself: no NAT, EPSV would lead the client elsewhere
+        assertFalse(DataConnectionHandler.isNatAddress(list, "10.0.0.6"));
+        assertTrue(DataConnectionHandler.isNatAddress(list, "198.51.100.9"));
     }
 
     @Test

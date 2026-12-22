@@ -47,7 +47,8 @@ class MasterSlaveBindIPTest {
     }
 
     private static void forgetResolvedBindIPs() throws Exception {
-        for (String name : new String[]{"_bindIP", "_bindIPSetting", "_slaveBindIP", "_slaveBindIPSetting"}) {
+        for (String name : new String[]{"_bindIP", "_bindIPSetting", "_slaveBindIP", "_slaveBindIPSetting",
+                "_dataBindIP", "_dataBindIPSetting"}) {
             Field f = Master.class.getDeclaredField(name);
             f.setAccessible(true);
             f.set(null, null);
@@ -117,11 +118,12 @@ class MasterSlaveBindIPTest {
     }
 
     @Test
-    void listIsRefused() {
+    void listIsAcceptedInPhase2() throws Exception {
+        // phase 1 refused a list ("not supported yet"); phase 2 binds every address
         _cfg.setProperty("master.slave.ip", "127.0.0.1,::1");
-        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, Master::getSlaveBindIP);
-        assertTrue(e.getMessage().contains("master.slave.ip='127.0.0.1,::1'"), e.getMessage());
-        assertTrue(e.getMessage().contains("not supported yet"), e.getMessage());
+        assertEquals(List.of(InetAddress.getByName("127.0.0.1"), InetAddress.getByName("::1")),
+                Master.getSlaveBindIPs().getAddresses());
+        assertEquals(InetAddress.getByName("127.0.0.1"), Master.getSlaveBindIP());
     }
 
     @Test
