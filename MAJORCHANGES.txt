@@ -101,6 +101,10 @@
 * New SRR plugin: builds ReScene .srr files for RAR 4 releases on the master, outside the VFS, in the
   sections listed in config/plugins/srr.conf (none by default), plus SITE SRR <dir>. Every slave must
   run a build that contains the plugin. See UPGRADING.txt.
+* New release rules check plugin (#746, RFC 0011), phase 1: compares release names with rule sets you
+  write, on MKD and SITE PRE, and reports what fails (stored result, logs/rulescheck.log, announce type
+  rules.fail, FTP reply). Nothing is refused or nuked. Off by default. New commands SITE RULESET (!ruleset)
+  and SITE RULESCHECK. See UPGRADING.txt.
 * TLS keys: genkey.sh and genkey.bat now also write the public certificate to drftpd.pem and print its
   SHA-256 fingerprint. The documentation now says that each slave gets its own drftpd.key (made on the
   slave) and only the master's certificate (drftpd.pem, as master.pem), no longer a copy of the master's
@@ -171,6 +175,15 @@
   the jars of two versions, as after copying a new version over an old one: java could then run the old
   version, or a mix of both. They list the files instead. Also in 4.0.15.
   See "Install" in UPGRADING.txt.
+* Zipscript: .sfv entries whose file name contains spaces are no longer ignored, nor are lines with
+  several spaces or tabs before the CRC, or with spaces around them. Those files were refused with
+  "File not found in sfv" or never checked. The .sfv is read by the slaves: upgrade them too. An .sfv
+  that was already read keeps its old entries until it is uploaded again. Also in 4.0.16.
+* Zipscript: new optional .sfv rules in zipscript.conf (#586), all off by default. sfv.strict deletes an
+  uploaded .sfv with lines that can't be read, two CRCs for the same file, a path in a file name or no
+  entry. sfv.deny.resume refuses a resumed .sfv, and any .sfv while the directory holds another one, even
+  one still uploading or on an offline slave. sfv.lowercase shows the names of the .sfv in lower case.
+  sfv.strict is checked by the slaves: it does nothing on an older slave.
 * Plugins (#602): the classes of a plugin are found through the files in META-INF/services of its jar,
   no longer by a search through all the jars with the unmaintained reflections library, which is removed
   together with javassist. Plugins from elsewhere have to add these files: a class without an entry is not

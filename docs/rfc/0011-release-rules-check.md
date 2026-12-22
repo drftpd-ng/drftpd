@@ -386,6 +386,18 @@ Integration on the test bed (master, Linux and Windows slaves, JDK 25):
 
 Each phase is its own PR with its `.conf.dist`, theme and documentation updates, and leaves the plugin off by default.
 
+### Phase 1 as implemented
+
+Differences from the text above, found while writing the code:
+
+- **`SITE RULES` is taken.** The core already has it (and `!rules`), it shows `rules.txt`, and the master does not start when two config files define the same command. The commands are `SITE RULESET [path]`, `SITE RULESET -status` and `!ruleset`. `SITE RULESCHECK` is unchanged.
+- **Only what works is accepted.** `action=nuke` and the `pack.*` and `media.*` checks reject the file with a message that says so, until their phase adds them. `actions.max=nuke` logs a WARN and acts as `warn`. The shipped example has name rules only.
+- **Year anchor:** the last year before the first known tag, as `ReleaseNameParser` does, not the first year, so that `Blade.Runner.2049.2017` and `1917.2019` work.
+- **No anchor in the name:** `name.required` fails and says so. `name.unique`, `name.order` and `name.unknown` give `unknown`, because title and tags cannot be told apart.
+- **Regex time:** `limits.regex.millis` applies to each expression, and ten times that to all expressions of one check, so many slow rules cannot add up. A binding that times out leaves the release unchecked, with a WARN.
+- **Plugin removed later** (listed as not verified under Upgrade): the directory still loads, its result is read as a plain map. `RulesCheckJsonTest` covers it.
+- **Renames** (`RNTO`) are not checked again on their own yet. Phase 4 needs this before a rename can prevent a nuke. The stored result has the name it was made for.
+
 ## Decisions from review
 
 Answered by the maintainer on 2026-12-18; the proposal above already follows them.

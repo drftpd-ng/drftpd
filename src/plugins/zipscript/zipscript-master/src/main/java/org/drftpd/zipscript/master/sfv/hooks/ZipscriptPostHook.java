@@ -235,9 +235,42 @@ public class ZipscriptPostHook extends SFVTools {
                                 e.getMessage());
             }
         } else {
+            if (response.getCode() == 226 && deleteInvalidSFV(request, transferFile, response)) {
+                return;
+            }
             // An .sfv was uploaded: files uploaded before it were never checked against it
             checkFilesUploadedBeforeSFV(transferFile, response);
         }
+    }
+
+    /**
+     * With "sfv.strict" in zipscript.conf, deletes an uploaded .sfv that is not valid.
+     *
+     * @return true if the .sfv was deleted. It is kept when it can't be checked.
+     */
+    private boolean deleteInvalidSFV(CommandRequest request, FileHandle sfvFile, CommandResponse response) {
+        if (!ZipscriptStrictness.isStrictSfv(ConfigLoader.loadPluginConfig("zipscript.conf"))) {
+            return false;
+        }
+        try {
+            String problem = ZipscriptVFSDataSFV.findStrictProblem(sfvFile);
+            if (problem == null) {
+                return false;
+            }
+            logger.info("Deleting {}, invalid sfv: {}", sfvFile.getPath(), problem);
+            response.addComment("invalid sfv: " + problem + " - deleting file");
+            response.setMessage("Invalid SFV, deleting file");
+            publishBadFile(request, sfvFile, BadFileReason.OTHER, "invalid sfv, " + problem + ", file deleted.");
+            sfvFile.deleteUnchecked();
+            // another session may have read it since the upload
+            sfvFile.getParent().removePluginMetaData(SFVInfo.SFVINFO);
+            return true;
+        } catch (FileNotFoundException e) {
+            // The sfv or directory was removed in the meantime
+        } catch (NoAvailableSlaveException | SlaveUnavailableException | IOException e) {
+            logger.warn("Unable to check {} (sfv.strict), keeping it", sfvFile.getPath(), e);
+        }
+        return false;
     }
 
     /**

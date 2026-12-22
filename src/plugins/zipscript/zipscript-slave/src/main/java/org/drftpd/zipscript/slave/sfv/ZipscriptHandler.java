@@ -51,8 +51,12 @@ public class ZipscriptHandler extends AbstractHandler {
 
     public AsyncResponse handleSfvFile(AsyncCommandArgument ac) {
         try {
+            String[] args = ac.getArgsArray();
+            if (args.length > 1 && SFVInfo.STRICT.equals(args[1])) {
+                checkStrict(getSlaveObject().getRoots().getFile(args[0]));
+            }
             return new AsyncResponseSFVInfo(ac.getIndex(),
-                    getSFVFile(getSlaveObject(), ac.getArgs()));
+                    getSFVFile(getSlaveObject(), args[0]));
         } catch (IOException e) {
             return new AsyncResponseException(ac.getIndex(), e);
         }
@@ -64,6 +68,15 @@ public class ZipscriptHandler extends AbstractHandler {
             return new AsyncResponseSFVInfo(ac.getIndex(), writeSFVFile(getSlaveObject(), args[0], args[1]));
         } catch (IOException e) {
             return new AsyncResponseException(ac.getIndex(), e);
+        }
+    }
+
+    static void checkStrict(File file) throws IOException {
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(new FileInputStream(file)))) {
+            String problem = SFVInfo.findProblem(reader);
+            if (problem != null) {
+                throw new IOException(SFVInfo.STRICT_FAILED + problem);
+            }
         }
     }
 

@@ -670,6 +670,31 @@ a slave without the srr jars. Upgrade the slaves together with the master.
 - Invalid values in srr.conf disable the plugin (ERROR line in the master log) until the file is fixed
   and the configuration reloaded.
 
+### Release rules check (5.0)
+
+New master plugin src/plugins/rulescheck (jar drftpd-rulescheck-master), phase 1 of RFC 0011. It checks
+the names of releases against rule sets you write, and only reports. It is part of the default build and
+off: without a change to its configuration no release is checked and nothing is stored.
+
+To use it:
+- Copy config/plugins/rulescheck/example-tv-hd.rules.dist to a name of your own ending in .rules and edit
+  it. The file explains the format. DrFTPD ships no copies of scene rule documents.
+- Copy config/plugins/rulescheck.conf.dist to rulescheck.conf, list your file as ruleset.1, SITE RELOAD.
+- SITE RULESET -status shows whether the file was accepted, with the line of the first error if not.
+  SITE RULESCHECK -name <name> <section path> tries a name. Both work while enabled=false.
+- Set enabled=true and SITE RELOAD.
+
+Good to know:
+- The commands are SITE RULESET (everyone) and SITE RULESCHECK (siteop). SITE RULES still shows rules.txt.
+- Details go to logs/rulescheck.log. If you keep your own config/log4j2-master.xml, add the rulescheck
+  appender and the org.drftpd.rulescheck.audit logger of the shipped one, otherwise only rejected rule
+  files are logged.
+- The announce type rules.fail follows your default.* lines in irc.announce.conf like every other type.
+  Set its destination to null to keep it off IRC.
+- The result is stored with the release directory (.dirProperties). If the plugin is removed later the
+  directories still load, and the stored results are no longer used.
+- A name is checked on MKD and SITE PRE only. After a rename, run SITE RULESCHECK <dir> to update it.
+
 ### Each slave should have its own TLS key (5.0)
 
 Until now the documentation told you to copy the master's drftpd.key to every slave. That file holds
