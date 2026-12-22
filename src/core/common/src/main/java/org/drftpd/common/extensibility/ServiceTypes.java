@@ -32,7 +32,9 @@ import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.Enumeration;
 import java.util.LinkedHashSet;
+import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Finds the classes registered for an extension point.
@@ -50,12 +52,18 @@ import java.util.Set;
  * Command hooks are registered the same way under the name of the {@link CommandHook}
  * annotation: the file lists the classes that declare {@code @CommandHook} methods, and
  * {@link #findAnnotatedMethods(Class)} returns those methods.
+ * <p>
+ * A class that belongs to an extension point but is in none of these files is not loaded. An error
+ * in the log names the class, its jar and the missing entry.
  */
 public final class ServiceTypes {
 
     private static final Logger logger = LogManager.getLogger(ServiceTypes.class);
 
     public static final String PREFIX = "META-INF/services/";
+
+    /** The missing entries already logged: the same lookups run again on every reload. */
+    private static final Set<String> reported = ConcurrentHashMap.newKeySet();
 
     private ServiceTypes() {
     }
@@ -77,6 +85,7 @@ public final class ServiceTypes {
             }
             types.add(c.asSubclass(service));
         }
+        report(service.getName(), findUnregistered(service), "extends or implements " + service.getName());
         logger.debug("Found [{}] registered {} types", types.size(), service.getName());
         return types;
     }
@@ -99,15 +108,54 @@ public final class ServiceTypes {
                         annotation.getSimpleName());
             }
         }
+        report(annotation.getName(), findUnregisteredAnnotated(annotation),
+                "has a method with @" + annotation.getSimpleName());
         logger.debug("Found [{}] registered @{} methods", methods.size(), annotation.getSimpleName());
         return methods;
     }
 
-    private static Set<Class<?>> load(String name) {
+    /**
+     * @return the classes on the class path that can be created and belong to {@code service}, but are
+     * not registered for it, each with the name of its jar
+     */
+    public static Map<String, String> findUnregistered(Class<?> service) {
+        return withoutRegistered(ClassPath.INDEX.instantiableSubTypesOf(service.getName()), service.getName());
+    }
+
+    /**
+     * @return the classes on the class path that declare a method with {@code annotation}, but are not
+     * registered under its name, each with the name of its jar
+     */
+    public static Map<String, String> findUnregisteredAnnotated(Class<? extends Annotation> annotation) {
+        return withoutRegistered(ClassPath.INDEX.typesWithMethodAnnotation(annotation.getName()), annotation.getName());
+    }
+
+    private static Map<String, String> withoutRegistered(Map<String, String> found, String name) {
+        found.keySet().removeAll(classNames(name, classLoader()));
+        return found;
+    }
+
+    private static void report(String name, Map<String, String> missing, String reason) {
+        missing.forEach((className, source) -> {
+            if (reported.add(name + ' ' + className)) {
+                logger.error("{} in {} is NOT loaded: it {}, but no {}{} lists it. The author of the plugin has to "
+                        + "add the line {} to that file in the jar, see UPGRADING.txt", className, source, reason,
+                        PREFIX, name, className);
+            }
+        });
+    }
+
+    /** Read once, at the first lookup: the class path does not change while DrFTPD runs. */
+    private static final class ClassPath {
+        private static final ClassPathIndex INDEX = ClassPathIndex.ofJvmClassPath();
+    }
+
+    private static ClassLoader classLoader() {
         ClassLoader cl = Thread.currentThread().getContextClassLoader();
-        if (cl == null) {
-            cl = ServiceTypes.class.getClassLoader();
-        }
+        return cl != null ? cl : ServiceTypes.class.getClassLoader();
+    }
+
+    private static Set<String> classNames(String name, ClassLoader cl) {
         Set<String> classNames = new LinkedHashSet<>();
         Enumeration<URL> files;
         try {
@@ -124,8 +172,13 @@ public final class ServiceTypes {
                 logger.error("Unable to read {}", file, e);
             }
         }
+        return classNames;
+    }
+
+    private static Set<Class<?>> load(String name) {
+        ClassLoader cl = classLoader();
         Set<Class<?>> classes = new LinkedHashSet<>();
-        for (String className : classNames) {
+        for (String className : classNames(name, cl)) {
             try {
                 classes.add(Class.forName(className, false, cl));
             } catch (ClassNotFoundException | LinkageError e) {

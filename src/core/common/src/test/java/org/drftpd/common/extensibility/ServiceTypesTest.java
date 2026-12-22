@@ -25,6 +25,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 public class ServiceTypesTest {
@@ -33,6 +34,15 @@ public class ServiceTypesTest {
     }
 
     public interface Unregistered {
+    }
+
+    public static class Forgotten implements Unregistered {
+    }
+
+    public static class ForgottenHook {
+        @CommandHook(commands = "doSITE_TEST", type = HookType.PRE)
+        public void pre() {
+        }
     }
 
     public static class First implements Point {
@@ -67,6 +77,14 @@ public class ServiceTypesTest {
         // comments, blank lines and duplicates are skipped; abstract classes, classes that do not
         // implement the extension point and missing classes are ignored; no constructor is needed
         assertEquals(List.of(First.class, Second.class), List.copyOf(ServiceTypes.find(Point.class)));
+    }
+
+    @Test
+    public void reportsClassesWithoutAnEntry() {
+        assertEquals(Set.of(), ServiceTypes.findUnregistered(Point.class).keySet());
+        assertEquals(Set.of(Forgotten.class.getName()), ServiceTypes.findUnregistered(Unregistered.class).keySet());
+        assertTrue(ServiceTypes.findUnregisteredAnnotated(CommandHook.class).containsKey(ForgottenHook.class.getName()));
+        assertFalse(ServiceTypes.findUnregisteredAnnotated(CommandHook.class).containsKey(Hooks.class.getName()));
     }
 
     @Test
