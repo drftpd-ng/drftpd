@@ -31,16 +31,17 @@ import org.bushe.swing.event.annotation.AnnotationProcessor;
 import org.bushe.swing.event.annotation.EventSubscriber;
 import org.drftpd.common.extensibility.PluginInterface;
 import org.drftpd.common.network.InetAddressUtils;
+import org.drftpd.common.network.NetworkRange;
 import org.drftpd.common.util.ConfigLoader;
 import org.drftpd.master.GlobalContext;
 import org.drftpd.master.event.ReloadEvent;
 import org.drftpd.master.permissions.Permission;
 import org.drftpd.master.usermanager.User;
 
-import java.io.File;
 import java.io.FileReader;
 import java.io.IOException;
 import java.io.LineNumberReader;
+import java.io.Reader;
 import java.net.Inet6Address;
 import java.net.InetAddress;
 import java.util.ArrayList;
@@ -100,6 +101,17 @@ public class IpSecurityManager implements PluginInterface {
      * Must be done this way as we read the same "command" string multiple times
      */
     private void loadConf() {
+        Reader reader;
+        try {
+            reader = new FileReader(ConfigLoader.loadConfigFile("ipsecurity.conf", false));
+        } catch (Exception e) {
+            logger.warn("Exception when reading ipsecurity conf", e);
+            reader = Reader.nullReader(); // no rules: every mask is refused
+        }
+        loadConf(reader);
+    }
+
+    void loadConf(Reader reader) {
         _ident = new ArrayList<>();
         _octets = new ArrayList<>();
         _numip = new ArrayList<>();
@@ -112,8 +124,7 @@ public class IpSecurityManager implements PluginInterface {
         LineNumberReader inRead = null;
 
         try {
-            File file = ConfigLoader.loadConfigFile("ipsecurity.conf", false);
-            inRead = new LineNumberReader(new FileReader(file));
+            inRead = new LineNumberReader(reader);
 
             String line;
             while ((line = inRead.readLine()) != null) {
@@ -287,10 +298,19 @@ public class IpSecurityManager implements PluginInterface {
     /**
      * How many leading 16-bit groups an IPv6 host mask fixes: 8 for a full address
      * ("2001:db8::1"), n for a prefix of n explicit groups followed by "*" ("2001:db8:1:2:*").
-     * Returns -1 for anything else (e.g. other wildcards, or "::" before the "*", which makes the
-     * number of groups ambiguous).
+     * For a network range, the number of groups the prefix length covers in full: 4 for a /64, 3 for
+     * a /56. Returns -1 for anything else (e.g. other wildcards, or "::" before the "*", which makes
+     * the number of groups ambiguous).
      */
     static int getIPv6FixedGroups(String mask) {
+        if (NetworkRange.isRange(mask)) {
+            try {
+                NetworkRange range = NetworkRange.parse(mask);
+                return range.isIPv6() ? range.getPrefixLength() / 16 : -1;
+            } catch (IllegalArgumentException e) {
+                return -1;
+            }
+        }
         if (mask.indexOf('*') == -1 && mask.indexOf('?') == -1 && mask.indexOf('[') == -1) {
             try {
                 InetAddress address = InetAddressUtils.parseLiteral(mask);
@@ -312,6 +332,46 @@ public class IpSecurityManager implements PluginInterface {
             }
         }
         return groups.length;
+    }
+
+    /**
+     * The shortest prefix length an IPv4 network range needs under an ipsecurity rule: it has to
+     * cover every octet of the rule that isn't "*", so 24 for X.X.X.* and 32 for *.X.X.X. Returns -1
+     * if the rule doesn't have four octets.
+     */
+    static int getMinIPv4PrefixLength(String ruleOctets) {
+        String[] octets = ruleOctets.split("\\.");
+        if (octets.length != 4) {
+            return -1;
+        }
+        int length = 0;
+        for (int i = 0; i < 4; i++) {
+            if (!octets[i].equals("*")) {
+                length = 8 * (i + 1);
+            }
+        }
+        return length;
+    }
+
+    /**
+     * Whether an ipsecurity rule allows an IPv4 network range. Host name rules never do.
+     */
+    static boolean checkIPv4Range(String mask, String ruleOctets, int isHost) {
+        if (isHost == 1) {
+            return false;
+        }
+        int minLength = getMinIPv4PrefixLength(ruleOctets);
+        if (minLength == -1) {
+            logger.debug("Invalid Octet in conf file: {}", ruleOctets);
+            return false;
+        }
+        try {
+            NetworkRange range = NetworkRange.parse(mask);
+            return !range.isIPv6() && range.getPrefixLength() >= minLength;
+        } catch (IllegalArgumentException e) {
+            logger.debug("Invalid Input Host Mask: {}", mask);
+            return false;
+        }
     }
 
     private boolean checkIPv6(String ident, String mask, int numip, User user) {
@@ -337,9 +397,12 @@ public class IpSecurityManager implements PluginInterface {
             // IPv6 masks are checked against the ipsecurity6 rules only
             return checkIPv6(ident, octets, numip, user);
         }
+        boolean isRange = NetworkRange.isRange(octets);
         for (int i = 0; i < _ident.size(); i++) {
             if (checkPermission(user, _perms.get(i))) {
-                if ((checkOctets(octets, _octets.get(i), _hostm.get(i))) &&
+                boolean allowed = isRange ? checkIPv4Range(octets, _octets.get(i), _hostm.get(i))
+                        : checkOctets(octets, _octets.get(i), _hostm.get(i));
+                if (allowed &&
                         (checkNumIPS(numip, _numip.get(i))) &&
                         (checkIdent(ident, _ident.get(i)))) {
                     return true;
@@ -367,6 +430,11 @@ public class IpSecurityManager implements PluginInterface {
 
                 if (_hostm.get(i) == 1) {
                     returnstring.append(" - (Replace X's with ispprovider.com)");
+                } else {
+                    int minLength = getMinIPv4PrefixLength(_octets.get(i));
+                    if (minLength != -1 && minLength < 32) {
+                        returnstring.append(" (or an IPv4 network range, /").append(minLength).append(" to /32)");
+                    }
                 }
 
                 if (!(_numip.get(i) == 0)) {
@@ -387,7 +455,8 @@ public class IpSecurityManager implements PluginInterface {
                     returnstring.append("XXXX:XXXX:XXXX:XXXX:XXXX:XXXX:XXXX:XXXX (a full IPv6 address)");
                 } else {
                     returnstring.append("XXXX:".repeat(groups)).append("* (at least ").append(groups)
-                            .append(" groups of an IPv6 address)");
+                            .append(" groups of an IPv6 address, or a network range, /").append(groups * 16)
+                            .append(" to /128)");
                 }
                 if (_numip6.get(i) != 0) {
                     numip = _numip6.get(i);

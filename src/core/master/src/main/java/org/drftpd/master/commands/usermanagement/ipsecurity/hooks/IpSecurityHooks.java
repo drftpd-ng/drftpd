@@ -29,6 +29,7 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.drftpd.common.extensibility.CommandHook;
 import org.drftpd.common.extensibility.HookType;
+import org.drftpd.common.network.NetworkRange;
 import org.drftpd.common.util.HostMask;
 import org.drftpd.master.GlobalContext;
 import org.drftpd.master.commands.CommandRequest;
@@ -51,6 +52,23 @@ import java.util.StringTokenizer;
 
 public class IpSecurityHooks {
     private static final Logger logger = LogManager.getLogger(IpSecurityHooks.class);
+
+    /**
+     * Why a mask can't be added whatever the ipsecurity rules are: its host part is a network range
+     * with an invalid address or prefix length.
+     *
+     * @return the message for the user, null if the mask is fine
+     */
+    static String getRangeError(HostMask mask) {
+        if (NetworkRange.isRange(mask.getHostMask())) {
+            try {
+                NetworkRange.parse(mask.getHostMask());
+            } catch (IllegalArgumentException e) {
+                return e.getMessage();
+            }
+        }
+        return null;
+    }
 
     /*
      * Checks the IP from arguments (Used for ADDUSER/GADDUSER/ADDIP)
@@ -78,6 +96,13 @@ public class IpSecurityHooks {
             for (int i = ipnum; i < args.length; i++) {
                 HostMask newMask = new HostMask(args[i].replace(",", ""));
                 String maskHostMask = newMask.getHostMask();
+
+                String rangeError = getRangeError(newMask);
+                if (rangeError != null) {
+                    request.setAllowed(false);
+                    request.setDeniedResponse(new CommandResponse(501, rangeError));
+                    return request;
+                }
 
                 boolean _allowed = IpSecurityManager.getIpSecurity().checkIP(newMask.getIdentMask(), maskHostMask, _numip, user);
                 if ((!_allowed) && (!maskHostMask.equals("127.0.0.1")) && (!maskHostMask.equals("::1"))) {
@@ -165,6 +190,13 @@ public class IpSecurityHooks {
 
                 String _maskident = newMask.getIdentMask();
                 String _maskHostMask = newMask.getHostMask();
+
+                String rangeError = getRangeError(newMask);
+                if (rangeError != null) {
+                    request.setAllowed(false);
+                    request.setDeniedResponse(new CommandResponse(501, rangeError));
+                    return request;
+                }
 
                 boolean _allowed = IpSecurityManager.getIpSecurity().checkIP(_maskident, _maskHostMask, rslave.getMasks().size(), null);
                 if ((!_allowed) && (!_maskHostMask.equals("127.0.0.1"))) {

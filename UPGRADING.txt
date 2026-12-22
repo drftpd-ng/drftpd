@@ -1062,3 +1062,17 @@ transfer. When no other slave can serve it, PASV answers 450, EPSV 425, and the 
 again. The master logs a WARN naming the slave ("could not listen for a connection"): if it comes
 back often, widen the range in slave.conf. Update the slaves too: an older slave is still set
 offline.
+
+### Network ranges in IP masks (5.0)
+
+The host part of an IP mask can be a network range, address/prefix length, for users (SITE ADDIP,
+ADDUSER, GADDUSER) and slaves (SITE SLAVE <name> ADDMASK): *@10.0.0.0/22, *@2001:db8:1:200::/56.
+Wildcard and host name masks work as before.
+
+- A range with an invalid address or prefix length is refused with the reason.
+- The rules of ipsecurity.conf apply. For IPv4 the prefix length must cover every octet that is an X in
+  an "ipsecurity" line with HOSTMASK 0: X.X.X.* allows /24 or narrower, X.X.*.* allows /16 or
+  narrower, *.X.X.X only /32. For IPv6 it must cover the GROUPS of an "ipsecurity6" line: 4 allows /64
+  or narrower. With the shipped rules a /22 needs an ident (ident@10.0.0.0/22), and a /56 needs a line
+  with GROUPS 3.
+- An older master never matches a range: remove these masks, or add wildcard ones, before going back.
