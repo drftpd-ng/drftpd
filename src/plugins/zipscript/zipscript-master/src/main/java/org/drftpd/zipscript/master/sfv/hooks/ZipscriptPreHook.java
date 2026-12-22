@@ -29,6 +29,8 @@ import org.drftpd.master.commands.CommandRequestInterface;
 import org.drftpd.master.commands.CommandResponse;
 import org.drftpd.master.exceptions.NoAvailableSlaveException;
 import org.drftpd.master.exceptions.SlaveUnavailableException;
+import org.drftpd.master.network.BaseFtpConnection;
+import org.drftpd.master.network.TransferState;
 import org.drftpd.master.permissions.GlobPathPermission;
 import org.drftpd.master.permissions.Permission;
 import org.drftpd.master.usermanager.User;
@@ -131,6 +133,12 @@ public class ZipscriptPreHook {
             request.setDeniedResponse(new CommandResponse(533, nfoDenied));
             return request;
         }
+        String sfvDenied = checkSfvDenied(cfg, checkFile, request);
+        if (sfvDenied != null) {
+            request.setAllowed(false);
+            request.setDeniedResponse(new CommandResponse(533, sfvDenied));
+            return request;
+        }
         try {
             ZipscriptVFSDataSFV sfvData = new ZipscriptVFSDataSFV(checkFile.getParent());
             SFVInfo sfv = sfvData.getSFVInfo();
@@ -192,16 +200,37 @@ public class ZipscriptPreHook {
         if (!file.getName().toLowerCase().endsWith(".nfo")) {
             return null;
         }
-        List<String> existing = new ArrayList<>();
-        try {
-            for (FileHandle f : file.getParent().getFilesUnchecked()) {
-                existing.add(f.getName());
-            }
-        } catch (FileNotFoundException e) {
-            // parent no longer exists....ignore
+        return ZipscriptStrictness.checkNfoUpload(cfg, file.getName(), fileNames(file.getParent()));
+    }
+
+    /**
+     * @return the reason to deny the upload of this file according to sfv.deny.resume, or null
+     */
+    private String checkSfvDenied(Properties cfg, FileHandle file, CommandRequest request) {
+        if (!file.getName().toLowerCase().endsWith(".sfv")) {
             return null;
         }
-        return ZipscriptStrictness.checkNfoUpload(cfg, file.getName(), existing);
+        TransferState transfer = request.getSession() instanceof BaseFtpConnection
+                ? ((BaseFtpConnection) request.getSession()).getTransferState() : null;
+        String denied = ZipscriptStrictness.checkSfvUpload(cfg, file.getName(), fileNames(file.getParent()),
+                transfer == null ? 0L : transfer.getResumePosition());
+        if (denied != null && transfer != null) {
+            // The REST was for the STOR refused here, the next one starts at 0 unless it has its own
+            transfer.setResumePosition(0L);
+        }
+        return denied;
+    }
+
+    private static List<String> fileNames(DirectoryHandle dir) {
+        List<String> names = new ArrayList<>();
+        try {
+            for (FileHandle f : dir.getFilesUnchecked()) {
+                names.add(f.getName());
+            }
+        } catch (FileNotFoundException e) {
+            // directory no longer exists....ignore
+        }
+        return names;
     }
 
     private boolean checkAllowedExtension(String file) {

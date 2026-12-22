@@ -21,6 +21,7 @@ import org.drftpd.common.network.AsyncCommandArgument;
 import org.drftpd.common.protocol.AbstractIssuer;
 import org.drftpd.master.exceptions.SlaveUnavailableException;
 import org.drftpd.master.slavemanagement.RemoteSlave;
+import org.drftpd.zipscript.common.sfv.SFVInfo;
 
 /**
  * @author fr0w
@@ -38,6 +39,18 @@ public class ZipscriptIssuer extends AbstractIssuer {
     public String issueWriteSFVToSlave(RemoteSlave rslave, String path, String content) throws SlaveUnavailableException {
         String index = rslave.fetchIndex();
         AsyncCommandArgument ac = new AsyncCommandArgument(index, "writeSfv", new String[]{path, content});
+        rslave.sendCommand(ac);
+
+        return index;
+    }
+
+    /**
+     * Like {@link #issueSFVFileToSlave}, but the slave answers with an IOException whose message starts with
+     * {@link SFVInfo#STRICT_FAILED} if the SFV fails the strict check. An older slave does not check.
+     */
+    public String issueStrictSFVFileToSlave(RemoteSlave rslave, String path) throws SlaveUnavailableException {
+        String index = rslave.fetchIndex();
+        AsyncCommandArgument ac = new AsyncCommandArgument(index, "sfvFile", new String[]{path, SFVInfo.STRICT});
         rslave.sendCommand(ac);
 
         return index;

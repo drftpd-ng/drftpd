@@ -20,7 +20,9 @@ package org.drftpd.zipscript.master.sfv;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.drftpd.common.util.GlobPattern;
+import org.drftpd.zipscript.common.sfv.SFVInfo;
 
+import java.io.IOException;
 import java.util.Collection;
 import java.util.Properties;
 import java.util.Set;
@@ -81,6 +83,56 @@ public final class ZipscriptStrictness {
             }
         }
         return null;
+    }
+
+    /**
+     * Decides if the upload of an .sfv has to be denied by "sfv.deny.resume".
+     *
+     * @param cfg            zipscript.conf
+     * @param uploadName     name of the file being uploaded
+     * @param existingNames  names of the files already in the directory
+     * @param resumePosition position set with REST, 0 if none
+     * @return the reason to give to the user, or null if the upload is allowed
+     */
+    public static String checkSfvUpload(Properties cfg, String uploadName, Collection<String> existingNames,
+                                        long resumePosition) {
+        if (!isSfv(uploadName) || !enabled(cfg, "sfv.deny.resume")) {
+            return null;
+        }
+        if (resumePosition > 0) {
+            return "Requested action not taken. An SFV can not be resumed, upload it from the start.";
+        }
+        for (String name : existingNames) {
+            if (isSfv(name)) {
+                return "Requested action not taken. This release already has an SFV (" + name
+                        + "), multiple SFV files are not allowed.";
+            }
+        }
+        return null;
+    }
+
+    private static boolean isSfv(String name) {
+        return name.toLowerCase().endsWith(".sfv");
+    }
+
+    /** @return true if an uploaded .sfv has to pass the strict check ("sfv.strict") */
+    public static boolean isStrictSfv(Properties cfg) {
+        return enabled(cfg, "sfv.strict");
+    }
+
+    /** @return true if the file names of an .sfv are read in lower case ("sfv.lowercase") */
+    public static boolean isLowercaseSfv(Properties cfg) {
+        return enabled(cfg, "sfv.lowercase");
+    }
+
+    /**
+     * @param e the error a slave answered the strict check with
+     * @return what is wrong with the .sfv, or null if the error is about something else (e.g. it can't be read)
+     */
+    public static String strictProblem(IOException e) {
+        String message = e.getMessage();
+        return message != null && message.startsWith(SFVInfo.STRICT_FAILED)
+                ? message.substring(SFVInfo.STRICT_FAILED.length()) : null;
     }
 
     /**
