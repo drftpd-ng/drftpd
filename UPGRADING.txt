@@ -355,6 +355,14 @@ Set the new key omdb.apikey in config/plugins/imdb.conf to take the details from
   imdb.theme.default (irc and ftp), plus notfound.busy for the request limit (add both keys to a
   customized theme). url.search is no longer read and can be removed.
 
+### Slave day, week and month counters (4.0.15 and later)
+
+The day, week and month transfer counters of the slaves were never reset, so they hold everything the
+slave transferred since it was added. From 4.0.15 they are reset at the start of each day, week and
+month, while the master runs. If you use the monthlytraffic filter (slaveselection-up.conf,
+slaveselection-down.conf), the month counter is right from the next 1st on: until then a slave over
+its limit stays excluded.
+
 ### Slave: optional expiry of unused PASV listeners
 
 New optional slave.conf setting passive.listener.timeout.seconds. It is disabled by default (0 or
