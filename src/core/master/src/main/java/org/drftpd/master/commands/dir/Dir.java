@@ -675,28 +675,55 @@ public class Dir extends CommandInterface {
             wipeFile = request.getCurrentDirectory().getInodeHandle(arg, user);
             wipeFile.checkWipePermission(user);
 
-            if (wipeFile.isDirectory() && !recursive) {
-                if (!((DirectoryHandle) wipeFile).isEmpty(user)) {
-                    return new CommandResponse(550, "Can't wipe, directory not empty");
+            LinkHandle link = null;
+            if (wipeFile.isLink()) {
+                // the link target is what really gets wiped: every check below applies to it, not to the link
+                link = (LinkHandle) wipeFile;
+                try {
+                    wipeFile = link.getTargetInodeUnchecked();
+                } catch (FileNotFoundException e) {
+                    // dangling link, the link itself is all there is to wipe
+                    wipeFile = null;
                 }
             }
 
-            // a recursive wipe also removes everything below, refuse it if any of it is protected
-            wipeFile.checkWipeSubtreePermission(user);
+            if (wipeFile != null) {
+                if (link != null) {
+                    wipeFile.checkWipePermission(user);
+                }
 
-            if (wipeFile.isLink()) {
-                InodeHandle linkFile = wipeFile;
-                wipeFile = ((LinkHandle) wipeFile).getTargetInodeUnchecked();
-                // the link target is what really gets wiped, check it too
-                wipeFile.checkWipePermission(user);
+                if (wipeFile.isDirectory() && !recursive) {
+                    if (!((DirectoryHandle) wipeFile).isEmpty(user)) {
+                        return new CommandResponse(550, "Can't wipe, directory not empty");
+                    }
+                }
+
+                // a recursive wipe also removes everything below, refuse it if any of it is protected
                 wipeFile.checkWipeSubtreePermission(user);
-                linkFile.delete(request.getSession().getUserNull(request.getUser()));
+
+                if (link != null) {
+                    // the link goes too: refuse before anything is deleted if the user may not delete it
+                    link.checkDeletePermission(user);
+                }
+
+                wipeFile.delete(user);
             }
 
-            wipeFile.delete(request.getSession().getUserNull(request.getUser()));
-            if (wipeFile.isDirectory()) {
+            if (link != null) {
+                // only once the target is gone, so a refused or failed target wipe leaves the link in place
+                try {
+                    link.delete(user);
+                } catch (FileNotFoundException e) {
+                    if (wipeFile == null) {
+                        throw e;
+                    }
+                    // the link was inside the directory it pointed to and went with it
+                }
+            }
+
+            if (wipeFile != null && wipeFile.isDirectory()) {
                 GlobalContext.getEventService().publishAsync(
-                        new DirectoryFtpEvent(request.getSession().getUserNull(request.getUser()), "WIPE", (DirectoryHandle) wipeFile));
+                        new DirectoryFtpEvent(user, "WIPE", (DirectoryHandle) wipeFile));
             }
         } catch (FileNotFoundException e) {
             return StandardCommandManager.genericResponse("RESPONSE_550_REQUESTED_ACTION_NOT_TAKEN");
