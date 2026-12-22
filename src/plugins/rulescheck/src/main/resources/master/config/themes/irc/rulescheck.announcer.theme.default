@@ -1,0 +1,6 @@
+## Announces for releases that fail the rules check. Announce type: rules.fail
+## Available tags: ruleset, version, ruleid, stage, action, message, path, section, sectioncolor, user, group
+## ruleid and message hold every rule that failed, up to announce.max.rules in rulescheck.conf
+## .warn is used when at least one of the rules has the action warn
+rulescheck.fail.info=${color}7${bold}RULES${bold}${coloroff} in ${color}${sectioncolor}${bold}${section}${bold}${coloroff}: -> ${bold}${path}${bold} by ${bold}${user}${bold}${color}14${bold}/${bold}${coloroff}${group} - ${ruleset}/${version} ${ruleid}: ${message}
+rulescheck.fail.warn=${color}4${bold}RULES WARNING${bold}${coloroff} in ${color}${sectioncolor}${bold}${section}${bold}${coloroff}: -> ${bold}${path}${bold} by ${bold}${user}${bold}${color}14${bold}/${bold}${coloroff}${group} - ${ruleset}/${version} ${ruleid}: ${message}

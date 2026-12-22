@@ -71,6 +71,25 @@ sfvdeny.subdir.include=.*(?i)(cd[1-9]|dvd[1-9]|dis(c|k)[1-9]).*
 # List of sections/dirs to exclude when searching for deny sfv upload (regex).
 sfvdeny.subdir.exclude=.*(?i)(SPEEDTEST|REQUESTS|STAFF|PRE).*
 
+# Delete an uploaded .sfv that is not valid and tell the uploader why: a line that is neither a comment
+# nor a file name and a CRC of 8 hex digits, two different CRCs for the same file, a path in a file name,
+# or no entry at all. Without it such lines are skipped, and the last CRC of a file is used.
+# An .sfv that can't be checked (slave offline, slave of an older version) is kept.
+# Default: [false]
+sfv.strict=false
+
+# Refuse to resume (REST) an .sfv, and refuse an .sfv in a directory that has another .sfv in any state.
+# Without it, a second .sfv is only refused when the first one can be read: not while it is still being
+# uploaded or while its slave is offline.
+# Default: [false]
+sfv.deny.resume=false
+
+# Use the file names of an .sfv in lower case, e.g. in the list of missing files. Files are matched
+# to the .sfv without case either way, and the .sfv file itself is not changed.
+# Only applies to an .sfv read after the change.
+# Default: [false]
+sfv.lowercase=false
+
 # Deny the upload of a second .nfo in a directory that already has one.
 # Default: [false]
 nfo.deny.second=false
@@ -87,6 +106,20 @@ nfo.deny.zipdir=false
 # An invalid glob is skipped and logged as a warning.
 # Default: [] (check everywhere)
 nocheck.dirs=
+
+# Create an .m3u playlist when the last file of a release with MP3 or FLAC files arrives. It has the name
+# of the .sfv and lists the MP3 and FLAC files of the .sfv, sorted by name. Nothing is created when the
+# directory already has an .m3u or .m3u8. The file belongs to the user who completed the release.
+# Default: [false]
+m3u.create.enabled=false
+
+# Create a text file with the race result (users, groups and total) when the last file of an .sfv release
+# arrives. Names hidden with hideuser.* are hidden in it too. An existing file is never replaced, so when a
+# file is deleted and uploaded again later, the stats stay those of the first time the release was complete.
+# The file belongs to the user who completed the release. Its name can't end in .sfv.
+# Default: [false]
+racestats.file.enabled=false
+racestats.file.name=race-stats.txt
 
 # Check integrity of .zip files on upload.
 # Default: [true]

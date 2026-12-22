@@ -42,6 +42,7 @@
         <module>request</module>
         <module>sitebot</module>
         <module>srr</module>
+        <module>rulescheck</module>
     </modules>
 
     <build>

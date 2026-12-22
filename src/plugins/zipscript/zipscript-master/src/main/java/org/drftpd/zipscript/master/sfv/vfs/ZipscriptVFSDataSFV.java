@@ -21,6 +21,7 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.drftpd.common.dynamicdata.KeyNotFoundException;
 import org.drftpd.common.exceptions.RemoteIOException;
+import org.drftpd.common.util.ConfigLoader;
 import org.drftpd.master.GlobalContext;
 import org.drftpd.master.exceptions.NoAvailableSlaveException;
 import org.drftpd.master.exceptions.SlaveUnavailableException;
@@ -33,6 +34,7 @@ import org.drftpd.zipscript.common.sfv.SFVInfo;
 import org.drftpd.zipscript.common.sfv.SFVStatus;
 import org.drftpd.zipscript.master.sfv.SFVTools;
 import org.drftpd.zipscript.master.sfv.ZipscriptIssuer;
+import org.drftpd.zipscript.master.sfv.ZipscriptStrictness;
 
 import java.io.FileNotFoundException;
 import java.io.IOException;
@@ -115,11 +117,35 @@ public class ZipscriptVFSDataSFV {
         } catch (KeyNotFoundException ignore2) {}
 
         if (sfvInfo != null) {
+            if (ZipscriptStrictness.isLowercaseSfv(ConfigLoader.loadPluginConfig("zipscript.conf"))) {
+                sfvInfo.setEntries(SFVTools.lowercaseNames(sfvInfo.getEntries()));
+            }
             _dir.addPluginMetaData(SFVInfo.SFVINFO, sfvInfo);
             return sfvInfo;
         }
 
         throw new FileNotFoundException("No SFV file in directory");
+    }
+
+    /**
+     * Has a slave check an uploaded .sfv with the rules of sfv.strict, whatever is cached for the directory.
+     *
+     * @return what is wrong with it, or null if it is valid
+     */
+    public static String findStrictProblem(FileHandle sfvFile)
+            throws IOException, NoAvailableSlaveException, SlaveUnavailableException {
+        RemoteSlave rslave = sfvFile.getASlaveForFunction();
+        String index = getSFVIssuer().issueStrictSFVFileToSlave(rslave, sfvFile.getPath());
+        try {
+            rslave.fetchResponse(index);
+            return null;
+        } catch (RemoteIOException e) {
+            String problem = ZipscriptStrictness.strictProblem(e.getCause());
+            if (problem == null) {
+                throw e.getCause();
+            }
+            return problem;
+        }
     }
 
     public SFVStatus getSFVStatus() throws IOException, NoAvailableSlaveException, SlaveUnavailableException {
@@ -134,7 +160,7 @@ public class ZipscriptVFSDataSFV {
         return ((AsyncResponseSFVInfo) rslave.fetchResponse(index)).getSFV();
     }
 
-    private ZipscriptIssuer getSFVIssuer() {
+    private static ZipscriptIssuer getSFVIssuer() {
         return (ZipscriptIssuer) GlobalContext.getGlobalContext().getSlaveManager().getProtocolCentral().getIssuerForClass(ZipscriptIssuer.class);
     }
 }
