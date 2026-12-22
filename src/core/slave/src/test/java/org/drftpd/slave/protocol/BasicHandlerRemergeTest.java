@@ -445,6 +445,24 @@ public class BasicHandlerRemergeTest {
     }
 
     @Test
+    public void partialRemergeSendsADirectoryAFileWasDeletedFrom() throws Exception {
+        roots("r1");
+        long old = System.currentTimeMillis() - 3_600_000L;
+        long cutoff = System.currentTimeMillis() - 600_000L;
+        Files.setLastModifiedTime(write("r1/rel/a.rar", "1"), FileTime.fromMillis(old));
+        Path deleted = write("r1/rel/b.rar", "2");
+        Files.setLastModifiedTime(tmp.resolve("r1/rel"), FileTime.fromMillis(old));
+        Files.setLastModifiedTime(tmp.resolve("r1"), FileTime.fromMillis(old));
+        // only the time of the directory tells it; on Windows the listing of its parent still has the old time
+        Files.delete(deleted);
+
+        assertCompleted(remerge(true, cutoff));
+        AsyncResponseRemerge rel = byPath().get("/rel");
+        assertNotNull(rel, "partial remerge skipped /rel after b.rar was deleted from it");
+        assertEquals(List.of("a.rar"), names(rel));
+    }
+
+    @Test
     public void partialRemergeSkipsUnchangedDirectories() throws Exception {
         roots("r1");
         long old = System.currentTimeMillis() - 3_600_000L;

@@ -162,7 +162,7 @@ public class Root {
 
         /**
          * Records a directory and lists it in its parent. Files.walkFileTree() visits a directory before what is in
-         * it, so the parent is already known; nothing is read again from disk.
+         * it, so the parent is already known.
          */
         private void addDir(Path dir, BasicFileAttributes attrs) {
             String path = rootRelativePath(dir);
@@ -176,6 +176,20 @@ public class Root {
             if (!dir.equals(_startPath)) {
                 // the master expects subdirectories in the listing of their parent
                 addEntry(dir, attrs);
+            }
+        }
+
+        /**
+         * The attributes of a directory read from the directory itself. On Windows walkFileTree() gives those stored in
+         * the listing of its parent, and NTFS does not update the time there when an entry is added or deleted: a partial
+         * remerge would skip a directory a file was deleted from.
+         */
+        private static BasicFileAttributes currentAttributes(Path dir, BasicFileAttributes listed) {
+            try {
+                return Files.readAttributes(dir, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+            } catch (IOException e) {
+                logger.debug("Cannot read the attributes of {}, using those of the listing", dir, e);
+                return listed;
             }
         }
 
@@ -204,7 +218,7 @@ public class Root {
                 return FileVisitResult.TERMINATE;
             }
             try {
-                addDir(dir, attrs);
+                addDir(dir, currentAttributes(dir, attrs));
                 return FileVisitResult.CONTINUE;
             } catch (RuntimeException e) {
                 // leave this directory out, go on with the rest
