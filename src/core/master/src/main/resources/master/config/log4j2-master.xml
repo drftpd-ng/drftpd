@@ -124,6 +124,16 @@
                 </Delete>
             </DefaultRolloverStrategy>
         </RollingFile>
+        <RollingFile name="rulescheck" fileName="${baseDir}/rulescheck.log" filePattern="${baseDir}/$${date:yyyy-MM}/rulescheck-%d{yyyy-MM-dd}.log.gz">
+            <PatternLayout pattern="%p %d{ISO8601} [%t] %c %x - %m%n" />
+            <CronTriggeringPolicy schedule="0 0 0 * * ?" />
+            <DefaultRolloverStrategy>
+                <Delete basePath="${baseDir}" maxDepth="2">
+                    <IfFileName glob="*/rulescheck-*.log.gz" />
+                    <IfLastModified age="90d" />
+                </Delete>
+            </DefaultRolloverStrategy>
+        </RollingFile>
     </Appenders>
     <Loggers>
         <Logger name="org.drftpd.master.commands.usermanagement" level="info" additivity="false">
@@ -164,6 +174,9 @@
         </Logger>
         <Logger name="org.bushe.swing.event" level="warn" additivity="false">
             <AppenderRef ref="events" />
+        </Logger>
+        <Logger name="org.drftpd.rulescheck.audit" level="info" additivity="false">
+            <AppenderRef ref="rulescheck" />
         </Logger>
         <Root level="warn">
             <AppenderRef ref="root" />
