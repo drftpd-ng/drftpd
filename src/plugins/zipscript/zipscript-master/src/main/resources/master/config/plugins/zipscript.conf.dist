@@ -107,6 +107,20 @@ nfo.deny.zipdir=false
 # Default: [] (check everywhere)
 nocheck.dirs=
 
+# Create an .m3u playlist when the last file of a release with MP3 or FLAC files arrives. It has the name
+# of the .sfv and lists the MP3 and FLAC files of the .sfv, sorted by name. Nothing is created when the
+# directory already has an .m3u or .m3u8. The file belongs to the user who completed the release.
+# Default: [false]
+m3u.create.enabled=false
+
+# Create a text file with the race result (users, groups and total) when the last file of an .sfv release
+# arrives. Names hidden with hideuser.* are hidden in it too. An existing file is never replaced, so when a
+# file is deleted and uploaded again later, the stats stay those of the first time the release was complete.
+# The file belongs to the user who completed the release. Its name can't end in .sfv.
+# Default: [false]
+racestats.file.enabled=false
+racestats.file.name=race-stats.txt
+
 # Check integrity of .zip files on upload.
 # Default: [true]
 stor.zip.integrity.check.enabled=true
