@@ -867,6 +867,14 @@ from" (new FTP theme line slave.pasvaddr). When pasv_addr6 is set, a second line
 IPv6 clients using EPSV ADDRESS get (new FTP theme line slave.pasvaddr6). SITE SLAVES and the IRC
 commands do not change.
 
+### Slave day, week and month counters (4.0.15 and 5.0)
+
+The day, week and month transfer counters of the slaves were never reset, so they hold everything the
+slave transferred since it was added. They are now reset at the start of each day, week and month,
+while the master runs. If you use the monthlytraffic filter (slaveselection-up.conf,
+slaveselection-down.conf), the month counter is right from the next 1st on: until then a slave over
+its limit stays excluded.
+
 ### Bind addresses per role and lists of addresses (5.0)
 
 RFC 0008 phase 2 (docs/rfc/0008-bind-addresses-per-role.md). Three new optional keys, and lists of
@@ -929,11 +937,3 @@ addresses in every bind address setting. A site that sets none of the new keys a
 - What clients are told to connect to doesn't change: the slave's pasv_addr (or pasv_addr6), else the
   address it connected from. bind.data.ip is not sent to the master yet, so a slave whose link moves to
   a VPN still needs pasv_addr (see the WARN described in the previous section).
-
-### Slave day, week and month counters (4.0.15 and 5.0)
-
-The day, week and month transfer counters of the slaves were never reset, so they hold everything the
-slave transferred since it was added. They are now reset at the start of each day, week and month,
-while the master runs. If you use the monthlytraffic filter (slaveselection-up.conf,
-slaveselection-down.conf), the month counter is right from the next 1st on: until then a slave over
-its limit stays excluded.
