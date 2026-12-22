@@ -36,7 +36,7 @@ the old ones is not enough: the version is part of the file names, so the old ja
 ones and java loads both. The old version (or a mix of the two) then runs. Put your own plugins back
 afterwards, built for the new version. Copy the start scripts too.
 
-Since 5.0 master.sh, master.bat, slave.sh and slave.bat check this: when lib and build hold two versions
+Since 4.0.15 master.sh, master.bat, slave.sh and slave.bat check this: when lib and build hold two versions
 of a DrFTPD, Lucene or json-io jar, they list the files and do not start. If you start java yourself (own
 service file), nothing checks it for you.
 
@@ -429,8 +429,8 @@ connects.
 
 ### Master <-> slave TLS: full checks the host name, a configured CA requires a certificate (5.0)
 
-Compatibility: two settings now check what they say. With the shipped verification_mode=none on both
-sides nothing changes.
+Security fix GHSA-5w4h-6mpj-vj5v. Compatibility: two settings now check what they say. With the shipped
+verification_mode=none on both sides nothing changes.
 
 - Slave, master.ssl.verification_mode=full: the slave now checks that the certificate of the master
   is valid for master.host in slave.conf (a DNS name in the certificate, or an IP address listed in it).
@@ -869,6 +869,30 @@ userdata/slaves/ is still loaded at startup and its slave can connect, whatever 
 A slave that connects is only looked up among the slaves already loaded (at startup or with
 SITE ADDSLAVE): a slave file copied into userdata/slaves/ while the master runs is used after a
 restart.
+
+### Commands that can now be refused (4.0.15 and 5.0, security fix GHSA-vc9w-mfgq-57g9)
+
+No configuration change is needed, but some commands that worked before can now be refused:
+
+- Group admins: SITE CHANGE ratio, CHPASS, ADDIP, DELIP, DELUSER, PURGE, READD and USER only work on
+  members of a group they administer, and never on a siteop or on another group admin, even of the same
+  group. Ask a siteop for those. With * or =group, SITE CHANGE ratio changes nobody when one of the users
+  is refused. A user who is neither siteop nor group admin can't use SITE CHANGE, even if your command
+  configuration allows it.
+- PRET: the RETR or STOR that follows must be the same command for the same file, or it gets a 503. A
+  client that sends another file name after PRET must send a new PRET first.
+- SITE RESCAN works with the permissions of the user who runs it: a bad or empty file is only deleted or
+  renamed if that user may do so (delete/deleteown, rename/renameown in perms.conf), otherwise the reply
+  says "permission denied" and the file stays. makesfv needs the upload permission in the directory.
+  Hidden paths (privpath) are treated as missing. If other users rescan for you, give them these
+  permissions.
+- SITE WIPE of a link needs the wipe permission on the target and the delete permission on the link, and
+  a target directory that is not empty needs -r.
+- download and upload rules in perms.conf are matched against the real path: the stored upper and lower
+  case, with ".." resolved and links followed. Check rules written for the path of a link: they no longer
+  apply, the rule for the target does.
+- RNTO and SITE LINK refuse names that MKD refuses, for example with a backslash or a *. SITE LINK takes
+  a name as link name, not a path.
 
 ### Invalid master.ip / bind.ip stop the master / slave (4.0.14 and 5.0)
 
