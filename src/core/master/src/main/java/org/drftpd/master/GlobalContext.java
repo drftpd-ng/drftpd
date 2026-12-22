@@ -25,6 +25,7 @@ import org.bushe.swing.event.annotation.AnnotationProcessor;
 import org.drftpd.common.extensibility.CommandHook;
 import org.drftpd.common.extensibility.PluginDependencies;
 import org.drftpd.common.extensibility.PluginInterface;
+import org.drftpd.common.network.DataTlsPeerCheck;
 import org.drftpd.common.network.SSLGetContext;
 import org.drftpd.common.slave.SystemInfo;
 import org.drftpd.common.util.PortRange;
@@ -451,6 +452,9 @@ public class GlobalContext {
 
         try {
             _sslContext = SSLGetContext.getSSLContext(getConfig().getMainProperties());
+        } catch (DataTlsPeerCheck.ConfigException e) {
+            // an invalid ssl.data.* key: refuse to start rather than run with the check silently off
+            throw e;
         } catch (IOException e) {
             logger.warn("Couldn't load SSLContext, SSL/TLS disabled - {}", e.getMessage());
             logger.debug("Couldn't load SSLContext, SSL/TLS disabled", e);
