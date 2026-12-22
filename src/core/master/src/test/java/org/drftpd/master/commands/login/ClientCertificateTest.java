@@ -30,8 +30,7 @@ import javax.net.ssl.KeyManager;
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLSocket;
-import javax.net.ssl.TrustManager;
-import javax.net.ssl.X509TrustManager;
+import javax.net.ssl.TrustManagerFactory;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
@@ -58,19 +57,27 @@ public class ClientCertificateTest {
     static Path dir;
 
     private static SSLContext serverContext;
+    private static KeyStore serverStore;
     private static KeyStore clientStore;
 
     @BeforeAll
     static void keys() throws Exception {
+        Path server = keystore("server");
         Properties cfg = new Properties();
-        cfg.setProperty(SSLGetContext.KEYSTORE_PATH_KEY, keystore("server").toString());
+        cfg.setProperty(SSLGetContext.KEYSTORE_PATH_KEY, server.toString());
         cfg.setProperty(SSLGetContext.KEYSTORE_PASSWORD_KEY, PW);
         // the context the master really uses, with its trust manager
         serverContext = SSLGetContext.getSSLContext(cfg);
-        clientStore = KeyStore.getInstance("PKCS12");
-        try (InputStream in = Files.newInputStream(keystore("client"))) {
-            clientStore.load(in, PW.toCharArray());
+        serverStore = load(server);
+        clientStore = load(keystore("client"));
+    }
+
+    private static KeyStore load(Path file) throws Exception {
+        KeyStore ks = KeyStore.getInstance("PKCS12");
+        try (InputStream in = Files.newInputStream(file)) {
+            ks.load(in, PW.toCharArray());
         }
+        return ks;
     }
 
     private static Path keystore(String name) throws Exception {
@@ -165,17 +172,12 @@ public class ClientCertificateTest {
             keys = kmf.getKeyManagers();
         }
         SSLContext client = SSLContext.getInstance("TLS");
-        client.init(keys, new TrustManager[]{new X509TrustManager() {
-            public void checkClientTrusted(X509Certificate[] chain, String authType) {
-            }
-
-            public void checkServerTrusted(X509Certificate[] chain, String authType) {
-            }
-
-            public X509Certificate[] getAcceptedIssuers() {
-                return new X509Certificate[0];
-            }
-        }}, null);
+        KeyStore trusted = KeyStore.getInstance("PKCS12");
+        trusted.load(null, null);
+        trusted.setCertificateEntry("server", serverStore.getCertificate("server"));
+        TrustManagerFactory tmf = TrustManagerFactory.getInstance("PKIX");
+        tmf.init(trusted);
+        client.init(keys, tmf.getTrustManagers(), null);
         try (ServerSocket listener = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
             CompletableFuture<Void> clientDone = CompletableFuture.runAsync(() -> {
                 try (SSLSocket s = (SSLSocket) client.getSocketFactory()
