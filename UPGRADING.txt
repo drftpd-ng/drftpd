@@ -93,6 +93,19 @@ sides now log a WARN when certificates are not checked:
 
 The existing INFO line with the fingerprint of each connecting slave is unchanged.
 
+After 4.0.12, three more startup lines, with no change in what connects:
+
+- Slave, WARN: master.ssl.verification_mode is full. On this connection full only checks that the
+  certificate of the master is trusted, like certificate; the host name (master.host) is not checked.
+  Set certificate to keep this behaviour without the warning. 5.0 checks the host name with full, so the
+  master certificate must then be valid for master.host.
+- Master, WARN: slavemanager.ssl.client_authentication is optional while certificate_authorities (or
+  truststore.path) is set and verification_mode is certificate or full. A slave that sends no
+  certificate is accepted in that configuration; set client_authentication=required to refuse it.
+  5.0 treats optional as required there.
+- Master, INFO: slavemanager.ssl.verification_mode is full. The master has no host name to check a
+  slave certificate against, so full checks the same as certificate.
+
 ### Command configuration files (4.0.12 and later)
 
 Command definitions in config/commands/ftp and config/commands/irc now ship as X.conf.dist.

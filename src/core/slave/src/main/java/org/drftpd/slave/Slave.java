@@ -166,6 +166,10 @@ public class Slave extends SslConfigurationLoader {
                     + "master. See master.ssl.verification_mode in slave.conf.dist to check it");
         }
         String masterHost = PropertyHelper.getProperty(p, "master.host");
+        String hostnameWarning = SSLService.clientHostnameWarning(SETTING_PREFIX, _sslConfig, masterHost);
+        if (hostnameWarning != null) {
+            logger.warn(hostnameWarning);
+        }
         int masterPort;
         try {
             masterPort = Integer.parseInt(PropertyHelper.getProperty(p, "master.bindport"));
