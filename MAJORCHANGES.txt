@@ -1,4 +1,8 @@
 ==== 4.0.15
+* SITE REQFILLED also ignores an unfinished .sfv (being uploaded, empty) whose uploader did not
+  upload most of the other files of its directory, or whose uploader is not known, as it does for a
+  finished .sfv since 4.0.14. An unfinished .sfv of the main uploader still blocks the fill, and
+  every unfinished .sfv of a directory is judged. See UPGRADING.txt.
 * Slave: SITE REMERGE no longer ends early. Within 5 minutes of the slave's connect or of another
   remerge, the slave could answer before it had listed anything: files deleted from or added to a
   directory with subdirectories were then not picked up, and the next SITE REMERGE never ended when
