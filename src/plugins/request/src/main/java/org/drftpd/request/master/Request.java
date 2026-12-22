@@ -330,6 +330,7 @@ public class Request extends CommandInterface {
         return switch (reason) {
             case UNKNOWN_OWNER -> "reqfilled.sfvignored.unknownowner";
             case NOTHING_PRESENT -> "reqfilled.sfvignored.nothingpresent";
+            case PENDING_NOT_UPLOADER -> "reqfilled.sfvignored.pendingnotuploader";
             default -> "reqfilled.sfvignored.notuploader";
         };
     }

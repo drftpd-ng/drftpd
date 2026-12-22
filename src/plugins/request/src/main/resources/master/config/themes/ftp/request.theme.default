@@ -19,6 +19,7 @@ reqfilled.nocredit=No uploader of ${request.name} qualifies for credit (still a 
 reqfilled.sfvignored.notuploader=The SFV in ${request.sfvdir} was ignored: whoever uploaded it did not upload most of the files it lists and of its directory
 reqfilled.sfvignored.nothingpresent=The SFV in ${request.sfvdir} was ignored: none of the files it lists is there
 reqfilled.sfvignored.unknownowner=The SFV in ${request.sfvdir} was ignored: who uploaded it is not known
+reqfilled.sfvignored.pendingnotuploader=The unfinished .sfv in ${request.sfvdir} was ignored: whoever uploaded it did not upload most of the files of its directory
 
 requests.header=REQUESTS:
 requests.list=[${num}] ${request.name} by ${request.user} on ${request.date}

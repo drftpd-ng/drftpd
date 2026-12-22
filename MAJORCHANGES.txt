@@ -1,4 +1,14 @@
 ==== 4.0.15
+* SITE REQFILLED also ignores an unfinished .sfv (being uploaded, empty) whose uploader did not
+  upload most of the other files of its directory, or whose uploader is not known, as it does for a
+  finished .sfv since 4.0.14. An unfinished .sfv of the main uploader still blocks the fill, and
+  every unfinished .sfv of a directory is judged. See UPGRADING.txt.
+* Slave: SITE REMERGE no longer ends early. Within 5 minutes of the slave's connect or of another
+  remerge, the slave could answer before it had listed anything: files deleted from or added to a
+  directory with subdirectories were then not picked up, and the next SITE REMERGE never ended when
+  one of these directories had been renamed or deleted meanwhile (SITE REQFILLED renames them), so
+  every later one was refused with "still remerging" until the slave reconnected. A directory that
+  can't be listed because of an unexpected error is logged and no longer blocks its parents.
 * The day, week and month transfer counters of the slaves are reset again at the start of each day,
   week and month. They only ever grew, so a slave that reached the limit of the monthlytraffic filter
   (slaveselection-up.conf, slaveselection-down.conf) stayed excluded for good. See UPGRADING.txt.
