@@ -20,6 +20,7 @@ package org.drftpd.master.commands.serverstatus;
 import org.drftpd.common.dynamicdata.Key;
 import org.drftpd.common.network.InetAddressUtils;
 import org.drftpd.common.slave.SystemInfo;
+import org.drftpd.common.util.BindAddressList;
 import org.drftpd.common.util.Bytes;
 import org.drftpd.master.GlobalContext;
 import org.drftpd.master.Master;
@@ -69,22 +70,38 @@ public class ServerStatus extends CommandInterface {
     }
 
     /**
-     * The network variables of SITE STATUS for the FTP and the slave listeners: net.port and net.slaveport always,
-     * net.bindip and net.slavebindip (the addresses in use, or "all interfaces" when unset) only when
-     * {@code showBindAddresses}, that is on FTP: IRC output can go to a public channel.
+     * The network variables of SITE STATUS for the FTP and the slave listeners, with one address (or none) each.
+     * See {@link #listenerEnv(Properties, boolean, BindAddressList, BindAddressList, BindAddressList)}.
      */
     static Map<String, Object> listenerEnv(Properties props, boolean showBindAddresses, InetAddress bindIP,
                                            InetAddress slaveBindIP) {
+        return listenerEnv(props, showBindAddresses, BindAddressList.of("master.ip", bindIP),
+                BindAddressList.of("master.slave.ip", slaveBindIP), null);
+    }
+
+    /**
+     * The network variables of SITE STATUS for the FTP and the slave listeners: net.port and net.slaveport always,
+     * net.bindip, net.slavebindip and net.databindip (the addresses in use, comma-separated, or "all interfaces"
+     * when unset) and net.listen / net.slavelisten only when {@code showBindAddresses}, that is on FTP: IRC output
+     * can go to a public channel. With one address each, the values are the same as before lists existed.
+     *
+     * @param dataBindIP the addresses of master.data.ip, null to leave net.databindip out
+     */
+    static Map<String, Object> listenerEnv(Properties props, boolean showBindAddresses, BindAddressList bindIP,
+                                           BindAddressList slaveBindIP, BindAddressList dataBindIP) {
         Map<String, Object> env = new HashMap<>();
         if (showBindAddresses) {
-            env.put("net.bindip", bindAddressText(bindIP));
-            env.put("net.slavebindip", bindAddressText(slaveBindIP));
+            env.put("net.bindip", bindAddressesText(bindIP));
+            env.put("net.slavebindip", bindAddressesText(slaveBindIP));
+            if (dataBindIP != null) {
+                env.put("net.databindip", bindAddressesText(dataBindIP));
+            }
         }
         String port = props.getProperty("master.port", "?");
         String slavePort = props.getProperty("master.bindport", "?");
         if (showBindAddresses) {
-            env.put("net.listen", listenText(bindIP, port));
-            env.put("net.slavelisten", listenText(slaveBindIP, slavePort));
+            env.put("net.listen", listenersText(bindIP, port));
+            env.put("net.slavelisten", listenersText(slaveBindIP, slavePort));
         }
         env.put("net.port", port);
         env.put("net.slaveport", slavePort);
@@ -97,6 +114,18 @@ public class ServerStatus extends CommandInterface {
      */
     static String bindAddressText(InetAddress address) {
         return address == null ? "all interfaces" : InetAddressUtils.toShortString(address);
+    }
+
+    /** The addresses of a list as {@link #bindAddressText(InetAddress)} shows each, separated by ", ". */
+    static String bindAddressesText(BindAddressList addresses) {
+        if (addresses.isAllInterfaces()) {
+            return bindAddressText(null);
+        }
+        StringJoiner sj = new StringJoiner(", ");
+        for (InetAddress a : addresses.getAddresses()) {
+            sj.add(bindAddressText(a));
+        }
+        return sj.toString();
     }
 
     /**
@@ -112,6 +141,18 @@ public class ServerStatus extends CommandInterface {
             return "[" + InetAddressUtils.toShortString(address) + "]:" + port;
         }
         return address.getHostAddress() + ":" + port;
+    }
+
+    /** The listeners of a list as {@link #listenText(InetAddress, String)} shows each, separated by ", ". */
+    static String listenersText(BindAddressList addresses, String port) {
+        if (addresses.isAllInterfaces()) {
+            return listenText(null, port);
+        }
+        StringJoiner sj = new StringJoiner(", ");
+        for (InetAddress a : addresses.getAddresses()) {
+            sj.add(listenText(a, port));
+        }
+        return sj.toString();
     }
 
     public CommandResponse doMasterUptime(CommandRequest request) {
@@ -285,7 +326,8 @@ public class ServerStatus extends CommandInterface {
                 Properties props = GlobalContext.getConfig().getMainProperties();
                 // The bind addresses are only shown on FTP: IRC output can go to a public channel
                 boolean showBindAddresses = session instanceof BaseFtpConnection;
-                env.putAll(listenerEnv(props, showBindAddresses, Master.getBindIP(), Master.getSlaveBindIP()));
+                env.putAll(listenerEnv(props, showBindAddresses, Master.getBindIPs(), Master.getSlaveBindIPs(),
+                        Master.getDataBindIPs()));
 
                 List<RemoteSlave> slaves = GlobalContext.getGlobalContext().getSlaveManager().getSlaves();
                 int online = 0;

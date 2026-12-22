@@ -1,5 +1,6 @@
 package org.drftpd.master.commands.serverstatus;
 
+import org.drftpd.common.util.BindAddressList;
 import org.junit.jupiter.api.Test;
 
 import java.net.InetAddress;
@@ -30,6 +31,54 @@ class ServerStatusNetworkTest {
         assertEquals("1099", env.get("net.slaveport"));
         assertEquals("203.0.113.10:2121", env.get("net.listen"));
         assertEquals("10.8.0.1:1099", env.get("net.slavelisten"));
+    }
+
+    @Test
+    void singleAddressStringsAreKeptExactly() throws Exception {
+        // characterization: the strings of one address per listener, as shown before lists existed
+        Map<String, Object> env = ServerStatus.listenerEnv(ports(), true,
+                InetAddress.getByName("127.0.0.1"), InetAddress.getByName("::1"));
+        assertEquals("127.0.0.1", env.get("net.bindip"));
+        assertEquals("::1", env.get("net.slavebindip"));
+        assertEquals("127.0.0.1:2121", env.get("net.listen"));
+        assertEquals("[::1]:1099", env.get("net.slavelisten"));
+    }
+
+    @Test
+    void listsShowEveryAddress() throws Exception {
+        Map<String, Object> env = ServerStatus.listenerEnv(ports(), true,
+                BindAddressList.of("master.ip", InetAddress.getByName("127.0.0.1"), InetAddress.getByName("::1")),
+                BindAddressList.of("master.slave.ip", InetAddress.getByName("10.8.0.1"),
+                        InetAddress.getByName("fd00::1")),
+                BindAddressList.of("master.data.ip", InetAddress.getByName("203.0.113.10"),
+                        InetAddress.getByName("2001:db8::10")));
+        assertEquals("127.0.0.1, ::1", env.get("net.bindip"));
+        assertEquals("127.0.0.1:2121, [::1]:2121", env.get("net.listen"));
+        assertEquals("10.8.0.1, fd00::1", env.get("net.slavebindip"));
+        assertEquals("10.8.0.1:1099, [fd00::1]:1099", env.get("net.slavelisten"));
+        assertEquals("203.0.113.10, 2001:db8::10", env.get("net.databindip"));
+    }
+
+    @Test
+    void oneAddressListsGiveTheSameStringsAsBefore() throws Exception {
+        Map<String, Object> before = ServerStatus.listenerEnv(ports(), true,
+                InetAddress.getByName("203.0.113.10"), InetAddress.getByName("fd00::1"));
+        Map<String, Object> now = ServerStatus.listenerEnv(ports(), true,
+                BindAddressList.of("master.ip", InetAddress.getByName("203.0.113.10")),
+                BindAddressList.of("master.slave.ip", InetAddress.getByName("fd00::1")), null);
+        assertEquals(before, now);
+        Map<String, Object> all = ServerStatus.listenerEnv(ports(), true, BindAddressList.allInterfaces(),
+                BindAddressList.allInterfaces(), BindAddressList.allInterfaces());
+        assertEquals("all interfaces, port 2121", all.get("net.listen"));
+        assertEquals("all interfaces", all.get("net.databindip"));
+    }
+
+    @Test
+    void ircGetsNoDataAddresses() throws Exception {
+        Map<String, Object> env = ServerStatus.listenerEnv(ports(), false, BindAddressList.allInterfaces(),
+                BindAddressList.allInterfaces(), BindAddressList.of("master.data.ip", InetAddress.getByName("10.0.0.1")));
+        assertFalse(env.containsKey("net.databindip"));
+        assertFalse(env.containsKey("net.bindip"));
     }
 
     @Test

@@ -68,7 +68,8 @@ class SlaveListenerBindTest {
     }
 
     private static void forgetResolvedBindIPs() throws Exception {
-        for (String name : new String[]{"_bindIP", "_bindIPSetting", "_slaveBindIP", "_slaveBindIPSetting"}) {
+        for (String name : new String[]{"_bindIP", "_bindIPSetting", "_slaveBindIP", "_slaveBindIPSetting",
+                "_dataBindIP", "_dataBindIPSetting"}) {
             Field f = Master.class.getDeclaredField(name);
             f.setAccessible(true);
             f.set(null, null);
@@ -123,6 +124,49 @@ class SlaveListenerBindTest {
             FatalException e = assertThrows(FatalException.class, this::bind);
             assertTrue(e.getMessage().contains("master.bindport"), e.getMessage());
             assertTrue(e.getMessage().contains("127.0.0.1 port " + taken.getLocalPort()), e.getMessage());
+        }
+    }
+
+    @Test
+    void listBindsOneListenerPerAddressOnTheSamePort() throws Exception {
+        int port;
+        try (ServerSocket probe = new ServerSocket(0, 0, InetAddress.getByName("127.0.0.1"))) {
+            port = probe.getLocalPort();
+        }
+        _cfg.setProperty("master.slave.ip", "127.0.0.1, 127.0.0.2");
+        setPort(port);
+        try {
+            bind();
+            assertEquals(2, _manager._serverSockets.size());
+            assertSame(_manager._serverSocket, _manager._serverSockets.get(0));
+            assertEquals(InetAddress.getByName("127.0.0.1"), _manager._serverSockets.get(0).getInetAddress());
+            assertEquals(InetAddress.getByName("127.0.0.2"), _manager._serverSockets.get(1).getInetAddress());
+            for (ServerSocket ss : _manager._serverSockets) {
+                assertEquals(port, ss.getLocalPort());
+            }
+        } finally {
+            for (ServerSocket ss : _manager._serverSockets) {
+                ss.close();
+            }
+        }
+    }
+
+    @Test
+    void listWithAnAddressNotOnThisHostIsFatalAndReleasesTheOthers() throws Exception {
+        int port;
+        try (ServerSocket probe = new ServerSocket(0, 0, InetAddress.getByName("127.0.0.1"))) {
+            port = probe.getLocalPort();
+        }
+        _cfg.setProperty("master.slave.ip", "127.0.0.1,192.0.2.1");
+        setPort(port);
+        FatalException e = assertThrows(FatalException.class, this::bind);
+        assertTrue(e.getMessage().contains("192.0.2.1"), e.getMessage());
+        assertTrue(e.getMessage().contains("master.slave.ip"), e.getMessage());
+        assertNull(_manager._serverSocket);
+        assertTrue(_manager._serverSockets.isEmpty());
+        // the listener on 127.0.0.1 was closed
+        try (ServerSocket again = new ServerSocket(port, 0, InetAddress.getByName("127.0.0.1"))) {
+            assertEquals(port, again.getLocalPort());
         }
     }
 

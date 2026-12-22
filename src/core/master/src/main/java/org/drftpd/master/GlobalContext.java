@@ -430,10 +430,11 @@ public class GlobalContext {
 
         _config = new ConfigManager();
         _config.reload();
-        // resolve master.ip and master.slave.ip once, before any listener uses them: an invalid value stops the
-        // master here
+        // resolve master.ip, master.slave.ip and master.data.ip once, before any listener uses them: an invalid
+        // value stops the master here
         Master.getBindIP();
         Master.getSlaveBindIP();
+        Master.getDataBindIPs();
 
         CommitManager.getCommitManager().start();
         _timeManager = new TimeManager();
