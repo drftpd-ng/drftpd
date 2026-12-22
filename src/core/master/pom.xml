@@ -132,13 +132,14 @@
         <dependency>
             <groupId>org.springframework.security</groupId>
             <artifactId>spring-security-crypto</artifactId>
-            <version>6.5.11</version>
+            <version>7.2.0</version>
         </dependency>
         <dependency>
-            <!-- commons-logging API needed at runtime by spring-security-crypto; routes to log4j-api -->
-            <groupId>org.springframework</groupId>
-            <artifactId>spring-jcl</artifactId>
-            <version>6.2.19</version>
+            <!-- commons-logging API needed at runtime by spring-security-crypto (Argon2); routes to log4j-api.
+                 Spring 7 has no spring-jcl any more and uses commons-logging itself -->
+            <groupId>commons-logging</groupId>
+            <artifactId>commons-logging</artifactId>
+            <version>1.4.0</version>
         </dependency>
         <dependency>
             <groupId>org.reflections</groupId>
