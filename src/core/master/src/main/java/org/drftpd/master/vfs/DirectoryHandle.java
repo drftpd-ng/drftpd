@@ -196,9 +196,10 @@ public class DirectoryHandle extends InodeHandle implements DirectoryHandleInter
         return getFilesUnchecked(sortedInodes);
     }
 
-    private Set<FileHandle> getFilesUnchecked(Collection<InodeHandle> inodes) throws FileNotFoundException {
+    private Set<FileHandle> getFilesUnchecked(Collection<InodeHandle> inodes) {
         Set<FileHandle> set = new LinkedHashSet<>();
-        for (InodeHandle handle : getInode().getInodes()) {
+        // only the given inodes: getFiles(user) and getSortedFiles(user) pass the visible ones, in order
+        for (InodeHandle handle : inodes) {
             if (handle instanceof FileHandle) {
                 set.add((FileHandle) handle);
             }
@@ -440,7 +441,8 @@ public class DirectoryHandle extends InodeHandle implements DirectoryHandleInter
     public FileHandle getFile(String name, User user) throws FileNotFoundException, ObjectNotValidException {
         FileHandle file = getFileUnchecked(name);
 
-        checkHiddenPath(file.getParent(), user);
+        // the file itself too, not only its directory: a privpath rule can hide a single file
+        checkHiddenPath(file, user);
 
         return file;
     }
@@ -1122,20 +1124,89 @@ public class DirectoryHandle extends InodeHandle implements DirectoryHandleInter
     }
 
     /**
-     * For use during PRET
-     * Returns a FileHandle for a possibly non-existant directory in this path
-     * No verification to its existence is made
-     *
-     * @return
+     * Returns a FileHandle for a path given by a user, relative to this directory, that may not exist yet
+     * (PRET, STOR, permission checks before a transfer).
+     * <p>
+     * The path is the one the VFS really uses for that argument: the VFS resolves "." and "..", looks names up
+     * without case and follows links inside a path, so "/pub/../vip/file", "/VIP/file" or a path through a link
+     * all reach /vip/file. Permission checks (perms.conf globs, matched with case) must see that real path, not
+     * the spelling, or they can be bypassed. When the parent directory exists the result is its real path plus
+     * the last name (the stored name when that entry exists, the link target for a link); otherwise the
+     * argument is only normalized.
      */
     public FileHandle getNonExistentFileHandle(String argument) {
-        if (argument.startsWith(VirtualFileSystem.separator)) {
-            // absolute path, easy to handle
-            return new FileHandle(argument);
+        String path = argument.startsWith(VirtualFileSystem.separator) ? argument
+                : (isRoot() ? "" : getPath()) + VirtualFileSystem.separator + argument;
+        return new FileHandle(realPath(path));
+    }
+
+    /**
+     * The path the VFS reaches for an absolute path, see {@link #getNonExistentFileHandle(String)}.
+     */
+    static String realPath(String path) {
+        VirtualFileSystem vfs = VirtualFileSystem.getVirtualFileSystem();
+        try {
+            return followLinks(vfs, vfs.getInodeByPath(path)).getPath();
+        } catch (FileNotFoundException | RuntimeException e) {
+            // does not exist (yet): the parent may
         }
-        // path must be relative
-        return new FileHandle(getPath() + VirtualFileSystem.separator
-                + argument);
+        String normalized = normalize(path);
+        int last = normalized.lastIndexOf(VirtualFileSystem.separator);
+        if (last < 0 || normalized.equals(VirtualFileSystem.separator)) {
+            return normalized;
+        }
+        String parent = last == 0 ? VirtualFileSystem.separator : normalized.substring(0, last);
+        String name = normalized.substring(last + 1);
+        // the parent as the VFS reaches it from the spelled path, which can differ from the normalized one
+        String spelledParent = path.lastIndexOf(VirtualFileSystem.separator) <= 0 ? VirtualFileSystem.separator
+                : path.substring(0, path.lastIndexOf(VirtualFileSystem.separator));
+        for (String candidate : new String[]{spelledParent, parent}) {
+            try {
+                VirtualFileSystemInode dir = followLinks(vfs, vfs.getInodeByPath(candidate));
+                if (dir.isDirectory()) {
+                    String dirPath = dir.getPath();
+                    return (dirPath.equals(VirtualFileSystem.separator) ? "" : dirPath) + VirtualFileSystem.separator + name;
+                }
+            } catch (FileNotFoundException | RuntimeException e) {
+                // try the next one
+            }
+        }
+        return normalized;
+    }
+
+    private static VirtualFileSystemInode followLinks(VirtualFileSystem vfs, VirtualFileSystemInode inode)
+            throws FileNotFoundException {
+        // a few levels, links to links are rare and a loop must not hang the command
+        for (int i = 0; i < 8 && inode.isLink(); i++) {
+            String target = ((VirtualFileSystemLink) inode).getLinkPath();
+            if (!target.startsWith(VirtualFileSystem.separator)) {
+                String parent = inode.getParent().getPath();
+                target = (parent.equals(VirtualFileSystem.separator) ? "" : parent) + VirtualFileSystem.separator + target;
+            }
+            inode = vfs.getInodeByPath(target);
+        }
+        if (inode.isLink()) {
+            throw new FileNotFoundException("Too many levels of links");
+        }
+        return inode;
+    }
+
+    /**
+     * Lexical clean up of an absolute path: "//", "." and ".." ("/.." stays "/").
+     */
+    static String normalize(String path) {
+        Deque<String> parts = new ArrayDeque<>();
+        for (String part : path.split(VirtualFileSystem.separator)) {
+            if (part.isEmpty() || part.equals(".")) {
+                continue;
+            }
+            if (part.equals("..")) {
+                parts.pollLast();
+            } else {
+                parts.addLast(part);
+            }
+        }
+        return VirtualFileSystem.separator + String.join(VirtualFileSystem.separator, parts);
     }
 
     public void removeSlave(RemoteSlave rslave) throws FileNotFoundException {

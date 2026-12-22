@@ -333,6 +333,47 @@ public class UserManagementHandler extends CommandInterface {
     }
 
     /**
+     * Checks that a group admin may set this ratio on every one of these users: each must be a user the group admin
+     * administers (never a siteop), and the ratio must fit the leech slots or the min/max ratio of that user's group.
+     * Users set to 0 earlier in the batch count against the leech slots, as when the batch is applied one by one.
+     *
+     * @return null when every user may be changed, the response to send otherwise
+     */
+    private CommandResponse checkGroupAdminRatio(Session session, CommandRequest request, User currentUser,
+                                                 Collection<User> users, float ratio, Map<String, Object> env) {
+        UserManager um = GlobalContext.getGlobalContext().getUserManager();
+        Set<User> newLeeches = new HashSet<>();
+        for (User target : users) {
+            if (!um.isGroupAdminOfUser(currentUser, target)) {
+                return StandardCommandManager.genericResponse("RESPONSE_530_ACCESS_DENIED");
+            }
+            Group g = um.getGroupByGroupAdminOfUser(currentUser, target);
+            if (g == null) {
+                return StandardCommandManager.genericResponse("RESPONSE_530_ACCESS_DENIED");
+            }
+            if (ratio == 0F) {
+                int usedleechslots = 0;
+                for (User user : um.getAllUsersByGroup(g)) {
+                    if (user.getKeyedMap().getObjectFloat(UserManagement.RATIO) == 0F || newLeeches.contains(user)) {
+                        usedleechslots++;
+                    }
+                }
+                if (usedleechslots >= g.getLeechSlots()) {
+                    return new CommandResponse(452, session.jprintf(_bundle, "changeratio.nomoreslots", request.getUser()));
+                }
+                if (target.getKeyedMap().getObjectFloat(UserManagement.RATIO) != 0F) {
+                    newLeeches.add(target);
+                }
+            } else if (ratio < g.getMinRatio() || ratio > g.getMaxRatio()) {
+                env.put("minratio", g.getMinRatio());
+                env.put("maxratio", g.getMaxRatio());
+                return new CommandResponse(452, session.jprintf(_bundle, "changeratio.invalidratio", env, request.getUser()));
+            }
+        }
+        return null;
+    }
+
+    /**
      * USAGE: site change <user><field><value>- change a field for a user site
      * change =<group><field><value>- change a field for each member of group
      * <group>site change {<user1><user2>.. }<field><value>- change a field
@@ -494,8 +535,8 @@ public class UserManagementHandler extends CommandInterface {
         boolean isGroupAdmin = GlobalContext.getGlobalContext().getUserManager().isGroupAdmin(currentUser);
         boolean isAdmin = currentUser.isAdmin();
 
-        // Group admins are only allowed to change ratio. The actual group checking is done later below
-        if (!isAdmin && isGroupAdmin && !command.equals("ratio")) {
+        // Only siteops may change anything. Group admins may only change ratio, of their own members (checked below)
+        if (!isAdmin && (!isGroupAdmin || !command.equals("ratio"))) {
             return StandardCommandManager.genericResponse("RESPONSE_530_ACCESS_DENIED");
         }
 
@@ -514,6 +555,28 @@ public class UserManagementHandler extends CommandInterface {
 
         fullCommandArgument = fullCommandArgument.trim();
 
+        float ratio = 0F;
+        if (command.equals("ratio")) {
+            if (commandArguments.length != 1) {
+                throw new ImproperUsageException();
+            }
+            try {
+                ratio = Float.parseFloat(commandArguments[0]);
+            } catch (NumberFormatException e) {
+                return StandardCommandManager.genericResponse("RESPONSE_501_SYNTAX_ERROR");
+            }
+            if (Float.isNaN(ratio) || Float.isInfinite(ratio)) {
+                return StandardCommandManager.genericResponse("RESPONSE_501_SYNTAX_ERROR");
+            }
+            if (!isAdmin) {
+                // Check every target before changing any, so a refused user never leaves a batch half done
+                CommandResponse refused = checkGroupAdminRatio(session, request, currentUser, users, ratio, env);
+                if (refused != null) {
+                    return refused;
+                }
+            }
+        }
+
         for (User user1 : users) {
             userToChange = user1;
             env.put("targetuser", userToChange.getName());
@@ -521,48 +584,11 @@ public class UserManagementHandler extends CommandInterface {
             switch (command) {
                 case "ratio" -> {
                     // //// Ratio //////
-                    if (commandArguments.length != 1) {
-                        throw new ImproperUsageException();
-                    }
-                    float ratio = Float.parseFloat(commandArguments[0]);
-                    if (isAdmin) {
-                        ////// Ratio changes by an admin //////
-                        logger.info("'{}' changed ratio for '{}' from '{} to '{}'", session.getUserNull(request.getUser()).getName(), userToChange.getName(), userToChange.getKeyedMap().getObjectFloat(UserManagement.RATIO), ratio);
-                        userToChange.getKeyedMap().setObject(UserManagement.RATIO, ratio);
-                        env.put("newratio", Float.toString(userToChange.getKeyedMap().getObjectFloat(UserManagement.RATIO)));
-                        response.addComment(session.jprintf(_bundle, "changeratio.success", env, request.getUser()));
-                    } else if (isGroupAdmin) {
-                        ////// Group Admin Ratio //////
-                        Group g = GlobalContext.getGlobalContext().getUserManager().getGroupByGroupAdminOfUser(currentUser, userToChange);
-                        if (g == null) {
-                            return StandardCommandManager.genericResponse("RESPONSE_530_ACCESS_DENIED");
-                        }
-                        if (ratio == 0F) {
-                            int usedleechslots = 0;
-
-                            for (User user : GlobalContext.getGlobalContext().getUserManager().getAllUsersByGroup(g)) {
-                                if ((user).getKeyedMap().getObjectFloat(UserManagement.RATIO) == 0F) {
-                                    usedleechslots++;
-                                }
-                            }
-
-                            if (usedleechslots >= g.getLeechSlots()) {
-                                return new CommandResponse(452, session.jprintf(_bundle, "changeratio.nomoreslots", request.getUser()));
-                            }
-                        } else if (ratio < g.getMinRatio() || ratio > g.getMaxRatio()) {
-                            env.put("minratio", g.getMinRatio());
-                            env.put("maxratio", g.getMaxRatio());
-                            return new CommandResponse(452, session.jprintf(_bundle, "changeratio.invalidratio", env, request.getUser()));
-                        }
-
-                        logger.info("'{}' changed ratio for '{}' from '{}' to '{}'", currentUser.getName(), userToChange.getName(), userToChange.getKeyedMap().getObjectFloat(UserManagement.RATIO), ratio);
-                        userToChange.getKeyedMap().setObject(UserManagement.RATIO, ratio);
-                        env.put("newratio", Float.toString(userToChange.getKeyedMap().getObjectFloat(UserManagement.RATIO)));
-                        response.addComment(session.jprintf(_bundle, "changeratio.success", env, request.getUser()));
-
-                    } else {
-                        return StandardCommandManager.genericResponse("RESPONSE_530_ACCESS_DENIED");
-                    }
+                    // Arguments, and for a group admin every target, were checked before the loop
+                    logger.info("'{}' changed ratio for '{}' from '{}' to '{}'", currentUser.getName(), userToChange.getName(), userToChange.getKeyedMap().getObjectFloat(UserManagement.RATIO), ratio);
+                    userToChange.getKeyedMap().setObject(UserManagement.RATIO, ratio);
+                    env.put("newratio", Float.toString(userToChange.getKeyedMap().getObjectFloat(UserManagement.RATIO)));
+                    response.addComment(session.jprintf(_bundle, "changeratio.success", env, request.getUser()));
                 }
                 case "credits" -> {
                     if (commandArguments.length != 1) {

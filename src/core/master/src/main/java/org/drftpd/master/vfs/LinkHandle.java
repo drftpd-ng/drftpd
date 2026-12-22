@@ -67,7 +67,7 @@ public class LinkHandle extends InodeHandle implements LinkHandleInterface {
 
     public FileHandle getTargetFile(User user) throws FileNotFoundException, ObjectNotValidException {
         FileHandle file = getParent().getFileUnchecked(getInode().getLinkPath());
-        checkHiddenPath(file.getParent(), user);
+        checkHiddenPath(file, user);
         return file;
     }
 

@@ -133,6 +133,17 @@ public abstract class InodeHandle implements InodeHandleInterface, Comparable<In
      * @throws PermissionDeniedException if the user is not allowed to delete the file.
      */
     public void delete(User user) throws FileNotFoundException, PermissionDeniedException {
+        checkDeletePermission(user);
+        deleteUnchecked();
+    }
+
+    /**
+     * The checks of {@link #delete(User)} without deleting: hidden path, then 'deleteown' for the owner or 'delete'.
+     *
+     * @throws FileNotFoundException     if it doesn't exists.
+     * @throws PermissionDeniedException if the user is not allowed to delete the file.
+     */
+    public void checkDeletePermission(User user) throws FileNotFoundException, PermissionDeniedException {
         if (user == null) {
             throw new PermissionDeniedException("User cannot be null");
         }
@@ -154,8 +165,6 @@ public abstract class InodeHandle implements InodeHandleInterface, Comparable<In
         if (!allowed && !getVFSPermissions().checkPathPermission("delete", user, this)) {
             throw new PermissionDeniedException("You are not allowed to delete " + getPath());
         }
-
-        deleteUnchecked();
     }
 
     /**
