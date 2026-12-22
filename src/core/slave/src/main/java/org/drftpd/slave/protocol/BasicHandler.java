@@ -273,14 +273,21 @@ public class BasicHandler extends AbstractHandler {
             _remerging.set(true);
             // Start with a empty list!
             mergeDepth.clear();
+            // A remerge that ended with an exception can have left directories behind
+            synchronized (remergeResponses) {
+                remergeResponses.clear();
+            }
             logger.debug("Remerging started");
-            _pool.execute(new HandleRemergeThread(getSlaveObject().getRoots(), basePath, partialRemerge, skipAgeCutoff));
+            // Directories still to be listed. The active count of the pool can't tell when we are done: it is 0 while
+            // a directory waits in the queue for an idle thread, for example at the start of a second remerge.
+            AtomicInteger pendingDirs = new AtomicInteger();
+            queueDirectory(getSlaveObject().getRoots(), basePath, partialRemerge, skipAgeCutoff, pendingDirs);
 
             // Keep track of last remerge message being send
             long lastRemergeMessageSend = System.currentTimeMillis();
             long reportIdle = 30000L;
 
-            while (_pool.getActiveCount() > 0 || remergeResponses.size() > 0) {
+            while (pendingDirs.get() > 0 || remergeResponses.size() > 0) {
                 // First check if we are still online, bail if not
                 if (!getSlaveObject().isOnline()) {
                     // Slave has shut down, no need to continue with remerge
@@ -289,7 +296,8 @@ public class BasicHandler extends AbstractHandler {
 
                 // Handle being idle for a long period
                 if ((System.currentTimeMillis() - lastRemergeMessageSend) >= reportIdle) {
-                    logger.warn("We have pending items in our queue but have not sent anything for 30 seconds");
+                    logger.warn("We have pending items in our queue but have not sent anything for {} seconds",
+                            (System.currentTimeMillis() - lastRemergeMessageSend) / 1000);
                     logger.warn("Queue: {}, Active threads: {}, Pending responses: {}",
                             _pool.getQueue().size(), _pool.getActiveCount(), remergeResponses.size());
                     synchronized (remergeResponses) {
@@ -297,11 +305,8 @@ public class BasicHandler extends AbstractHandler {
                             logger.debug("Path [{}] in queue", ri.getAsyncResponseRemerge().getPath());
                         }
                     }
-                    // Double the report interval
+                    // Double the report interval, until something is sent again
                     reportIdle *= 2;
-                } else {
-                    // reset reportIdle if we continue
-                    reportIdle = 30000L;
                 }
 
                 // Check if we can send stuff to the master
@@ -317,6 +322,7 @@ public class BasicHandler extends AbstractHandler {
                                 rrIterator.remove();
                                 sendResponse(ri.getAsyncResponseRemerge());
                                 lastRemergeMessageSend = System.currentTimeMillis();
+                                reportIdle = 30000L;
                                 updateDepth(ri.getAsyncResponseRemerge().getPath() + "/");
                                 sentResponses += 1;
                             }
@@ -453,20 +459,52 @@ public class BasicHandler extends AbstractHandler {
         }
     }
 
+    private void queueDirectory(RootCollection rootCollection, String path, boolean partialRemerge, long skipAgeCutoff,
+                                AtomicInteger pendingDirs) {
+        pendingDirs.incrementAndGet();
+        boolean queued = false;
+        try {
+            _pool.execute(new HandleRemergeThread(rootCollection, path, partialRemerge, skipAgeCutoff, pendingDirs));
+            queued = true;
+        } finally {
+            if (!queued) {
+                // Not taken by the pool (it could not start a thread for example), nobody else would count it down
+                pendingDirs.decrementAndGet();
+            }
+        }
+    }
+
     private class HandleRemergeThread implements Runnable {
         private RootCollection _rootCollection = null;
         private String _path = null;
         private boolean _partialRemerge = false;
         private long _skipAgeCutoff = 0L;
+        private final AtomicInteger _pendingDirs;
 
-        public HandleRemergeThread(RootCollection rootCollection, String path, boolean partialRemerge, long skipAgeCutoff) {
+        public HandleRemergeThread(RootCollection rootCollection, String path, boolean partialRemerge, long skipAgeCutoff,
+                                   AtomicInteger pendingDirs) {
             this._rootCollection = rootCollection;
             this._path = path;
             this._partialRemerge = partialRemerge;
             this._skipAgeCutoff = skipAgeCutoff;
+            this._pendingDirs = pendingDirs;
         }
 
         public void run() {
+            try {
+                listDirectory();
+            } catch (Throwable e) {
+                // First, or its parent directory would wait for it forever
+                updateDepth(_path + "/");
+                logger.error("Error listing directory {}, it is left out of this remerge", _path, e);
+                sendResponse(new AsyncResponseSiteBotMessage("Error listing directory " + _path + ", it is left out of this remerge"));
+            } finally {
+                // Last: everything this directory queued or sent is in place when the count drops
+                _pendingDirs.decrementAndGet();
+            }
+        }
+
+        private void listDirectory() {
             Thread currThread = Thread.currentThread();
 
             // Sanity check
@@ -533,7 +571,7 @@ public class BasicHandler extends AbstractHandler {
                 }
                 if (file.isDirectory()) {
                     dirList.add(fullPath + "/");
-                    _pool.execute(new HandleRemergeThread(_rootCollection, fullPath, _partialRemerge, _skipAgeCutoff));
+                    queueDirectory(_rootCollection, fullPath, _partialRemerge, _skipAgeCutoff, _pendingDirs);
                 }
                 fileList.add(new LightRemoteInode(file));
             }
