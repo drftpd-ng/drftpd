@@ -88,6 +88,12 @@ nfo.deny.zipdir=false
 # Default: [] (check everywhere)
 nocheck.dirs=
 
+# Create an .m3u playlist when the last file of a release with MP3 or FLAC files arrives. It has the name
+# of the .sfv and lists the MP3 and FLAC files of the .sfv, sorted by name. Nothing is created when the
+# directory already has an .m3u or .m3u8. The file belongs to the user who completed the release.
+# Default: [false]
+m3u.create.enabled=false
+
 # Check integrity of .zip files on upload.
 # Default: [true]
 stor.zip.integrity.check.enabled=true

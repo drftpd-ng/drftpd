@@ -171,6 +171,8 @@
   the jars of two versions, as after copying a new version over an old one: java could then run the old
   version, or a mix of both. They list the files instead. Also in 4.0.15.
   See "Install" in UPGRADING.txt.
+* Zipscript: new optional m3u.create.enabled in zipscript.conf (#589) creates an .m3u playlist when a
+  release with MP3 or FLAC files completes. Off by default.
 
 ==== 4.0.13
 * Going back from 5.0: directories whose .dirProperties were saved by 5.0 now load instead of being

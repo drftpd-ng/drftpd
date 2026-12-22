@@ -50,4 +50,13 @@ public class ZipscriptIssuer extends AbstractIssuer {
 
         return index;
     }
+
+    /**
+     * Asks the slave to create any small text file. This is the "writeSfv" command, which writes whatever content
+     * it is given: a command of its own would set every slave that doesn't know it offline. The response is an
+     * {@code SFVInfo} of which only the checksum means something.
+     */
+    public String issueWriteFileToSlave(RemoteSlave rslave, String path, String content) throws SlaveUnavailableException {
+        return issueWriteSFVToSlave(rslave, path, content);
+    }
 }
