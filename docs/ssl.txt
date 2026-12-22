@@ -9,10 +9,22 @@ We have also divided the ssl/tls configuration per connection type in such a way
 By default drftpd 4.0 will only allow TLS1.3 connections using 3 ciphers (see master.conf), but still uses the same single key/certificate principle (keystore).
 
 SSL / TLS is hard to get right in the configuration phase and support all possible features/combinations out there.
-Therefor the existing configuration options have been removed and replaced with an external library.
-Starting from drftpd 4.0 we use the elasticsearch-ssl-config module, which has become the basis for all our ssl/tls configuration options.
+The options are read by DrFTPD itself (org.drftpd.common.network.TlsConfiguration, on top of what the Java runtime offers).
+Before 5.0 this was done by the elasticsearch-ssl-config module. The options, their names and their defaults are the same.
 
-With the introduction of this new library we can offer the wide variety of configurations supported by it.
+All options start with slavemanager.ssl. in master.conf and with master.ssl. in slave.conf. Paths are relative to the directory drftpd runs in.
+- supported_protocols.1, .2, ... and cipher_suites.1, .2, ...
+- verification_mode: none, certificate (the certificate has to be trusted) or full (it also has to be valid for the host name). full when not set.
+- client_authentication: none, optional or required. optional when not set.
+- what to trust: either certificate_authorities.1, .2, ... (PEM files)
+  or truststore.path, truststore.password, truststore.type and truststore.algorithm.
+  The certificate authorities of the Java runtime when not set.
+- the key to use: either certificate, key and key_passphrase (PEM files)
+  or keystore.path, keystore.password, keystore.key_password, keystore.type and keystore.algorithm.
+  A PEM key can be PKCS#8 or the older RSA, EC or DSA format of openssl, encrypted or not.
+  An encrypted PKCS#8 key has to use AES, which Java can read, not 3DES. To convert one:
+  openssl pkcs8 -topk8 -v2 aes-256-cbc -in old.key -out new.key
+
 We highly recommend you, at least, change the configuration for master<->slave communication to be very secure.
 This can be done on the master side by changing the slavemanager.ssl settings in master.conf.
 

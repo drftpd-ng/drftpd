@@ -171,6 +171,9 @@
   the jars of two versions, as after copying a new version over an old one: java could then run the old
   version, or a mix of both. They list the files instead. Also in 4.0.15.
   See "Install" in UPGRADING.txt.
+* The TLS settings of the master <-> slave connection (slavemanager.ssl.*, master.ssl.*) are now read by
+  DrFTPD itself instead of the elasticsearch-ssl-config library (#603), which is no longer shipped. The
+  settings, their defaults and the key files that work stay the same.
 
 ==== 4.0.13
 * Going back from 5.0: directories whose .dirProperties were saved by 5.0 now load instead of being

@@ -17,11 +17,9 @@
  */
 package org.drftpd.slave;
 
-import org.drftpd.common.util.PropertyHelper;
-import org.elasticsearch.common.ssl.SslClientAuthenticationMode;
-import org.elasticsearch.common.ssl.SslConfiguration;
-import org.elasticsearch.common.ssl.SslConfigurationLoader;
-import org.elasticsearch.common.ssl.SslVerificationMode;
+import org.drftpd.common.network.TlsClientAuthentication;
+import org.drftpd.common.network.TlsConfiguration;
+import org.drftpd.common.network.TlsVerificationMode;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -37,43 +35,25 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 public class SlaveConfDistTlsTest {
 
-    private static SslConfiguration load() throws IOException {
+    private static TlsConfiguration load() throws IOException {
         Properties properties = new Properties();
         try (var in = Files.newBufferedReader(Path.of("src/main/resources/slave/config/slave.conf.dist"))) {
             properties.load(in);
         }
-        return new SslConfigurationLoader("master.ssl.") {
-            @Override
-            protected String getSettingAsString(String key) {
-                return properties.getProperty(key);
-            }
-
-            @Override
-            protected char[] getSecureSetting(String key) {
-                return null;
-            }
-
-            @Override
-            protected List<String> getSettingAsList(String key) {
-                return PropertyHelper.getStringListedProperty(properties, key);
-            }
-        }.load(Path.of(""));
+        return TlsConfiguration.load("master.ssl.", properties);
     }
 
     @Test
     public void shippedSettings() throws IOException {
-        SslConfiguration configuration = load();
+        TlsConfiguration configuration = load();
         assertEquals(List.of("TLSv1.3"), configuration.getSupportedProtocols());
         assertEquals(List.of("TLS_AES_128_GCM_SHA256", "TLS_AES_256_GCM_SHA384", "TLS_CHACHA20_POLY1305_SHA256"),
                 configuration.getCipherSuites());
-        assertEquals(SslVerificationMode.NONE, configuration.getVerificationMode());
-        assertEquals(SslClientAuthenticationMode.OPTIONAL, configuration.getClientAuth());
+        assertEquals(TlsVerificationMode.NONE, configuration.getVerificationMode());
+        assertEquals(TlsClientAuthentication.OPTIONAL, configuration.getClientAuthentication());
         // nothing to trust is configured, and the key is in config/drftpd.key, which genkey has yet to create
-        assertTrue(configuration.getTrustConfig().getDependentFiles().isEmpty());
-        assertEquals(List.of(Path.of("config/drftpd.key")),
-                List.copyOf(configuration.getKeyConfig().getDependentFiles()));
-        RuntimeException e = assertThrows(RuntimeException.class,
-                () -> configuration.getKeyConfig().createKeyManager());
+        assertFalse(configuration.hasConfiguredTrust());
+        RuntimeException e = assertThrows(RuntimeException.class, configuration::createKeyManager);
         assertEquals("cannot read a [jks] keystore from [" + Path.of("config/drftpd.key").toAbsolutePath()
                 + "] because the file does not exist", e.getMessage());
     }
