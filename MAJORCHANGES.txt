@@ -184,6 +184,10 @@
   entry. sfv.deny.resume refuses a resumed .sfv, and any .sfv while the directory holds another one, even
   one still uploading or on an offline slave. sfv.lowercase shows the names of the .sfv in lower case.
   sfv.strict is checked by the slaves: it does nothing on an older slave.
+* Zipscript: new optional m3u.create.enabled in zipscript.conf (#589) creates an .m3u playlist when a
+  release with MP3 or FLAC files completes. Off by default.
+* Zipscript: new optional racestats.file.enabled and racestats.file.name in zipscript.conf (#590) create
+  a text file with the race result in a release when it completes. Off by default.
 * Plugins (#602): the classes of a plugin are found through the files in META-INF/services of its jar,
   no longer by a search through all the jars with the unmaintained reflections library, which is removed
   together with javassist. Plugins from elsewhere have to add these files: a class without an entry is not
