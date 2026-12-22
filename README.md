@@ -52,9 +52,9 @@ On the slaves you will need to:
 
 ## Stable version
 
-This README describes 5.0 (Java 25), which is not released yet. The latest stable release is 4.0.13,
+This README describes 5.0 (Java 25), which is not released yet. The latest stable release is 4.0.14,
 which needs Java 17: to install it, follow the README of that release instead of this one:
-https://github.com/drftpd-ng/drftpd/blob/4.0.13/README.md (releases: https://github.com/drftpd-ng/drftpd/releases).
+https://github.com/drftpd-ng/drftpd/blob/4.0.14/README.md (releases: https://github.com/drftpd-ng/drftpd/releases).
 
 ### Git (5.0)
 
@@ -80,6 +80,7 @@ The version comes from `<revision>` in the root `pom.xml` (or `-Drevision=...`) 
 
 - Copy .dist files to .conf only if you change the settings from config and plugins folders (at least `master.conf`)
 - Optional: Run `./genkey.sh` for Linux or `genkey.bat` for Windows (if you want to use SSL (Master & Slave)). It creates `drftpd.key` (private) with a random password, exports the public certificate to `drftpd.pem`, and prints the fingerprint and the config lines: add `ssl.keystore.password` to `master.conf` and set the existing `slavemanager.ssl.keystore.password` to the same password. Move `drftpd.key` to `config/` and keep it on the master only, never copy it to a slave. Options: `-p <password>` (`-p drftpd` for the old default), `-n <hostname>`, `-d <days>`, `-f` to replace an existing key, `-- <keytool options>` to pass options to keytool (`genkey.sh` only)
+- Optional (SSL, FXP): to check the certificate of the other site on SSCN / CPSV data connections (off by default, any certificate is accepted), set `ssl.data.verification_mode=certificate` and `ssl.data.fingerprint.1=SHA256:<fingerprint>` in `master.conf` (directory listings) and in every `slave.conf` (file transfers), see `UPGRADING.txt`
 - Run `./master.sh` for Linux or `master.bat` for Windows
 - Connect to `127.0.0.1:2121` with `drftpd:drftpd`
 - Execute remote commands: `SITE ADDSLAVE SLAVENAME` and `SITE SLAVE SLAVENAME ADDMASK *@IP.MASK`
@@ -119,6 +120,7 @@ Check generated runtime directory
 
 - Copy .dist files to .conf only if you change the settings from config and plugins folders (at least `master.conf`)
 - Optional: Run `./genkey.sh` for Linux or `genkey.bat` for Windows (if you want to use SSL (Master & Slave)). It creates `drftpd.key` (private) with a random password, exports the public certificate to `drftpd.pem`, and prints the fingerprint and the config lines: add `ssl.keystore.password` to `master.conf` and set the existing `slavemanager.ssl.keystore.password` to the same password. Move `drftpd.key` to `config/` and keep it on the master only, never copy it to a slave. Options: `-p <password>` (`-p drftpd` for the old default), `-n <hostname>`, `-d <days>`, `-f` to replace an existing key, `-- <keytool options>` to pass options to keytool (`genkey.sh` only)
+- Optional (SSL, FXP): to check the certificate of the other site on SSCN / CPSV data connections (off by default, any certificate is accepted), set `ssl.data.verification_mode=certificate` and `ssl.data.fingerprint.1=SHA256:<fingerprint>` in `master.conf` (directory listings) and in every `slave.conf` (file transfers), see `UPGRADING.txt`
 - Run `./master.sh` for Linux or `master.bat` for Windows
 - Connect to `127.0.0.1:2121` with `drftpd:drftpd`
 - Execute remote commands: `SITE ADDSLAVE SLAVENAME` and `SITE SLAVE SLAVENAME ADDMASK *@IP.MASK`
@@ -175,7 +177,7 @@ The images are built for `linux/amd64` and `linux/arm64`. For a step by step gui
 
 Docker images are automatically built from git tags. You can view the available images here: https://github.com/drftpd-ng/drftpd/pkgs/container/drftpd
 
-`master-latest` and `slave-latest` point at the latest final release (4.0.13, Java 17, until 5.0 is released). Beta versions such as `5.0.0-beta1` only get their own tag: use that tag to run a 5.0 beta.
+`master-latest` and `slave-latest` point at the latest final release (4.0.14, Java 17, until 5.0 is released). Beta versions such as `5.0.0-beta1` only get their own tag: use that tag to run a 5.0 beta.
 
 The Docker images run in rootless mode. The mounted volumes must be writable by UID 1000.
 

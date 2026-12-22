@@ -32,7 +32,23 @@ slave.masterSSL=true
 #ssl.keystore.password=drftpd
 # The password is used exactly as written, a trailing space on the line is part of it.
 
-# PASV port range.
+# Check of the other site's certificate on TLS data connections where this slave is the TLS client:
+# SSCN ON / CPSV, used for FXP between two sites (issue #756). Ordinary transfers and AUTH TLS, where
+# DrFTPD is the TLS server, are not affected.
+# none (the default) accepts every certificate: the FXP data is encrypted but the other site is not
+# authenticated. certificate accepts only a certificate whose SHA-256 fingerprint is listed in
+# ssl.data.fingerprint.N (same formats as SITE SLAVE <name> SET fingerprint; for a DrFTPD site pin
+# each of its slaves' certificates), or one signed by a CA in ssl.data.certificate_authorities.N
+# (PEM files, a private CA only). The host name is never checked (FXP peers are given by IP), so
+# certificate needs at least one fingerprint or CA. An invalid value stops the slave at startup.
+# Read at startup only. See UPGRADING.txt.
+# Default: [none]
+#ssl.data.verification_mode=certificate
+#ssl.data.fingerprint.1=SHA256:<64 hex digits>
+#ssl.data.certificate_authorities.1=config/fxp-ca.pem
+
+# PASV port range. When no port of it is free the slave stays online and the master uses another
+# slave for that transfer, so give it at least as many ports as the slave has transfers at once.
 #slave.portfrom=30000
 #slave.portto=33000
 
@@ -55,7 +71,25 @@ slave.masterSSL=true
 # A value that cannot be resolved stops the slave at startup, with an error naming 'bind.ip'.
 # It is resolved once, at startup: a host name must resolve when the slave starts (use an IP
 #  address, or start the slave after the network is up), and a DNS change needs a restart.
+# bind.ip is the default of bind.master.ip and bind.data.ip below. It may be a comma-separated list
+#  (bind.ip=198.51.100.20, 198.51.100.21); an empty entry, a duplicate, '*', a wildcard address
+#  (0.0.0.0, ::) or an IPv6 zone id in a list stops the slave.
 #bind.ip=xxx.xxx.xxx.xxx
+
+# The source address of the connection to the master, for example a VPN address.
+# Leave it commented (or empty) to use bind.ip; '*' means all interfaces. With a list, the first
+#  address of the master's family (IPv4 or IPv6) is used.
+#bind.master.ip=10.8.0.2
+
+# The local address of the PASV listeners and the source of the active connections to clients.
+# Leave it commented (or empty) to use bind.ip; '*' means all interfaces. With a list, an active
+#  connection uses the first address of the client's family, and a PASV listener the first address.
+# For now list one family only (all IPv4 or all IPv6) here, or in bind.ip when this is unset: with
+#  both, passive transfers of the clients of the other family fail (logged as a WARN at startup).
+# The master still advertises the slave's pasv_addr (or the address it connected from), not this.
+# An invalid value of either key, or an address that can't be bound at startup (checked with a
+#  test bind), stops the slave. Read at startup only.
+#bind.data.ip=198.51.100.20
 
 # Enable checksums for uploads.
 # Default: [true]
@@ -108,28 +142,8 @@ protocol.2=TLSv1.3
 # Default: [false]
 ignore.partialremerge=false
 
-# Settings this to true will make remerge go faster by threading the remerge process.
-# Default: [true]
-threadedremerge=true
-
-# When threadedremerge is enabled this controls how many threads will be spawned for the remerge.
-# 0 means it will do a calculation based on cpu's anything higher will override this
-# Default: [0]
-threadedthreads=0
-
-# The amount of concurrent root collection actions we allow simultaneously.
-# If you have 1 root this will allow 3 concurrent I/O actions
-# If you have 4 roots this will allow 12 concurrent I/O actions to either drive
-# NOTE: If you have ZFS or RAID setups with multiple disks and 1 root you will want to increase this.
-rootCollectionThreads=3
-
-# Setting this to true will list the slave roots concurrently
-#  during remerge. This should only be set if the slave has more than
-#  one root and more than one CPU otherwise it will likely be slower
-#  than leaving it disabled. The speed increase from enabling this will
-#  likely increase with more roots and CPUs.
-# Default: [false]
-concurrent.root.iteration=false
+# The remerge walks each root once, in one thread. The settings threadedremerge, threadedthreads,
+# rootCollectionThreads and concurrent.root.iteration of older versions are no longer used.
 
 master.ssl.supported_protocols.1=TLSv1.3
 master.ssl.cipher_suites.1=TLS_AES_128_GCM_SHA256

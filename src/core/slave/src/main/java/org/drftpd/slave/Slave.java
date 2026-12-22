@@ -20,11 +20,13 @@ package org.drftpd.slave;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.drftpd.common.exceptions.SSLServiceException;
+import org.drftpd.common.network.DataTlsPeerCheck;
 import org.drftpd.common.network.SSLGetContext;
 import org.drftpd.common.network.SharedTlsKey;
 import org.drftpd.common.network.SSLService;
 import org.drftpd.common.slave.SystemInfo;
-import org.drftpd.common.util.BindAddress;
+import org.drftpd.common.network.InetAddressUtils;
+import org.drftpd.common.util.BindAddressList;
 import org.elasticsearch.common.ssl.SslConfiguration;
 import org.elasticsearch.common.ssl.SslConfigurationLoader;
 
@@ -55,6 +57,7 @@ import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLHandshakeException;
 import javax.net.ssl.SSLSocket;
 import javax.net.ssl.SSLSocketFactory;
+import javax.net.ssl.TrustManager;
 import java.io.*;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
@@ -136,15 +139,17 @@ public class Slave extends SslConfigurationLoader {
 
     private boolean _ignorePartialRemerge;
 
-    private boolean _threadedRemerge;
-
-    private int _threadedThreads;
-
-    private int _rootCollectionThreads;
-
-    private boolean _concurrentRootIteration;
+    /** slave.conf settings of the threaded remerge, no longer read */
+    static final List<String> OBSOLETE_REMERGE_SETTINGS = List.of("threadedremerge", "threadedthreads",
+            "rootCollectionThreads", "concurrent.root.iteration");
 
     private final InetAddress _bindIP;
+
+    /** bind.master.ip (default bind.ip): the source address of the link to the master */
+    private final BindAddressList _masterBindIPs;
+
+    /** bind.data.ip (default bind.ip): the passive listeners and the active connections to clients */
+    private final BindAddressList _dataBindIPs;
 
     private boolean _online;
 
@@ -152,12 +157,25 @@ public class Slave extends SslConfigurationLoader {
 
     private volatile boolean _sslContextFailureLogged;
 
+    /** ssl.data.*: the check of the other site's certificate on TLS data connections (SSCN ON / CPSV) */
+    private final TrustManager _dataPeerCheck;
+
     public Slave(Properties p) throws IOException, SSLUnavailableException {
         super(SETTING_PREFIX);
         _cfg = p;
-        // bind.ip is used for the master link, the PASV listeners and the active connections:
-        // a value that is set but invalid stops the slave instead of using every interface
-        _bindIP = resolveBindIP(p);
+        // bind.ip is the default of bind.master.ip (the master link) and bind.data.ip (the PASV listeners and the
+        // active connections): a value that is set but invalid stops the slave instead of using every interface
+        BindAddressList bindIPs = resolveBindIPs(p);
+        _bindIP = bindIPs.first();
+        _masterBindIPs = resolveRoleBindIPs(p, "bind.master.ip", bindIPs, "the link to the master");
+        _dataBindIPs = resolveRoleBindIPs(p, "bind.data.ip", bindIPs, "the data connections");
+        String mixed = mixedFamilyDataWarning(_dataBindIPs);
+        if (mixed != null) {
+            logger.warn(mixed);
+        }
+        // the TLS data connections are set up on the first transfer: read the ssl.data.* keys and CA files now, so
+        // that a bad value stops the slave at startup instead of failing every transfer later
+        _dataPeerCheck = DataTlsPeerCheck.fromConfig(p, null, "slave.conf");
         try {
             _sslConfig = load(Paths.get(""));
             SSLService.getSSLService().registerSSLConfiguration(SETTING_PREFIX, _sslConfig);
@@ -192,15 +210,6 @@ public class Slave extends SslConfigurationLoader {
         _bufferSize = Integer.parseInt(p.getProperty("bufferSize", "0"));
         _maxPathLength = Integer.parseInt(p.getProperty("maxPathLength", "4096"));
 
-        _concurrentRootIteration = p.getProperty("concurrent.root.iteration", "false").equalsIgnoreCase("true");
-
-        _rootCollectionThreads = 3;
-        try {
-            _rootCollectionThreads = Integer.parseInt(p.getProperty("rootCollectionThreads", "3"));
-        } catch (NumberFormatException e) {
-            logger.warn("Unable to read rootCollectionThreads from config, falling back to 3");
-        }
-
         _roots = getDefaultRootBasket();
         loadDiskSelection(p);
 
@@ -223,16 +232,14 @@ public class Slave extends SslConfigurationLoader {
         _cipherSuites = SSLConfigParser.parseCipherSuites(p);
 
         _ignorePartialRemerge = p.getProperty("ignore.partialremerge", "false").equalsIgnoreCase("true");
-        _threadedRemerge = p.getProperty("threadedremerge", "false").equalsIgnoreCase("true");
-        _threadedThreads = 0;
-        try {
-            _threadedThreads = Integer.parseInt(p.getProperty("threadedthreads", "0"));
-        } catch (NumberFormatException e) {
-            logger.warn("Unable to read threadedthreads from config, falling back to cpu core calculation");
+        // the remerge walks the roots once in a single thread since 5.0: its old thread settings do nothing
+        for (String obsolete : OBSOLETE_REMERGE_SETTINGS) {
+            if (p.getProperty(obsolete) != null) {
+                logger.warn("slave.conf: {} is no longer used and can be removed", obsolete);
+            }
         }
 
-        logger.info("Slave {} connecting to master at {}. Configuration: Conccurrent Root Iteration: {}",
-                slaveName, masterIsa, _concurrentRootIteration);
+        logger.info("Slave {} connecting to master at {}", slaveName, masterIsa);
 
         // Initialize this before we connect a socket
         _central = new SlaveProtocolCentral(this);
@@ -244,13 +251,15 @@ public class Slave extends SslConfigurationLoader {
             throw new RuntimeException("Something went wrong connecting to master", e);
         }
 
+        // the first address of bind.master.ip in the family of the master's address
+        InetAddress masterLinkIP = _masterBindIPs.forPeer(masterIsa.getAddress());
         Socket plainSocket = new Socket();
         try {
-            if (getBindIP() != null) {
+            if (masterLinkIP != null) {
                 try {
-                    plainSocket.bind(new InetSocketAddress(getBindIP(), 0));
+                    plainSocket.bind(new InetSocketAddress(masterLinkIP, 0));
                 } catch (IOException e) {
-                    throw new IOException("Unable to bind to ["+getBindIP()+":0]", e);
+                    throw new IOException("Unable to bind to ["+masterLinkIP+":0]", e);
                 }
             }
 
@@ -900,7 +909,7 @@ public class Slave extends SslConfigurationLoader {
 
     public SSLContext getSSLContext() {
         try {
-            return SSLGetContext.getSSLContext(_cfg);
+            return SSLGetContext.getSSLContext(_cfg, _dataPeerCheck);
         } catch(GeneralSecurityException | IOException e) {
             if (!_sslContextFailureLogged) {
                 _sslContextFailureLogged = true;
@@ -922,10 +931,71 @@ public class Slave extends SslConfigurationLoader {
      * @throws IllegalArgumentException when bind.ip is set but cannot be resolved; the slave refuses to start
      */
     static InetAddress resolveBindIP(Properties p) {
-        InetAddress bindIP = BindAddress.resolve(p, "bind.ip", "slave.conf");
-        logger.info("'bind.ip' is {}", bindIP == null ? "not set, using all interfaces"
-                : "'" + p.getProperty("bind.ip").trim() + "', using " + bindIP.getHostAddress());
-        return bindIP;
+        return resolveBindIPs(p).first();
+    }
+
+    /**
+     * Reads bind.ip from slave.conf: one address as before, or a comma-separated list (RFC 0008 phase 2).
+     *
+     * @return the addresses, empty for all interfaces when bind.ip is unset or empty
+     * @throws IllegalArgumentException when bind.ip is set but invalid; the slave refuses to start
+     */
+    static BindAddressList resolveBindIPs(Properties p) {
+        BindAddressList bindIPs = BindAddressList.resolve(p, "bind.ip", "slave.conf");
+        logger.info("'bind.ip' is {}", bindIPs.isAllInterfaces() ? "not set, using all interfaces"
+                : "'" + bindIPs.getSetting() + "', using " + bindIPs.toText());
+        return bindIPs;
+    }
+
+    /**
+     * Reads bind.master.ip or bind.data.ip from slave.conf. Unset or empty means bind.ip ({@code bindIPs}), as
+     * before these settings existed; {@code *} means all interfaces. When the setting is given (not inherited from
+     * one bind.ip address), each address is checked at startup with a test bind.
+     *
+     * @throws IllegalArgumentException when the setting is invalid or an address can't be bound; the slave refuses
+     *                                  to start
+     */
+    static BindAddressList resolveRoleBindIPs(Properties p, String key, BindAddressList bindIPs, String roleName) {
+        BindAddressList role = BindAddressList.resolveRole(p, key, "slave.conf", bindIPs);
+        String setting = p.getProperty(key, "").trim();
+        if (!setting.isEmpty() || role.isList()) {
+            role.checkBindable("slave.conf");
+        }
+        if (setting.isEmpty()) {
+            logger.info("'{}' is not set, {} use bind.ip: {}", key, roleName, role.toText());
+        } else {
+            logger.info("'{}' is '{}', {} use {}", key, setting, roleName, role.toText());
+        }
+        return role;
+    }
+
+    /**
+     * The passive listeners of the slave (PASV, EPSV) bind the first address of bind.data.ip whatever the
+     * family of the client, until RFC 0008 phase 3: with both families in the list, passive transfers in the
+     * family of the other addresses fail.
+     *
+     * @return the startup warning for a bind.data.ip (or inherited bind.ip) list of both families, null otherwise
+     */
+    static String mixedFamilyDataWarning(BindAddressList dataBindIPs) {
+        if (!dataBindIPs.hasBothFamilies()) {
+            return null;
+        }
+        String from = dataBindIPs.getKey().equals("bind.data.ip") ? "bind.data.ip" : "bind.data.ip (unset, so "
+                + dataBindIPs.getKey() + ")";
+        return from + " lists IPv4 and IPv6 addresses (" + dataBindIPs.toText() + "), but the passive listeners"
+                + " of the slave (PASV, EPSV) bind only the first one, "
+                + InetAddressUtils.toShortString(dataBindIPs.first()) + ": passive transfers of clients of the"
+                + " other family will fail. Set bind.data.ip to the addresses of one family, see UPGRADING.txt";
+    }
+
+    /** @return the addresses of bind.master.ip (or bind.ip), empty for all interfaces */
+    public BindAddressList getMasterBindIPs() {
+        return _masterBindIPs;
+    }
+
+    /** @return the addresses of bind.data.ip (or bind.ip), empty for all interfaces */
+    public BindAddressList getDataBindIPs() {
+        return _dataBindIPs;
     }
 
     public InetAddress getBindIP() {
@@ -954,22 +1024,6 @@ public class Slave extends SslConfigurationLoader {
 
     public boolean ignorePartialRemerge() {
         return _ignorePartialRemerge;
-    }
-
-    public boolean threadedRemerge() {
-        return _threadedRemerge;
-    }
-
-    public int threadedThreads() {
-        return _threadedThreads;
-    }
-
-    public int rootCollectionThreads() {
-        return _rootCollectionThreads;
-    }
-
-    public boolean concurrentRootIteration() {
-        return _concurrentRootIteration;
     }
 
     protected String getSettingAsString(String key) throws Exception {

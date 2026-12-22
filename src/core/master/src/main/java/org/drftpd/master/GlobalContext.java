@@ -25,6 +25,7 @@ import org.bushe.swing.event.annotation.AnnotationProcessor;
 import org.drftpd.common.extensibility.CommandHook;
 import org.drftpd.common.extensibility.PluginDependencies;
 import org.drftpd.common.extensibility.PluginInterface;
+import org.drftpd.common.network.DataTlsPeerCheck;
 import org.drftpd.common.network.SSLGetContext;
 import org.drftpd.common.slave.SystemInfo;
 import org.drftpd.common.util.PortRange;
@@ -367,8 +368,16 @@ public class GlobalContext {
      * Depends on root loaded if any slaves connect early.
      */
     private void loadSlaveManager() throws SlaveFileException {
-        // register slavemanager
-        _slaveManager = new SlaveManager();
+        registerSlaveManager(new SlaveManager());
+    }
+
+    /**
+     * Installs the slave manager and registers it for the time events: without them the day, week and month
+     * counters of the slaves are never reset.
+     */
+    protected void registerSlaveManager(SlaveManager slaveManager) {
+        _slaveManager = slaveManager;
+        addTimeEvent(slaveManager);
     }
 
     private void listenForSlaves() {
@@ -430,10 +439,11 @@ public class GlobalContext {
 
         _config = new ConfigManager();
         _config.reload();
-        // resolve master.ip and master.slave.ip once, before any listener uses them: an invalid value stops the
-        // master here
+        // resolve master.ip, master.slave.ip and master.data.ip once, before any listener uses them: an invalid
+        // value stops the master here
         Master.getBindIP();
         Master.getSlaveBindIP();
+        Master.getDataBindIPs();
 
         CommitManager.getCommitManager().start();
         _timeManager = new TimeManager();
@@ -442,6 +452,9 @@ public class GlobalContext {
 
         try {
             _sslContext = SSLGetContext.getSSLContext(getConfig().getMainProperties());
+        } catch (DataTlsPeerCheck.ConfigException e) {
+            // an invalid ssl.data.* key: refuse to start rather than run with the check silently off
+            throw e;
         } catch (IOException e) {
             logger.warn("Couldn't load SSLContext, SSL/TLS disabled - {}", e.getMessage());
             logger.debug("Couldn't load SSLContext, SSL/TLS disabled", e);

@@ -48,7 +48,8 @@ class MasterBindIPTest {
 
     /** Clears the address resolved at startup, when the code under test keeps one. */
     private static void forgetResolvedBindIP() throws Exception {
-        for (String name : new String[]{"_bindIP", "_bindIPSetting", "_slaveBindIP", "_slaveBindIPSetting"}) {
+        for (String name : new String[]{"_bindIP", "_bindIPSetting", "_slaveBindIP", "_slaveBindIPSetting",
+                "_dataBindIP", "_dataBindIPSetting"}) {
             try {
                 Field f = Master.class.getDeclaredField(name);
                 f.setAccessible(true);

@@ -1,4 +1,10 @@
 ==== 5.0
+* Security (GHSA-5mcj-8v4w-f75f): the master no longer uses the name a slave sends when it connects to
+  build a file path before the slave is checked. A connecting slave is only looked up among the slaves
+  already loaded, and slave names are checked before any slave file is read. SITE ADDSLAVE now refuses
+  names other than letters, digits, '.', '_' and '-' (not starting with '.', at most 128 characters).
+  Also in 4.0.14. See https://github.com/drftpd-ng/drftpd/security/advisories/GHSA-5mcj-8v4w-f75f and
+  UPGRADING.txt.
 * IPv6, phase 1 (#19):
   - New FTP commands EPRT and EPSV (RFC 2428). Add the EPRT and EPSV entries from
     config/commands/ftp/core.conf.dist to your config/commands/ftp/core.conf, otherwise they
@@ -109,16 +115,40 @@
 * SITE REQFILLED ignores an .sfv whose uploader did not upload most of the release it lists (or of its
   directory), or whose uploader is not known: a fake .sfv uploaded first into a request directory no
   longer blocks the fill or narrows the credit to its uploader. The reply says which SFV was ignored.
-  Also in 4.0.14 (not released yet). See UPGRADING.txt.
+  The same goes for an unfinished .sfv (being uploaded, empty) whose uploader did not upload most
+  of the other files there; every unfinished .sfv of a directory is judged (also in 4.0.15).
+  Also in 4.0.14. See UPGRADING.txt.
 * An invalid master.ip (master.conf) or bind.ip (slave.conf) now stops the master or the slave at
   startup with an error naming the key and the value, instead of silently listening on every
-  interface. master.ip is resolved once at startup. Also in 4.0.14 (not released yet). See UPGRADING.txt.
+  interface. master.ip is resolved once at startup. Also in 4.0.14. See UPGRADING.txt.
 * New optional master.slave.ip (master.conf): the local address of the slave listener, so the slaves
   can connect over a VPN or a private network while FTP stays on master.ip. Unset, it is master.ip
   as before; '*' means all interfaces; one address only (no IPv6 zone id), an invalid value or an
   address that can't be bound at startup stops the master. The master logs a WARN when a slave
   without pasv_addr connects from a private, loopback, link-local or 100.64.0.0/10 address, and SITE
   SLAVE <name> shows where the advertised address comes from. See UPGRADING.txt.
+* New optional check of the other site's TLS certificate on FXP data connections where DrFTPD is the
+  TLS client (SSCN ON / CPSV), issue #756: ssl.data.verification_mode=certificate with pinned SHA-256
+  fingerprints (ssl.data.fingerprint.N) or CA files (ssl.data.certificate_authorities.N), in master.conf
+  and slave.conf. Off by default: every certificate is accepted as before. An invalid ssl.data.* key
+  stops the master or the slave at startup. See UPGRADING.txt.
+* Bind addresses per role, RFC 0008 phase 2: new optional master.data.ip (master.conf, the master's
+  own data connections), bind.master.ip and bind.data.ip (slave.conf, the link to the master and the
+  data connections), each defaulting to master.ip or bind.ip as before. Every bind address setting
+  accepts a comma-separated list: listeners open one socket per address, a data connection uses the
+  first address of the peer's family. A bad entry, a duplicate, '*' in a list, an IPv6 zone id in a
+  list, or an address of a new key that can't be bound stops the master or the slave at startup. One
+  address, or none, works as before. See UPGRADING.txt. A wildcard address (0.0.0.0, ::) in a list
+  is refused too, and the slave warns at startup when bind.data.ip lists both families (its passive
+  listeners use only the first address for now).
+* Slave remerge (#441, by 17ggy6tf5d): the slave walks each root once and reads only the attributes
+  of each entry, in one thread. The settings threadedremerge, threadedthreads, rootCollectionThreads
+  and concurrent.root.iteration in slave.conf are no longer used. See UPGRADING.txt.
+* The day, week and month transfer counters of the slaves are reset again at the start of each day,
+  week and month. They only ever grew, so a slave that reached the limit of the monthlytraffic filter
+  (slaveselection-up.conf, slaveselection-down.conf) stayed excluded for good. See UPGRADING.txt.
+* SITE DELSLAVE: a deleted slave no longer comes back after a restart. Its file could be written again
+  after it was deleted, for example when the slave was online.
 
 ==== 4.0.13
 * Going back from 5.0: directories whose .dirProperties were saved by 5.0 now load instead of being

@@ -21,8 +21,6 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.drftpd.common.exceptions.AsyncResponseException;
 import org.drftpd.common.exceptions.TransferDeniedException;
-import org.drftpd.common.io.PermissionDeniedException;
-import org.drftpd.common.io.PhysicalFile;
 import org.drftpd.common.network.AsyncCommandArgument;
 import org.drftpd.common.network.AsyncResponse;
 import org.drftpd.common.network.InetAddressUtils;
@@ -38,16 +36,13 @@ import org.drftpd.slave.vfs.Root;
 import org.drftpd.slave.vfs.RootCollection;
 
 import java.io.File;
-import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.UnknownHostException;
-import java.sql.Array;
 import java.util.*;
-import java.util.concurrent.*;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Basic operations handling.
@@ -63,39 +58,12 @@ public class BasicHandler extends AbstractHandler {
     // The following variables are static as they are used to signal between
     // remerging and the pause/resume functions, due to the way the handler
     // map works these are run against separate object instances.
-    private static final AtomicBoolean remergePaused = new AtomicBoolean();
-    private static final AtomicBoolean _remerging = new AtomicBoolean();
-    private final ThreadPoolExecutor _pool;
+    private static final AtomicBoolean remergePaused = new AtomicBoolean(false);
+    private static final AtomicBoolean _remerging = new AtomicBoolean(false);
     private static final Object remergeWaitObj = new Object();
-    private static final Object mergeDepthWaitObj = new Object();
-    private final ArrayList<String> mergeDepth = new ArrayList<>();
-    private final ArrayList<RemergeItem> remergeResponses = new ArrayList<>();
 
     public BasicHandler(SlaveProtocolCentral central) {
         super(central);
-
-        // Initialize us as not remerging
-        _remerging.set(false);
-
-        // Get the amount of concurrent threads our threadpool can run at
-        // We start with 1 as a default and only increase if we are running threaded remerge mode
-        int numThreads = 1;
-        if (getSlaveObject().threadedRemerge()) {
-            logger.fatal("threaded remerge enabled");
-            if (getSlaveObject().threadedThreads() > 0) {
-                numThreads = getSlaveObject().threadedThreads();
-            } else {
-                numThreads = Runtime.getRuntime().availableProcessors();
-                if (numThreads > 2) {
-                    numThreads -= 1;
-                }
-            }
-        }
-        logger.debug("Initializing the pool for remerge with {} threads", numThreads);
-        _pool = new ThreadPoolExecutor(numThreads, numThreads, 300, TimeUnit.SECONDS,
-                new LinkedBlockingQueue<>(), new RemergeThreadFactory(),
-                new ThreadPoolExecutor.CallerRunsPolicy());
-        _pool.allowCoreThreadTimeOut(true);
     }
 
     @Override
@@ -139,8 +107,10 @@ public class BasicHandler extends AbstractHandler {
         }
 
         int port = Integer.parseInt(data[1]);
+        // The first address of bind.data.ip in the client's family is bound when the transfer connects. If there is
+        // none only that transfer fails: an exception as the answer to CONNECT would set the slave offline
         Transfer t = new Transfer(new ActiveConnection(encrypted ? getSlaveObject().getSSLContext() : null,
-                new InetSocketAddress(address, port), useSSLClientHandshake, getSlaveObject().getBindIP()),
+                new InetSocketAddress(address, port), useSSLClientHandshake, getSlaveObject().getDataBindIPs()),
                 getSlaveObject(), new TransferIndex());
 
         getSlaveObject().addTransfer(t);
@@ -168,7 +138,7 @@ public class BasicHandler extends AbstractHandler {
 
         try {
             c = new PassiveConnection(encrypted ? getSlaveObject().getSSLContext() : null,
-                    getSlaveObject().getPortRange(), useSSLClientMode, getSlaveObject().getBindIP());
+                    getSlaveObject().getPortRange(), useSSLClientMode, getSlaveObject().getDataBindIPs().first());
 
         } catch (IOException e) {
             return new AsyncResponseException(ac.getIndex(), e);
@@ -243,7 +213,7 @@ public class BasicHandler extends AbstractHandler {
      * 4: instantOnline (boolean)
      */
     public AsyncResponse handleRemerge(AsyncCommandArgument ac) {
-        if (_remerging.get()) {
+        if (!_remerging.compareAndSet(false, true)) {
             logger.warn("Received remerge request while we are remerging");
             return new AsyncResponseException(ac.getIndex(), new Exception("Already remerging"));
         }
@@ -253,6 +223,7 @@ public class BasicHandler extends AbstractHandler {
 
             // Get the arguments for this command
             String[] argsArray = ac.getArgsArray();
+            // "/", or the directory SITE REMERGE was run in
             String basePath = argsArray[0];
             boolean instantOnline = Boolean.parseBoolean(argsArray[4]);
             boolean partialRemerge = Boolean.parseBoolean(argsArray[1]) && !getSlaveObject().ignorePartialRemerge() && !instantOnline;
@@ -268,94 +239,110 @@ public class BasicHandler extends AbstractHandler {
                     skipAgeCutoff += System.currentTimeMillis() - masterTime;
                 }
                 Date cutoffDate = new Date(skipAgeCutoff);
-                remergeDecision = "Instant online: disabled, Partial remerge: enabled. skipping all files last modified before " + cutoffDate.toString() + ".  Remerging with " + _pool.getMaximumPoolSize() + " threads";
+                remergeDecision = "Instant online: disabled, Partial remerge: enabled. skipping all files last modified before " + cutoffDate.toString() + ".";
             } else if (instantOnline) {
-                remergeDecision = "Instant online: enabled, Partial remerge: disabled. Remerging in background with " + _pool.getMaximumPoolSize() + " threads";
+                remergeDecision = "Instant online: enabled, Partial remerge: disabled. Remerging in background.";
             } else {
-                remergeDecision = "Instant online: disabled, Partial remerge: disabled. Remerging in foreground with " + _pool.getMaximumPoolSize() + " threads";
+                remergeDecision = "Instant online: disabled, Partial remerge: disabled. Remerging in foreground.";
             }
             logger.info(remergeDecision);
             sendResponse(new AsyncResponseSiteBotMessage(remergeDecision));
 
-            _remerging.set(true);
-            // Start with a empty list!
-            mergeDepth.clear();
-            logger.debug("Remerging started");
-            _pool.execute(new HandleRemergeThread(getSlaveObject().getRoots(), basePath, partialRemerge, skipAgeCutoff));
+            logger.debug("Remerging start");
 
-            // Keep track of last remerge message being send
-            long lastRemergeMessageSend = System.currentTimeMillis();
-            long reportIdle = 30000L;
+            var roots = getSlaveObject().getRoots().getRootList();
 
-            while (_pool.getActiveCount() > 0 || remergeResponses.size() > 0) {
-                // First check if we are still online, bail if not
+            Map<String, Root.DirectoryContent> inodeTree = new HashMap<>();
+            for (Root root : roots) {
+                logger.debug("Getting file list for root {}", root);
+                try {
+                    root.getAllInodes(basePath, inodeTree, () -> !getSlaveObject().isOnline(),
+                            problem -> sendResponse(new AsyncResponseSiteBotMessage(problem)));
+                } catch (IOException e) {
+                    // one bad root does not stop the remerge of the others
+                    logger.error("Error listing root {}", root, e);
+                    sendResponse(new AsyncResponseSiteBotMessage("Error listing root " + root.getPath()));
+                }
+            }
+
+            String baseKey = Root.treeKey(basePath);
+            if (!inodeTree.containsKey(baseKey)) {
+                // no root has it: sent empty so that the master drops this slave from what it had there, as the
+                // threaded remerge did
+                inodeTree.put(baseKey, null);
+            }
+
+            // DirectoryHandle.remerge() on the master needs every subdirectory to be known before the listing of
+            // its parent: deepest directories first
+            List<String> dirs = new ArrayList<>(inodeTree.keySet());
+            Map<String, Long> depths = new HashMap<>();
+            for (String dir : dirs) {
+                depths.put(dir, dir.chars().filter(ch -> ch == File.separatorChar).count());
+            }
+            dirs.sort(Comparator.comparing((String dir) -> depths.get(dir)).reversed()
+                    .thenComparing(String.CASE_INSENSITIVE_ORDER));
+
+            final long cutoff = skipAgeCutoff;
+            for (String dir : dirs) {
+                // each listing is built when it is sent and the directory dropped, to keep less in memory
+                Root.DirectoryContent dirContent = inodeTree.remove(dir);
+                if (dirContent == null) {
+                    if (!partialRemerge) {
+                        sendResponse(new AsyncResponseRemerge(basePath, new ArrayList<>(), 0L));
+                    }
+                    continue;
+                }
+
+                // Create a list of inodes sorted by name only, case insensitive: DirectoryHandle.remerge() on the
+                // master walks it side by side with the VFS directory sorted that way. Directories first would make
+                // it drop every file that sorts before a subdirectory and create it again without owner and CRC.
+                List<LightRemoteInode> sortedInodes = new ArrayList<>(dirContent.inodes.size());
+                dirContent.inodes.forEach((name, attr) -> sortedInodes.add(new LightRemoteInode(name, "drftpd",
+                        "drftpd", attr.isDirectory(), attr.lastModifiedTime().toMillis(), attr.size())));
+                sortedInodes.sort(Comparator.comparing(LightRemoteInode::getName, String.CASE_INSENSITIVE_ORDER));
+
+                long lastModified = dirContent.dirAttributes.lastModifiedTime().toMillis();
+                // A file rewritten in place does not change the time of its directory: a directory is skipped only
+                // when neither it nor anything in it changed after the cutoff, as the threaded remerge did
+                if (partialRemerge && lastModified <= cutoff
+                        && sortedInodes.stream().allMatch(inode -> inode.lastModified() <= cutoff)) {
+                    logger.trace("Partial remerge skipping {}, lastModified {} <= cutoff {}", dir, lastModified,
+                            cutoff);
+                    continue;
+                }
+                AsyncResponseRemerge remergeItem = new AsyncResponseRemerge(dir.isEmpty() ? "/" : dir, sortedInodes,
+                        lastModified);
+
+                while (remergePaused.get() && getSlaveObject().isOnline()) {
+                    logger.debug("Remerging paused, sleeping");
+                    synchronized (remergeWaitObj) {
+                        try {
+                            remergeWaitObj.wait(1000);
+                        } catch (InterruptedException e) {
+                            // Either we have been woken properly in which case we will exit the
+                            // loop or we have not in which case we will wait again.
+                        }
+                    }
+                }
+
                 if (!getSlaveObject().isOnline()) {
                     // Slave has shut down, no need to continue with remerge
                     return null;
                 }
 
-                // Handle being idle for a long period
-                if ((System.currentTimeMillis() - lastRemergeMessageSend) >= reportIdle) {
-                    logger.warn("We have pending items in our queue but have not sent anything for 30 seconds");
-                    logger.warn("Queue: {}, Active threads: {}, Pending responses: {}",
-                            _pool.getQueue().size(), _pool.getActiveCount(), remergeResponses.size());
-                    synchronized (remergeResponses) {
-                        for (RemergeItem ri : remergeResponses) {
-                            logger.debug("Path [{}] in queue", ri.getAsyncResponseRemerge().getPath());
-                        }
-                    }
-                    // Double the report interval
-                    reportIdle *= 2;
-                } else {
-                    // reset reportIdle if we continue
-                    reportIdle = 30000L;
-                }
-
-                // Check if we can send stuff to the master
-                int sentResponses = 0;
-                synchronized(remergeResponses) {
-                    ListIterator<RemergeItem> rrIterator = remergeResponses.listIterator(remergeResponses.size());
-                    while(rrIterator.hasPrevious()) {
-                        RemergeItem ri = rrIterator.previous();
-                        logger.debug("Remerge item [{}] with depth directories: [{}]", ri.getAsyncResponseRemerge().getPath(), Arrays.asList(ri.getDepthDirectories()));
-                        synchronized (mergeDepthWaitObj) {
-                            if (mergeDepth.containsAll(ri.getDepthDirectories())) {
-                                logger.debug("Sending {} to the master", ri.getAsyncResponseRemerge().getPath());
-                                rrIterator.remove();
-                                sendResponse(ri.getAsyncResponseRemerge());
-                                lastRemergeMessageSend = System.currentTimeMillis();
-                                updateDepth(ri.getAsyncResponseRemerge().getPath() + "/");
-                                sentResponses += 1;
-                            }
-                        }
-                    }
-                }
-
-                // Do not do a busy loop when we are not sending anything to master, better to sleep for 0.2 second
-                logger.debug("We have sent {} respponses to master", sentResponses);
-                if (sentResponses <= 1) {
-                    try {
-                        logger.debug("Queue: {}, Active threads: {}, Pending responses: {}, sleeping 0.2 second",
-                                _pool.getQueue().size(), _pool.getActiveCount(), remergeResponses.size());
-                        Thread.sleep(200);
-                    } catch (InterruptedException e) {
-                        // Either we have been woken properly in which case we will exit the
-                        // loop or we have not in which case we will wait again.
-                    }
-                }
+                logger.trace("Sending {} to the master", remergeItem.getPath());
+                sendResponse(remergeItem);
             }
 
             logger.debug("Remerging done");
-            _remerging.set(false);
-            // Make sure we do not hog memory and clear the list
-            mergeDepth.clear();
             return new AsyncResponse(ac.getIndex());
         } catch (Throwable e) {
             logger.error("Exception during merging", e);
             sendResponse(new AsyncResponseSiteBotMessage("Exception during merging"));
 
-            _remerging.set(false);
             return new AsyncResponseException(ac.getIndex(), e);
+        } finally {
+            _remerging.set(false);
         }
     }
 
@@ -444,153 +431,5 @@ public class BasicHandler extends AbstractHandler {
             }
         }
         return new AsyncResponseSystemInfo(ac.getIndex(), SystemInfo.collect(Slave.VERSION, rootPaths));
-    }
-
-    private void updateDepth(String path) {
-        // Hack to ensure we do not use double //...
-        if (path.equalsIgnoreCase("//")) {
-            path = "/";
-        }
-
-        synchronized (mergeDepthWaitObj) {
-            if (!mergeDepth.contains(path)) {
-                logger.debug("updateDepth - Adding [{}]", path);
-                mergeDepth.add(path);
-            }
-        }
-    }
-
-    private class HandleRemergeThread implements Runnable {
-        private RootCollection _rootCollection = null;
-        private String _path = null;
-        private boolean _partialRemerge = false;
-        private long _skipAgeCutoff = 0L;
-
-        public HandleRemergeThread(RootCollection rootCollection, String path, boolean partialRemerge, long skipAgeCutoff) {
-            this._rootCollection = rootCollection;
-            this._path = path;
-            this._partialRemerge = partialRemerge;
-            this._skipAgeCutoff = skipAgeCutoff;
-        }
-
-        public void run() {
-            Thread currThread = Thread.currentThread();
-
-            // Sanity check
-            if (!getSlaveObject().isOnline()) {
-                // Slave has shut down, no need to continue with remerge
-                return;
-            }
-
-            // Give the thread a logical name
-            currThread.setName("Remerge Thread["+ currThread.threadId() + "] - Processing " + _path);
-            while (remergePaused.get() && getSlaveObject().isOnline()) {
-                logger.debug("Remerging paused, sleeping");
-                synchronized (remergeWaitObj) {
-                    try {
-                        remergeWaitObj.wait(1000);
-                    } catch (InterruptedException e) {
-                        // Either we have been woken properly in which case we will exit the
-                        // loop or we have not in which case we will wait again.
-                    }
-                }
-            }
-
-            // Get a list of contents
-            Set<String> inodes = _rootCollection.getLocalInodes(_path, getSlaveObject().concurrentRootIteration());
-            List<LightRemoteInode> fileList = new ArrayList<LightRemoteInode>();
-            ArrayList<String> dirList = new ArrayList<>();
-
-            boolean inodesModified = false;
-            long pathLastModified = _rootCollection.getLastModifiedForPath(_path);
-            // Need to check the last modified of the parent itself to detect where
-            // files have been deleted but none changed or added
-            if (_partialRemerge && pathLastModified > _skipAgeCutoff) {
-                inodesModified = true;
-            }
-            for (String inode : inodes) {
-                String fullPath = _path + "/" + inode;
-                if (_path.endsWith("/")) {
-                    fullPath = _path + inode;
-                }
-                PhysicalFile file;
-                try {
-                    file = _rootCollection.getFile(fullPath);
-                } catch (FileNotFoundException e) {
-                    // something is screwy, we just found the file, it has to exist
-                    // race condition i guess, stop deleting files outside drftpd!
-                    logger.error("Error getting file {} even though we just listed it, check permissions", fullPath, e);
-                    sendResponse(new AsyncResponseSiteBotMessage("Error getting file " + fullPath + " check permissions"));
-                    continue;
-                }
-                try {
-                    if (file.isSymbolicLink()) {
-                        // ignore it, but log an error
-                        logger.warn("You have a symbolic link {} -- these are ignored by drftpd", fullPath);
-                        sendResponse(new AsyncResponseSiteBotMessage("You have a symbolic link " + fullPath + " -- these are ignored by drftpd"));
-                        continue;
-                    }
-                } catch (IOException e) {
-                    logger.warn("You have a symbolic link that couldn't be read at {} -- these are ignored by drftpd", fullPath);
-                    sendResponse(new AsyncResponseSiteBotMessage("You have a symbolic link thacouldn't be read at " + fullPath + " -- these are ignored by drftpd"));
-                    continue;
-                }
-                if (_partialRemerge && file.lastModified() > _skipAgeCutoff) {
-                    inodesModified = true;
-                }
-                if (file.isDirectory()) {
-                    dirList.add(fullPath + "/");
-                    _pool.execute(new HandleRemergeThread(_rootCollection, fullPath, _partialRemerge, _skipAgeCutoff));
-                }
-                fileList.add(new LightRemoteInode(file));
-            }
-            if (!_partialRemerge || inodesModified) {
-                AsyncResponseRemerge arr = new AsyncResponseRemerge(_path, fileList, pathLastModified);
-                if (dirList.size() == 0) {
-                    logger.debug("Sending {} to the master, bypassing queue as no depth directories", _path);
-                    sendResponse(arr);
-                    updateDepth(_path + "/");
-                } else {
-                    synchronized (remergeResponses) {
-                        remergeResponses.add(new RemergeItem(dirList, arr));
-                    }
-                }
-            } else {
-                updateDepth(_path + "/");
-                logger.debug("Skipping send of {} as no files changed since last merge", _path);
-            }
-            currThread.setName(RemergeThreadFactory.getIdleThreadName(currThread.threadId()));
-        }
-    }
-
-    static class RemergeThreadFactory implements ThreadFactory {
-        public static String getIdleThreadName(long threadId) {
-            return "Remerge Thread[" + threadId + "] - Waiting for path to process";
-        }
-
-        public Thread newThread(Runnable r) {
-            Thread t = Executors.defaultThreadFactory().newThread(r);
-            t.setPriority(Thread.MIN_PRIORITY);
-            t.setName(getIdleThreadName(t.threadId()));
-            return t;
-        }
-    }
-
-    static class RemergeItem {
-        private final List<String> _dd;
-        private final AsyncResponseRemerge _arr;
-
-        public RemergeItem(List<String> dd, AsyncResponseRemerge arr) {
-            _dd = dd;
-            _arr = arr;
-        }
-
-        public List<String> getDepthDirectories() {
-            return _dd;
-        }
-
-        public AsyncResponseRemerge getAsyncResponseRemerge() {
-            return _arr;
-        }
     }
 }

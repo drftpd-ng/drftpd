@@ -6,7 +6,7 @@
 
 Let admins choose a different local address for each kind of socket: FTP clients, the slave link and data connections. Today one key per process sets them all.
 
-- **Status:** Draft. Open questions 1–5 and 7 are answered; question 6 (phase 2) is open. Phase 1 is in review for 5.0 ([PR #760](https://github.com/drftpd-ng/drftpd/pull/760)).
+- **Status:** Draft. Open questions 1–5 and 7 are answered; question 6 (phase 2) is open. Phase 1 is merged into 5.0 ([PR #760](https://github.com/drftpd-ng/drftpd/pull/760)). Phase 2 is in review ([PR #773](https://github.com/drftpd-ng/drftpd/pull/773)), without the default advertised address, which waits for question 6.
 - **Addresses:** [#752](https://github.com/drftpd-ng/drftpd/issues/752). It builds on [PR #725](https://github.com/drftpd-ng/drftpd/pull/725) (fail closed on an invalid `master.ip` / `bind.ip`).
 - **Scope:** local (bind) addresses of the master and the slaves. Advertised addresses (`pasv_addr`) stay as they are, apart from a new default and a warning described below. The IPv6 advertising side is [RFC 0007](https://github.com/drftpd-ng/drftpd/pull/689) (EPSV ADDRESS).
 
@@ -90,7 +90,7 @@ A socket that serves **one connection** binds one address, chosen by the peer's 
 | Socket | Peer | Address chosen |
 | --- | --- | --- |
 | Master active connection | The client's `PORT`/`EPRT` address | The first address of `master.data.ip` in the same family |
-| Master passive listener | The client of this session | The first address in the family of the client's control connection (`EPSV` requires the same address as the control connection) |
+| Master passive listener | The client of this session | The control connection's own address when it is in the list (`EPSV` requires it), else the first address in its family: `PASV` then names that address and `EPSV` is refused. With `pasv_addr` in perms.conf, `PASV` uses that address when it is in the list, else (behind a NAT) the first one of its family, and `EPSV` is not refused behind a NAT |
 | Slave link to the master | `master.host` | The first address of `bind.master.ip` in the family of the master's address |
 | Slave active connection | The client's address, from the master's `connect` | The first address of `bind.data.ip` in the same family |
 | Slave passive listener | Unknown to the slave today | The first address of `bind.data.ip` (see below) |
