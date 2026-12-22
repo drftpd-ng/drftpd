@@ -52,9 +52,9 @@ On the slaves you will need to:
 
 ## Stable version
 
-This README describes 5.0 (Java 25), which is not released yet. The latest stable release is 4.0.14,
+This README describes 5.0 (Java 25), which is not released yet. The latest stable release is 4.0.15,
 which needs Java 17: to install it, follow the README of that release instead of this one:
-https://github.com/drftpd-ng/drftpd/blob/4.0.14/README.md (releases: https://github.com/drftpd-ng/drftpd/releases).
+https://github.com/drftpd-ng/drftpd/blob/4.0.15/README.md (releases: https://github.com/drftpd-ng/drftpd/releases).
 
 ### Git (5.0)
 
@@ -177,7 +177,7 @@ The images are built for `linux/amd64` and `linux/arm64`. For a step by step gui
 
 Docker images are automatically built from git tags. You can view the available images here: https://github.com/drftpd-ng/drftpd/pkgs/container/drftpd
 
-`master-latest` and `slave-latest` point at the latest final release (4.0.14, Java 17, until 5.0 is released). Beta versions such as `5.0.0-beta1` only get their own tag: use that tag to run a 5.0 beta.
+`master-latest` and `slave-latest` point at the latest final release (4.0.15, Java 17, until 5.0 is released). Beta versions such as `5.0.0-beta1` only get their own tag: use that tag to run a 5.0 beta.
 
 The Docker images run in rootless mode. The mounted volumes must be writable by UID 1000.
 

@@ -1,4 +1,18 @@
 ==== 5.0
+* Security (GHSA-vc9w-mfgq-57g9): seven permission and validation fixes. Upgrade as soon as possible: some
+  of the bugs could be used by any user with an account on the shipped configuration. Some commands that
+  worked before can now be refused, see UPGRADING.txt.
+  - Group admins can only act on users of their own groups, never on a siteop or another group admin
+    (SITE CHANGE ratio, CHPASS, ADDIP, DELIP, DELUSER, PURGE, READD, USER). SITE CHANGE is refused to
+    users who are neither siteop nor group admin.
+  - RETR and STOR must name the same command and file as the PRET before them (503 otherwise).
+  - SITE WIPE of a link checks the link and its target before anything is deleted.
+  - SITE RESCAN obeys privpath and the delete, rename and upload permissions of the user.
+  - Download and upload permissions are checked on the real path of a file, whatever way it is spelled
+    ("..", other case, through a link).
+  - Files hidden with privpath are no longer listed or served by X-DUPE, SITE RESCAN, RETR, XCRC and MLST.
+  - RNTO and SITE LINK refuse the names that MKD and STOR refuse (553).
+  Also in 4.0.15. See https://github.com/drftpd-ng/drftpd/security/advisories/GHSA-vc9w-mfgq-57g9
 * Security (GHSA-5mcj-8v4w-f75f): the master no longer uses the name a slave sends when it connects to
   build a file path before the slave is checked. A connecting slave is only looked up among the slaves
   already loaded, and slave names are checked before any slave file is read. SITE ADDSLAVE now refuses
@@ -44,10 +58,13 @@
   the whole path. optimize_interval in indexation.conf is now a periodic commit interval.
   Plugins adding data to the index have to use the new IndexDataExtensionInterface /
   QueryTermExtensionInterface signatures (see LuceneUtils).
-* Master <-> slave TLS (Compatibility): a slave with master.ssl.verification_mode=full now checks
-  that the certificate of the master is valid for master.host (before, full only checked the chain,
-  like certificate), and the master treats slavemanager.ssl.client_authentication=optional as required
-  when certificate_authorities or a truststore is set and verification_mode is not none. See UPGRADING.txt.
+* Security (GHSA-5w4h-6mpj-vj5v), master <-> slave TLS (Compatibility): a slave with
+  master.ssl.verification_mode=full now checks that the certificate of the master is valid for
+  master.host (before, full only checked the chain, like certificate), and the master treats
+  slavemanager.ssl.client_authentication=optional as required when certificate_authorities or a
+  truststore is set and verification_mode is not none. 4.0.15 only logs a warning for these settings
+  and is still affected. The shipped settings are not affected. See
+  https://github.com/drftpd-ng/drftpd/security/advisories/GHSA-5w4h-6mpj-vj5v and UPGRADING.txt.
 * Sorting by "lastmodified" (nuke, approve, imdb and tvmaze listings) now really sorts on the last
   modification date, newest first for those commands. With Lucene 3.6 that sort used a field that
   doesn't exist and the results came out in reverse full path order, so which N results are shown
@@ -146,12 +163,14 @@
   and concurrent.root.iteration in slave.conf are no longer used. See UPGRADING.txt.
 * The day, week and month transfer counters of the slaves are reset again at the start of each day,
   week and month. They only ever grew, so a slave that reached the limit of the monthlytraffic filter
-  (slaveselection-up.conf, slaveselection-down.conf) stayed excluded for good. See UPGRADING.txt.
+  (slaveselection-up.conf, slaveselection-down.conf) stayed excluded for good. Also in 4.0.15.
+  See UPGRADING.txt.
 * SITE DELSLAVE: a deleted slave no longer comes back after a restart. Its file could be written again
-  after it was deleted, for example when the slave was online.
+  after it was deleted, for example when the slave was online. Also in 4.0.15.
 * The start scripts (master.sh, master.bat, slave.sh, slave.bat) no longer start when lib and build hold
   the jars of two versions, as after copying a new version over an old one: java could then run the old
-  version, or a mix of both. They list the files instead. See "Install" in UPGRADING.txt.
+  version, or a mix of both. They list the files instead. Also in 4.0.15.
+  See "Install" in UPGRADING.txt.
 
 ==== 4.0.13
 * Going back from 5.0: directories whose .dirProperties were saved by 5.0 now load instead of being

@@ -1,6 +1,6 @@
 # Example for one master and one slave on the same host. See docs/docker.md.
 # To pin a version, use an exact release tag instead of master-latest and slave-latest, for example
-# master-4.0.14 and slave-4.0.14, or master-5.0.0-beta1 and slave-5.0.0-beta1 once 5.0 betas are out.
+# master-4.0.15 and slave-4.0.15, or master-5.0.0-beta1 and slave-5.0.0-beta1 once 5.0 betas are out.
 services:
   drftpd-master:
     image: ghcr.io/drftpd-ng/drftpd:master-latest
