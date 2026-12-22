@@ -104,9 +104,9 @@ public class PortRangeTest {
             }
             assertEquals(0, ports.size());
 
-            RuntimeException e = assertThrows(RuntimeException.class,
+            IOException e = assertThrows(IOException.class,
                     () -> pr.getPort(ServerSocketFactory.getDefault(), null));
-            assertEquals("PortRange exhausted", e.getMessage());
+            assertTrue(e.getMessage().startsWith("PortRange exhausted"), e.getMessage());
 
             // Freeing a port makes it available again
             ss.close();

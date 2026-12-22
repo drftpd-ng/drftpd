@@ -113,7 +113,7 @@
   longer blocks the fill or narrows the credit to its uploader. The reply says which SFV was ignored.
   The same goes for an unfinished .sfv (being uploaded, empty) whose uploader did not upload most
   of the other files there; every unfinished .sfv of a directory is judged (also in 4.0.15).
-  Also in 4.0.14 (not released yet). See UPGRADING.txt.
+  Also in 4.0.14. See UPGRADING.txt.
 * An invalid master.ip (master.conf) or bind.ip (slave.conf) now stops the master or the slave at
   startup with an error naming the key and the value, instead of silently listening on every
   interface. master.ip is resolved once at startup. Also in 4.0.14. See UPGRADING.txt.
@@ -135,6 +135,11 @@
 * Slave remerge (#441, by 17ggy6tf5d): the slave walks each root once and reads only the attributes
   of each entry, in one thread. The settings threadedremerge, threadedthreads, rootCollectionThreads
   and concurrent.root.iteration in slave.conf are no longer used. See UPGRADING.txt.
+* The day, week and month transfer counters of the slaves are reset again at the start of each day,
+  week and month. They only ever grew, so a slave that reached the limit of the monthlytraffic filter
+  (slaveselection-up.conf, slaveselection-down.conf) stayed excluded for good. See UPGRADING.txt.
+* SITE DELSLAVE: a deleted slave no longer comes back after a restart. Its file could be written again
+  after it was deleted, for example when the slave was online.
 
 ==== 4.0.13
 * Going back from 5.0: directories whose .dirProperties were saved by 5.0 now load instead of being

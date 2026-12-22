@@ -887,6 +887,14 @@ from" (new FTP theme line slave.pasvaddr). When pasv_addr6 is set, a second line
 IPv6 clients using EPSV ADDRESS get (new FTP theme line slave.pasvaddr6). SITE SLAVES and the IRC
 commands do not change.
 
+### Slave day, week and month counters (4.0.15 and 5.0)
+
+The day, week and month transfer counters of the slaves were never reset, so they hold everything the
+slave transferred since it was added. They are now reset at the start of each day, week and month,
+while the master runs. If you use the monthlytraffic filter (slaveselection-up.conf,
+slaveselection-down.conf), the month counter is right from the next 1st on: until then a slave over
+its limit stays excluded.
+
 ### Bind addresses per role and lists of addresses (5.0)
 
 RFC 0008 phase 2 (docs/rfc/0008-bind-addresses-per-role.md). Three new optional keys, and lists of
@@ -949,3 +957,12 @@ addresses in every bind address setting. A site that sets none of the new keys a
 - What clients are told to connect to doesn't change: the slave's pasv_addr (or pasv_addr6), else the
   address it connected from. bind.data.ip is not sent to the master yet, so a slave whose link moves to
   a VPN still needs pasv_addr (see the WARN described in the previous section).
+
+### Slave without a free passive port stays online (5.0)
+
+When no port of slave.portfrom..slave.portto was free, the master set the slave offline, which also
+ended its running transfers. The slave now stays online and the master uses another slave for that
+transfer. When no other slave can serve it, PASV answers 450, EPSV 425, and the client can try
+again. The master logs a WARN naming the slave ("could not listen for a connection"): if it comes
+back often, widen the range in slave.conf. Update the slaves too: an older slave is still set
+offline.
