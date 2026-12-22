@@ -171,6 +171,10 @@
   the jars of two versions, as after copying a new version over an old one: java could then run the old
   version, or a mix of both. They list the files instead. Also in 4.0.15.
   See "Install" in UPGRADING.txt.
+* Zipscript: .sfv entries whose file name contains spaces are no longer ignored, nor are lines with
+  several spaces or tabs before the CRC, or with spaces around them. Those files were refused with
+  "File not found in sfv" or never checked. The .sfv is read by the slaves: upgrade them too. An .sfv
+  that was already read keeps its old entries until it is uploaded again. Also in 4.0.16.
 
 ==== 4.0.13
 * Going back from 5.0: directories whose .dirProperties were saved by 5.0 now load instead of being
