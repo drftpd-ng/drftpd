@@ -929,3 +929,12 @@ addresses in every bind address setting. A site that sets none of the new keys a
 - What clients are told to connect to doesn't change: the slave's pasv_addr (or pasv_addr6), else the
   address it connected from. bind.data.ip is not sent to the master yet, so a slave whose link moves to
   a VPN still needs pasv_addr (see the WARN described in the previous section).
+
+### Slave without a free passive port stays online (5.0)
+
+When no port of slave.portfrom..slave.portto was free, the master set the slave offline, which also
+ended its running transfers. The slave now stays online and the master uses another slave for that
+transfer. When no other slave can serve it, PASV answers 450, EPSV 425, and the client can try
+again. The master logs a WARN naming the slave ("could not listen for a connection"): if it comes
+back often, widen the range in slave.conf. Update the slaves too: an older slave is still set
+offline.
