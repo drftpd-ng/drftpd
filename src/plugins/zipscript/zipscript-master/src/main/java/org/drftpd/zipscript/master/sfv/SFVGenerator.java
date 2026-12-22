@@ -51,13 +51,14 @@ public final class SFVGenerator {
 
     /**
      * @return true if a file with this name may be listed in a generated SFV: not an SFV or .bad file, not
-     * hidden, and no whitespace (the SFV reader splits name and CRC at the first space).
+     * hidden, and no whitespace the SFV reader would not give back (only spaces inside the name are kept).
      */
     public static boolean isListable(String name) {
         String lower = name.toLowerCase();
         return !name.startsWith(".")
                 && !lower.endsWith(".sfv")
                 && !lower.endsWith(RescanOptions.BAD_SUFFIX)
-                && name.chars().noneMatch(Character::isWhitespace);
+                && name.equals(name.strip())
+                && name.chars().noneMatch(c -> c != ' ' && Character.isWhitespace(c));
     }
 }
