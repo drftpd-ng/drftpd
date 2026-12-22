@@ -26,7 +26,6 @@ import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.util.*;
-import java.util.concurrent.*;
 
 /**
  * @author mog
@@ -37,19 +36,12 @@ public class RootCollection {
 
     private ArrayList<Root> _roots;
     private Slave _slave;
-    private ThreadPoolExecutor _pool;
 
     public RootCollection(Slave slave, Collection<Root> roots) throws IOException {
         /** sanity checks * */
         validateRoots(roots);
         _roots = new ArrayList<>(roots);
         _slave = slave;
-        int numThreads = _roots.size() * _slave.rootCollectionThreads();
-        logger.debug("Initializing the pool with {} threads", numThreads);
-        _pool = new ThreadPoolExecutor(1, numThreads, 300, TimeUnit.SECONDS,
-                new LinkedBlockingQueue<>(), new RootListHandlerThreadFactory(),
-                new ThreadPoolExecutor.CallerRunsPolicy());
-        _pool.allowCoreThreadTimeOut(true);
     }
 
     private static void validateRoots(Collection<Root> roots) throws IOException {
@@ -127,58 +119,6 @@ public class RootCollection {
                 }
             }
         }
-    }
-
-    /**
-     * Returns a sorted (alphabetical) list of inodes in the path given
-     *
-     * @param path The path to get file listing off
-     * @param concurrent Whether we should concurrently work on all roots
-     * @return
-     */
-    public TreeSet<String> getLocalInodes(String path, boolean concurrent) {
-        TreeSet<String> files = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
-        if (concurrent) {
-            CountDownLatch latch = new CountDownLatch(_roots.size());
-            String[][] rootFiles = new String[_roots.size()][];
-            for (int i = 0; i < _roots.size(); i++) {
-                _pool.execute(new RootListHandler(rootFiles, i, latch, path));
-            }
-            while (true) {
-                try {
-                    latch.await();
-                    break;
-                } catch (InterruptedException e) {
-                    // Loop around and wait again
-                }
-            }
-            for (int i = 0; i < _roots.size(); i++) {
-                if (rootFiles[i] != null) {
-                    files.addAll(Arrays.asList(rootFiles[i]));
-                }
-            }
-        } else {
-            for (int i = 0; i < _roots.size(); i++) {
-                File rootPath = _roots.get(i).getFile(path);
-                String[] rootFiles = rootPath.list();
-                if (rootFiles != null) {
-                    files.addAll(Arrays.asList(rootFiles));
-                }
-            }
-        }
-        return files;
-    }
-
-    public long getLastModifiedForPath(String path) {
-        long lastModified = Long.MIN_VALUE;
-        for (Root root : _roots) {
-            // This will return 0L if the path does not exist on given root
-            long rootLastModified = root.getFile(path).lastModified();
-            if (rootLastModified > lastModified) {
-                lastModified = rootLastModified;
-            }
-        }
-        return lastModified;
     }
 
     public Root getARoot() {
@@ -292,44 +232,5 @@ public class RootCollection {
 
     public ArrayList<Root> getRootList() {
         return _roots;
-    }
-
-    private class RootListHandler implements Runnable {
-
-        private final String[][] _files;
-        private final int _root;
-        private final CountDownLatch _latch;
-        private final String _path;
-
-        public RootListHandler(String[][] files, int root, CountDownLatch latch, String path) {
-            _files = files;
-            _root = root;
-            _latch = latch;
-            _path = path;
-        }
-
-        public void run() {
-            Thread currThread = Thread.currentThread();
-            currThread.setName("Root List Handler[" + currThread.threadId() + "] " +
-                    "- processing root " + _root + " - " + _path);
-            File rootPath = _roots.get(_root).getFile(_path);
-            if (rootPath.exists()) {
-                _files[_root] = rootPath.list();
-            }
-            _latch.countDown();
-            currThread.setName(RootListHandlerThreadFactory.getIdleThreadName(currThread.threadId()));
-        }
-    }
-}
-
-class RootListHandlerThreadFactory implements ThreadFactory {
-    public static String getIdleThreadName(long threadId) {
-        return "Root List Handler[" + threadId + "] - Waiting for root to process";
-    }
-
-    public Thread newThread(Runnable r) {
-        Thread t = Executors.defaultThreadFactory().newThread(r);
-        t.setName(getIdleThreadName(t.threadId()));
-        return t;
     }
 }

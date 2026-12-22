@@ -132,6 +132,9 @@
   address, or none, works as before. See UPGRADING.txt. A wildcard address (0.0.0.0, ::) in a list
   is refused too, and the slave warns at startup when bind.data.ip lists both families (its passive
   listeners use only the first address for now).
+* Slave remerge (#441, by 17ggy6tf5d): the slave walks each root once and reads only the attributes
+  of each entry, in one thread. The settings threadedremerge, threadedthreads, rootCollectionThreads
+  and concurrent.root.iteration in slave.conf are no longer used. See UPGRADING.txt.
 * The day, week and month transfer counters of the slaves are reset again at the start of each day,
   week and month. They only ever grew, so a slave that reached the limit of the monthlytraffic filter
   (slaveselection-up.conf, slaveselection-down.conf) stayed excluded for good. See UPGRADING.txt.

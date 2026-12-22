@@ -45,16 +45,12 @@ class RootCollectionTest {
         tmp = tmp.toRealPath();
     }
 
-    /** A Slave without running its constructor (it needs a master connection); only the thread count is used. */
+    /** A Slave without running its constructor (it needs a master connection). */
     private static Slave fakeSlave() throws Exception {
         Field unsafeField = Class.forName("sun.misc.Unsafe").getDeclaredField("theUnsafe");
         unsafeField.setAccessible(true);
         sun.misc.Unsafe unsafe = (sun.misc.Unsafe) unsafeField.get(null);
-        Slave slave = (Slave) unsafe.allocateInstance(Slave.class);
-        Field threads = Slave.class.getDeclaredField("_rootCollectionThreads");
-        threads.setAccessible(true);
-        threads.setInt(slave, 1);
-        return slave;
+        return (Slave) unsafe.allocateInstance(Slave.class);
     }
 
     private RootCollection collection(String... rootNames) throws Exception {
