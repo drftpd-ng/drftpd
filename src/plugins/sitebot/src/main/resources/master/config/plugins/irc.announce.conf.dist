@@ -266,3 +266,11 @@ store.path.1.regex=true
 #store.bad.path.1.destination=public
 #store.bad.section.1=*
 #store.bad.section.1.destination=public
+
+# To announce releases that fail the release rules check (rulescheck plugin), uncomment the next lines
+#  and set where they will appear. Not announced unless configured here (or covered by a default.*
+#  entry). Messages are in rulescheck.announcer.theme.
+#rules.fail.path.1=/path/subpath/*
+#rules.fail.path.1.destination=public
+#rules.fail.section.1=*
+#rules.fail.section.1.destination=public

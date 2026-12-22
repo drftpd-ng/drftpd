@@ -1,0 +1,25 @@
+# Release rules check: compares the names of new releases with rules you write, when the directory is made and on
+# SITE PRE. It only reports. Nothing is refused, deleted or nuked.
+
+# Off until this is true and at least one rule set is listed. SITE RULESCHECK -name and -n work while it is off, to
+# try your rules first.
+enabled=false
+
+# Rule set files in config/plugins/rulescheck/. A release is checked against the first one with a binding that matches.
+# example-tv-hd.rules.dist explains the format: copy it to a name of your own.
+#ruleset.1=example-tv-hd.rules
+
+# Strongest action taken, whatever the rules say:
+#  info - store the result, write logs/rulescheck.log, announce (type rules.fail in irc.announce.conf)
+#  warn - as info, and tell the user in the FTP reply
+actions.max=warn
+
+# Rules named in one announce, then "+N more"
+announce.max.rules=3
+
+# Limits on the rule files. A regular expression that runs longer than limits.regex.millis is stopped, and its rule
+# gives no result (never a failure).
+limits.file.kb=256
+limits.rules=200
+limits.regex.length=300
+limits.regex.millis=50
