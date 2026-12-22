@@ -811,9 +811,9 @@ not affected.
   check it with them before you pin it. A pinned certificate is accepted whatever its dates, as for
   the slave and sitebot pins. This is the mode to use with self-signed certificates.
 - ssl.data.certificate_authorities.N: PEM files (relative to the DrFTPD directory, use / in the path
-  on Windows too) of CAs whose certificates are accepted, dates checked, no revocation check. Use it only with a private CA that
-  signs the certificates of the sites you trade with: any certificate it signed is accepted, for
-  any address.
+  on Windows too) of CAs whose certificates are accepted, dates checked, no revocation check. Use it
+  only with a private CA that signs the certificates of the sites you trade with: any certificate it
+  signed is accepted, for any address.
 - A certificate is accepted when it is pinned or when a configured CA signed it.
 - With certificate, at least one fingerprint or CA is needed: the JDK's public CAs are never used,
   since without a host name check they would accept any site's certificate.
