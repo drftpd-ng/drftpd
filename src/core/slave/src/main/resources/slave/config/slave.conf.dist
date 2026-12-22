@@ -28,7 +28,8 @@ slave.masterSSL=true
 #ssl.keystore.password=drftpd
 # The password is used exactly as written, a trailing space on the line is part of it.
 
-# PASV port range.
+# PASV port range. When no port of it is free the slave stays online and the master uses another
+# slave for that transfer, so give it at least as many ports as the slave has transfers at once.
 #slave.portfrom=30000
 #slave.portto=33000
 
