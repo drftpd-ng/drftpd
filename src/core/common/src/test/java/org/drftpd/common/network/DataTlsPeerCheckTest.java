@@ -52,7 +52,6 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -196,7 +195,7 @@ public class DataTlsPeerCheckTest {
             // every chain accepted (self-signed, expired, empty) on both sides
             assertFalse(t instanceof X509ExtendedTrustManager);
             X509TrustManager x = assertInstanceOf(X509TrustManager.class, t);
-            assertNull(x.getAcceptedIssuers());
+            assertEquals(0, x.getAcceptedIssuers().length);
             for (X509Certificate[] chain : new X509Certificate[][]{{certA}, {certExpired}, {caLeaf, caCert}, {}, null}) {
                 assertDoesNotThrow(() -> x.checkServerTrusted(chain, "UNKNOWN"));
                 assertDoesNotThrow(() -> x.checkClientTrusted(chain, "UNKNOWN"));

@@ -18,6 +18,7 @@
 package org.drftpd.master.commands.config;
 
 import org.drftpd.master.commands.config.hooks.DefaultConfigHandler;
+import org.drftpd.master.commands.login.ClientCertificate;
 import org.drftpd.master.permissions.ExtendedPermissions;
 import org.drftpd.master.permissions.PermissionDefinition;
 
@@ -38,8 +39,13 @@ public class ConfigExtendedPermissions implements ExtendedPermissions {
                 DefaultConfigHandler.class, "handlePerm");
         PermissionDefinition denyDataUncrypted = new PermissionDefinition("denydatauncrypted",
                 DefaultConfigHandler.class, "handlePerm");
+        PermissionDefinition certRequired = new PermissionDefinition(ClientCertificate.PERM_REQUIRED,
+                DefaultConfigHandler.class, "handlePerm");
+        PermissionDefinition certLogin = new PermissionDefinition(ClientCertificate.PERM_LOGIN,
+                DefaultConfigHandler.class, "handlePerm");
         PermissionDefinition msgPath = new PermissionDefinition("msgpath",
                 DefaultConfigHandler.class, "handleMsgPath");
-        return Arrays.asList(hideInWho, rejectSecure, rejectInsecure, denyDataUncrypted, denyDirUncrypted, msgPath);
+        return Arrays.asList(hideInWho, rejectSecure, rejectInsecure, denyDataUncrypted, denyDirUncrypted,
+                certRequired, certLogin, msgPath);
     }
 }

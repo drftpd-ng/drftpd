@@ -28,11 +28,13 @@ import org.drftpd.common.util.ConfigLoader;
 import org.drftpd.master.GlobalContext;
 import org.drftpd.master.Master;
 import org.drftpd.master.commands.*;
+import org.drftpd.master.commands.login.ClientCertificate;
 import org.drftpd.master.commands.login.HomeDirectory;
 import org.drftpd.master.network.BaseFtpConnection;
 import org.drftpd.master.network.Session;
 import org.drftpd.master.network.TransferState;
 import org.drftpd.master.permissions.Permission;
+import org.drftpd.master.slavemanagement.SlaveCertificatePin;
 import org.drftpd.master.usermanager.*;
 import org.drftpd.master.util.Time;
 import org.drftpd.slave.exceptions.FileExistsException;
@@ -777,6 +779,39 @@ public class UserManagementHandler extends CommandInterface {
                         userToChange.getKeyedMap().remove(UserManagement.HOMEDIR);
                     } else {
                         userToChange.getKeyedMap().setObject(UserManagement.HOMEDIR, homeDir);
+                    }
+                    response = StandardCommandManager.genericResponse("RESPONSE_200_COMMAND_OK");
+                }
+                case "cert" -> {
+                    if (commandArguments.length < 2) {
+                        throw new ImproperUsageException();
+                    }
+                    if (username.equals("*") || username.startsWith("=")) {
+                        return new CommandResponse(501, "A certificate belongs to one user, name that user");
+                    }
+                    // openssl and keytool may put spaces between the bytes
+                    String fingerprint = SlaveCertificatePin.canonical(fullCommandArgument.substring(commandArguments[0].length()));
+                    if (fingerprint == null) {
+                        return new CommandResponse(501, "Not a SHA-256 fingerprint (64 hex digits)");
+                    }
+                    switch (commandArguments[0].toLowerCase(Locale.ROOT)) {
+                        case "add" -> {
+                            try {
+                                if (!ClientCertificate.add(userToChange, fingerprint)) {
+                                    return new CommandResponse(550, "This certificate is already on the account");
+                                }
+                            } catch (IllegalStateException e) {
+                                return new CommandResponse(550, e.getMessage());
+                            }
+                            logger.info("'{}' added the certificate {} to '{}'", currentUser.getName(), fingerprint, userToChange.getName());
+                        }
+                        case "del" -> {
+                            if (!ClientCertificate.remove(userToChange, fingerprint)) {
+                                return new CommandResponse(550, "This certificate is not on the account");
+                            }
+                            logger.info("'{}' removed the certificate {} from '{}'", currentUser.getName(), fingerprint, userToChange.getName());
+                        }
+                        default -> throw new ImproperUsageException();
                     }
                     response = StandardCommandManager.genericResponse("RESPONSE_200_COMMAND_OK");
                 }

@@ -68,9 +68,9 @@ import java.util.Set;
  * dates, like the slave pins and the sitebot pins. The host name is never checked: FXP peers are given by
  * IP address (PORT / PASV replies), so there is no name to check against.
  * <p>
- * Only {@code checkServerTrusted} changes. When DrFTPD is the TLS server (every ordinary data connection
- * and AUTH TLS) no client certificate is asked for, so {@code checkClientTrusted} is never consulted; it
- * keeps accepting everything as before.
+ * Only {@code checkServerTrusted} changes. When DrFTPD is the TLS server, a client certificate is only asked
+ * for in AUTH TLS, with ssl.client_auth in master.conf. {@code checkClientTrusted} accepts every certificate:
+ * the login compares its fingerprint with those on the account (ClientCertificate in the master).
  */
 public final class DataTlsPeerCheck {
 
@@ -104,13 +104,13 @@ public final class DataTlsPeerCheck {
 
     /**
      * The trust manager the data connections have always used: it accepts every certificate.
-     * Kept exactly as it was (a plain X509TrustManager, getAcceptedIssuers() returns null), so with
-     * ssl.data.verification_mode unset nothing changes.
+     * getAcceptedIssuers() is empty and not null: the master sends that list to FTP clients when it asks them
+     * for a certificate (ssl.client_auth), an empty one meaning any issuer.
      */
     static TrustManager trustAll() {
         return new X509TrustManager() {
             public X509Certificate[] getAcceptedIssuers() {
-                return null;
+                return new X509Certificate[0];
             }
 
             public void checkClientTrusted(X509Certificate[] certs, String authType) {
@@ -381,7 +381,7 @@ public final class DataTlsPeerCheck {
             _confName = confName;
         }
 
-        /** DrFTPD as TLS server asks for no client certificate: unchanged, accepts everything. */
+        /** FTP client certificates (ssl.client_auth) are checked at login, not here: accepts everything. */
         @Override
         public void checkClientTrusted(X509Certificate[] chain, String authType) {
         }

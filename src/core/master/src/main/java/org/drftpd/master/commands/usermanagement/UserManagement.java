@@ -32,6 +32,9 @@ public class UserManagement {
 
     public static final Key<String> HOMEDIR = new Key<>(UserManagement.class, "homedir");
 
+    /** SHA-256 fingerprints of the user's TLS client certificates, see ClientCertificate */
+    public static final Key<String> CERT_FINGERPRINTS = new Key<>(UserManagement.class, "cert_fingerprints");
+
     public static final Key<Boolean> DEBUG = new Key<>(UserManagement.class, "debug");
 
     public static final Key<Float> RATIO = new Key<>(UserManagement.class, "ratio");

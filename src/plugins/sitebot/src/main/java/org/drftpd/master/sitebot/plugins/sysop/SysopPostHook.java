@@ -51,6 +51,10 @@ public class SysopPostHook {
         String message = cmd;
         if (cmd.equals("USER")) {
             user = request.getArgument();
+            if (response.getCode() == 232) {
+                // logged in by a client certificate, there is no PASS
+                message = "LOGIN";
+            }
         } else if (cmd.equals("PASS")) {
             user = ((BaseFtpConnection) request.getSession()).getUserNullUnchecked().getName();
             message = "LOGIN";

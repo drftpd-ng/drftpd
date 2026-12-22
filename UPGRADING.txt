@@ -1100,3 +1100,33 @@ from the .dist files, then run SITE RELOAD.
   something to look at, such as a certificate that expires within 30 days.
 - The command definitions are read from disk, so run it before SITE RELOAD to check them. master.conf and
   perms.conf are checked as last loaded.
+
+### TLS client certificates for FTP users (5.0)
+
+Optional, nothing changes without ssl.client_auth in master.conf (issue #136). To use it:
+
+1. Set ssl.client_auth=want in master.conf and restart the master. Clients without a certificate still
+   log in as before. need makes the TLS handshake of every client without one fail.
+2. Make a certificate for the user, self-signed is fine, for example:
+     openssl req -x509 -newkey rsa:3072 -nodes -days 3650 -subj "/CN=user" -keyout user.key -out user.crt
+     openssl x509 -in user.crt -noout -fingerprint -sha256
+3. Put the fingerprint on the account: SITE CHANGE <user> cert add <fingerprint>
+4. Set who uses it in perms.conf (uncomment the lines from perms.conf.dist):
+   - usercertrequired: certificate and password. Without a certificate of the account, USER answers 530.
+   - usercertlogin: the certificate is enough, USER answers 232 and no password is asked. Without one the
+     password is asked as usual.
+   A user matching both logs in with the certificate only, and never without it.
+
+- SITE CERT is a new command: copy its entry from config/commands/ftp/core.conf.dist to your core.conf.
+  It shows the certificate of the connection; SITE CERT LIST and DEL manage those of the own account.
+- In your own core.conf also change "perms %" of PASS to "perms % *": some clients send PASS after 232 and
+  get 500 otherwise (they stay logged in).
+- SITE CERT ADD adds the certificate of the connection to the own account. Only siteops may use it, see
+  selfadd in core.conf.dist before you open it to more users.
+- Add your own certificate before you put yourself in usercertrequired, or you lock yourself out of FTP.
+- Only the fingerprint counts. Names, issuer and expiry date of the certificate are not checked. To revoke
+  a certificate, remove it with SITE CHANGE <user> cert del <fingerprint>; sessions already logged in stay.
+- Behind a bouncer that ends the TLS connection itself the master sees no certificate of the user: don't
+  put its users in usercertrequired.
+- usercertrequired is for FTP logins. The IRC commands that take a user name and password don't ask for a
+  certificate.

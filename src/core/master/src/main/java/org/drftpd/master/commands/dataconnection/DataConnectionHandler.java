@@ -34,6 +34,7 @@ import org.drftpd.master.commands.CommandRequest;
 import org.drftpd.master.commands.CommandResponse;
 import org.drftpd.master.commands.StandardCommandManager;
 import org.drftpd.master.commands.dataconnection.event.SlowTransferEvent;
+import org.drftpd.master.commands.login.ClientCertificate;
 import org.drftpd.master.exceptions.NoAvailableSlaveException;
 import org.drftpd.master.exceptions.SlaveUnavailableException;
 import org.drftpd.master.network.BaseFtpConnection;
@@ -64,6 +65,7 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.net.UnknownHostException;
+import java.security.cert.CertificateEncodingException;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiFunction;
@@ -127,13 +129,21 @@ public class DataConnectionHandler extends CommandInterface {
             if (sslProtocols != null) {
                 sslSock.setEnabledProtocols(sslProtocols);
             }
+            GlobalContext.getGlobalContext().getClientAuthMode().apply(sslSock);
             logger.debug("[{}] Enabled ciphers for this new connection are as follows: '{}'",
                     sslSock.getRemoteSocketAddress(), Arrays.toString(sslSock.getEnabledCipherSuites()));
             logger.debug("[{}] Enabled protocols for this new connection are as follows: '{}'",
                     sslSock.getRemoteSocketAddress(), Arrays.toString(sslSock.getEnabledProtocols()));
             sslSock.startHandshake();
+            String fingerprint = ClientCertificate.presentedFingerprint(sslSock);
+            if (fingerprint == null) {
+                conn.remove(BaseFtpConnection.CLIENTCERT);
+            } else {
+                conn.setObject(BaseFtpConnection.CLIENTCERT, fingerprint);
+                logger.debug("[{}] Client certificate {}", sslSock.getRemoteSocketAddress(), fingerprint);
+            }
             conn.securityExchangeCompleted();
-        } catch (IOException e) {
+        } catch (IOException | CertificateEncodingException e) {
             logger.warn("", e);
             if (sslSock != null) {
                 try {
