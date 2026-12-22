@@ -63,9 +63,19 @@ public class SSLGetContext {
      * @param cfg the main configuration (master.conf or slave.conf), may be null to use the defaults
      */
     public static synchronized SSLContext getSSLContext(Properties cfg) throws GeneralSecurityException, IOException {
+        return getSSLContext(cfg, null);
+    }
+
+    /**
+     * @param peerCheck the result of {@link DataTlsPeerCheck#fromConfig} when the caller already read the ssl.data.*
+     *                  keys (the slave does at startup, before the first transfer needs this context), so that the CA
+     *                  files are not read again; null to read them now
+     */
+    public static synchronized SSLContext getSSLContext(Properties cfg, TrustManager peerCheck)
+            throws GeneralSecurityException, IOException {
         // Setup a new context if we do not have one already
         if (_context == null) {
-            _context = createSSLContext(cfg, null);
+            _context = createSSLContext(cfg, null, peerCheck);
         }
 
         return _context;
@@ -105,6 +115,14 @@ public class SSLGetContext {
      * @param baseDir directory a relative keystore path is resolved against, null for the working directory
      */
     static SSLContext createSSLContext(Properties cfg, Path baseDir) throws GeneralSecurityException, IOException {
+        return createSSLContext(cfg, baseDir, null);
+    }
+
+    /**
+     * @param peerCheck see {@link #getSSLContext(Properties, TrustManager)}
+     */
+    static SSLContext createSSLContext(Properties cfg, Path baseDir, TrustManager peerCheck)
+            throws GeneralSecurityException, IOException {
         String path = getKeystorePath(cfg);
         String configuredPassword = getKeystorePassword(cfg);
         if (configuredPassword.isEmpty()) {
@@ -123,7 +141,8 @@ public class SSLGetContext {
         // ssl.data.verification_mode=certificate with ssl.data.fingerprint.N (or ssl.data.certificate_authorities.N)
         // turns the check on, see DataTlsPeerCheck.
         // The slave -> master link does not use this context: it has master.ssl.verification_mode (slave.conf).
-        TrustManager[] trustManagers = new TrustManager[]{DataTlsPeerCheck.fromConfig(cfg, baseDir, confName(cfg))};
+        TrustManager[] trustManagers = new TrustManager[]{
+                peerCheck != null ? peerCheck : DataTlsPeerCheck.fromConfig(cfg, baseDir, confName(cfg))};
 
         KeyManagerFactory kmf = KeyManagerFactory.getInstance("PKIX");
 

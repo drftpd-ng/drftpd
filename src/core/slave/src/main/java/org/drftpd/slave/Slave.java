@@ -56,6 +56,7 @@ import org.drftpd.slave.vfs.RootCollection;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLHandshakeException;
 import javax.net.ssl.SSLSocket;
+import javax.net.ssl.TrustManager;
 import java.io.*;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
@@ -158,6 +159,9 @@ public class Slave extends SslConfigurationLoader {
 
     private volatile boolean _sslContextFailureLogged;
 
+    /** ssl.data.*: the check of the other site's certificate on TLS data connections (SSCN ON / CPSV) */
+    private final TrustManager _dataPeerCheck;
+
     public Slave(Properties p) throws IOException, SSLUnavailableException {
         super(SETTING_PREFIX);
         _cfg = p;
@@ -171,9 +175,9 @@ public class Slave extends SslConfigurationLoader {
         if (mixed != null) {
             logger.warn(mixed);
         }
-        // the TLS data connections are set up on the first transfer: check the ssl.data.* keys now, so that a
-        // bad value stops the slave at startup instead of failing (or running unchecked) later
-        DataTlsPeerCheck.fromConfig(p, null, "slave.conf");
+        // the TLS data connections are set up on the first transfer: read the ssl.data.* keys and CA files now, so
+        // that a bad value stops the slave at startup instead of failing every transfer later
+        _dataPeerCheck = DataTlsPeerCheck.fromConfig(p, null, "slave.conf");
         try {
             _sslConfig = load(Paths.get(""));
             SSLService.getSSLService().registerSSLConfiguration(SETTING_PREFIX, _sslConfig);
@@ -906,7 +910,7 @@ public class Slave extends SslConfigurationLoader {
 
     public SSLContext getSSLContext() {
         try {
-            return SSLGetContext.getSSLContext(_cfg);
+            return SSLGetContext.getSSLContext(_cfg, _dataPeerCheck);
         } catch(GeneralSecurityException | IOException e) {
             if (!_sslContextFailureLogged) {
                 _sslContextFailureLogged = true;

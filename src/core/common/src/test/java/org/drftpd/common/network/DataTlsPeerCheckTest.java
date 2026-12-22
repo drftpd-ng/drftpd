@@ -29,6 +29,7 @@ import javax.net.ssl.SSLSocket;
 import javax.net.ssl.TrustManager;
 import javax.net.ssl.X509ExtendedTrustManager;
 import javax.net.ssl.X509TrustManager;
+import javax.security.auth.x500.X500Principal;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
@@ -325,6 +326,42 @@ public class DataTlsPeerCheckTest {
         m = configError("ssl.data.verification_mode", "certificate",
                 "ssl.data.certificate_authorities.1", expiredPem.toString());
         assertTrue(m.contains("ssl.data.certificate_authorities.1") && m.contains("not valid now"), m);
+    }
+
+    @Test
+    public void testInvalidCaPathIsAConfigError() {
+        // NUL is refused in a path by every platform; the message must not carry it as is
+        String m = configError("ssl.data.verification_mode", "certificate",
+                "ssl.data.certificate_authorities.1", "config/fxp\u0000ca.pem");
+        assertTrue(m.contains("ssl.data.certificate_authorities.1 in master.conf") && m.contains("fxp?ca.pem"), m);
+    }
+
+    @Test
+    public void testCaFilesAreReadOnce() throws Exception {
+        // the slave reads the keys at startup and builds its context on the first transfer: a CA file moved
+        // meanwhile must not make every transfer fail
+        Path ca = Files.copy(caPem, dir.resolve("moved.pem"));
+        Properties p = props("ssl.keystore.path", siteB.toString(), "ssl.keystore.password", PW,
+                "ssl.data.verification_mode", "certificate", "ssl.data.certificate_authorities.1", ca.toString());
+        TrustManager check = DataTlsPeerCheck.fromConfig(p, null, "slave.conf");
+        Files.delete(ca);
+        SSLContext client = SSLGetContext.createSSLContext(p, null, check);
+        try (Server leaf = new Server(context(caLeafStore), 0); Server a = new Server(context(siteA), 0)) {
+            connect(client, leaf.port());
+            assertThrows(SSLHandshakeException.class, () -> connect(client, a.port()));
+        }
+    }
+
+    @Test
+    public void testSubjectIsSafeToLog() {
+        // the other site chooses its certificate's subject
+        String name = new X500Principal("CN=\"evil\\0A2026-12-22 forged line\"").getName();
+        assertTrue(name.contains("\n"), "the JDK keeps the line feed: " + name);
+        assertEquals("CN=evil?2026-12-22 forged line", DataTlsPeerCheck.printable(name));
+        assertEquals("a?b?c?d", DataTlsPeerCheck.printable("a\rb\u202Ec\u2028d"));
+        assertEquals("CN=S\u00E9bastien, O=\u6771\u4EAC", DataTlsPeerCheck.printable("CN=S\u00E9bastien, O=\u6771\u4EAC"));
+        assertEquals("x".repeat(256), DataTlsPeerCheck.printable("x".repeat(256)));
+        assertEquals("x".repeat(256) + "...", DataTlsPeerCheck.printable("x".repeat(257)));
     }
 
     @Test

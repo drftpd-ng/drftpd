@@ -29,6 +29,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.Socket;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.security.GeneralSecurityException;
@@ -84,6 +85,8 @@ public final class DataTlsPeerCheck {
     public static final String CERTIFICATE_AUTHORITIES_KEY = PREFIX + "certificate_authorities";
 
     private static final String SHA256_PREFIX = "SHA256:";
+
+    private static final int MAX_LOGGED_TEXT = 256;
 
     /** Thrown at startup when an ssl.data.* key is invalid: the master or the slave must not start. */
     public static final class ConfigException extends IllegalArgumentException {
@@ -272,7 +275,14 @@ public final class DataTlsPeerCheck {
 
     private static Collection<X509Certificate> readCertificates(String key, String path, Path baseDir,
                                                                 String confName) {
-        Path file = baseDir == null ? Paths.get(path) : baseDir.resolve(path);
+        Path file;
+        try {
+            file = baseDir == null ? Paths.get(path) : baseDir.resolve(path);
+        } catch (InvalidPathException e) {
+            // e.g. a config\fxp-ca.pem on Windows: a single backslash is an escape in a .conf file
+            throw new ConfigException(key + " in " + confName + " is not a valid file name: '" + printable(path)
+                    + "' (use / or \\\\ between directories, a single \\ is an escape)", e);
+        }
         List<X509Certificate> certs = new ArrayList<>();
         try (InputStream in = Files.newInputStream(file)) {
             for (Certificate c : CertificateFactory.getInstance("X.509").generateCertificates(in)) {
@@ -327,6 +337,30 @@ public final class DataTlsPeerCheck {
             // Every Java platform is required to support SHA-256
             throw new IllegalStateException(e);
         }
+    }
+
+    /**
+     * Text from the other site's certificate (or a path), safe to log: control characters (a line feed would
+     * start a forged log line), invisible and unassigned characters become '?', and it is cut to
+     * {@link #MAX_LOGGED_TEXT} characters.
+     */
+    static String printable(String text) {
+        StringBuilder sb = new StringBuilder();
+        int kept = 0;
+        for (int i = 0; i < text.length(); kept++) {
+            if (kept == MAX_LOGGED_TEXT) {
+                return sb.append("...").toString();
+            }
+            int cp = text.codePointAt(i);
+            i += Character.charCount(cp);
+            boolean shown = switch (Character.getType(cp)) {
+                case Character.CONTROL, Character.FORMAT, Character.LINE_SEPARATOR, Character.PARAGRAPH_SEPARATOR,
+                     Character.PRIVATE_USE, Character.SURROGATE, Character.UNASSIGNED -> false;
+                default -> true;
+            };
+            sb.appendCodePoint(shown ? cp : '?');
+        }
+        return sb.toString();
     }
 
     /** The trust manager used with ssl.data.verification_mode=certificate. */
@@ -410,14 +444,14 @@ public final class DataTlsPeerCheck {
                             actual);
                     return;
                 } catch (CertificateException e) {
-                    caFailure = e.getMessage();
+                    caFailure = printable(String.valueOf(e.getMessage()));
                 }
             }
             String reason = (_pins.isEmpty() ? "" : "not in " + FINGERPRINT_KEY + ".N")
                     + (_pins.isEmpty() || caFailure == null ? "" : ", and ")
                     + (caFailure == null ? "" : "not accepted by " + CERTIFICATE_AUTHORITIES_KEY + ".N (" + caFailure + ")");
             logger.warn("TLS data connection to {} refused: certificate {} (subject {}) is {}. To accept it, add it "
-                    + "to {}.N in {}", where, actual, chain[0].getSubjectX500Principal().getName(), reason,
+                    + "to {}.N in {}", where, actual, printable(chain[0].getSubjectX500Principal().getName()), reason,
                     FINGERPRINT_KEY, _confName);
             throw new CertificateException("certificate " + actual + " of the other site is not accepted by "
                     + PREFIX + "* in " + _confName);
