@@ -33,6 +33,7 @@ import org.drftpd.common.util.PortRange;
 import org.drftpd.common.util.PropertyHelper;
 import org.drftpd.common.util.Version;
 import org.drftpd.master.commands.CommandManagerInterface;
+import org.drftpd.master.commands.login.ClientCertificate;
 import org.drftpd.master.config.ConfigInterface;
 import org.drftpd.master.config.ConfigManager;
 import org.drftpd.master.cron.TimeEventInterface;
@@ -88,6 +89,7 @@ public class GlobalContext {
     private String _shutdownMessage = null;
     private final Timer _timer = new Timer("GlobalContextTimer");
     private SSLContext _sslContext;
+    private ClientCertificate.Mode _clientAuthMode = ClientCertificate.Mode.NONE;
     private TimeManager _timeManager;
     private IndexEngineInterface _indexEngine;
 
@@ -451,6 +453,8 @@ public class GlobalContext {
         Master.getBindIP();
         Master.getSlaveBindIP();
         Master.getDataBindIPs();
+        // an invalid ssl.client_auth stops the master here too
+        _clientAuthMode = ClientCertificate.Mode.fromConfig(getConfig().getMainProperties());
 
         CommitManager.getCommitManager().start();
         _timeManager = new TimeManager();
@@ -484,6 +488,13 @@ public class GlobalContext {
 
         // Subscribe to events
         AnnotationProcessor.process(this);
+    }
+
+    /**
+     * @return whether FTP clients are asked for a certificate in AUTH TLS (ssl.client_auth, read at startup)
+     */
+    public ClientCertificate.Mode getClientAuthMode() {
+        return _clientAuthMode;
     }
 
     public SSLContext getSSLContext() {

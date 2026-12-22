@@ -17,15 +17,12 @@
  */
 package org.drftpd.common.network;
 
-import org.elasticsearch.common.ssl.SslConfiguration;
-import org.elasticsearch.common.ssl.SslConfigurationLoader;
 
 import java.io.File;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -126,46 +123,21 @@ final class TlsTestKeys {
         return pem;
     }
 
-    /** Reads settings from Properties, like the master and slave loaders do. Lists are comma separated. */
-    private static class Loader extends SslConfigurationLoader {
-        private final Properties _props;
-
-        Loader(String prefix, Properties props) {
-            super(prefix);
-            _props = props;
-        }
-
-        @Override
-        protected String getSettingAsString(String key) {
-            return _props.getProperty(key);
-        }
-
-        @Override
-        protected char[] getSecureSetting(String key) {
-            return null;
-        }
-
-        @Override
-        protected List<String> getSettingAsList(String key) {
-            String value = _props.getProperty(key);
-            return value == null ? null : Arrays.asList(value.split(","));
-        }
-    }
-
     /**
      * @param keyValues setting names without prefix (e.g. verification_mode) and their values
      */
-    static SslConfiguration config(String... keyValues) {
+    static TlsConfiguration config(String... keyValues) {
         String prefix = "test" + PREFIXES.incrementAndGet() + ".ssl.";
         Properties p = new Properties();
         // protocols and ciphers as in the shipped master.conf.dist and slave.conf.dist
-        p.setProperty(prefix + "supported_protocols", "TLSv1.3");
-        p.setProperty(prefix + "cipher_suites",
-                "TLS_AES_128_GCM_SHA256,TLS_AES_256_GCM_SHA384,TLS_CHACHA20_POLY1305_SHA256");
+        p.setProperty(prefix + "supported_protocols.1", "TLSv1.3");
+        p.setProperty(prefix + "cipher_suites.1", "TLS_AES_128_GCM_SHA256");
+        p.setProperty(prefix + "cipher_suites.2", "TLS_AES_256_GCM_SHA384");
+        p.setProperty(prefix + "cipher_suites.3", "TLS_CHACHA20_POLY1305_SHA256");
         for (int i = 0; i < keyValues.length; i += 2) {
             p.setProperty(prefix + keyValues[i], keyValues[i + 1]);
         }
-        return new Loader(prefix, p).load(Paths.get(""));
+        return TlsConfiguration.load(prefix, p);
     }
 
     /** keystore.path and keystore.password settings for a keystore. */

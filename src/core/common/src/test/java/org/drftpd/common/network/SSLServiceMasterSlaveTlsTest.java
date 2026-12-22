@@ -17,7 +17,6 @@
  */
 package org.drftpd.common.network;
 
-import org.elasticsearch.common.ssl.SslConfiguration;
 import org.junit.jupiter.api.Test;
 
 import javax.net.ssl.SSLParameters;
@@ -66,7 +65,7 @@ public class SSLServiceMasterSlaveTlsTest {
     /**
      * The master accepts one connection and the slave connects to host, then both exchange one byte.
      */
-    private static Result connect(SslConfiguration master, SslConfiguration slave, String host) throws Exception {
+    private static Result connect(TlsConfiguration master, TlsConfiguration slave, String host) throws Exception {
         return connect(master, slave, host, true);
     }
 
@@ -74,7 +73,7 @@ public class SSLServiceMasterSlaveTlsTest {
      * @param layered true to connect like Slave (TLS on top of a connected socket, for host), false to connect
      *                an unconnected socket from the factory to the address of host
      */
-    private static Result connect(SslConfiguration master, SslConfiguration slave, String host, boolean layered)
+    private static Result connect(TlsConfiguration master, TlsConfiguration slave, String host, boolean layered)
             throws Exception {
         SSLService service = new SSLService();
         service.registerSSLConfiguration("slavemanager.ssl", master);
@@ -121,7 +120,7 @@ public class SSLServiceMasterSlaveTlsTest {
     }
 
     /** Opens the slave socket the way Slave does: TLS on top of a connected socket, for master.host. */
-    private static SSLSocket slaveSocket(SSLService service, SslConfiguration slave, String host, int port)
+    private static SSLSocket slaveSocket(SSLService service, TlsConfiguration slave, String host, int port)
             throws Exception {
         Socket plain = new Socket();
         plain.setSoTimeout(30000);
@@ -132,7 +131,7 @@ public class SSLServiceMasterSlaveTlsTest {
     }
 
     /** The way Slave opened its socket before 5.0: an unconnected socket from the factory. */
-    private static SSLSocket unconnectedSocket(SSLService service, SslConfiguration slave, String host, int port)
+    private static SSLSocket unconnectedSocket(SSLService service, TlsConfiguration slave, String host, int port)
             throws Exception {
         SSLSocket socket = (SSLSocket) service.sslSocketFactory(slave).createSocket();
         socket.setSoTimeout(30000);
@@ -152,28 +151,28 @@ public class SSLServiceMasterSlaveTlsTest {
     @Test
     public void certificateChecksTheChainButNotTheHostName() throws Exception {
         Result r = connect(config(keystore(MASTER_UNNAMED)), config("verification_mode", "certificate",
-                "certificate_authorities", MASTER_UNNAMED_PEM.toString()), "localhost");
+                "certificate_authorities.1", MASTER_UNNAMED_PEM.toString()), "localhost");
         assertTrue(r.connected(), r.toString());
     }
 
     @Test
     public void certificateRefusesAnUntrustedMaster() throws Exception {
         Result r = connect(config(keystore(MASTER_UNNAMED)), config("verification_mode", "certificate",
-                "certificate_authorities", MASTER_NAMED_PEM.toString()), "localhost");
+                "certificate_authorities.1", MASTER_NAMED_PEM.toString()), "localhost");
         assertNotNull(r._slave, r.toString());
     }
 
     @Test
     public void fullRefusesAnUntrustedMaster() throws Exception {
         Result r = connect(config(keystore(MASTER_UNNAMED)), config("verification_mode", "full",
-                "certificate_authorities", MASTER_NAMED_PEM.toString()), "localhost");
+                "certificate_authorities.1", MASTER_NAMED_PEM.toString()), "localhost");
         assertNotNull(r._slave, r.toString());
     }
 
     @Test
     public void fullAcceptsAMasterCertificateForTheHostName() throws Exception {
         Result r = connect(config(keystore(MASTER_NAMED)), config("verification_mode", "full",
-                "certificate_authorities", MASTER_NAMED_PEM.toString()), "localhost");
+                "certificate_authorities.1", MASTER_NAMED_PEM.toString()), "localhost");
         assertTrue(r.connected(), r.toString());
         assertEquals("localhost", r._peerHost);
     }
@@ -181,17 +180,17 @@ public class SSLServiceMasterSlaveTlsTest {
     @Test
     public void certificateAcceptsAnAddressThatIsNotInTheCertificate() throws Exception {
         Result r = connect(config(keystore(MASTER_NAMED)), config("verification_mode", "certificate",
-                "certificate_authorities", MASTER_NAMED_PEM.toString()), "127.0.0.1");
+                "certificate_authorities.1", MASTER_NAMED_PEM.toString()), "127.0.0.1");
         assertTrue(r.connected(), r.toString());
     }
 
     @Test
     public void onlyFullSetsEndpointIdentification() throws Exception {
         Result full = connect(config(keystore(MASTER_NAMED)), config("verification_mode", "full",
-                "certificate_authorities", MASTER_NAMED_PEM.toString()), "localhost");
+                "certificate_authorities.1", MASTER_NAMED_PEM.toString()), "localhost");
         assertEquals("HTTPS", full._slaveParameters.getEndpointIdentificationAlgorithm());
         Result certificate = connect(config(keystore(MASTER_NAMED)), config("verification_mode", "certificate",
-                "certificate_authorities", MASTER_NAMED_PEM.toString()), "localhost");
+                "certificate_authorities.1", MASTER_NAMED_PEM.toString()), "localhost");
         assertNull(certificate._slaveParameters.getEndpointIdentificationAlgorithm());
         Result none = connect(config(keystore(MASTER_NAMED)), config("verification_mode", "none"), "localhost");
         assertNull(none._slaveParameters.getEndpointIdentificationAlgorithm());
@@ -201,7 +200,7 @@ public class SSLServiceMasterSlaveTlsTest {
     public void fullRefusesAMasterCertificateForAnotherHostName() throws Exception {
         // The default genkey certificate (CN=drftpd, no host name), trusted, but not valid for localhost
         Result r = connect(config(keystore(MASTER_UNNAMED)), config("verification_mode", "full",
-                "certificate_authorities", MASTER_UNNAMED_PEM.toString()), "localhost");
+                "certificate_authorities.1", MASTER_UNNAMED_PEM.toString()), "localhost");
         assertNotNull(r._slave, r.toString());
     }
 
@@ -209,31 +208,31 @@ public class SSLServiceMasterSlaveTlsTest {
     public void fullRefusesAnAddressThatIsNotInTheCertificate() throws Exception {
         // master.host=127.0.0.1 while the certificate only names localhost
         Result r = connect(config(keystore(MASTER_NAMED)), config("verification_mode", "full",
-                "certificate_authorities", MASTER_NAMED_PEM.toString()), "127.0.0.1");
+                "certificate_authorities.1", MASTER_NAMED_PEM.toString()), "127.0.0.1");
         assertNotNull(r._slave, r.toString());
     }
 
     @Test
     public void fullChecksTheHostNameOnAnUnconnectedSocketToo() throws Exception {
         Result wrong = connect(config(keystore(MASTER_UNNAMED)), config("verification_mode", "full",
-                "certificate_authorities", MASTER_UNNAMED_PEM.toString()), "localhost", false);
+                "certificate_authorities.1", MASTER_UNNAMED_PEM.toString()), "localhost", false);
         assertNotNull(wrong._slave, wrong.toString());
         Result right = connect(config(keystore(MASTER_NAMED)), config("verification_mode", "full",
-                "certificate_authorities", MASTER_NAMED_PEM.toString()), "localhost", false);
+                "certificate_authorities.1", MASTER_NAMED_PEM.toString()), "localhost", false);
         assertTrue(right.connected(), right.toString());
     }
 
     // ---- the master checking slaves (slavemanager.ssl.* in master.conf) ----
 
-    private static SslConfiguration master(String... keyValues) {
+    private static TlsConfiguration master(String... keyValues) {
         return config(keystore(MASTER_NAMED, keyValues));
     }
 
-    private static SslConfiguration slaveWithoutKeystore() {
+    private static TlsConfiguration slaveWithoutKeystore() {
         return config("verification_mode", "none");
     }
 
-    private static SslConfiguration slaveWithKeystore(Path ks) {
+    private static TlsConfiguration slaveWithKeystore(Path ks) {
         return config(keystore(ks, "verification_mode", "none"));
     }
 
@@ -260,21 +259,21 @@ public class SSLServiceMasterSlaveTlsTest {
     @Test
     public void requiredRefusesASlaveWithoutCertificate() throws Exception {
         Result r = connect(master("verification_mode", "certificate", "client_authentication", "required",
-                "certificate_authorities", SLAVE_PEM.toString()), slaveWithoutKeystore(), "localhost");
+                "certificate_authorities.1", SLAVE_PEM.toString()), slaveWithoutKeystore(), "localhost");
         assertNotNull(r._master, r.toString());
     }
 
     @Test
     public void optionalRefusesAnUntrustedSlaveCertificate() throws Exception {
         Result r = connect(master("verification_mode", "certificate", "client_authentication", "optional",
-                "certificate_authorities", SLAVE_PEM.toString()), slaveWithKeystore(MASTER_UNNAMED), "localhost");
+                "certificate_authorities.1", SLAVE_PEM.toString()), slaveWithKeystore(MASTER_UNNAMED), "localhost");
         assertNotNull(r._master, r.toString());
     }
 
     @Test
     public void optionalAcceptsATrustedSlaveCertificate() throws Exception {
         Result r = connect(master("verification_mode", "certificate", "client_authentication", "optional",
-                "certificate_authorities", SLAVE_PEM.toString()), slaveWithKeystore(SLAVE), "localhost");
+                "certificate_authorities.1", SLAVE_PEM.toString()), slaveWithKeystore(SLAVE), "localhost");
         assertTrue(r.connected(), r.toString());
         assertEquals(1, r._slaveCertificates.length);
     }
@@ -291,7 +290,7 @@ public class SSLServiceMasterSlaveTlsTest {
     public void noneWithConfiguredCaAcceptsASlaveWithoutCertificate() throws Exception {
         // verification_mode=none ignores certificate_authorities: optional stays optional
         Result r = connect(master("verification_mode", "none", "client_authentication", "optional",
-                "certificate_authorities", SLAVE_PEM.toString()), slaveWithoutKeystore(), "localhost");
+                "certificate_authorities.1", SLAVE_PEM.toString()), slaveWithoutKeystore(), "localhost");
         assertTrue(r.connected(), r.toString());
     }
 
@@ -299,14 +298,14 @@ public class SSLServiceMasterSlaveTlsTest {
     public void clientAuthenticationNoneWithConfiguredCaAcceptsASlaveWithoutCertificate() throws Exception {
         // only optional is treated as required, an explicit none is kept
         Result r = connect(master("verification_mode", "certificate", "client_authentication", "none",
-                "certificate_authorities", SLAVE_PEM.toString()), slaveWithoutKeystore(), "localhost");
+                "certificate_authorities.1", SLAVE_PEM.toString()), slaveWithoutKeystore(), "localhost");
         assertTrue(r.connected(), r.toString());
     }
 
     @Test
     public void optionalWithConfiguredCaRefusesASlaveWithoutCertificate() throws Exception {
         Result r = connect(master("verification_mode", "certificate", "client_authentication", "optional",
-                "certificate_authorities", SLAVE_PEM.toString()), slaveWithoutKeystore(), "localhost");
+                "certificate_authorities.1", SLAVE_PEM.toString()), slaveWithoutKeystore(), "localhost");
         assertNotNull(r._master, r.toString());
     }
 

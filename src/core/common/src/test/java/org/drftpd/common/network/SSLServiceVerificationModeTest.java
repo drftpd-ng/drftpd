@@ -17,49 +17,20 @@
  */
 package org.drftpd.common.network;
 
-import org.elasticsearch.common.ssl.SslConfiguration;
-import org.elasticsearch.common.ssl.SslConfigurationLoader;
 import org.junit.jupiter.api.Test;
 
-import java.nio.file.Paths;
-import java.util.List;
 import java.util.Properties;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 public class SSLServiceVerificationModeTest {
 
-    /** Reads settings from Properties, like the master and slave loaders do. */
-    private static class Loader extends SslConfigurationLoader {
-        private final Properties _props;
-
-        Loader(Properties props) {
-            super("test.ssl.");
-            _props = props;
-        }
-
-        @Override
-        protected String getSettingAsString(String key) {
-            return _props.getProperty(key);
-        }
-
-        @Override
-        protected char[] getSecureSetting(String key) {
-            return null;
-        }
-
-        @Override
-        protected List<String> getSettingAsList(String key) {
-            return null;
-        }
-    }
-
-    private static SslConfiguration config(String verificationMode) {
+    private static TlsConfiguration config(String verificationMode) {
         Properties p = new Properties();
         if (verificationMode != null) {
             p.setProperty("test.ssl.verification_mode", verificationMode);
         }
-        return new Loader(p).load(Paths.get(""));
+        return TlsConfiguration.load("test.ssl.", p);
     }
 
     @Test
@@ -74,8 +45,8 @@ public class SSLServiceVerificationModeTest {
     }
 
     @Test
-    public void missingSettingUsesTheLibraryDefault() {
-        // The elasticsearch default is full verification; the shipped .conf.dist files set none explicitly
+    public void missingSettingUsesTheDefault() {
+        // The default is full verification; the shipped .conf.dist files set none explicitly
         assertFalse(SSLService.isCertificateVerificationDisabled(config(null)));
     }
 }

@@ -153,6 +153,11 @@
   fingerprints (ssl.data.fingerprint.N) or CA files (ssl.data.certificate_authorities.N), in master.conf
   and slave.conf. Off by default: every certificate is accepted as before. An invalid ssl.data.* key
   stops the master or the slave at startup. See UPGRADING.txt.
+* TLS client certificates for FTP users (issue #136, RFC 0003): ssl.client_auth=want in master.conf asks
+  clients for a certificate, and its SHA-256 fingerprint is compared with those on the account.
+  usercertrequired in perms.conf requires it on top of the password, usercertlogin accepts it instead of
+  the password. New SITE CERT command and SITE CHANGE <user> cert add|del <fingerprint>. Off by default.
+  See UPGRADING.txt.
 * Bind addresses per role, RFC 0008 phase 2: new optional master.data.ip (master.conf, the master's
   own data connections), bind.master.ip and bind.data.ip (slave.conf, the link to the master and the
   data connections), each defaulting to master.ip or bind.ip as before. Every bind address setting
@@ -188,6 +193,13 @@
   release with MP3 or FLAC files completes. Off by default.
 * Zipscript: new optional racestats.file.enabled and racestats.file.name in zipscript.conf (#590) create
   a text file with the race result in a release when it completes. Off by default.
+* New command SITE DOCTOR [config|slaves] for siteops, also on IRC (RFC 0009, issue #747): read-only checks
+  with one OK, WARN or FAIL line each and a summary. It checks the command definitions, the bind addresses
+  and pasv_addr, the TLS certificates, the slaves and the search index. Add the SITE DOCTOR and doctor
+  entries if you use your own core.conf files. See UPGRADING.txt.
+* The TLS settings of the master <-> slave connection (slavemanager.ssl.*, master.ssl.*) are now read by
+  DrFTPD itself instead of the elasticsearch-ssl-config library (#603), which is no longer shipped. The
+  settings, their defaults and the key files that work stay the same.
 * Plugins (#602): the classes of a plugin are found through the files in META-INF/services of its jar,
   no longer by a search through all the jars with the unmaintained reflections library, which is removed
   together with javassist. Plugins from elsewhere have to add these files: a class without an entry is not

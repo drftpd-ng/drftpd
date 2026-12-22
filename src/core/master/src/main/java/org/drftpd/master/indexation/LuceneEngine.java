@@ -117,9 +117,9 @@ import java.util.regex.PatternSyntaxException;
  */
 public class LuceneEngine implements IndexEngineInterface {
     protected static final Analyzer ANALYZER = new AlphanumericalAnalyzer();
-    protected static final String INDEX_DIR = "userdata/index";
+    public static final String INDEX_DIR = "userdata/index";
     /** Suffix added to the index directory when it is moved aside because it can't be read. */
-    static final String INCOMPATIBLE_SUFFIX = ".incompatible-";
+    public static final String INCOMPATIBLE_SUFFIX = ".incompatible-";
     /**
      * Commit user data entry set to "true" while the index is not a complete image of the VFS:
      * from the creation of an empty index replacing an unreadable one, or from the start of a

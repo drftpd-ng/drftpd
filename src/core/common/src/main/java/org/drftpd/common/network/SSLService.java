@@ -4,9 +4,6 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
 import org.drftpd.common.exceptions.SSLServiceException;
-import org.elasticsearch.common.ssl.DiagnosticTrustManager;
-import org.elasticsearch.common.ssl.SslClientAuthenticationMode;
-import org.elasticsearch.common.ssl.SslConfiguration;
 
 import javax.net.ssl.*;
 import java.io.IOException;
@@ -17,7 +14,6 @@ import java.security.KeyManagementException;
 import java.security.NoSuchAlgorithmException;
 import java.util.*;
 import java.util.function.Supplier;
-import java.util.stream.Collectors;
 
 /**
  * This class is inspired by the SSLService class in elastic search x-pack module
@@ -33,10 +29,8 @@ public class SSLService {
      * examples are: master.ssl, slavemanager.ssl
      * This is a handy generic way to find initialized ssl configurations
      */
-    private final Map<String, SslConfiguration> _sslConfigurations = new HashMap<>();
-    private final Map<SslConfiguration, SSLContext> _sslContexts = new HashMap<>();
-
-    private boolean _diagnoseTrustExceptions = false;
+    private final Map<String, TlsConfiguration> _sslConfigurations = new HashMap<>();
+    private final Map<TlsConfiguration, SSLContext> _sslContexts = new HashMap<>();
 
     private static final Map<String, String> ORDERED_PROTOCOL_ALGORITHM_MAP;
     static {
@@ -68,7 +62,7 @@ public class SSLService {
      * @return true when the configuration does not check the certificate of the remote end
      * (verification_mode=none)
      */
-    public static boolean isCertificateVerificationDisabled(SslConfiguration configuration) {
+    public static boolean isCertificateVerificationDisabled(TlsConfiguration configuration) {
         return !configuration.getVerificationMode().isCertificateVerificationEnabled();
     }
 
@@ -77,9 +71,8 @@ public class SSLService {
      * configuration (certificate_authorities or truststore.path), not against the default trust store of the
      * Java runtime, and verification_mode is not none
      */
-    public static boolean hasConfiguredTrust(SslConfiguration configuration) {
-        return !isCertificateVerificationDisabled(configuration)
-                && !configuration.getTrustConfig().getDependentFiles().isEmpty();
+    public static boolean hasConfiguredTrust(TlsConfiguration configuration) {
+        return configuration.hasConfiguredTrust();
     }
 
     /**
@@ -88,8 +81,8 @@ public class SSLService {
      * certificate authorities the admin chose. With optional alone a client that sends no certificate would
      * pass that check without a certificate.
      */
-    public static boolean isOptionalClientAuthRequired(SslConfiguration configuration) {
-        return configuration.getClientAuth() == SslClientAuthenticationMode.OPTIONAL
+    public static boolean isOptionalClientAuthRequired(TlsConfiguration configuration) {
+        return configuration.getClientAuthentication() == TlsClientAuthentication.OPTIONAL
                 && hasConfiguredTrust(configuration);
     }
 
@@ -97,9 +90,9 @@ public class SSLService {
      * @return the client authentication a server with this configuration applies: required instead of optional
      * when {@link #isOptionalClientAuthRequired}, otherwise client_authentication as configured
      */
-    public static SslClientAuthenticationMode effectiveClientAuth(SslConfiguration configuration) {
+    public static TlsClientAuthentication effectiveClientAuth(TlsConfiguration configuration) {
         return isOptionalClientAuthRequired(configuration)
-                ? SslClientAuthenticationMode.REQUIRED : configuration.getClientAuth();
+                ? TlsClientAuthentication.REQUIRED : configuration.getClientAuthentication();
     }
 
     /**
@@ -110,7 +103,7 @@ public class SSLService {
      * @param prefix setting prefix, e.g. "slavemanager.ssl."
      * @return the message to log, or null when verification_mode is not full
      */
-    public static String serverHostnameNote(String prefix, SslConfiguration configuration) {
+    public static String serverHostnameNote(String prefix, TlsConfiguration configuration) {
         if (!configuration.getVerificationMode().isHostnameVerificationEnabled()) {
             return null;
         }
@@ -125,7 +118,7 @@ public class SSLService {
      * @param prefix setting prefix, e.g. "slavemanager.ssl."
      * @return the message to log, or null when client_authentication is applied as configured
      */
-    public static String serverClientAuthNote(String prefix, SslConfiguration configuration) {
+    public static String serverClientAuthNote(String prefix, TlsConfiguration configuration) {
         if (!isOptionalClientAuthRequired(configuration)) {
             return null;
         }
@@ -136,11 +129,7 @@ public class SSLService {
                 + "client_authentication=required to keep this behaviour without this message";
     }
 
-    public void setTrustExceptionsDiagnose(boolean state) {
-        _diagnoseTrustExceptions = state;
-    }
-
-    public void registerSSLConfiguration(String prefix, SslConfiguration conf) throws SSLServiceException {
+    public void registerSSLConfiguration(String prefix, TlsConfiguration conf) throws SSLServiceException {
         if (_sslConfigurations.containsKey(prefix)) {
             throw new SSLServiceException("Prefix " + prefix + " already registered");
         }
@@ -157,11 +146,11 @@ public class SSLService {
      * @param configuration The SSL configuration to use. Typically obtained from {@link #getSSLConfiguration(String)}
      * @return Never {@code null}.
      */
-    public SSLSocketFactory sslSocketFactory(SslConfiguration configuration) throws SSLServiceException {
+    public SSLSocketFactory sslSocketFactory(TlsConfiguration configuration) throws SSLServiceException {
         SSLContext context = sslContext(configuration);
         SSLSocketFactory socketFactory = context.getSocketFactory();
         return new SecuritySSLSocketFactory(context::getSocketFactory, configuration.getSupportedProtocols().toArray(new String[0]),
-                supportedCiphers(socketFactory.getSupportedCipherSuites(), configuration.getCipherSuites(), false), configuration.getClientAuth(),
+                supportedCiphers(socketFactory.getSupportedCipherSuites(), configuration.getCipherSuites(), false), configuration.getClientAuthentication(),
                 configuration.getVerificationMode().isHostnameVerificationEnabled());
     }
 
@@ -172,7 +161,7 @@ public class SSLService {
      * @param configuration The SSL configuration to use. Typically obtained from {@link #getSSLConfiguration(String)}
      * @return Never {@code null}.
      */
-    public SSLServerSocketFactory sslServerSocketFactory(SslConfiguration configuration) throws SSLServiceException {
+    public SSLServerSocketFactory sslServerSocketFactory(TlsConfiguration configuration) throws SSLServiceException {
         SSLContext context = sslContext(configuration);
         SSLServerSocketFactory socketFactory = context.getServerSocketFactory();
         return new SecuritySSLServerSocketFactory(context::getServerSocketFactory, configuration.getSupportedProtocols().toArray(new String[0]),
@@ -191,7 +180,7 @@ public class SSLService {
      * @return {@link SSLEngine}
      * @see #getSSLConfiguration(String)
      */
-    public SSLEngine createSSLEngine(SslConfiguration configuration, String host, int port) throws SSLServiceException {
+    public SSLEngine createSSLEngine(TlsConfiguration configuration, String host, int port) throws SSLServiceException {
         SSLContext sslContext = sslContext(configuration);
         SSLEngine sslEngine = sslContext.createSSLEngine(host, port);
         String[] ciphers = supportedCiphers(sslEngine.getSupportedCipherSuites(), configuration.getCipherSuites(), false);
@@ -218,23 +207,23 @@ public class SSLService {
     /**
      * Indicates whether client authentication is enabled for a particular configuration
      */
-    public boolean isSSLClientAuthEnabled(SslConfiguration sslConfiguration) {
-        Objects.requireNonNull(sslConfiguration, "SslConfiguration cannot be null");
-        return sslConfiguration.getClientAuth().enabled();
+    public boolean isSSLClientAuthEnabled(TlsConfiguration sslConfiguration) {
+        Objects.requireNonNull(sslConfiguration, "TlsConfiguration cannot be null");
+        return sslConfiguration.getClientAuthentication().enabled();
     }
 
     /**
      * Returns the {@link SSLContext} for the configuration. Mainly used for testing
      */
-    public SSLContext sslContext(SslConfiguration configuration) {
-        Objects.requireNonNull(configuration, "SslConfiguration cannot be null");
+    public SSLContext sslContext(TlsConfiguration configuration) {
+        Objects.requireNonNull(configuration, "TlsConfiguration cannot be null");
         return _sslContexts.get(configuration);
     }
 
     /**
      * Accessor to the loaded ssl configuration objects at the current point in time. This is useful for testing
      */
-    Collection<SslConfiguration> getLoadedSSLConfigurations() {
+    Collection<TlsConfiguration> getLoadedSSLConfigurations() {
         return Set.copyOf(_sslContexts.keySet());
     }
 
@@ -282,9 +271,9 @@ public class SSLService {
      * @param sslConfiguration the configuration to use for context creation
      * @return the created SSLContext
      */
-    private SSLContext createSslContext(SslConfiguration sslConfiguration) throws SSLServiceException {
+    private SSLContext createSslContext(TlsConfiguration sslConfiguration) throws SSLServiceException {
         logger.debug("using ssl settings [{}]", sslConfiguration);
-        return createSslContext(sslConfiguration.getKeyConfig().createKeyManager(), sslConfiguration.getTrustConfig().createTrustManager(), sslConfiguration);
+        return createSslContext(sslConfiguration.createKeyManager(), sslConfiguration.createTrustManager(), sslConfiguration);
     }
 
     /**
@@ -296,8 +285,7 @@ public class SSLService {
      * @return the created SSLContext
      */
     private SSLContext createSslContext(X509ExtendedKeyManager keyManager, X509ExtendedTrustManager trustManager,
-                                        SslConfiguration sslConfiguration) throws SSLServiceException {
-        trustManager = wrapWithDiagnostics(trustManager, sslConfiguration);
+                                        TlsConfiguration sslConfiguration) throws SSLServiceException {
         // Initialize sslContext
         try {
             SSLContext sslContext = SSLContext.getInstance(sslContextAlgorithm(sslConfiguration.getSupportedProtocols()));
@@ -312,31 +300,6 @@ public class SSLService {
         }
     }
 
-    public X509ExtendedTrustManager wrapWithDiagnostics(X509ExtendedTrustManager trustManager, SslConfiguration configuration) {
-        if (_diagnoseTrustExceptions && !(trustManager instanceof DiagnosticTrustManager)) {
-            final Logger diagnosticLogger = LogManager.getLogger(DiagnosticTrustManager.class);
-            // A single configuration might be used in many place, if there are multiple, we just list "shared" because
-            // that is better than the alternatives. Just listing would be misleading (it might not be the right one)
-            // but listing all of them would be confusing (e.g. some might be the default realms)
-            // This needs to be a supplier (deferred evaluation) because we might load more configurations after this context is built.
-            final Supplier<String> contextName = () -> {
-                final List<String> names = _sslConfigurations.entrySet().stream()
-                        .filter(e -> e.getValue().equals(configuration))
-                        .limit(2) // we only need to distinguishing between 0/1/many
-                        .map(Map.Entry::getKey)
-                        .collect(Collectors.toUnmodifiableList());
-                return switch (names.size()) {
-                    case 0 -> "(unknown)";
-                    case 1 -> names.get(0);
-                    default -> "(shared)";
-                };
-            };
-            logger.info("Enabling diagnose of trust exceptions for configuration: [{}]", configuration);
-            trustManager = new DiagnosticTrustManager(trustManager, contextName, diagnosticLogger::warn);
-        }
-        return trustManager;
-    }
-
     /**
      * This socket factory wraps an existing SSLSocketFactory and sets the protocols and ciphers on each SSLSocket after it is created. This
      * is needed even though the SSLContext is configured properly as the configuration does not flow down to the sockets created by the
@@ -347,13 +310,13 @@ public class SSLService {
         private final Supplier<SSLSocketFactory> _delegateSupplier;
         private final String[] _supportedProtocols;
         private final String[] _ciphers;
-        private final SslClientAuthenticationMode _clientAuthMode;
+        private final TlsClientAuthentication _clientAuthMode;
         private final boolean _hostnameVerification;
 
         private volatile SSLSocketFactory _delegate;
 
         SecuritySSLSocketFactory(Supplier<SSLSocketFactory> delegateSupplier, String[] supportedProtocols, String[] ciphers,
-                                 SslClientAuthenticationMode clientAuthMode, boolean hostnameVerification) {
+                                 TlsClientAuthentication clientAuthMode, boolean hostnameVerification) {
             _delegateSupplier = delegateSupplier;
             _delegate = _delegateSupplier.get();
             _supportedProtocols = supportedProtocols;
@@ -444,11 +407,11 @@ public class SSLService {
         private final Supplier<SSLServerSocketFactory> _delegateSupplier;
         private final String[] _supportedProtocols;
         private final String[] _ciphers;
-        private final SslClientAuthenticationMode _clientAuthMode;
+        private final TlsClientAuthentication _clientAuthMode;
 
         private volatile SSLServerSocketFactory _delegate;
 
-        SecuritySSLServerSocketFactory(Supplier<SSLServerSocketFactory> delegateSupplier, String[] supportedProtocols, String[] ciphers, SslClientAuthenticationMode clientAuthMode) {
+        SecuritySSLServerSocketFactory(Supplier<SSLServerSocketFactory> delegateSupplier, String[] supportedProtocols, String[] ciphers, TlsClientAuthentication clientAuthMode) {
             _delegateSupplier = delegateSupplier;
             _delegate = _delegateSupplier.get();
             _supportedProtocols = supportedProtocols;
@@ -501,11 +464,11 @@ public class SSLService {
         }
     }
 
-    public SslConfiguration getSSLConfiguration(String contextName) {
+    public TlsConfiguration getSSLConfiguration(String contextName) {
         if (contextName.endsWith(".")) {
             contextName = contextName.substring(0, contextName.length() - 1);
         }
-        final SslConfiguration configuration = _sslConfigurations.get(contextName);
+        final TlsConfiguration configuration = _sslConfigurations.get(contextName);
         if (configuration == null) {
             logger.warn("Cannot find SSL configuration for context {}. Known contexts are: {}", contextName,
                     Arrays.toString(_sslConfigurations.keySet().toArray()));
