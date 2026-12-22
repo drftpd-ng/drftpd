@@ -8,7 +8,8 @@ rem Usage: genkey.bat [-p password] [-n hostname] [-d days] [-f]
 rem   -p password   use this keystore password instead of a random one
 rem                 (-p drftpd gives the old behaviour: password "drftpd").
 rem                 Use letters and digits only, cmd.exe mangles characters like & ^ % ! "
-rem   -n hostname   add DNS:hostname as Subject Alternative Name
+rem   -n hostname   add DNS:hostname as Subject Alternative Name (IP:address when an
+rem                 IP address is given)
 rem   -d days       validity in days (default 365)
 rem   -f            replace an existing drftpd.key (the old one is kept if keytool fails)
 rem                 drftpd.pem is always rewritten from drftpd.key
@@ -76,10 +77,18 @@ if exist "%TMPKEY%" del /f /q "%TMPKEY%"
 rem The password is handed to keytool through the environment, not on the command line.
 set "DRFTPD_KEYPASS=%PW%"
 
+rem An IP address must be an IP entry of the certificate: a DNS entry never matches an address
+set "SANTYPE=dns"
+if "%SAN%"=="" goto santypeok
+if not "%SAN::=%"=="%SAN%" set "SANTYPE=ip"
+echo(%SAN%| findstr /r "^[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*$" >nul
+if not errorlevel 1 set "SANTYPE=ip"
+:santypeok
+
 if "%SAN%"=="" (
     keytool -genkeypair -keyalg EC -groupname secp384r1 -sigalg SHA384withECDSA -alias drftpd -dname CN=drftpd -keypass:env DRFTPD_KEYPASS -keystore "%TMPKEY%" -storetype pkcs12 -storepass:env DRFTPD_KEYPASS -validity %DAYS%
 ) else (
-    keytool -genkeypair -keyalg EC -groupname secp384r1 -sigalg SHA384withECDSA -alias drftpd -dname CN=drftpd -ext "SAN=dns:%SAN%" -keypass:env DRFTPD_KEYPASS -keystore "%TMPKEY%" -storetype pkcs12 -storepass:env DRFTPD_KEYPASS -validity %DAYS%
+    keytool -genkeypair -keyalg EC -groupname secp384r1 -sigalg SHA384withECDSA -alias drftpd -dname CN=drftpd -ext "SAN=%SANTYPE%:%SAN%" -keypass:env DRFTPD_KEYPASS -keystore "%TMPKEY%" -storetype pkcs12 -storepass:env DRFTPD_KEYPASS -validity %DAYS%
 )
 if errorlevel 1 (
     if exist "%TMPKEY%" del /f /q "%TMPKEY%"

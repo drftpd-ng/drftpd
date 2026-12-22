@@ -425,7 +425,7 @@ sides nothing changes.
   Before 5.0 full only checked that the certificate was trusted, like certificate. The default genkey
   certificate (CN=drftpd) names no host, so a slave using full with it no longer connects; the slave
   logs "Handshake failure" with the reason. Either create the master key with ./genkey.sh -n <host>
-  (the name the slaves use as master.host) and export it again for the slaves, or set
+  (the name or IP address the slaves use as master.host) and export it again for the slaves, or set
   master.ssl.verification_mode=certificate, which keeps checking the certificate but not the name.
 - Master, slavemanager.ssl.client_authentication=optional with certificate_authorities (or
   truststore.path) set and verification_mode certificate or full: optional is now treated as required,
