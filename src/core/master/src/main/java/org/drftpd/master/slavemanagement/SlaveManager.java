@@ -21,12 +21,11 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.drftpd.common.exceptions.SSLServiceException;
 import org.drftpd.common.network.SSLService;
+import org.drftpd.common.network.TlsConfiguration;
 import org.drftpd.common.network.InetAddressUtils;
 import org.drftpd.common.network.SharedTlsKey;
 import org.drftpd.common.util.BindAddressList;
 import org.drftpd.master.Master;
-import org.elasticsearch.common.ssl.SslConfiguration;
-import org.elasticsearch.common.ssl.SslConfigurationLoader;
 
 import org.drftpd.common.exceptions.RemoteIOException;
 import org.drftpd.common.network.AsyncCommandArgument;
@@ -52,7 +51,6 @@ import java.beans.XMLDecoder;
 import java.io.*;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
-import java.nio.file.Paths;
 import java.util.*;
 import java.util.Map.Entry;
 import java.util.concurrent.ConcurrentHashMap;
@@ -62,11 +60,10 @@ import java.util.regex.Pattern;
  * @author mog
  * @version $Id$
  */
-public class SlaveManager extends SslConfigurationLoader implements Runnable, TimeEventInterface {
+public class SlaveManager implements Runnable, TimeEventInterface {
     protected static final int actualTimeout = 60000; // one minute, evaluated
 
     private static final String SETTING_PREFIX = "slavemanager.ssl.";
-    private static final List<String> DEFAULT_SSL_PROTOCOLS = Collections.singletonList("TLSv1.3");
 
     private static final Logger logger = LogManager.getLogger(SlaveManager.class.getName());
     private static final String slavePath = "userdata/slaves/";
@@ -74,7 +71,7 @@ public class SlaveManager extends SslConfigurationLoader implements Runnable, Ti
     // on a SocketTimeout
     private static AbstractBasicIssuer _basicIssuer = null;
 
-    private SslConfiguration _sslConfig;
+    private TlsConfiguration _sslConfig;
     protected Map<String, RemoteSlave> _rSlaves = new ConcurrentHashMap<>();
     /** the slave listener on the first address of master.slave.ip (or on all interfaces) */
     protected SSLServerSocket _serverSocket;
@@ -87,9 +84,8 @@ public class SlaveManager extends SslConfigurationLoader implements Runnable, Ti
     private SlaveCertificateWarning _certificateWarning = new SlaveCertificateWarning(false);
 
     public SlaveManager() throws SlaveFileException {
-        super(SETTING_PREFIX);
         try {
-            _sslConfig = load(Paths.get(""));
+            _sslConfig = TlsConfiguration.load(SETTING_PREFIX, GlobalContext.getConfig().getMainProperties());
             SSLService.getSSLService().registerSSLConfiguration(SETTING_PREFIX, _sslConfig);
         } catch (Exception e) {
             throw new FatalException(e);
@@ -116,7 +112,6 @@ public class SlaveManager extends SslConfigurationLoader implements Runnable, Ti
      * @param reason For debugging purposes to tell someone reading logs why we used this constructor
      */
     protected SlaveManager(String reason) {
-        super(SETTING_PREFIX);
         logger.warn("Initialized a SlaveManager using a indirect route - {}", reason);
     }
 
@@ -749,20 +744,5 @@ public class SlaveManager extends SslConfigurationLoader implements Runnable, Ti
             rs.resetYear(d);
             rs.commit();
         }
-    }
-
-    protected String getSettingAsString(String key) throws Exception {
-        logger.debug("Looking up key: {} as String", key);
-        return GlobalContext.getConfig().getMainProperties().getProperty(key);
-    }
-
-    protected char[] getSecureSetting(String key) throws Exception {
-        logger.debug("!!NOT IMPLEMENTED!! Looking up key: {} as char[] - !!NOT IMPLEMENTED!!", key);
-        return null;
-    }
-
-    protected List<String> getSettingAsList(String key) throws Exception {
-        logger.debug("Looking up key: {} as List<String>", key);
-        return PropertyHelper.getStringListedProperty(GlobalContext.getConfig().getMainProperties(), key);
     }
 }

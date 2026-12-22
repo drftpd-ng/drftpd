@@ -1,0 +1,2 @@
+Keys for TlsConfigurationTest, in every PEM format OpenSSL writes. They are used nowhere else.
+The passphrase of the encrypted ones is test-password-123.

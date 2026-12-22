@@ -24,11 +24,10 @@ import org.drftpd.common.network.DataTlsPeerCheck;
 import org.drftpd.common.network.SSLGetContext;
 import org.drftpd.common.network.SharedTlsKey;
 import org.drftpd.common.network.SSLService;
+import org.drftpd.common.network.TlsConfiguration;
 import org.drftpd.common.slave.SystemInfo;
 import org.drftpd.common.network.InetAddressUtils;
 import org.drftpd.common.util.BindAddressList;
-import org.elasticsearch.common.ssl.SslConfiguration;
-import org.elasticsearch.common.ssl.SslConfigurationLoader;
 
 import org.drftpd.common.exceptions.AsyncResponseException;
 import org.drftpd.common.exceptions.SSLUnavailableException;
@@ -68,7 +67,6 @@ import java.nio.file.DirectoryNotEmptyException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.NoSuchFileException;
 import java.security.GeneralSecurityException;
@@ -82,7 +80,7 @@ import java.util.zip.CheckedInputStream;
  * @author zubov
  * @version $Id$
  */
-public class Slave extends SslConfigurationLoader {
+public class Slave {
 
     public static final boolean isWindows = System.getProperty("os.name").startsWith("Windows");
 
@@ -109,7 +107,7 @@ public class Slave extends SslConfigurationLoader {
 
     private String[] _sslProtocols;
 
-    private SslConfiguration _sslConfig;
+    private TlsConfiguration _sslConfig;
 
     private boolean _downloadChecksums;
 
@@ -161,7 +159,6 @@ public class Slave extends SslConfigurationLoader {
     private final TrustManager _dataPeerCheck;
 
     public Slave(Properties p) throws IOException, SSLUnavailableException {
-        super(SETTING_PREFIX);
         _cfg = p;
         // bind.ip is the default of bind.master.ip (the master link) and bind.data.ip (the PASV listeners and the
         // active connections): a value that is set but invalid stops the slave instead of using every interface
@@ -177,7 +174,7 @@ public class Slave extends SslConfigurationLoader {
         // that a bad value stops the slave at startup instead of failing every transfer later
         _dataPeerCheck = DataTlsPeerCheck.fromConfig(p, null, "slave.conf");
         try {
-            _sslConfig = load(Paths.get(""));
+            _sslConfig = TlsConfiguration.load(SETTING_PREFIX, p);
             SSLService.getSSLService().registerSSLConfiguration(SETTING_PREFIX, _sslConfig);
         } catch (Exception e) {
             throw new RuntimeException(e);
@@ -288,7 +285,7 @@ public class Slave extends SslConfigurationLoader {
                     + " (" + e.getMessage() + ")", e);
         }
         // Compares with the slave's keystore as well, so it works even when the master asks for no certificate
-        SharedTlsKey.checkSlaveSide(_socket, () -> _sslConfig.getKeyConfig().createKeyManager(),
+        SharedTlsKey.checkSlaveSide(_socket, _sslConfig::createKeyManager,
                 message -> logger.warn(message), (message, e) -> logger.debug(message, e));
 
         _sout = new ObjectOutputStream(new BufferedOutputStream(_socket.getOutputStream()));
@@ -1026,23 +1023,4 @@ public class Slave extends SslConfigurationLoader {
         return _ignorePartialRemerge;
     }
 
-    protected String getSettingAsString(String key) throws Exception {
-        logger.debug("Looking up key: {} as String", key);
-        return getConfig().getProperty(key);
-    }
-
-    protected char[] getSecureSetting(String key) throws Exception {
-        logger.debug("!!NOT IMPLEMENTED!! Looking up key: {} as char[] - !!NOT IMPLEMENTED!!", key);
-        return null;
-    }
-
-    protected List<String> getSettingAsList(String key) throws Exception {
-        logger.debug("Looking up key: {} as List<String>", key);
-        List<String> data = PropertyHelper.getStringListedProperty(getConfig(), key);
-        if (data == null) {
-            return null;
-        }
-        logger.debug("Got List<String> for {} as -> [{}]", key, Arrays.toString(data.toArray()));
-        return data;
-    }
 }

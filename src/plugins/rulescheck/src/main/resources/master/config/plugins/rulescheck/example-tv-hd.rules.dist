@@ -1,0 +1,66 @@
+# Example rule set written for DrFTPD. Not an official rule document:
+# read the official rules at scenerules.org and write your own values.
+#
+# To use it: copy it to a new name ending in .rules, edit it, list it in rulescheck.conf (ruleset.N=) and SITE RELOAD.
+# One error rejects the whole file: see SITE RULESET -status, or the master log, for the line. A file that was loaded
+# before then stays in use until the new one is fixed.
+#
+# Values are taken as they are written: no backslash escapes (write \d, not \\d) and no continuation lines.
+#
+# name, version  shown in every report. Letters, digits, '.', '_' and '-'
+# bind.N         paths this rule set is for, with the globs of perms.conf
+# anchor         what separates the title from the tags. Words before it are never checked against vocabularies:
+#                  episode  S01E02, S01, 1x02 or a date (2026.12.18)
+#                  year     1900 up to next year
+#                  none     there is no title, every word is a tag (default)
+# exempt.groups  releases of these groups are not checked
+# vocab.<class>  words of a class, case ignored. A word can contain dots (H.264)
+#
+# rule.N.id       short name of the rule, unique in the file
+# rule.N.check    one of the checks below
+# rule.N.action   info (default) or warn, see actions.max in rulescheck.conf
+# rule.N.message  text for users
+#
+# Checks and their settings (rule.N.<setting>):
+#   name.required  classes=a, b     each class is in the name. Also fails when the anchor is not
+#   name.unique    classes=a, b     each class is there once at most
+#   name.order     classes=a, b, c  the classes that are there have this order
+#   name.unknown   allow=word, ...  every word after the anchor is in a vocabulary, or in allow (optional)
+#   name.charset   allowed=A-Z . _  only these characters and ranges, separated by spaces
+#   name.length    min= and/or max= length of the name
+#   name.group     pattern=regex    the name ends with -GROUP, and the group matches (optional)
+#   name.regex     pattern=regex    the name matches, or with mode=reject does not
+# A regex matches anywhere in the text unless it has ^ and $, and is case sensitive unless it starts with (?i).
+
+name=example-tv-hd
+version=2026-1
+bind.1=/TV-HD/*
+anchor=episode
+exempt.groups=
+
+vocab.flag=PROPER, REPACK, REAL, INTERNAL, DIRFIX
+vocab.lang=MULTi, FRENCH, GERMAN
+vocab.resolution=720p, 1080p, 2160p
+vocab.source=WEB, WEB-DL, WEBRip, HDTV, BluRay
+vocab.codec=x264, x265, H.264, H.265, H264, H265
+
+rule.1.id=N1
+rule.1.check=name.charset
+rule.1.allowed=A-Z a-z 0-9 . _ -
+rule.1.message=Only letters, digits, dot, underscore and dash are allowed
+
+rule.2.id=N2
+rule.2.check=name.required
+rule.2.classes=resolution, source, codec
+rule.2.message=Resolution, source and codec tags are required
+
+rule.3.id=N3
+rule.3.check=name.order
+rule.3.classes=flag, lang, resolution, source, codec
+rule.3.message=Tags are out of order
+
+rule.4.id=N4
+rule.4.check=name.group
+rule.4.pattern=^[A-Za-z0-9]{2,20}$
+rule.4.action=warn
+rule.4.message=Missing or malformed -GROUP suffix

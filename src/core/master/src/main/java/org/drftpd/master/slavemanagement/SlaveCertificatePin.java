@@ -79,7 +79,7 @@ public final class SlaveCertificatePin {
      * @return the client certificate presented on this connection, or null if it is not a TLS connection
      * or the peer presented none
      */
-    static X509Certificate peerCertificate(Socket socket) {
+    public static X509Certificate peerCertificate(Socket socket) {
         if (socket instanceof SSLSocket sslSocket) {
             try {
                 Certificate[] certs = sslSocket.getSession().getPeerCertificates();
@@ -161,7 +161,7 @@ public final class SlaveCertificatePin {
     }
 
     /** Returns the fingerprint of the certificate as {@code SHA256:<uppercase hex>}. */
-    static String fingerprint(X509Certificate cert) throws CertificateEncodingException {
+    public static String fingerprint(X509Certificate cert) throws CertificateEncodingException {
         try {
             byte[] hash = MessageDigest.getInstance("SHA-256").digest(cert.getEncoded());
             return PREFIX + HexFormat.of().withUpperCase().formatHex(hash);

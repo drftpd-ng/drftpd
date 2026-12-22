@@ -32,6 +32,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * @author djb61
@@ -51,6 +52,15 @@ public class SFVTools {
             }
         }
         return files;
+    }
+
+    /**
+     * @return the same entries with their names in lower case (sfv.lowercase in zipscript.conf)
+     */
+    public static CaseInsensitiveTreeMap<String, Long> lowercaseNames(CaseInsensitiveTreeMap<String, Long> entries) {
+        CaseInsensitiveTreeMap<String, Long> lowercase = new CaseInsensitiveTreeMap<>();
+        entries.forEach((name, checksum) -> lowercase.put(name.toLowerCase(Locale.ROOT), checksum));
+        return lowercase;
     }
 
     public static long getSFVTotalBytes(DirectoryHandle dir, ZipscriptVFSDataSFV sfvData)
