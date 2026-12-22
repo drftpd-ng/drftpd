@@ -196,9 +196,10 @@ public class DirectoryHandle extends InodeHandle implements DirectoryHandleInter
         return getFilesUnchecked(sortedInodes);
     }
 
-    private Set<FileHandle> getFilesUnchecked(Collection<InodeHandle> inodes) throws FileNotFoundException {
+    private Set<FileHandle> getFilesUnchecked(Collection<InodeHandle> inodes) {
         Set<FileHandle> set = new LinkedHashSet<>();
-        for (InodeHandle handle : getInode().getInodes()) {
+        // only the given inodes: getFiles(user) and getSortedFiles(user) pass the visible ones, in order
+        for (InodeHandle handle : inodes) {
             if (handle instanceof FileHandle) {
                 set.add((FileHandle) handle);
             }
@@ -440,7 +441,8 @@ public class DirectoryHandle extends InodeHandle implements DirectoryHandleInter
     public FileHandle getFile(String name, User user) throws FileNotFoundException, ObjectNotValidException {
         FileHandle file = getFileUnchecked(name);
 
-        checkHiddenPath(file.getParent(), user);
+        // the file itself too, not only its directory: a privpath rule can hide a single file
+        checkHiddenPath(file, user);
 
         return file;
     }
