@@ -197,6 +197,9 @@
   with one OK, WARN or FAIL line each and a summary. It checks the command definitions, the bind addresses
   and pasv_addr, the TLS certificates, the slaves and the search index. Add the SITE DOCTOR and doctor
   entries if you use your own core.conf files. See UPGRADING.txt.
+* The TLS settings of the master <-> slave connection (slavemanager.ssl.*, master.ssl.*) are now read by
+  DrFTPD itself instead of the elasticsearch-ssl-config library (#603), which is no longer shipped. The
+  settings, their defaults and the key files that work stay the same.
 
 ==== 4.0.13
 * Going back from 5.0: directories whose .dirProperties were saved by 5.0 now load instead of being
