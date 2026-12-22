@@ -398,6 +398,17 @@ input all
 output source
 }
 
+doctor {
+plugin org.drftpd.master.commands.doctor
+class Doctor
+method doSITE_DOCTOR
+perms =siteop
+help Check the configuration and the state of the site.
+help.specific ${command} [config|slaves]
+input all
+output source
+}
+
 fairness {
 plugin org.drftpd.master.commands.usermanagement
 class UserManagementHandler

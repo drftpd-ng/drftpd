@@ -81,7 +81,7 @@ public class SSLGetContext {
         return _context;
     }
 
-    static String getKeystorePath(Properties cfg) {
+    public static String getKeystorePath(Properties cfg) {
         String path = cfg == null ? null : cfg.getProperty(KEYSTORE_PATH_KEY);
         if (path == null || path.trim().isEmpty()) {
             return DEFAULT_KEYSTORE_PATH;
@@ -90,7 +90,7 @@ public class SSLGetContext {
         return path.trim();
     }
 
-    static String getKeystorePassword(Properties cfg) {
+    public static String getKeystorePassword(Properties cfg) {
         String password = cfg == null ? null : cfg.getProperty(KEYSTORE_PASSWORD_KEY);
         // an explicitly configured value is used as is, only a missing key selects the default
         return password == null ? DEFAULT_KEYSTORE_PASSWORD : password;

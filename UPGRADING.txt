@@ -1062,3 +1062,16 @@ transfer. When no other slave can serve it, PASV answers 450, EPSV 425, and the 
 again. The master logs a WARN naming the slave ("could not listen for a connection"): if it comes
 back often, widen the range in slave.conf. Update the slaves too: an older slave is still set
 offline.
+
+### New command SITE DOCTOR (5.0)
+
+SITE DOCTOR (siteop only) checks the site and changes nothing. If you use your own
+config/commands/ftp/core.conf or config/commands/irc/core.conf, copy the SITE DOCTOR and doctor entries
+from the .dist files, then run SITE RELOAD.
+
+- SITE DOCTOR runs every check, SITE DOCTOR config and SITE DOCTOR slaves only that part.
+- FAIL needs attention: a command that can't be loaded, a bind address that would stop the next start, a
+  pasv_addr that doesn't resolve, an expired or unreadable certificate, an offline slave. WARN is
+  something to look at, such as a certificate that expires within 30 days.
+- The command definitions are read from disk, so run it before SITE RELOAD to check them. master.conf and
+  perms.conf are checked as last loaded.
