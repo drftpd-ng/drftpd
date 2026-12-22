@@ -1,3 +1,9 @@
+==== 4.0.16
+* Zipscript: .sfv entries whose file name contains spaces are no longer ignored, nor are lines with
+  several spaces or tabs before the CRC, or with spaces around them. Those files were refused with
+  "File not found in sfv" or never checked. The .sfv is read by the slaves: upgrade them too. An .sfv
+  that was already read keeps its old entries until it is uploaded again.
+
 ==== 4.0.15
 * Security (GHSA-vc9w-mfgq-57g9): seven permission and validation fixes. Upgrade as soon as possible: some
   of the bugs could be used by any user with an account on the shipped configuration. Some commands that

@@ -52,8 +52,10 @@ public class SFVGeneratorTest {
         Map<String, Long> entries = new HashMap<>();
         entries.put("x.rar", 0xDEADBEEFL);
         entries.put("y.r00", 0x0000000AL);
+        entries.put("with space.r01", 0x0000000BL);
         SFVInfo info = SFVInfo.importSFVInfoFromFile(new BufferedReader(new StringReader(SFVGenerator.generate(entries))));
-        assertEquals(2, info.getEntries().size());
+        assertEquals(3, info.getEntries().size());
+        assertEquals(0xBL, info.getEntries().get("with space.r01"));
         assertEquals(0xDEADBEEFL, info.getEntries().get("x.rar"));
         assertEquals(0xAL, info.getEntries().get("y.r00"));
     }
@@ -66,6 +68,9 @@ public class SFVGeneratorTest {
         assertFalse(SFVGenerator.isListable("A.SFV"));
         assertFalse(SFVGenerator.isListable("a.rar.bad"));
         assertFalse(SFVGenerator.isListable(".hidden"));
-        assertFalse(SFVGenerator.isListable("with space.rar"));
+        assertTrue(SFVGenerator.isListable("with space.rar"));
+        assertFalse(SFVGenerator.isListable(" leading.rar"));
+        assertFalse(SFVGenerator.isListable("trailing.rar "));
+        assertFalse(SFVGenerator.isListable("with\ttab.rar"));
     }
 }
