@@ -19,6 +19,8 @@ package org.drftpd.common.extensibility;
 
 import org.junit.jupiter.api.Test;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.lang.reflect.Method;
 import java.util.List;
 import java.util.Set;
@@ -37,6 +39,15 @@ public class ServiceTypesTest {
     }
 
     public static class Forgotten implements Unregistered {
+    }
+
+    public static class Gone {
+    }
+
+    public static class OldHook {
+        @CommandHook(commands = "doSITE_TEST", type = HookType.PRE)
+        public void old(Gone gone) {
+        }
     }
 
     public static class ForgottenHook {
@@ -88,6 +99,44 @@ public class ServiceTypesTest {
     }
 
     @Test
+    public void aHookClassThatCannotBeReadDoesNotStopTheOthers() throws Exception {
+        // like a plugin built for another version: the parameter type of its method does not exist any more
+        String gone = ServiceTypesTest.class.getName() + "$Gone";
+        ClassLoader parent = getClass().getClassLoader();
+        ClassLoader loader = new ClassLoader(parent) {
+            @Override
+            protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
+                if (name.equals(gone)) {
+                    throw new ClassNotFoundException(name);
+                }
+                if (name.equals(OldHook.class.getName())) {
+                    Class<?> loaded = findLoadedClass(name);
+                    if (loaded != null) {
+                        return loaded;
+                    }
+                    try (InputStream in = parent.getResourceAsStream(name.replace('.', '/') + ".class")) {
+                        byte[] bytes = in.readAllBytes();
+                        return defineClass(name, bytes, 0, bytes.length);
+                    } catch (IOException e) {
+                        throw new ClassNotFoundException(name, e);
+                    }
+                }
+                return super.loadClass(name, resolve);
+            }
+        };
+        Thread thread = Thread.currentThread();
+        ClassLoader before = thread.getContextClassLoader();
+        thread.setContextClassLoader(loader);
+        try {
+            Set<String> found = ServiceTypes.findAnnotatedMethods(CommandHook.class).stream()
+                    .map(m -> m.getDeclaringClass().getSimpleName()).collect(Collectors.toSet());
+            assertEquals(Set.of("Hooks"), found);
+        } finally {
+            thread.setContextClassLoader(before);
+        }
+    }
+
+    @Test
     public void nothingRegistered() {
         assertTrue(ServiceTypes.find(Unregistered.class).isEmpty());
     }
@@ -95,7 +144,7 @@ public class ServiceTypesTest {
     @Test
     public void findsAnnotatedMethodsOfRegisteredClasses() {
         Set<Method> methods = ServiceTypes.findAnnotatedMethods(CommandHook.class);
-        assertEquals(Set.of("Hooks#pre", "Hooks#post"), methods.stream()
+        assertEquals(Set.of("Hooks#pre", "Hooks#post", "OldHook#old"), methods.stream()
                 .map(m -> m.getDeclaringClass().getSimpleName() + "#" + m.getName()).collect(Collectors.toSet()));
     }
 }

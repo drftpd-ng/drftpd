@@ -98,7 +98,15 @@ public final class ServiceTypes {
         Set<Method> methods = new LinkedHashSet<>();
         for (Class<?> c : load(annotation.getName())) {
             int before = methods.size();
-            for (Method m : c.getDeclaredMethods()) {
+            Method[] declared;
+            try {
+                declared = c.getDeclaredMethods();
+            } catch (LinkageError e) {
+                logger.error("{}{}: unable to read the methods of {}, ignored. Was it built for another version of "
+                        + "DrFTPD?", PREFIX, annotation.getName(), c.getName(), e);
+                continue;
+            }
+            for (Method m : declared) {
                 if (m.isAnnotationPresent(annotation)) {
                     methods.add(m);
                 }

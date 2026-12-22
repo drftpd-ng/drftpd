@@ -20,6 +20,7 @@ package org.drftpd.common.extensibility;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -108,6 +109,12 @@ public class ClassPathIndexTest {
         ClassPathIndex index = new ClassPathIndex(List.of(broken, classes, dir.resolve("missing.jar"),
                 jar("lib/hooks.jar", Hook.class)));
         assertEquals(1, index.size());
+    }
+
+    @Test
+    public void skipsClassPathElementsThatAreNoPath() {
+        String classPath = String.join(File.pathSeparator, "a.jar", "", "bad\0name", "b.jar");
+        assertEquals(List.of(Path.of("a.jar"), Path.of("b.jar")), ClassPathIndex.paths(classPath));
     }
 
     @Test

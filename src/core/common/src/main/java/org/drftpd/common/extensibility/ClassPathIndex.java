@@ -31,6 +31,7 @@ import java.lang.classfile.MethodModel;
 import java.lang.constant.ClassDesc;
 import java.lang.reflect.AccessFlag;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -89,13 +90,22 @@ final class ClassPathIndex {
     }
 
     static ClassPathIndex ofJvmClassPath() {
+        return new ClassPathIndex(paths(System.getProperty("java.class.path", "")));
+    }
+
+    static List<Path> paths(String classPath) {
         List<Path> paths = new ArrayList<>();
-        for (String entry : System.getProperty("java.class.path", "").split(File.pathSeparator)) {
+        for (String entry : classPath.split(File.pathSeparator)) {
             if (!entry.isEmpty()) {
-                paths.add(Path.of(entry));
+                try {
+                    paths.add(Path.of(entry));
+                } catch (InvalidPathException e) {
+                    // java leaves dir/* as it is when dir holds no jar
+                    logger.debug("Class path element {} skipped", entry);
+                }
             }
         }
-        return new ClassPathIndex(paths);
+        return paths;
     }
 
     int size() {
