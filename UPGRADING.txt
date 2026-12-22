@@ -165,6 +165,14 @@ config/plugins/request.conf:
   .sfv files it uploads are never trusted.
   Note that while the uploader of the .sfv is still uploading, someone else who uploaded more
   into that directory makes it not trusted.
+  4.0.15 and later: an .sfv that is not finished (being uploaded, empty or without a transfer time)
+  cannot be read, so only its owner and the files that are there decide, with the same rule: it is
+  ignored when its owner is not known or did not upload more than half of the bytes of the other files of the
+  directory (.sfv files, empty files and files being uploaded left out), and the reply says so.
+  It still blocks the fill, as before, when its owner uploaded most of them or when no other file
+  is there yet. Each unfinished .sfv of a directory is judged that way, and the fill is blocked
+  if any of them blocks (more than one can be there: the zipscript refuses a second .sfv only once
+  the first one is finished).
   The files that count must add up to reqfilled.minsize, and each uploader whose own files that
   count add up to reqfilled.minsize gets +1; users that no longer exist get nothing. If no
   uploader qualifies the fill is refused. Without an SFV, or without the zipscript plugin, only
@@ -186,7 +194,8 @@ If you use your own theme files, the new keys are reqfilled.incomplete, reqfille
 reqfilled.sfverror, reqfilled.nouploader, reqfilled.credited and reqfilled.nocredit
 (request.theme, ftp and irc) and reqfilled.uploaders (request.announcer.theme); 4.0.14 adds
 reqfilled.sfvignored.notuploader, reqfilled.sfvignored.nothingpresent and
-reqfilled.sfvignored.unknownowner (request.theme, ftp and irc, with ${request.sfvdir}). Missing
+reqfilled.sfvignored.unknownowner (request.theme, ftp and irc, with ${request.sfvdir}); 4.0.15 adds
+reqfilled.sfvignored.pendingnotuploader (same files). Missing
 keys are taken from the .default files.
 
 ### Log4j 2 master configuration (after 4.0.12)
