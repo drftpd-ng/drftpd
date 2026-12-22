@@ -161,8 +161,18 @@ config/plugins/request.conf:
   is ignored, as if its directory had no .sfv: it does not block the fill and does not narrow
   the files that count, and the reply has one line per ignored SFV naming its directory and why
   (not who uploaded it). A trusted SFV works as in 4.0.13.
+  The user name "drftpd" is reserved for that reason: do not create a user with that name, the
+  .sfv files it uploads are never trusted.
   Note that while the uploader of the .sfv is still uploading, someone else who uploaded more
   into that directory makes it not trusted.
+  4.0.15 and later: an .sfv that is not finished (being uploaded, empty or without a transfer time)
+  cannot be read, so only its owner and the files that are there decide, with the same rule: it is
+  ignored when its owner is not known or did not upload more than half of the bytes of the other files of the
+  directory (.sfv files, empty files and files being uploaded left out), and the reply says so.
+  It still blocks the fill, as before, when its owner uploaded most of them or when no other file
+  is there yet. Each unfinished .sfv of a directory is judged that way, and the fill is blocked
+  if any of them blocks (more than one can be there: the zipscript refuses a second .sfv only once
+  the first one is finished).
   The files that count must add up to reqfilled.minsize, and each uploader whose own files that
   count add up to reqfilled.minsize gets +1; users that no longer exist get nothing. If no
   uploader qualifies the fill is refused. Without an SFV, or without the zipscript plugin, only
@@ -184,7 +194,8 @@ If you use your own theme files, the new keys are reqfilled.incomplete, reqfille
 reqfilled.sfverror, reqfilled.nouploader, reqfilled.credited and reqfilled.nocredit
 (request.theme, ftp and irc) and reqfilled.uploaders (request.announcer.theme); 4.0.14 adds
 reqfilled.sfvignored.notuploader, reqfilled.sfvignored.nothingpresent and
-reqfilled.sfvignored.unknownowner (request.theme, ftp and irc, with ${request.sfvdir}). Missing
+reqfilled.sfvignored.unknownowner (request.theme, ftp and irc, with ${request.sfvdir}); 4.0.15 adds
+reqfilled.sfvignored.pendingnotuploader (same files). Missing
 keys are taken from the .default files.
 
 ### Log4j 2 master configuration (after 4.0.12)
@@ -778,6 +789,15 @@ Nothing changes; this only writes down how DrFTPD already behaves (issue #756).
   slave.conf (see slave.conf.dist). The sitebot checks IRC servers with server.N.ssl.verify.
 - An opt-in check of the other site's certificate may come later if sites need it.
 
+### Slave names (4.0.14 and 5.0, security fix GHSA-5mcj-8v4w-f75f)
+
+SITE ADDSLAVE now only accepts slave names made of letters, digits, '.', '_' and '-', not starting
+with '.', at most 128 characters. Existing slaves are not affected: every slave file in
+userdata/slaves/ is still loaded at startup and its slave can connect, whatever its name.
+A slave that connects is only looked up among the slaves already loaded (at startup or with
+SITE ADDSLAVE): a slave file copied into userdata/slaves/ while the master runs is used after a
+restart.
+
 ### Invalid master.ip / bind.ip stop the master / slave (4.0.14 and 5.0)
 
 master.ip (master.conf) and bind.ip (slave.conf) used to fall back silently to every interface when
@@ -801,6 +821,24 @@ not set (it used to show 0.0.0.0). The line now uses the new theme variable ${ne
 ${net.port} still works (${net.bindip} shows the address without brackets, IPv6 in the short form,
 or "all interfaces"); use ${net.listen} to get the new format.
 
+### Slave remerge in one thread (5.0)
+
+The slave now walks each root once with Files.walkFileTree and reads only the attributes of each entry,
+in one thread, then sends the directories to the master as before. What the master receives does not
+change: the same listings, in the same order. Nothing to configure.
+
+- threadedremerge, threadedthreads, rootCollectionThreads and concurrent.root.iteration in slave.conf
+  are no longer used. You can remove them; a slave that still has one logs a WARN at start naming it.
+- The slave sends its first listing once it has walked all its roots, no longer while it walks. On a
+  large slave the master may see nothing for a while at the start of a remerge.
+- An entry that can't be read (a directory without permission, a file deleted during the walk) is
+  logged and reported to the sitebot, and the remerge goes on, as before. A directory that can't be
+  opened is listed empty, so the master drops that slave from what it had there, as before.
+- A file found in more than one root is now reported to the log and the sitebot ("File found in
+  multiple roots"). The copy of the first root in slave.conf is used, as before.
+- A master and slaves of different 5.0 builds still work together: the master/slave messages did not
+  change.
+
 ### Slave listener address: master.slave.ip (5.0)
 
 New optional master.conf setting master.slave.ip: the local address of the slave listener
@@ -812,10 +850,10 @@ master.ip=203.0.113.10 and master.slave.ip=10.8.0.1, then on each slave master.h
   site that does not set it.
 - '*' means all interfaces, so a site can set master.ip for FTP and still keep the slave listener on
   every interface.
-- One IP address or host name only; a comma-separated list is refused (lists may come later).
+- A comma-separated list opens one slave listener per address (see "Bind addresses per role" below).
 - An IPv6 address with a zone id (fe80::1%eth0) is refused, with an error naming master.slave.ip.
-- Like master.ip, a host name is resolved once at startup, and a value that cannot be resolved (or a
-  list) stops the master with an error naming master.slave.ip, the value and master.conf. A change
+- Like master.ip, a host name is resolved once at startup, and a value that cannot be resolved
+  stops the master with an error naming master.slave.ip, the value and master.conf. A change
   reloaded with SITE RELOAD is logged as needing a restart; the master keeps the startup address.
   A DNS change for a host name also needs a restart.
 - The slave listener is bound at startup, before the FTP listener: if that fails (the address is not
@@ -847,20 +885,65 @@ from" (new FTP theme line slave.pasvaddr). When pasv_addr6 is set, a second line
 IPv6 clients using EPSV ADDRESS get (new FTP theme line slave.pasvaddr6). SITE SLAVES and the IRC
 commands do not change.
 
-### Slave remerge in one thread (5.0)
+### Bind addresses per role and lists of addresses (5.0)
 
-The slave now walks each root once with Files.walkFileTree and reads only the attributes of each entry,
-in one thread, then sends the directories to the master as before. What the master receives does not
-change: the same listings, in the same order. Nothing to configure.
+RFC 0008 phase 2 (docs/rfc/0008-bind-addresses-per-role.md). Three new optional keys, and lists of
+addresses in every bind address setting. A site that sets none of the new keys and keeps one address
+(or none) in master.ip, master.slave.ip and bind.ip behaves as before.
 
-- threadedremerge, threadedthreads, rootCollectionThreads and concurrent.root.iteration in slave.conf
-  are no longer used. You can remove them; a slave that still has one logs a WARN at start naming it.
-- The slave sends its first listing once it has walked all its roots, no longer while it walks. On a
-  large slave the master may see nothing for a while at the start of a remerge.
-- An entry that can't be read (a directory without permission, a file deleted during the walk) is
-  logged and reported to the sitebot, and the remerge goes on, as before. A directory that can't be
-  opened is listed empty, so the master drops that slave from what it had there, as before.
-- A file found in more than one root is now reported to the log and the sitebot ("File found in
-  multiple roots"). The copy of the first root in slave.conf is used, as before.
-- A master and slaves of different 5.0 builds still work together: the master/slave messages did not
-  change.
+- master.data.ip (master.conf): the master's own PASV/EPSV listeners and the source of its active
+  (PORT/EPRT) connections, used for directory listings. Unset or empty, it is master.ip, as before.
+- bind.master.ip (slave.conf): the source address of the slave's connection to the master, for
+  example its VPN address. Unset or empty, it is bind.ip, as before.
+- bind.data.ip (slave.conf): the slave's PASV listeners and the source of its active connections to
+  clients. Unset or empty, it is bind.ip, as before.
+- '*' in a role key (master.slave.ip, master.data.ip, bind.master.ip, bind.data.ip) means all
+  interfaces, even when master.ip or bind.ip is set.
+- Lists: master.ip, master.slave.ip, master.data.ip, bind.ip, bind.master.ip and bind.data.ip accept a
+  comma-separated list, for example master.ip=203.0.113.10, 2001:db8::10. A host name in a list gives
+  its first address, resolved once at startup.
+  - The FTP listener (master.ip) and the slave listener (master.slave.ip) open one socket per
+    address, all on the same port. An error accepting a connection on an FTP listener is logged and
+    retried a second later; a listener that is closed stops the master (logged as FATAL) rather than
+    leave one address silently without a listener. Before, the error ended the listener and the master
+    kept running without it.
+  - A data connection or the link to the master uses the first address of the peer's family (IPv4
+    or IPv6): the client's address for an active connection, the client's control connection for the
+    master's passive listener, master.host's address for the slave's link. When the list has no
+    address of that family, the connection is refused with a WARN in the log naming the key; it never
+    falls back to an unbound socket. Before, such a connection failed too, with a less clear error.
+    The client only reads "No local IPv6 address for this connection" (or IPv4), not the addresses.
+  - The master's passive listener uses the address the client logged in on when it is in the list.
+    When master.data.ip has only other addresses, PASV answers with the one it listens on, and EPSV,
+    which can't name an address, is refused for listings.
+  - With pasv_addr set in perms.conf, PASV answers with it, as before: the listener uses that address
+    when it is in the list, else (behind a NAT) the first one of its family. EPSV is not refused behind
+    a NAT: forward the pasv_ports range to the address the client logs in on, or to master.data.ip.
+  - A slave's passive listener uses the first address of bind.data.ip, whatever the client's family
+    (the slave isn't told the family yet). So for now list one family only in bind.data.ip (or in
+    bind.ip when bind.data.ip is unset): with both, passive transfers of the clients of the other
+    family fail. The slave logs a WARN at startup when the list has both families.
+  - A list is checked strictly: an empty entry (a,,b), '*' mixed with addresses, an IPv6 zone id
+    (fe80::1%eth0), an entry that can't be resolved, or two entries giving the same address stop the
+    master or the slave at startup, with an error naming the key, the entry and the file.
+    A wildcard address (0.0.0.0 or ::) in a list is refused the same way: it would take the port on
+    every address of its family. Use '*' or leave the key unset for all interfaces.
+  - An older version given a list refuses to start (it can't resolve it), rather than listening on
+    every interface.
+- One address keeps the old rules: master.ip and bind.ip still accept a single address with a numeric
+  zone id, and a single value in master.slave.ip is read as in the previous section.
+- Each address of master.data.ip, bind.master.ip and bind.data.ip when they are set, and of a list in
+  master.ip or bind.ip, is checked at startup with a test bind on a free port, closed at once. An
+  address that isn't up on this host stops the process with an error naming the key and the address,
+  instead of failing at the first transfer. Where the kernel allows binding an address that isn't up
+  yet (net.ipv4.ip_nonlocal_bind / net.ipv6.ip_nonlocal_bind), the test bind passes. One address in
+  master.ip or bind.ip with the role keys unset is not test bound, as before.
+- master.data.ip is read once at startup like master.ip: a change reloaded with SITE RELOAD is logged
+  as needing a restart. slave.conf is read at startup only, as before.
+- SITE STATUS NETWORK (FTP only): with a list, ${net.listen} and ${net.slavelisten} show each address,
+  separated by ", " (for example "127.0.0.1:2121, [::1]:2121"), and ${net.bindip} / ${net.slavebindip}
+  the addresses. With one address the text is unchanged. New theme variable ${net.databindip}: the
+  addresses of master.data.ip (or "all interfaces"); the default theme doesn't use it.
+- What clients are told to connect to doesn't change: the slave's pasv_addr (or pasv_addr6), else the
+  address it connected from. bind.data.ip is not sent to the master yet, so a slave whose link moves to
+  a VPN still needs pasv_addr (see the WARN described in the previous section).

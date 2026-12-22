@@ -55,7 +55,25 @@ slave.masterSSL=true
 # A value that cannot be resolved stops the slave at startup, with an error naming 'bind.ip'.
 # It is resolved once, at startup: a host name must resolve when the slave starts (use an IP
 #  address, or start the slave after the network is up), and a DNS change needs a restart.
+# bind.ip is the default of bind.master.ip and bind.data.ip below. It may be a comma-separated list
+#  (bind.ip=198.51.100.20, 198.51.100.21); an empty entry, a duplicate, '*', a wildcard address
+#  (0.0.0.0, ::) or an IPv6 zone id in a list stops the slave.
 #bind.ip=xxx.xxx.xxx.xxx
+
+# The source address of the connection to the master, for example a VPN address.
+# Leave it commented (or empty) to use bind.ip; '*' means all interfaces. With a list, the first
+#  address of the master's family (IPv4 or IPv6) is used.
+#bind.master.ip=10.8.0.2
+
+# The local address of the PASV listeners and the source of the active connections to clients.
+# Leave it commented (or empty) to use bind.ip; '*' means all interfaces. With a list, an active
+#  connection uses the first address of the client's family, and a PASV listener the first address.
+# For now list one family only (all IPv4 or all IPv6) here, or in bind.ip when this is unset: with
+#  both, passive transfers of the clients of the other family fail (logged as a WARN at startup).
+# The master still advertises the slave's pasv_addr (or the address it connected from), not this.
+# An invalid value of either key, or an address that can't be bound at startup (checked with a
+#  test bind), stops the slave. Read at startup only.
+#bind.data.ip=198.51.100.20
 
 # Enable checksums for uploads.
 # Default: [true]

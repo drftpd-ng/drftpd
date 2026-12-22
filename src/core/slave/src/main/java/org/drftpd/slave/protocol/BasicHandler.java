@@ -107,8 +107,10 @@ public class BasicHandler extends AbstractHandler {
         }
 
         int port = Integer.parseInt(data[1]);
+        // The first address of bind.data.ip in the client's family is bound when the transfer connects. If there is
+        // none only that transfer fails: an exception as the answer to CONNECT would set the slave offline
         Transfer t = new Transfer(new ActiveConnection(encrypted ? getSlaveObject().getSSLContext() : null,
-                new InetSocketAddress(address, port), useSSLClientHandshake, getSlaveObject().getBindIP()),
+                new InetSocketAddress(address, port), useSSLClientHandshake, getSlaveObject().getDataBindIPs()),
                 getSlaveObject(), new TransferIndex());
 
         getSlaveObject().addTransfer(t);
@@ -136,7 +138,7 @@ public class BasicHandler extends AbstractHandler {
 
         try {
             c = new PassiveConnection(encrypted ? getSlaveObject().getSSLContext() : null,
-                    getSlaveObject().getPortRange(), useSSLClientMode, getSlaveObject().getBindIP());
+                    getSlaveObject().getPortRange(), useSSLClientMode, getSlaveObject().getDataBindIPs().first());
 
         } catch (IOException e) {
             return new AsyncResponseException(ac.getIndex(), e);
