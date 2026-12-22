@@ -19,9 +19,11 @@ package org.drftpd.zipscript.master.sfv;
 
 import org.junit.jupiter.api.Test;
 
+import java.io.IOException;
 import java.util.List;
 import java.util.Properties;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -108,5 +110,28 @@ public class ZipscriptStrictnessTest {
     void noCheckDirsIgnoreBadGlob() {
         Properties c = cfg("nocheck.dirs", "[ /MP3/*");
         assertTrue(ZipscriptStrictness.isNoCheckDir(c, "/MP3/Rel"));
+    }
+
+    @Test
+    void sfvAllowedByDefault() {
+        assertNull(ZipscriptStrictness.checkSfvUpload(cfg(), "b.sfv", List.of("a.sfv"), 10L));
+        assertFalse(ZipscriptStrictness.isStrictSfv(cfg()));
+        assertFalse(ZipscriptStrictness.isLowercaseSfv(cfg()));
+    }
+
+    @Test
+    void sfvDenyResume() {
+        Properties c = cfg("sfv.deny.resume", "true");
+        assertNotNull(ZipscriptStrictness.checkSfvUpload(c, "b.sfv", List.of("a.SFV"), 0L));
+        assertNotNull(ZipscriptStrictness.checkSfvUpload(c, "b.SFV", List.of(), 10L));
+        assertNull(ZipscriptStrictness.checkSfvUpload(c, "b.sfv", List.of("a.rar", "a.nfo"), 0L));
+        assertNull(ZipscriptStrictness.checkSfvUpload(c, "b.rar", List.of("a.sfv"), 10L));
+    }
+
+    @Test
+    void strictProblemOnlyFromTheStrictCheck() {
+        assertEquals("no entries", ZipscriptStrictness.strictProblem(new IOException("Invalid SFV: no entries")));
+        assertNull(ZipscriptStrictness.strictProblem(new IOException("disk error")));
+        assertNull(ZipscriptStrictness.strictProblem(new IOException()));
     }
 }
