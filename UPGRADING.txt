@@ -836,6 +836,8 @@ change: the same listings, in the same order. Nothing to configure.
   opened is listed empty, so the master drops that slave from what it had there, as before.
 - A file found in more than one root is now reported to the log and the sitebot ("File found in
   multiple roots"). The copy of the first root in slave.conf is used, as before.
+- Two names that differ only by case (possible on Linux): the slave sends the first one it finds, as
+  before, and now logs and reports the other to the sitebot.
 - A master and slaves of different 5.0 builds still work together: the master/slave messages did not
   change.
 

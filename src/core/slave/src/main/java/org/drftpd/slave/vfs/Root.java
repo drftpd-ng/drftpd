@@ -26,6 +26,7 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.file.*;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.function.BooleanSupplier;
@@ -113,10 +114,13 @@ public class Root {
         return relative.isEmpty() ? "" : File.separator + relative.replace("/", File.separator);
     }
 
-    /** A directory found on disk: its own attributes and its entries by name. */
+    /**
+     * A directory found on disk: its own attributes and its entries by name. Names are compared without case, as the
+     * master does.
+     */
     public static final class DirectoryContent {
         public BasicFileAttributes dirAttributes;
-        public final Map<String, BasicFileAttributes> inodes = new TreeMap<>();
+        public final TreeMap<String, BasicFileAttributes> inodes = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
 
         public DirectoryContent(BasicFileAttributes dirAttributes) {
             this.dirAttributes = dirAttributes;
@@ -127,8 +131,10 @@ public class Root {
         private final Map<String, DirectoryContent> _inodeTree;
         private final BooleanSupplier _cancelled;
         private final Consumer<String> _problems;
-        private Path _rootPath;
+        // tree keys of the directories the walk is in
+        private final Map<Path, String> _keys = new HashMap<>();
         private Path _startPath;
+        private String _startKey;
 
         private FileTreeWalker(Map<String, DirectoryContent> inodeTree, BooleanSupplier cancelled,
                                Consumer<String> problems) {
@@ -138,11 +144,11 @@ public class Root {
         }
 
         private void walk(String root, String basePath) throws IOException {
-            _rootPath = Paths.get(root).toRealPath();
-            String relative = treeKey(basePath);
-            _startPath = relative.isEmpty() ? _rootPath : _rootPath.resolve(relative.substring(1)).normalize();
-            if (!_startPath.startsWith(_rootPath)) {
-                throw new IllegalArgumentException(String.format("Path %s is not part of root %s", basePath, _rootPath));
+            Path rootPath = Paths.get(root).toRealPath();
+            _startKey = treeKey(basePath);
+            _startPath = _startKey.isEmpty() ? rootPath : rootPath.resolve(_startKey.substring(1)).normalize();
+            if (!_startPath.startsWith(rootPath)) {
+                throw new IllegalArgumentException(String.format("Path %s is not part of root %s", basePath, rootPath));
             }
             if (!Files.isDirectory(_startPath, LinkOption.NOFOLLOW_LINKS)) {
                 return;
@@ -150,33 +156,30 @@ public class Root {
             Files.walkFileTree(_startPath, this);
         }
 
-        /** "" for the root, otherwise the path below the root with a leading separator */
-        private String rootRelativePath(Path path) {
-            Path normalizedPath = path.normalize();
-            if (!normalizedPath.startsWith(_rootPath)) {
-                throw new IllegalArgumentException(String.format("Path %s is not part of root %s", path, _rootPath));
-            }
-            String relative = _rootPath.relativize(normalizedPath).toString();
-            return relative.isEmpty() ? "" : File.separator + relative;
-        }
-
         /**
          * Records a directory and lists it in its parent. Files.walkFileTree() visits a directory before what is in
-         * it, so the parent is already known.
+         * it, so the parent is already known. Returns false when the name is already taken there by a file or by a name
+         * with another case: the directory is then left out with everything in it.
          */
-        private void addDir(Path dir, BasicFileAttributes attrs) {
-            String path = rootRelativePath(dir);
-            DirectoryContent content = _inodeTree.get(path);
+        private boolean addDir(Path dir, BasicFileAttributes attrs) {
+            String key = _startKey;
+            if (!dir.equals(_startPath)) {
+                // the master expects subdirectories in the listing of their parent
+                String listedName = addEntry(dir, attrs);
+                if (listedName == null) {
+                    return false;
+                }
+                key = _keys.get(dir.getParent()) + File.separator + listedName;
+            }
+            _keys.put(dir, key);
+            DirectoryContent content = _inodeTree.get(key);
             if (content == null) {
-                _inodeTree.put(path, new DirectoryContent(attrs));
+                _inodeTree.put(key, new DirectoryContent(attrs));
             } else if (attrs.lastModifiedTime().compareTo(content.dirAttributes.lastModifiedTime()) > 0) {
                 // keep the newest time of a directory found in several roots
                 content.dirAttributes = attrs;
             }
-            if (!dir.equals(_startPath)) {
-                // the master expects subdirectories in the listing of their parent
-                addEntry(dir, attrs);
-            }
+            return true;
         }
 
         /**
@@ -193,23 +196,51 @@ public class Root {
             }
         }
 
-        private void addEntry(Path path, BasicFileAttributes attrs) {
-            DirectoryContent parent = _inodeTree.get(rootRelativePath(path.getParent()));
+        /**
+         * Lists an entry in its parent. Returns the name it is listed under, null when the entry found there first is
+         * kept instead.
+         */
+        private String addEntry(Path path, BasicFileAttributes attrs) {
+            DirectoryContent parent = _inodeTree.get(_keys.get(path.getParent()));
             if (parent == null) {
                 throw new IllegalStateException("parent of " + path + " was not visited");
             }
             String name = path.getFileName().toString();
             BasicFileAttributes existing = parent.inodes.get(name);
-            if (existing == null || (attrs.isDirectory() && existing.isDirectory()
-                    && attrs.lastModifiedTime().compareTo(existing.lastModifiedTime()) > 0)) {
+            if (existing == null) {
                 parent.inodes.put(name, attrs);
-            } else if (!attrs.isDirectory() || !existing.isDirectory()) {
-                // keep the copy of the first root, the one RootCollection.getFile() serves, and go on
-                String message = String.format("File found in multiple roots: %s, using the copy of an earlier root",
-                        path);
-                logger.warn(message);
-                _problems.accept(message);
+                return name;
             }
+            String existingName = parent.inodes.floorKey(name);
+            if (!existingName.equals(name)
+                    && !(attrs.isDirectory() && existing.isDirectory() && isSameDirectory(path, existingName))) {
+                // the master takes both names for the same entry
+                report(String.format("Names that differ only by case: %s is ignored, %s is used", path, existingName));
+                return null;
+            }
+            if (attrs.isDirectory() && existing.isDirectory()) {
+                if (attrs.lastModifiedTime().compareTo(existing.lastModifiedTime()) > 0) {
+                    parent.inodes.put(name, attrs);
+                }
+                return existingName;
+            }
+            // keep the copy of the first root, the one RootCollection.getFile() serves, and go on
+            report(String.format("File found in multiple roots: %s, using the copy of an earlier root", path));
+            return null;
+        }
+
+        /** Whether the file system of this root ignores case too: "rel" is then this root's part of "Rel". */
+        private static boolean isSameDirectory(Path dir, String otherName) {
+            try {
+                return Files.isSameFile(dir, dir.resolveSibling(otherName));
+            } catch (IOException e) {
+                return false;
+            }
+        }
+
+        private void report(String message) {
+            logger.warn(message);
+            _problems.accept(message);
         }
 
         @Override
@@ -218,8 +249,8 @@ public class Root {
                 return FileVisitResult.TERMINATE;
             }
             try {
-                addDir(dir, currentAttributes(dir, attrs));
-                return FileVisitResult.CONTINUE;
+                return addDir(dir, currentAttributes(dir, attrs)) ? FileVisitResult.CONTINUE
+                        : FileVisitResult.SKIP_SUBTREE;
             } catch (RuntimeException e) {
                 // leave this directory out, go on with the rest
                 logger.warn("Error processing directory {}", dir, e);
@@ -252,6 +283,7 @@ public class Root {
 
         @Override
         public FileVisitResult postVisitDirectory(Path dir, IOException exc) {
+            _keys.remove(dir);
             if (exc != null) {
                 // the listing stopped part way: what was read so far is kept
                 logger.warn("Error listing directory {}", dir, exc);

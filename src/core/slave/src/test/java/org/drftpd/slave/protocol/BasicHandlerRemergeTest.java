@@ -462,6 +462,43 @@ public class BasicHandlerRemergeTest {
         assertEquals(List.of("a.rar"), names(rel));
     }
 
+    /**
+     * Two roots, so that this also runs where one directory cannot hold both names. Where the file system ignores case
+     * (Windows, macOS) "sub" is the second root's part of "Sub" and both are merged.
+     */
+    @Test
+    public void onlyOneOfTwoNamesThatDifferByCaseIsSent() throws Exception {
+        roots("r1", "r2");
+        write("r1/rel/A.txt", "1");
+        write("r2/rel/a.txt", "22");
+        write("r1/rel/Sub/one", "1");
+        write("r2/rel/sub/two", "2");
+        write("r2/rel/sub/deep/three", "3");
+
+        assertCompleted(remerge(false, 0L));
+        Map<String, AsyncResponseRemerge> m = byPath();
+        assertEquals(List.of("A.txt", "Sub"), names(m.get("/rel")));
+        assertEquals(1L, inode(m.get("/rel"), "A.txt").length());
+        boolean ignoresCase = Files.exists(tmp.resolve("r1/REL"));
+        assertEquals(ignoresCase ? List.of("deep", "one", "two") : List.of("one"), names(m.get("/rel/Sub")));
+        assertEquals(ignoresCase, m.containsKey("/rel/Sub/deep"), m.keySet().toString());
+        assertTrue(m.keySet().stream().noneMatch(k -> k.startsWith("/rel/sub")), m.keySet().toString());
+        assertEquals(ignoresCase ? 1 : 2, sitebotMessages().stream().filter(t -> t.contains("differ only by case")).count(),
+                sitebotMessages().toString());
+    }
+
+    @Test
+    public void aDirectoryWithTheNameOfAFileOfAnEarlierRootIsLeftOut() throws Exception {
+        roots("r1", "r2");
+        write("r1/rel/x", "1");
+        write("r2/rel/x/inside", "2");
+
+        assertCompleted(remerge(false, 0L));
+        Map<String, AsyncResponseRemerge> m = byPath();
+        assertTrue(inode(m.get("/rel"), "x").isFile());
+        assertFalse(m.containsKey("/rel/x"), m.keySet().toString());
+    }
+
     @Test
     public void partialRemergeSkipsUnchangedDirectories() throws Exception {
         roots("r1");
