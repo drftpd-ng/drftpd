@@ -44,6 +44,10 @@
   the whole path. optimize_interval in indexation.conf is now a periodic commit interval.
   Plugins adding data to the index have to use the new IndexDataExtensionInterface /
   QueryTermExtensionInterface signatures (see LuceneUtils).
+* Master <-> slave TLS (Compatibility): a slave with master.ssl.verification_mode=full now checks
+  that the certificate of the master is valid for master.host (before, full only checked the chain,
+  like certificate), and the master treats slavemanager.ssl.client_authentication=optional as required
+  when certificate_authorities or a truststore is set and verification_mode is not none. See UPGRADING.txt.
 * Sorting by "lastmodified" (nuke, approve, imdb and tvmaze listings) now really sorts on the last
   modification date, newest first for those commands. With Lucene 3.6 that sort used a field that
   doesn't exist and the results came out in reverse full path order, so which N results are shown

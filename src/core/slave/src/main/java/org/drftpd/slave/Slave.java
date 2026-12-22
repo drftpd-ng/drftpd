@@ -56,10 +56,12 @@ import org.drftpd.slave.vfs.RootCollection;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLHandshakeException;
 import javax.net.ssl.SSLSocket;
+import javax.net.ssl.SSLSocketFactory;
 import javax.net.ssl.TrustManager;
 import java.io.*;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.Socket;
 import java.net.SocketTimeoutException;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.DirectoryNotEmptyException;
@@ -242,27 +244,38 @@ public class Slave extends SslConfigurationLoader {
         // Initialize this before we connect a socket
         _central = new SlaveProtocolCentral(this);
 
+        SSLSocketFactory socketFactory;
         try {
-            _socket = (SSLSocket) SSLService.getSSLService().sslSocketFactory(_sslConfig).createSocket();
-        } catch (IOException | SSLServiceException e) {
+            socketFactory = SSLService.getSSLService().sslSocketFactory(_sslConfig);
+        } catch (SSLServiceException e) {
             throw new RuntimeException("Something went wrong connecting to master", e);
         }
 
         // the first address of bind.master.ip in the family of the master's address
         InetAddress masterLinkIP = _masterBindIPs.forPeer(masterIsa.getAddress());
-        if (masterLinkIP != null) {
-            try {
-                _socket.bind(new InetSocketAddress(masterLinkIP, 0));
-            } catch (IOException e) {
-                throw new IOException("Unable to bind to ["+masterLinkIP+":0]", e);
+        Socket plainSocket = new Socket();
+        try {
+            if (masterLinkIP != null) {
+                try {
+                    plainSocket.bind(new InetSocketAddress(masterLinkIP, 0));
+                } catch (IOException e) {
+                    throw new IOException("Unable to bind to ["+masterLinkIP+":0]", e);
+                }
             }
-        }
 
-        _socket.setSoTimeout(socketTimeout);
-        // Small commands and replies go both ways on this connection, often from several threads at once:
-        // don't let Nagle's algorithm hold a reply back until the previous message is acknowledged
-        _socket.setTcpNoDelay(true);
-        _socket.connect(masterIsa);
+            plainSocket.setSoTimeout(socketTimeout);
+            // Small commands and replies go both ways on this connection, often from several threads at once:
+            // don't let Nagle's algorithm hold a reply back until the previous message is acknowledged
+            plainSocket.setTcpNoDelay(true);
+            plainSocket.connect(masterIsa);
+            // TLS on top of the connection, for master.host as written in slave.conf: with
+            // master.ssl.verification_mode=full the certificate of the master must be valid for it
+            // (it is also sent as SNI when it is a host name)
+            _socket = (SSLSocket) socketFactory.createSocket(plainSocket, masterHost, masterPort, true);
+        } catch (IOException e) {
+            plainSocket.close();
+            throw e;
+        }
         _socket.setUseClientMode(true);
 
         logger.debug("[{}] Enabled ciphers for this new connection are as follows: '{}'", _socket.getRemoteSocketAddress(), Arrays.toString(_socket.getEnabledCipherSuites()));
@@ -271,7 +284,8 @@ public class Slave extends SslConfigurationLoader {
         try {
             _socket.startHandshake();
         } catch (SSLHandshakeException e) {
-            throw new SSLUnavailableException("Handshake failure, maybe master isn't SSL ready or SSL is disabled.", e);
+            throw new SSLUnavailableException("Handshake failure, maybe master isn't SSL ready or SSL is disabled"
+                    + " (" + e.getMessage() + ")", e);
         }
         // Compares with the slave's keystore as well, so it works even when the master asks for no certificate
         SharedTlsKey.checkSlaveSide(_socket, () -> _sslConfig.getKeyConfig().createKeyManager(),

@@ -10,7 +10,8 @@ Usage: $0 [-p password] [-n hostname] [-d days] [-f] [-- keytool options]
   -p password   use this keystore password instead of a random one
                 (-p drftpd gives the old behaviour: password "drftpd").
                 It must not contain a backslash.
-  -n hostname   add DNS:hostname as Subject Alternative Name
+  -n hostname   add DNS:hostname as Subject Alternative Name (IP:address when an
+                IP address is given)
   -d days       validity in days (default 365)
   -f            replace an existing drftpd.key (the old one is kept if keytool fails)
                 drftpd.pem is always rewritten from drftpd.key
@@ -92,9 +93,17 @@ trap 'rm -f "$TMPKEY" "$TMPPEM"' EXIT HUP INT TERM
 DRFTPD_KEYPASS=$PASSWORD
 export DRFTPD_KEYPASS
 
+# An IP address must be an IP entry of the certificate: a DNS entry never matches an address
+case "$HOSTNAME_SAN" in
+    *:*) SAN_TYPE=ip ;;
+    *[!0-9.]*) SAN_TYPE=dns ;;
+    *.*.*.*) SAN_TYPE=ip ;;
+    *) SAN_TYPE=dns ;;
+esac
+
 if [ -n "$HOSTNAME_SAN" ]; then
     keytool -genkeypair -keyalg EC -groupname secp384r1 -sigalg SHA384withECDSA -alias drftpd \
-        -dname CN=drftpd -ext "SAN=dns:$HOSTNAME_SAN" -keypass:env DRFTPD_KEYPASS \
+        -dname CN=drftpd -ext "SAN=$SAN_TYPE:$HOSTNAME_SAN" -keypass:env DRFTPD_KEYPASS \
         -keystore "$TMPKEY" -storetype pkcs12 -storepass:env DRFTPD_KEYPASS -validity "$DAYS" "$@"
 else
     keytool -genkeypair -keyalg EC -groupname secp384r1 -sigalg SHA384withECDSA -alias drftpd \
