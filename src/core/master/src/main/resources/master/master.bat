@@ -69,6 +69,18 @@ if errorlevel 1 (
     goto :fail
 )
 
+rem Stop when lib and build hold two versions of the same jar, as after copying a new version over an old
+rem one: java loads every jar it finds there, so the old version (or a mix of both) would run.
+rem Other libraries are not checked: a clean build can hold two versions of some of them.
+set "MIXED="
+for %%F in (lib\drftpd-*.jar build\drftpd-*.jar lib\lucene-*.jar lib\json-io-*.jar) do call :check_jar "%%F" "%%~nxF"
+if not defined MIXED goto :jarsok
+echo   Delete all the jars in "%CD%\lib" and "%CD%\build", then copy lib and build of the new
+echo   version again ^(and your own plugins, if you have any^). See UPGRADING.txt.
+set RC=1
+goto :fail
+:jarsok
+
 rem Select java: JAVA_HOME first, then the PATH. A JAVA_HOME java that is missing or too old
 rem is skipped with a warning when the java of the PATH can be used (older scripts always
 rem used the PATH java).
@@ -146,4 +158,22 @@ rem Old scheme: 1.8 is Java 8
 if "%JAVA_MAJOR%"=="1" set "JAVA_MAJOR=%JAVA_MINOR%"
 echo %JAVA_MAJOR%| findstr /r "^[0-9][0-9]*$" >nul
 if errorlevel 1 set "JAVA_MAJOR="
+exit /b 0
+
+rem Subroutine: report the jar %1 (file name %2) when a jar of the same name with another version was seen.
+:check_jar
+set "BASE=%~2"
+for %%D in (0 1 2 3 4 5 6 7 8 9) do call set "BASE=%%BASE:-%%D=/%%"
+for /f "delims=/" %%B in ("%BASE%") do set "BASE=%%B"
+if not defined JAR_%BASE% (
+    set "JAR_%BASE%=%~2"
+    set "FILE_%BASE%=%~1"
+    exit /b 0
+)
+call set "FIRST=%%JAR_%BASE%%%"
+if /i "%FIRST%"=="%~2" exit /b 0
+if not defined MIXED echo ERROR: lib and build hold jars of two versions, probably an upgrade copied over the old version:
+set MIXED=1
+call echo   %%FILE_%BASE%%%
+echo   %~1
 exit /b 0
