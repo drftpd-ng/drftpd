@@ -52,12 +52,13 @@ public class StatsPreHook {
 
         float ratio = StatsManager.getStatsManager().getCreditLossRatio(dir, user);
 
-        if (ratio == 0L) {
+        if (ratio == 0L || !request.hasArgument()) {
+            // No argument is a syntax error, let RETR handle it
             return request;
         }
 
         try {
-            long fileSize = dir.getFileUnchecked(request.getArgument()).getSize();
+            long fileSize = dir.getFile(request.getArgument(), user).getSize();
             long creditsLoss = StatsManager.creditsForBytes(ratio, fileSize);
             long userCredits = user.getCredits();
 

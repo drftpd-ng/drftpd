@@ -28,11 +28,46 @@ import org.drftpd.master.vfs.DirectoryHandle;
 public class IMDBPrintThread extends Thread {
     private final DirectoryHandle _dir;
     private final SectionInterface _section;
+    private final boolean _acceptSearch;
 
     public IMDBPrintThread(DirectoryHandle dir, SectionInterface section) {
+        this(dir, section, false);
+    }
+
+    /**
+     * @param acceptSearch also announce data found by name search. After an NFO upload this is false:
+     *                     the search result was announced on MKD, so wait for the NFO's own data.
+     */
+    public IMDBPrintThread(DirectoryHandle dir, SectionInterface section, boolean acceptSearch) {
         setPriority(Thread.MIN_PRIORITY);
         _dir = dir;
         _section = section;
+        _acceptSearch = acceptSearch;
+    }
+
+    /** Seconds to wait for IMDB data, as before 5.0 */
+    static final int WAIT_SECONDS = 20;
+    /** Longer wait while the NFO of the directory is still queued or being read */
+    static final int MAX_WAIT_SECONDS = 120;
+
+    /**
+     * @return true if this data should be announced: always after a PRE; after an NFO upload only
+     * data from the NFO that was not announced already (an NFO confirming a search result keeps the
+     * score of the search, which was announced on MKD)
+     */
+    static boolean announceable(IMDBInfo imdbInfo, boolean acceptSearch) {
+        if (imdbInfo == null) {
+            return false;
+        }
+        return acceptSearch || (!imdbInfo.isFromSearch() && imdbInfo.getScore() == null);
+    }
+
+    static boolean keepWaiting(int seconds, boolean nfoPending) {
+        return seconds < WAIT_SECONDS || (nfoPending && seconds < MAX_WAIT_SECONDS);
+    }
+
+    private boolean usable(IMDBInfo imdbInfo) {
+        return announceable(imdbInfo, _acceptSearch);
     }
 
     @Override
@@ -40,7 +75,8 @@ public class IMDBPrintThread extends Thread {
         IMDBVFSDataNFO imdbData = new IMDBVFSDataNFO(_dir);
         IMDBInfo imdbInfo = imdbData.getIMDBInfoFromCache();
         int sleep = 0; // Time to wait for IMDB data
-        while (sleep < 20 && imdbInfo == null) {
+        while (!usable(imdbInfo)
+                && keepWaiting(sleep, IMDBConfig.getInstance().getQueue().isNfoPending(_dir.getPath()))) {
             sleep++;
             try {
                 sleep(1000);
@@ -50,7 +86,7 @@ public class IMDBPrintThread extends Thread {
             }
             imdbInfo = imdbData.getIMDBInfoFromCache();
         }
-        if (imdbInfo != null) {
+        if (usable(imdbInfo)) {
             IMDBUtils.publishEvent(imdbInfo, _dir, _section);
         }
     }

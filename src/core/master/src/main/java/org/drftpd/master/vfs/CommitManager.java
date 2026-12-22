@@ -27,6 +27,7 @@ import java.io.IOException;
 import java.util.Iterator;
 import java.util.Properties;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * This classes handle all XML commits.
@@ -41,6 +42,20 @@ public class CommitManager {
     private static final Logger logger = LogManager.getLogger(CommitManager.class);
 
     private static CommitManager _instance;
+
+    /**
+     * Writes of one object are serialized: the commit thread and writeImmediately() callers (FTP connection
+     * threads) could otherwise write the same file at the same time, and on Windows one of the two atomic
+     * replaces then fails with "access denied". Striped by identity, so the locks never touch the objects' own
+     * monitors (no new lock ordering with the VFS or user code).
+     */
+    private static final ReentrantLock[] WRITE_LOCKS = new ReentrantLock[64];
+
+    static {
+        for (int i = 0; i < WRITE_LOCKS.length; i++) {
+            WRITE_LOCKS[i] = new ReentrantLock();
+        }
+    }
 
     private final ConcurrentLinkedQueue<CommitableWrapper> _commitQueue;
     private boolean _isStarted;
@@ -88,7 +103,7 @@ public class CommitManager {
 
     /**
      * Adds a {@link Commitable} object to the commit queue.
-     * If the object is already present on the queue, this call is just ignored.
+     * If the object itself (not an equal one) is already present on the queue, this call is just ignored.
      *
      * @param object The Commitable object
      */
@@ -209,12 +224,20 @@ public class CommitManager {
         }
     }
 
+    static ReentrantLock writeLockFor(Commitable item) {
+        return WRITE_LOCKS[(System.identityHashCode(item) & 0x7fffffff) % WRITE_LOCKS.length];
+    }
+
     private boolean writeCommitable(Commitable item) {
+        ReentrantLock lock = writeLockFor(item);
+        lock.lock();
         try {
             item.writeToDisk();
             return true;
         } catch (Exception e) {
             logger.error("Error writing object to disk - {}", item.descriptiveName(), e);
+        } finally {
+            lock.unlock();
         }
         return false;
     }
@@ -239,16 +262,20 @@ public class CommitManager {
             return _time;
         }
 
+        /**
+         * Matches the very same object only, not an equal one: inodes are equal when they have the same path,
+         * so a file deleted and uploaded again (or a directory removed and created again) within the commit
+         * delay found the deleted inode still queued, and the new one was never queued and never written.
+         * The same goes for a stale inode removing the entry of a new one with the same path.
+         */
         @Override
         public boolean equals(Object obj) {
-            if (obj == this) return true;
-            if (obj == null) return false;
-            return (obj instanceof Commitable) && _object.equals(obj);
+            return obj == this || obj == _object;
         }
 
         @Override
         public int hashCode() {
-            return _object.hashCode();
+            return System.identityHashCode(_object);
         }
     }
 

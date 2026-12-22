@@ -75,10 +75,13 @@ public class SpeedTestUtils {
                 serverList.addAll(parseXML(data));
             } catch (UnsupportedEncodingException e) {
                 logger.warn("UnsupportedEncodingException parsing {} :: {}", url, e.getMessage());
+                logger.debug("UnsupportedEncodingException parsing {}", url, e);
             } catch (XMLStreamException e) {
                 logger.warn("XMLStreamException parsing {} :: {}", url, e.getMessage());
+                logger.debug("XMLStreamException parsing {}", url, e);
             } catch (Exception e) {
                 logger.warn("Failed to get data from {} :: {}", url, e.getMessage());
+                logger.debug("Failed to get data from {}", url, e);
             }
         }
         return serverList;
@@ -133,8 +136,13 @@ public class SpeedTestUtils {
         try {
             SpeedTestIssuer issuer = (SpeedTestIssuer) GlobalContext.getGlobalContext().getSlaveManager()
                     .getProtocolCentral().getIssuerForClass(SpeedTestIssuer.class);
+            // Read the connection generation BEFORE issuing the command, as fetchResponseKeepOnline requires.
+            long generation = rslave.getConnectionGeneration();
             String index = issuer.issueSpeedTestServersToSlave(rslave, limit);
-            AsyncResponseSpeedTestServers response = (AsyncResponseSpeedTestServers) rslave.fetchResponse(index, 30000);
+            // A slow reply must not set the slave offline: the request just fails (RemoteIOException, caught
+            // below) and the caller falls back. The wait is the slave's timeout (60 s by default); the slave's
+            // own HTTPS call to speedtest.net gives up after 10 s.
+            AsyncResponseSpeedTestServers response = (AsyncResponseSpeedTestServers) rslave.fetchResponseKeepOnline(index, generation);
             List<SpeedTestServer> servers = parseServersJson(response.getJson());
             if (servers.isEmpty()) {
                 logger.warn("Slave {} returned no usable speedtest.net servers", rslave.getName());
@@ -143,6 +151,7 @@ public class SpeedTestUtils {
             return servers;
         } catch (SlaveUnavailableException | RemoteIOException e) {
             logger.warn("Failed getting speedtest.net servers from slave {} :: {}", rslave.getName(), e.getMessage());
+            logger.debug("Failed getting speedtest.net servers from slave {}", rslave.getName(), e);
         } catch (Exception e) {
             logger.warn("Unexpected error getting speedtest.net servers from slave {}", rslave.getName(), e);
         }
@@ -205,6 +214,7 @@ public class SpeedTestUtils {
             }
         } catch (RuntimeException e) {
             logger.warn("Unable to parse speedtest.net server list: {}", e.getMessage());
+            logger.debug("Unable to parse speedtest.net server list", e);
             servers.clear();
         }
         return servers;
@@ -216,6 +226,21 @@ public class SpeedTestUtils {
             return null;
         }
         return e.getAsString();
+    }
+
+    /**
+     * The location of the first server of a list ordered by proximity, as returned by
+     * {@link #getServersFromSlave}: speedtest.net orders it from the public IP of the slave, so the
+     * first server is in the slave's area. Used when the slave's own address can't be geolocated.
+     *
+     * @return the location, or 0/0 (unknown) if the list is null, empty or the server has no position
+     */
+    static SlaveLocation locationFromNearestServer(List<SpeedTestServer> servers) {
+        if (servers == null || servers.isEmpty()) {
+            return new SlaveLocation();
+        }
+        SpeedTestServer nearest = servers.get(0);
+        return new SlaveLocation(nearest.getLatitude(), nearest.getLongitude());
     }
 
     public static SlaveLocation getSlaveLocation(RemoteSlave rslave) {
@@ -235,8 +260,9 @@ public class SpeedTestUtils {
             logger.debug("Trying to get location of offline slave, Please improve code to check for offline slaves to ensure proper error messages to requester");
         } catch (UnknownHostException e) {
             logger.warn("Caught an unexpected exception getting slave location: {}", e.getMessage());
+            logger.debug("Caught an unexpected exception getting slave location", e);
         } catch (Exception e) {
-            logger.error("Something went wrong getting slave location: {}", e.getMessage());
+            logger.error("Something went wrong getting slave location: {}", e.getMessage(), e);
         }
         return slaveLocation;
     }

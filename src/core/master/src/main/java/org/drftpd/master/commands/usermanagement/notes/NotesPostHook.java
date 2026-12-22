@@ -37,9 +37,9 @@ import java.util.ResourceBundle;
  * @author Scitz0
  */
 public class NotesPostHook {
-    private ResourceBundle _bundle;
+    private final ResourceBundle _bundle;
 
-    public void NotesPostHook(CommandManagerInterface manager) {
+    public NotesPostHook(CommandManagerInterface manager) {
         _bundle = manager.getResourceBundle();
     }
 

@@ -79,7 +79,7 @@ public class AnnounceWriter {
         if (_matcher != null && _sectionName != null) {
             // Here we need to rewrite the path to make it relative
             // to the pseudo section
-            return _matcher.getRelativePath(inode);
+            return nameIfBlank(inode, _matcher.getRelativePath(inode));
         }
         // Return path relative to section
         // Special case to handle directories in the root
@@ -92,6 +92,14 @@ public class AnnounceWriter {
         if (sectionBase.isRoot()) {
             return inode.getPath().substring(1);
         }
-        return inode.getPath().substring(sectionBase.getPath().length() + 1);
+        String path = inode.getPath();
+        int start = sectionBase.getPath().length() + 1;
+        // The inode is the section base itself (e.g. a wiped dated directory): nothing is left
+        // after the section prefix, announce the name instead of failing or printing nothing.
+        return start >= path.length() ? inode.getName() : path.substring(start);
+    }
+
+    private static String nameIfBlank(InodeHandle inode, String path) {
+        return path == null || path.isBlank() ? inode.getName() : path;
     }
 }

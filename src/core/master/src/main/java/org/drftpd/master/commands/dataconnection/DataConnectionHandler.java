@@ -27,6 +27,7 @@ import org.drftpd.common.slave.ConnectInfo;
 import org.drftpd.common.slave.TransferStatus;
 import org.drftpd.common.util.Bytes;
 import org.drftpd.master.GlobalContext;
+import org.drftpd.master.config.ConfigInterface;
 import org.drftpd.master.Master;
 import org.drftpd.master.commands.CommandInterface;
 import org.drftpd.master.commands.CommandRequest;
@@ -37,12 +38,16 @@ import org.drftpd.master.exceptions.NoAvailableSlaveException;
 import org.drftpd.master.exceptions.SlaveUnavailableException;
 import org.drftpd.master.network.BaseFtpConnection;
 import org.drftpd.master.network.Checksum;
+import org.drftpd.common.network.InetAddressUtils;
+import org.drftpd.common.util.BindAddressList;
 import org.drftpd.master.network.FtpReply;
 import org.drftpd.master.network.TransferState;
+import org.drftpd.master.slavemanagement.PassiveAddresses;
 import org.drftpd.master.slavemanagement.RemoteSlave;
 import org.drftpd.master.slavemanagement.SlaveManager;
 import org.drftpd.master.usermanager.User;
 import org.drftpd.master.util.FtpRequest;
+import org.drftpd.master.vfs.DirectoryHandle;
 import org.drftpd.master.vfs.FileHandle;
 import org.drftpd.master.vfs.ListUtils;
 import org.drftpd.master.vfs.ObjectNotValidException;
@@ -54,11 +59,15 @@ import javax.net.ssl.SSLSocket;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.PrintWriter;
+import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.net.UnknownHostException;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BiFunction;
+import java.util.function.Function;
 
 
 /**
@@ -76,6 +85,13 @@ public class DataConnectionHandler extends CommandInterface {
     public static final Key<TransferStatus> XFER_STATUS = new Key<>(DataConnectionHandler.class, "transferStatus");
     public static final Key<Long> MIN_XFER_SPEED = new Key<>(DataConnectionHandler.class, "minTransferSpeed");
     public static final Key<Long> MAX_XFER_SPEED = new Key<>(DataConnectionHandler.class, "maxTransferSpeed");
+    /** Set once the client sent "EPSV ALL": from then on only EPSV may be used (RFC 2428). */
+    public static final Key<Boolean> EPSV_ALL = new Key<>(DataConnectionHandler.class, "epsvAll");
+    /**
+     * Set by "OPTS EPSV ADDRESS ON": EPSV may then name the slave that serves a file transfer
+     * (docs/rfc/0007-epsv-address-extension.md). Off by default, so other clients see RFC 2428 replies.
+     */
+    public static final Key<Boolean> EPSV_ADDRESS = new Key<>(DataConnectionHandler.class, "epsvAddress");
     private static final Logger logger = LogManager.getLogger(DataConnectionHandler.class);
     private ResourceBundle _bundle;
 
@@ -163,6 +179,9 @@ public class DataConnectionHandler extends CommandInterface {
     public CommandResponse doPASVandCPSV(CommandRequest request) {
 
         BaseFtpConnection conn = (BaseFtpConnection) request.getSession();
+        if (isEpsvAll(conn)) {
+            return epsvAllResponse(request.getCommand());
+        }
         TransferState ts = conn.getTransferState();
         ts.setPasv(true);
         if (!ts.isPreTransfer()) {
@@ -180,94 +199,35 @@ public class DataConnectionHandler extends CommandInterface {
             logger.debug("PASV initiate local transfer");
             // setup a PassiveConnection for a local transfer, LIST/NLST
             PassiveConnection pc;
+            InetAddress bindIP;
+            String pasvAddr = masterPasvAddr();
+            InetSocketAddress announced = pasvAddr == null ? null : new InetSocketAddress(pasvAddr, 0);
             try {
-                pc = new PassiveConnection(ts.getSendFilesEncrypted() ? conn.getGlobalContext().getSSLContext() : null, conn.getGlobalContext().getPortRange(), false, Master.getBindIP());
+                bindIP = masterPasvBindIP(Master.getDataBindIPs(), conn.getControlSocket().getLocalAddress(),
+                        announced == null ? null : announced.getAddress());
+                pc = new PassiveConnection(ts.getSendFilesEncrypted() ? conn.getGlobalContext().getSSLContext() : null, conn.getGlobalContext().getPortRange(), false, bindIP);
             } catch (IOException e1) {
                 reset(conn);
                 return new CommandResponse(500, e1.getMessage());
             }
-            try {
-                address = new InetSocketAddress(GlobalContext.getConfig().getPasvAddress(), pc.getLocalPort());
-            } catch (NullPointerException e) {
-                address = new InetSocketAddress(conn.getControlSocket().getLocalAddress(), pc.getLocalPort());
+            if (announced == null) {
+                address = new InetSocketAddress(masterPassiveAddress(bindIP, conn.getControlSocket().getLocalAddress()),
+                        pc.getLocalPort());
+            } else if (announced.isUnresolved()) {
+                address = InetSocketAddress.createUnresolved(pasvAddr, pc.getLocalPort());
+            } else {
+                address = new InetSocketAddress(announced.getAddress(), pc.getLocalPort());
             }
             ts.setLocalPassiveConnection(pc);
         } else {
-            RemoteSlave slave = null;
-            ConnectInfo ci;
-            if (ts.isPASVDownload()) {
-                logger.debug("PASV Download started");
-                while (slave == null) {
-                    try {
-                        slave = conn.getGlobalContext().getSlaveSelectionManager().getASlave(conn,
-                                Transfer.TRANSFER_SENDING_DOWNLOAD, ts.getTransferFile());
-                        logger.debug("PASV Download slave selected {}", slave.getName());
-                        String index = SlaveManager.getBasicIssuer().issueListenToSlave(slave,
-                                ts.getSendFilesEncrypted(), ts.getSSLHandshakeClientMode());
-                        logger.debug("PASV Download index calculated {}", index);
-                        ci = slave.fetchTransferResponseFromIndex(index);
-                        logger.debug("PASV Download fetch connection info {}", ci.toString());
-                        ts.setTransfer(slave.getTransfer(ci.getTransferIndex()));
-                        logger.debug("PASV Download transfer set to index");
-                        address = new InetSocketAddress(slave.getPASVIP(), ts.getAddress().getPort());
-                        logger.debug("PASV Download address selected {}", address.getHostString());
-                    } catch (NoAvailableSlaveException e) {
-                        logger.error("PASV Download NoAvailableSlaveException", e);
-                        reset(conn);
-                        return StandardCommandManager.genericResponse("RESPONSE_450_SLAVE_UNAVAILABLE");
-                    } catch (SlaveUnavailableException e) {
-                        // make it loop till it finds a good one
-                        logger.error("Slave unavailable for download", e);
-                        slave = null;
-                    } catch (RemoteIOException e) {
-                        slave.setOffline("Slave could not listen for a connection");
-                        logger.error("Slave could not listen for a connection", e);
-                        // make it loop until it finds a good one
-                        slave = null;
-                    } catch (SSLUnavailableException e) {
-                        logger.error("PASV Download SSLUnavailableException", e);
-                        return new CommandResponse(421, e.getMessage());
-                    }
-                }
-            } else if (ts.isPASVUpload()) {
-                logger.debug("PASV Upload started");
-                while (slave == null) {
-                    try {
-                        slave = conn.getGlobalContext().getSlaveSelectionManager().getASlave(
-                                conn, Transfer.TRANSFER_RECEIVING_UPLOAD, ts.getTransferFile());
-                        logger.debug("PASV Upload slave selected {}", slave.getName());
-                        String index = SlaveManager.getBasicIssuer().issueListenToSlave(slave,
-                                ts.getSendFilesEncrypted(), ts.getSSLHandshakeClientMode());
-                        logger.debug("PASV Upload index calculated {}", index);
-                        ci = slave.fetchTransferResponseFromIndex(index);
-                        logger.debug("PASV Upload fetch connection info {}", ci.toString());
-                        ts.setTransfer(slave.getTransfer(ci.getTransferIndex()));
-                        logger.debug("PASV Upload transfer set to index");
-                        address = new InetSocketAddress(slave.getPASVIP(), ts.getAddress().getPort());
-                        logger.debug("PASV Upload address selected {}", address.getHostString());
-                    } catch (NoAvailableSlaveException e) {
-                        logger.error("PASV Upload NoAvailableSlaveException", e);
-                        reset(conn);
-                        return StandardCommandManager.genericResponse("RESPONSE_450_SLAVE_UNAVAILABLE");
-                    } catch (SlaveUnavailableException e) {
-                        // make it loop till it finds a good one
-                        logger.error("Slave unavailable for upload", e);
-                        slave = null;
-                    } catch (RemoteIOException e) {
-                        slave.setOffline("Slave could not listen for a connection");
-                        logger.error("Slave could not listen for a connection", e);
-                        // make it loop until it finds a good one
-                        slave = null;
-                    } catch (SSLUnavailableException e) {
-                        logger.error("PASV Upload SSLUnavailableException", e);
-                        return new CommandResponse(421, e.getMessage());
-                    }
-                }
-            } else {
-                return StandardCommandManager.genericResponse("RESPONSE_502_COMMAND_NOT_IMPLEMENTED");
+            // a 227 reply can only hold IPv4: use the slave's IPv4 address when it has one
+            SlaveListen listen = listenOnSlave(conn, ts, "PASV",
+                    addresses -> addresses.preferring(InetAddressUtils.AF_INET), null);
+            if (listen.error() != null) {
+                reset(conn);
+                return listen.error();
             }
-            logger.debug("PASV setTransferSlave {}", slave.getName());
-            ts.setTransferSlave(slave);
+            address = listen.address();
         }
 
         logger.debug("PASV getting remote slave");
@@ -283,12 +243,176 @@ public class DataConnectionHandler extends CommandInterface {
                     "Address is unresolvable, check pasv_addr setting on " + transferSlave.getName());
         }
 
+        if (!(address.getAddress() instanceof Inet4Address)) {
+            // A 227 reply can only hold an IPv4 address (RFC 959)
+            String where = ts.isLocalPreTransfer() ? "the master" : transferSlave.getName();
+            logger.debug("PASV can't report IPv6 address {} of {}", address.getAddress(), where);
+            reset(conn);
+            CommandResponse response = new CommandResponse(500, "PASV can only report IPv4 addresses, but "
+                    + where + " is at " + InetAddressUtils.toShortString(address.getAddress()));
+            response.addComment("Use EPSV instead (for file transfers, if your client supports OPTS EPSV ADDRESS),"
+                    + " or active mode (EPRT).");
+            return response;
+        }
+
         logger.debug("PASV getting addrStr to reply");
         String addrStr = address.getAddress().getHostAddress().replace('.', ',') +
                 ',' + (address.getPort() >> 8) + ',' + (address.getPort() & 0xFF);
         CommandResponse response = new CommandResponse(227, "Entering Passive Mode (" + addrStr + ").");
         response.addComment("Using " + (ts.isLocalPreTransfer() ? "master" : transferSlave.getName()) + " for upcoming transfer");
         return response;
+    }
+
+    /** pasv_addr of perms.conf: where clients reach the master's own passive listeners, or null when it is unset. */
+    private static String masterPasvAddr() {
+        try {
+            return GlobalContext.getConfig().getPasvAddress();
+        } catch (NullPointerException e) {
+            return null;
+        }
+    }
+
+    /**
+     * The address of the master's own listener for PASV: the one the reply names must be the one that listens. With
+     * a pasv_addr that is in master.data.ip, that address; with another pasv_addr (behind a NAT), the first address
+     * of its family; otherwise, as for EPSV, the address of the client's control connection when it is in the list,
+     * else the first one of its family. Null for all interfaces (RFC 0008 phase 2).
+     *
+     * @param pasvAddr the resolved pasv_addr, null when it is unset or can't be resolved
+     * @throws IOException when master.data.ip has no address of the family
+     */
+    static InetAddress masterPasvBindIP(BindAddressList addresses, InetAddress control, InetAddress pasvAddr)
+            throws IOException {
+        if (pasvAddr != null && addresses.hasFamilyOf(pasvAddr)) {
+            return addresses.forControlAddress(pasvAddr);
+        }
+        return addresses.forControlAddress(control);
+    }
+
+    /**
+     * Whether a client that got an EPSV reply (a port only) can reach a listener on {@code bindIP}: it connects to the
+     * address it logged in on. With a pasv_addr that is not one of our addresses the master is behind a NAT, whose
+     * rules we can't know, so EPSV is not refused then.
+     */
+    static boolean epsvCanReach(InetAddress bindIP, InetAddress control, boolean behindNat) {
+        return behindNat || masterPassiveAddress(bindIP, control).equals(control);
+    }
+
+    /** Whether pasv_addr (null when unset) names an address that is not in master.data.ip, so one of a NAT. */
+    static boolean isNatAddress(BindAddressList addresses, String pasvAddr) {
+        return pasvAddr != null
+                && !addresses.getAddresses().contains(new InetSocketAddress(pasvAddr, 0).getAddress());
+    }
+
+    /**
+     * The address clients reach the master's own passive listener at, when no pasv_addr is set in perms.conf: the
+     * address it is bound to, or the control connection's address when it listens on all interfaces.
+     */
+    static InetAddress masterPassiveAddress(InetAddress bindIP, InetAddress control) {
+        return bindIP == null || bindIP.isAnyLocalAddress() ? control : bindIP;
+    }
+
+    /** The outcome of {@link #listenOnSlave}: the address the client connects to, or an error reply. */
+    private record SlaveListen(InetSocketAddress address, CommandResponse error) {
+    }
+
+    /**
+     * For PASV and EPSV after PRET RETR/STOR: picks a slave for the announced transfer, has it listen
+     * for the client's data connection, and records the transfer and slave in the transfer state. A
+     * slave that goes offline or can't listen is skipped. Doesn't reset the transfer state on errors:
+     * PASV resets it, EPSV keeps the PRET.
+     * <p>
+     * The direction comes from the PRET command itself, not from {@link TransferState#isPASVDownload()},
+     * which also needs the passive flag: EPSV only sets it once the reply is known to be good.
+     * <p>
+     * A slave still listening for an earlier PASV or EPSV of the same PRET is aborted first, so
+     * repeating the command doesn't leave ports open on the slaves.
+     *
+     * @param chooser      picks which of the slave's passive addresses (pasv_addr, pasv_addr6) to announce;
+     *                     null when the slave has none that resolves
+     * @param beforeListen if not null, called with the selected slave and the chosen address (port 0)
+     *                     before the slave is asked to listen; a non-null result is returned as the error
+     * @return the passive address picked by the chooser (from the slave's pasv_addr or pasv_addr6) and
+     *         the port, or the error to reply with
+     */
+    private SlaveListen listenOnSlave(BaseFtpConnection conn, TransferState ts, String command,
+                                      Function<PassiveAddresses, InetAddress> chooser,
+                                      BiFunction<RemoteSlave, InetSocketAddress, CommandResponse> beforeListen) {
+        dropSlaveListen(ts);
+        // EPSV replies follow the error table of the EPSV ADDRESS draft (section 4.8); PASV keeps its old codes
+        boolean epsv = "EPSV".equals(command);
+        char direction;
+        String what;
+        String pretCommand = ts.getPretRequest().getCommand();
+        if ("RETR".equalsIgnoreCase(pretCommand)) {
+            direction = Transfer.TRANSFER_SENDING_DOWNLOAD;
+            what = "Download";
+        } else if ("STOR".equalsIgnoreCase(pretCommand)) {
+            direction = Transfer.TRANSFER_RECEIVING_UPLOAD;
+            what = "Upload";
+        } else if (epsv) {
+            // the PRET was for another command and was refused (504), so there is no transfer to set up
+            return new SlaveListen(null, new CommandResponse(503, "EPSV needs PRET RETR or PRET STOR first"));
+        } else {
+            return new SlaveListen(null, StandardCommandManager.genericResponse("RESPONSE_502_COMMAND_NOT_IMPLEMENTED"));
+        }
+        logger.debug("{} {} started", command, what);
+        // slaves that could not listen for this transfer, they are not asked again for it
+        List<RemoteSlave> cannotListen = new ArrayList<>();
+        while (true) {
+            RemoteSlave slave = null;
+            // connection generation of the selected slave, read before the listen is issued
+            long generation = 0L;
+            try {
+                slave = conn.getGlobalContext().getSlaveSelectionManager().getASlave(conn, direction,
+                        ts.getTransferFile(), cannotListen);
+                logger.debug("{} {} slave selected {}", command, what, slave.getName());
+                generation = slave.getConnectionGeneration();
+                // read before the listen, so a slave that is gone or announces the wrong address
+                // isn't left listening
+                PassiveAddresses addresses = slave.getPassiveAddresses();
+                InetAddress chosen = chooser.apply(addresses);
+                String pasvIp = chosen != null ? chosen.getHostAddress() : addresses.name();
+                InetSocketAddress announced = chosen != null
+                        ? new InetSocketAddress(chosen, 0)
+                        : InetSocketAddress.createUnresolved(addresses.name(), 0);
+                if (beforeListen != null) {
+                    CommandResponse refusal = beforeListen.apply(slave, announced);
+                    if (refusal != null) {
+                        return new SlaveListen(null, refusal);
+                    }
+                }
+                String index = SlaveManager.getBasicIssuer().issueListenToSlave(slave,
+                        ts.getSendFilesEncrypted(), ts.getSSLHandshakeClientMode());
+                ConnectInfo ci = slave.fetchTransferResponseFromIndex(index, generation);
+                logger.debug("{} {} fetch connection info {}", command, what, ci);
+                ts.setTransfer(slave.getTransfer(ci.getTransferIndex()));
+                int port = ts.getAddress().getPort();
+                InetSocketAddress address = announced.isUnresolved()
+                        ? InetSocketAddress.createUnresolved(pasvIp, port)
+                        : new InetSocketAddress(announced.getAddress(), port);
+                logger.debug("{} {} address selected {}", command, what, address.getHostString());
+                ts.setTransferSlave(slave);
+                return new SlaveListen(address, null);
+            } catch (NoAvailableSlaveException e) {
+                logger.error("{} {} NoAvailableSlaveException", command, what, e);
+                return new SlaveListen(null, epsv
+                        ? new CommandResponse(425, "Can't open data connection: no slave is available for this transfer")
+                        : StandardCommandManager.genericResponse("RESPONSE_450_SLAVE_UNAVAILABLE"));
+            } catch (SlaveUnavailableException e) {
+                // try the next one
+                logger.error("Slave unavailable for {}", what.toLowerCase(), e);
+            } catch (RemoteIOException e) {
+                // it answered, so it stays online with its running transfers: try another slave for this one
+                logger.warn("Slave {} could not listen for a connection, trying another slave: {}", slave.getName(),
+                        e.getCause().toString());
+                cannotListen.add(slave);
+            } catch (SSLUnavailableException e) {
+                logger.error("{} {} SSLUnavailableException", command, what, e);
+                // 421 would tell the client that the control connection is closing (RFC 959), which it isn't
+                return new SlaveListen(null, new CommandResponse(epsv ? 425 : 421, e.getMessage()));
+            }
+        }
     }
 
     public CommandResponse doPBSZ(CommandRequest request) {
@@ -355,19 +479,8 @@ public class DataConnectionHandler extends CommandInterface {
         }
 
         BaseFtpConnection conn = (BaseFtpConnection) request.getSession();
-        InetAddress clientHostAddress = conn.getControlSocket().getInetAddress();
-
-        if (clientAddr.isSiteLocalAddress() && !clientHostAddress.isSiteLocalAddress()) {
-            CommandResponse response = new CommandResponse(501);
-            response.addComment("==YOU'RE BEHIND A NAT ROUTER==");
-            response.addComment("Configure the firewall settings of your FTP client");
-            response.addComment("  to use your real IP: " + conn.getControlSocket().getInetAddress().getHostAddress());
-            response.addComment("And set up port forwarding in your router.");
-            response.addComment("Or you can just use a PRET capable client, see");
-            response.addComment("  https://github.com/drftpd-ng/drftpd/wiki for PRET capable clients");
-
-            reset(conn);
-            return response;
+        if (isEpsvAll(conn)) {
+            return epsvAllResponse(request.getCommand());
         }
 
         int clientPort;
@@ -382,7 +495,31 @@ public class DataConnectionHandler extends CommandInterface {
             return StandardCommandManager.genericResponse("RESPONSE_501_SYNTAX_ERROR");
         }
 
-        conn.getTransferState().setPortAddress(new InetSocketAddress(clientAddr, clientPort));
+        return setActiveAddress(conn, new InetSocketAddress(clientAddr, clientPort));
+    }
+
+    /**
+     * Checks and stores the address the client gave with PORT or EPRT, where a slave (or the master)
+     * will connect to for the data connection.
+     */
+    private CommandResponse setActiveAddress(BaseFtpConnection conn, InetSocketAddress portAddress) {
+        InetAddress clientAddr = portAddress.getAddress();
+        InetAddress clientHostAddress = conn.getControlSocket().getInetAddress();
+
+        if (InetAddressUtils.isPrivateAddress(clientAddr) && !InetAddressUtils.isPrivateAddress(clientHostAddress)) {
+            CommandResponse response = new CommandResponse(501);
+            response.addComment("==YOU'RE BEHIND A NAT ROUTER==");
+            response.addComment("Configure the firewall settings of your FTP client");
+            response.addComment("  to use your real IP: " + InetAddressUtils.toShortString(clientHostAddress));
+            response.addComment("And set up port forwarding in your router.");
+            response.addComment("Or you can just use a PRET capable client, see");
+            response.addComment("  https://github.com/drftpd-ng/drftpd/wiki for PRET capable clients");
+
+            reset(conn);
+            return response;
+        }
+
+        conn.getTransferState().setPortAddress(portAddress);
 
         CommandResponse response = StandardCommandManager.genericResponse("RESPONSE_200_COMMAND_OK");
 
@@ -392,13 +529,263 @@ public class DataConnectionHandler extends CommandInterface {
 
         // Notify the user that this is not his IP.
         // Good for NAT users that aren't aware that their IP has changed.
-        if (!clientAddr.equals(conn.getControlSocket().getInetAddress())) {
+        if (!clientAddr.equals(clientHostAddress)) {
             response.addComment("FXP allowed. If you're not FXPing then set your IP to " +
-                    conn.getControlSocket().getInetAddress().getHostAddress()
+                    InetAddressUtils.toShortString(clientHostAddress)
                     + " (usually in firewall settings)");
         }
 
         return response;
+    }
+
+    /**
+     * <code>EPRT &lt;SP&gt; &lt;d&gt;&lt;net-prt&gt;&lt;d&gt;&lt;net-addr&gt;&lt;d&gt;&lt;tcp-port&gt;&lt;d&gt; &lt;CRLF&gt;</code><br>
+     * <p>
+     * RFC 2428 extended PORT, for IPv4 (protocol 1) and IPv6 (protocol 2), e.g.
+     * {@code EPRT |2|2001:db8::1|5282|}. The slave doing the transfer connects to this address, so,
+     * unlike EPSV, it works for transfers on slaves.
+     */
+    public CommandResponse doEPRT(CommandRequest request) {
+        if (!request.hasArgument()) {
+            return StandardCommandManager.genericResponse("RESPONSE_501_SYNTAX_ERROR");
+        }
+        BaseFtpConnection conn = (BaseFtpConnection) request.getSession();
+        if (isEpsvAll(conn)) {
+            return epsvAllResponse(request.getCommand());
+        }
+
+        InetSocketAddress portAddress;
+        try {
+            portAddress = InetAddressUtils.parseEprt(request.getArgument().trim());
+        } catch (InetAddressUtils.UnsupportedNetworkProtocolException e) {
+            return new CommandResponse(522, "Network protocol not supported, use (1,2)");
+        } catch (IllegalArgumentException e) {
+            logger.debug("Invalid EPRT argument '{}': {}", request.getArgument(), e.getMessage());
+            return StandardCommandManager.genericResponse("RESPONSE_501_SYNTAX_ERROR");
+        }
+        return setActiveAddress(conn, portAddress);
+    }
+
+    /**
+     * <code>EPSV [&lt;SP&gt; &lt;net-prt&gt; | &lt;SP&gt; ALL] &lt;CRLF&gt;</code><br>
+     * <p>
+     * RFC 2428 extended PASV. Its reply only contains a port: the client connects to the address
+     * of the control connection, i.e. the master. So EPSV works for directory listings, which the
+     * master sends itself, but on its own not for file transfers, which go directly to a slave.
+     * Like PASV, EPSV needs a PRET first so we know which of the two it is.
+     * <p>
+     * Clients that sent "OPTS EPSV ADDRESS ON" (docs/rfc/0007-epsv-address-extension.md) also get
+     * passive file transfers: the reply then names the slave, e.g. {@code (|2|2001:db8::20|6446|)},
+     * taken from its pasv_addr or pasv_addr6 (see PassiveAddresses). Other clients are told to use
+     * active mode instead, and a refused EPSV keeps the PRET, so the client can fall back without
+     * sending it again.
+     */
+    public CommandResponse doEPSV(CommandRequest request) {
+        BaseFtpConnection conn = (BaseFtpConnection) request.getSession();
+        int controlFamily = InetAddressUtils.getAddressFamily(conn.getControlSocket().getLocalAddress());
+        boolean withAddress = conn.getObjectBoolean(EPSV_ADDRESS);
+
+        Integer protocol = null;
+        if (request.hasArgument()) {
+            String arg = request.getArgument().trim();
+            if (arg.equalsIgnoreCase("ALL")) {
+                conn.setObject(EPSV_ALL, true);
+                return new CommandResponse(200, "EPSV ALL command successful");
+            }
+            try {
+                protocol = Integer.parseInt(arg);
+            } catch (NumberFormatException e) {
+                return StandardCommandManager.genericResponse("RESPONSE_501_SYNTAX_ERROR");
+            }
+            if (protocol != InetAddressUtils.AF_INET && protocol != InetAddressUtils.AF_INET6) {
+                return new CommandResponse(522, "Network protocol not supported, use ("
+                        + (withAddress ? "1,2" : String.valueOf(controlFamily)) + ")");
+            }
+            if (!withAddress && protocol != controlFamily) {
+                // The data connection uses the control connection's address, so only its protocol works
+                return new CommandResponse(522, "Network protocol not supported, use (" + controlFamily + ")");
+            }
+        }
+
+        TransferState ts = conn.getTransferState();
+        if (!ts.isPreTransfer()) {
+            // Don't reset: the client may still send PRET and retry. 503 as in the EPSV ADDRESS draft (4.6, 4.8)
+            return new CommandResponse(503, "You need to use a client supporting PRET (PRE Transfer) to use EPSV");
+        }
+
+        if (!ts.isLocalPreTransfer()) {
+            if (withAddress) {
+                return epsvOnSlave(conn, ts, protocol);
+            }
+            // The transfer will go to a slave, whose address a plain RFC 2428 reply can't contain.
+            // Leave the PRET in place so the client can fall back to PASV, EPRT or PORT.
+            CommandResponse response = new CommandResponse(500,
+                    "EPSV can't be used for file transfers on this site, they go directly to a slave");
+            response.addComment("Use active mode (EPRT or PORT), or PASV over IPv4.");
+            response.addComment("Clients that support it can send OPTS EPSV ADDRESS ON to get the slave's address.");
+            return response;
+        }
+
+        if (protocol != null && protocol != controlFamily) {
+            // listings come from the master, at the control connection's address
+            return new CommandResponse(522, "Network protocol not supported, use (" + controlFamily + ")");
+        }
+
+        PassiveConnection pc;
+        try {
+            InetAddress control = conn.getControlSocket().getLocalAddress();
+            BindAddressList addresses = Master.getDataBindIPs();
+            InetAddress bindIP = addresses.forControlAddress(control);
+            if (!epsvCanReach(bindIP, control, isNatAddress(addresses, masterPasvAddr()))) {
+                // The client would connect to the control connection's address, where nothing listens. Leave the
+                // PRET in place so it can fall back
+                logger.debug("EPSV refused: master.data.ip gives {}, the control connection is on {}", bindIP, control);
+                CommandResponse response = new CommandResponse(500, "EPSV can't be used for listings on this address");
+                response.addComment("Use active mode (EPRT or PORT), or PASV over IPv4.");
+                return response;
+            }
+            pc = new PassiveConnection(ts.getSendFilesEncrypted() ? conn.getGlobalContext().getSSLContext() : null,
+                    conn.getGlobalContext().getPortRange(), false, bindIP);
+        } catch (IOException e) {
+            reset(conn);
+            return new CommandResponse(500, e.getMessage());
+        }
+        ts.setPasv(true);
+        ts.setLocalPassiveConnection(pc);
+        logger.debug("EPSV listening on port {} for a local transfer", pc.getLocalPort());
+        return new CommandResponse(229, InetAddressUtils.formatEpsvReply(pc.getLocalPort()));
+    }
+
+    /**
+     * EPSV after PRET RETR/STOR, for a client that enabled EPSV ADDRESS: a slave listens like for
+     * PASV, and the reply names it. Errors keep the PRET (RFC 0007), so the client can retry or
+     * fall back to active mode.
+     *
+     * @param protocol the net-prt the client asked for with "EPSV 1" or "EPSV 2", or null for any
+     */
+    private CommandResponse epsvOnSlave(BaseFtpConnection conn, TransferState ts, Integer protocol) {
+        // the net-prt and the slave's address are checked before the slave listens (draft 4.5 item 3).
+        // The address is of the family the client asked for, else IPv6 with epsv_prefer_ipv6=1, else of
+        // the control connection's; a slave without an address of the wanted family gets the other one,
+        // which epsvSlaveReply refuses with 522 only when the client asked for a protocol
+        int controlFamily = InetAddressUtils.getAddressFamily(conn.getControlSocket().getLocalAddress());
+        int wanted = protocol != null ? protocol
+                : epsvPreferIpv6() ? InetAddressUtils.AF_INET6 : controlFamily;
+        SlaveListen listen = listenOnSlave(conn, ts, "EPSV", addresses -> addresses.preferring(wanted), (slave, announced) -> {
+            CommandResponse check = epsvSlaveReply(announced, protocol, slave.getName());
+            return check.getCode() == 229 ? null : check;
+        });
+        if (listen.error() != null) {
+            undoEpsv(ts);
+            return listen.error();
+        }
+        RemoteSlave slave = ts.getTransferSlave();
+        CommandResponse response = epsvSlaveReply(listen.address(), protocol, slave.getName());
+        if (response.getCode() != 229) {
+            undoEpsv(ts);
+            return response;
+        }
+        ts.setPasv(true);
+        // the last data connection command wins: RETR/STOR must use this listen, not an earlier EPRT/PORT
+        ts.setPortAddress(null);
+        logger.debug("EPSV using {} at {} for the upcoming transfer", slave.getName(), listen.address());
+        return response;
+    }
+
+    /**
+     * master.conf key, 1 (or true) to turn on: a bare EPSV (with EPSV ADDRESS) gets the slave's IPv6
+     * address when it has one, even when the control connection is IPv4. For a master reachable over
+     * IPv4 only, with dual-stack slaves and clients that send a bare EPSV. A client without an IPv6
+     * route then gets an address it can't reach, so it is off by default.
+     */
+    static final String EPSV_PREFER_IPV6 = "epsv_prefer_ipv6";
+
+    private static final Set<String> WARNED_EPSV_PREFER_IPV6 = ConcurrentHashMap.newKeySet();
+
+    /**
+     * Whether epsv_prefer_ipv6 is on in master.conf. Read on each EPSV, so SITE RELOAD applies a change
+     * without a restart.
+     */
+    boolean epsvPreferIpv6() {
+        return epsvPreferIpv6(masterConf());
+    }
+
+    /**
+     * master.conf as loaded now. SITE RELOAD replaces it with a new Properties object, so it must not be
+     * kept between commands. Package-private so tests can replace it.
+     */
+    Properties masterConf() {
+        ConfigInterface config = GlobalContext.getConfig();
+        return config == null ? null : config.getMainProperties();
+    }
+
+    static boolean epsvPreferIpv6(Properties masterConf) {
+        return masterConf != null && parseEpsvPreferIpv6(masterConf.getProperty(EPSV_PREFER_IPV6));
+    }
+
+    /**
+     * Parses epsv_prefer_ipv6: 1 or true on, missing, 0 or false off. Anything else is off, with a
+     * warning logged once per value, so a typo keeps the default behaviour.
+     */
+    static boolean parseEpsvPreferIpv6(String value) {
+        if (value == null || value.isBlank()) {
+            return false;
+        }
+        String v = value.trim();
+        if (v.equals("1") || v.equalsIgnoreCase("true")) {
+            return true;
+        }
+        if (!v.equals("0") && !v.equalsIgnoreCase("false") && WARNED_EPSV_PREFER_IPV6.add(v)) {
+            logger.warn("Invalid {}={} in master.conf: expected 1 (on) or 0 (off), true or false; using 0",
+                    EPSV_PREFER_IPV6, v);
+        }
+        return false;
+    }
+
+    /**
+     * The reply to EPSV for a slave transfer, given where the slave listens. Package-private for tests.
+     *
+     * @param protocol  the net-prt the client asked for, or null for any
+     * @param slaveName for the error messages
+     * @return 229 with the extended tuple, 425 if the slave's pasv_addr doesn't resolve, or 522 if
+     * it is of another protocol than the client asked for
+     */
+    static CommandResponse epsvSlaveReply(InetSocketAddress address, Integer protocol, String slaveName) {
+        if (address.getAddress() == null) {
+            return new CommandResponse(425,
+                    "Can't open data connection: the address of " + slaveName + " is unresolvable, check its pasv_addr");
+        }
+        int family = InetAddressUtils.getAddressFamily(address.getAddress());
+        if (protocol != null && protocol != family) {
+            // the slave has no passive address of that protocol (pasv_addr / pasv_addr6)
+            return new CommandResponse(522, "Network protocol not supported for this transfer, use (" + family + ")");
+        }
+        return new CommandResponse(229, InetAddressUtils.formatEpsvReply(address));
+    }
+
+    /**
+     * Undoes what a refused EPSV set up: a slave listening for it, and the passive flag. Everything
+     * else stays (the PRET and its file, REST, an EPRT/PORT address), so the client can fall back to
+     * PASV, EPRT or PORT for the same transfer (draft 4.6).
+     */
+    private static void undoEpsv(TransferState ts) {
+        dropSlaveListen(ts);
+        ts.setPasv(false);
+    }
+
+    /** Aborts a slave transfer set up by an earlier PASV or EPSV and forgets it and its slave. */
+    private static void dropSlaveListen(TransferState ts) {
+        ts.resetTransfer();
+        ts.setTransfer(null);
+        ts.setTransferSlave(null);
+    }
+
+    private static boolean isEpsvAll(BaseFtpConnection conn) {
+        return conn.getObjectBoolean(EPSV_ALL);
+    }
+
+    private static CommandResponse epsvAllResponse(String command) {
+        return new CommandResponse(500, command + " not allowed after EPSV ALL");
     }
 
     public CommandResponse doPRET(CommandRequest request) {
@@ -421,6 +808,11 @@ public class DataConnectionHandler extends CommandInterface {
             throw new IllegalStateException("PRET was not called before setTransferFileFromPRETRequest()");
         }
         String cmd = ghostRequest.getCommand();
+        if (!cmd.equals("RETR") && !cmd.equals("STOR")) {
+            // Refused, but the PRET stays like after any refused PRET (RFC 0007): PASV and EPSV answer for it.
+            // No transfer is planned, so no path is remembered and RETR/STOR are not checked against it.
+            return StandardCommandManager.genericResponse("RESPONSE_504_COMMAND_NOT_IMPLEMENTED_FOR_PARM");
+        }
         User user = request.getSession().getUserNull(request.getUser());
         if (user == null) {
             reset(conn);
@@ -431,6 +823,8 @@ public class DataConnectionHandler extends CommandInterface {
             reset(conn);
             return new CommandResponse(550, "Unable to get PretRequest Argument");
         }
+        // remembered so RETR/STOR can check they name this same path (see checkPretMatchesTransfer)
+        ts.setPretPath(pretPath(conn.getCurrentDirectory(), ts.getPretRequest().getArgument()));
 
         switch (cmd) {
             case "RETR" -> {
@@ -502,8 +896,15 @@ public class DataConnectionHandler extends CommandInterface {
                 conn.getTransferState().setSSLHandshakeClientMode(false);
             }
         }
-        return new CommandResponse(220, "SSCN:"
-                + (conn.getTransferState().getSSLHandshakeClientMode() ? "CLIENT" : "SERVER") + " METHOD");
+        return sscnReply(conn.getTransferState().getSSLHandshakeClientMode());
+    }
+
+    /**
+     * The reply to SSCN. glftpd and the clients (cbftp, FlashFXP, Indy) use 200; cbftp treats any other code as a
+     * failed SSCN, so a 220 here broke TLS FXP whenever SSCN is used instead of CPSV.
+     */
+    static CommandResponse sscnReply(boolean clientMode) {
+        return new CommandResponse(200, "SSCN:" + (clientMode ? "CLIENT" : "SERVER") + " METHOD");
     }
 
     public CommandResponse doPROT(CommandRequest request) {
@@ -659,6 +1060,13 @@ public class DataConnectionHandler extends CommandInterface {
         if ("doPRET".equals(method)) {
             return new String[]{"PRET"};
         }
+        if ("doEPRT".equals(method)) {
+            return new String[]{"EPRT"};
+        }
+        if ("doEPSV".equals(method)) {
+            // EPSV ADDRESS: docs/rfc/0007-epsv-address-extension.md, enabled with OPTS (see Misc)
+            return new String[]{"EPSV", "EPSV ADDRESS"};
+        }
         return null;
     }
 
@@ -674,6 +1082,42 @@ public class DataConnectionHandler extends CommandInterface {
 
     protected synchronized void reset(BaseFtpConnection conn) {
         conn.getTransferState().reset();
+    }
+
+    /**
+     * The VFS path an argument names from {@code cwd}, resolved lexically the way the RETR/STOR pre-hooks resolve
+     * it ({@link DirectoryHandle#getNonExistentFileHandle(String)}), with repeated separators collapsed so that
+     * {@code x} from {@code /} and {@code /x} compare equal.
+     */
+    static String pretPath(DirectoryHandle cwd, String argument) {
+        return cwd.getNonExistentFileHandle(argument).getPath().replaceAll("/{2,}", "/");
+    }
+
+    /**
+     * After a PRET, the slave transfer is set up for the file PRET named, while the pre-hooks of RETR/STOR
+     * (download/upload permissions, credits, dupe checks...) only look at the RETR/STOR argument. Both must
+     * therefore name the same command and the same path, or a user could PRET a file they may not download
+     * (or upload to) and then RETR/STOR one they may.
+     *
+     * @return null when the transfer may go on, else the 503 to send
+     */
+    static CommandResponse checkPretMatchesTransfer(TransferState ts, String cmd, DirectoryHandle cwd,
+                                                    String argument) {
+        if (!ts.isPreTransfer()) {
+            return null;
+        }
+        if (ts.getPretPath() == null && !ts.isLocalPreTransfer()) {
+            // a PRET that was refused (504) planned nothing, so there is nothing for RETR/STOR to differ from
+            return null;
+        }
+        if (!ts.getPretRequest().getCommand().equalsIgnoreCase(cmd)) {
+            return new CommandResponse(503, cmd.toUpperCase() + " does not match the PRET command ("
+                    + ts.getPretRequest().getCommand() + ")");
+        }
+        if (!pretPath(cwd, argument).equals(ts.getPretPath())) {
+            return new CommandResponse(503, cmd.toUpperCase() + " argument does not match PRET");
+        }
+        return null;
     }
 
     /**
@@ -723,10 +1167,25 @@ public class DataConnectionHandler extends CommandInterface {
                 return StandardCommandManager.genericResponse("RESPONSE_503_BAD_SEQUENCE_OF_COMMANDS");
             }
 
+            // PASV after a PRET for something else (e.g. LIST) leaves no transfer file to work with
+            if (ts.isPasv() && ts.isPreTransfer()
+                    && ((isStor && !ts.isPASVUpload()) || (isRetr && !ts.isPASVDownload()))) {
+                // reset(); already done in finally block
+                return StandardCommandManager.genericResponse("RESPONSE_503_BAD_SEQUENCE_OF_COMMANDS");
+            }
+
             // argument check
             if (!request.hasArgument()) {
                 // reset(); already done in finally block
                 return StandardCommandManager.genericResponse("RESPONSE_501_SYNTAX_ERROR");
+            }
+
+            // the transfer uses the file PRET set up, but the pre-hooks only checked this command's argument
+            CommandResponse pretMismatch = checkPretMatchesTransfer(ts, cmd,
+                    request.getCurrentDirectory(), request.getArgument());
+            if (pretMismatch != null) {
+                // reset(); already done in finally block
+                return pretMismatch;
             }
 
             // Checks maxsim up/down
@@ -853,26 +1312,29 @@ public class DataConnectionHandler extends CommandInterface {
                     logger.debug("", e);
                     return StandardCommandManager.genericResponse("RESPONSE_550_REQUESTED_ACTION_NOT_TAKEN");
                 } catch (PermissionDeniedException e) {
-                    return StandardCommandManager.genericResponse("RESPONSE_530_ACCESS_DENIED");
+                    return StandardCommandManager.deniedResponse("RESPONSE_530_ACCESS_DENIED", e);
                 }
             }
 
             // setup _transfer
 
             if (ts.isPort()) {
+                // a slave may still listen for a PASV/EPSV sent before the PORT/EPRT: it won't be used
+                ts.resetTransfer();
                 String index;
+                long generation = ts.getTransferSlave().getConnectionGeneration();
                 try {
-                    index = SlaveManager.getBasicIssuer().issueConnectToSlave(ts.getTransferSlave(), ts.getPortAddress()
-                            .getAddress().getHostAddress(), ts.getPortAddress()
+                    index = SlaveManager.getBasicIssuer().issueConnectToSlave(ts.getTransferSlave(),
+                            InetAddressUtils.toShortString(ts.getPortAddress().getAddress()), ts.getPortAddress()
                             .getPort(), ts.getSendFilesEncrypted(), ts.getSSLHandshakeClientMode());
-                    ConnectInfo ci = ts.getTransferSlave().fetchTransferResponseFromIndex(index);
+                    ConnectInfo ci = ts.getTransferSlave().fetchTransferResponseFromIndex(index, generation);
                     ts.setTransfer(ts.getTransferSlave().getTransfer(ci.getTransferIndex()));
                 } catch (SlaveUnavailableException e) {
                     return StandardCommandManager.genericResponse("RESPONSE_450_SLAVE_UNAVAILABLE");
                 } catch (RemoteIOException e) {
                     // couldn't talk to the slave, this is bad - TODO: Should we allow certain IO Exceptions?
                     // This is setting stuff up, so whatever action we want it is not possible by the slave
-                    ts.getTransferSlave().setOffline(e);
+                    ts.getTransferSlave().setOffline(e, generation);
                     return StandardCommandManager.genericResponse("RESPONSE_450_SLAVE_UNAVAILABLE");
                 } catch (SSLUnavailableException e) {
                     return new CommandResponse(421, e.getMessage());

@@ -34,7 +34,6 @@ import org.drftpd.slave.exceptions.ObjectNotFoundException;
 import java.io.FileNotFoundException;
 import java.net.InetAddress;
 import java.util.*;
-import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * @author mog
@@ -73,9 +72,7 @@ public class SlavetopFilter extends Filter {
         // If they ever drift, SITE FIXSLAVECOUNT rebuilds them.
         Map<String, Integer> counts = new HashMap<>();
         try {
-            for (Map.Entry<String, AtomicInteger> entry : dir.getSlaveRefCounts().entrySet()) {
-                counts.put(entry.getKey(), entry.getValue().get());
-            }
+            counts.putAll(dir.getSlaveRefCounts());
         } catch (FileNotFoundException e) {
             // directory was removed, not much we can do
             return;
@@ -107,6 +104,7 @@ public class SlavetopFilter extends Filter {
      *               names not in the score chart are ignored
      */
     static void assignTopSlaves(ScoreChart scorechart, Map<String, Integer> counts, int topslaves, long assign) {
+        // Hashtable kept on purpose: its iteration order decides ties between equal scores below.
         Hashtable<RemoteSlave, ScoreChart.SlaveScore> slavesmap =
                 new Hashtable<>();
 

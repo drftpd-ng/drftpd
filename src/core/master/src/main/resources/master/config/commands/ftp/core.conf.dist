@@ -57,6 +57,20 @@ method doDELE
 perms *
 }
 
+EPRT {
+plugin org.drftpd.master.commands.dataconnection
+class DataConnectionHandler
+method doEPRT
+perms *
+}
+
+EPSV {
+plugin org.drftpd.master.commands.dataconnection
+class DataConnectionHandler
+method doEPSV
+perms *
+}
+
 FEAT {
 plugin org.drftpd.master.commands.misc
 class Misc
@@ -420,7 +434,7 @@ perms =gadmin =siteop
 help Change parameters for a user.
 help.specific ${command} <username> <field> <value>
 help.specific Valid fields: group, created, ratio, idle_time, credits, tagline
-help.specific num_logins # [opt perIP], comment, wkly_allotment, max_sim #dn #up
+help.specific num_logins # [opt perIP], comment, wkly_allotment, monthly_allotment, max_sim #dn #up
 help.specific homedir <path|none> (user and group placeholders are expanded at login)
 help.specific homedir is NOT a chroot: the user can still CWD / and go anywhere perms.conf allows
 }
@@ -452,7 +466,7 @@ perms =gadmin =siteop
 help Change parameters for a user.
 help.specific ${command} <username> <field> <value>
 help.specific Valid fields: group, created, ratio, idle_time, credits, tagline
-help.specific num_logins # [opt perIP], comment, wkly_allotment, max_sim #dn #up
+help.specific num_logins # [opt perIP], comment, wkly_allotment, monthly_allotment, max_sim #dn #up
 help.specific homedir <path|none> (user and group placeholders are expanded at login)
 help.specific homedir is NOT a chroot: the user can still CWD / and go anywhere perms.conf allows
 }
@@ -1051,6 +1065,17 @@ help Rename a user.
 help.specific ${command} <old_username> <new_username>
 }
 
+SITE RESET {
+plugin org.drftpd.master.commands.usermanagement
+class UserManagementHandler
+method doSITE_RESET
+perms =siteop
+help Reset the transfer stats of a user or group.
+help.specific ${command} <day|week|month|all> <user|=group>
+help.specific Zeroes uploaded/downloaded bytes, files and time of that period.
+help.specific all also resets the all-time stats. Credits and ratio are not changed.
+}
+
 SITE RULES {
 plugin org.drftpd.master.commands.textoutput
 class Textoutput
@@ -1107,6 +1132,7 @@ help.specific ${command} <SLAVENAME>
 help.specific Show the stored information set on the specified slave.
 help.specific ${command} <SLAVENAME> SET <key> <value>
 help.specific Add any information you want to the slave.
+help.specific Passive addresses: SET pasv_addr <address> (PASV, EPSV), SET pasv_addr6 <IPv6 address> (EPSV ADDRESS for IPv6 clients only; stricter than pasv_addr: IPv6 literal only).
 help.specific ${command} <SLAVENAME> UNSET <key>
 help.specific Remove any information you want from the slave.
 help.specific ${command} <SLAVENAME> ADDMASK <ident@host>

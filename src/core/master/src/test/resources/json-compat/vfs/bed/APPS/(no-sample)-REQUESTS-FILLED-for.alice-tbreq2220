@@ -1,0 +1,17 @@
+{
+  "@type":"org.drftpd.master.vfs.VirtualFileSystemLink",
+  "_link":"/REQUESTS/FILLED-for.alice-tbreq2220/",
+  "_username":"drftpd",
+  "_group":"drftpd",
+  "_keyedMap":{
+    
+  },
+  "_pluginMap":{
+    
+  },
+  "_untypedPluginMap":{
+    "@type":"java.util.TreeMap"
+  },
+  "_lastModified":1796581381831,
+  "_creationTime":1796581381831
+}

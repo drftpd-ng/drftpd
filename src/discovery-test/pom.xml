@@ -7,14 +7,13 @@
     <parent>
         <groupId>org.drftpd</groupId>
         <artifactId>drftpd</artifactId>
-        <version>4.0.12-SNAPSHOT</version>
+        <version>${revision}</version>
         <relativePath>../../</relativePath>
     </parent>
 
     <!--
-        Test-only module: puts master, slave and every plugin on one classpath and checks that
-        each extension point discovers exactly the classes listed in
-        src/test/resources/expected-discovery.txt. Nothing from this module is shipped.
+        Test-only module: puts master, slave and every plugin on one class path and checks their
+        META-INF/services entries. Add new plugin modules here. Nothing from this module is shipped.
     -->
     <artifactId>drftpd-discovery-test</artifactId>
     <packaging>jar</packaging>
@@ -220,6 +219,24 @@
         <dependency>
             <groupId>org.drftpd</groupId>
             <artifactId>drftpd-zipscript-slave</artifactId>
+            <version>${project.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.drftpd</groupId>
+            <artifactId>drftpd-srr-common</artifactId>
+            <version>${project.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.drftpd</groupId>
+            <artifactId>drftpd-srr-master</artifactId>
+            <version>${project.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.drftpd</groupId>
+            <artifactId>drftpd-srr-slave</artifactId>
             <version>${project.version}</version>
             <scope>test</scope>
         </dependency>

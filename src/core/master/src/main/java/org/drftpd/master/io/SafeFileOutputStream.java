@@ -27,6 +27,10 @@ import java.io.OutputStream;
  * @version $Id$
  */
 public class SafeFileOutputStream extends OutputStream {
+    private static final String TEMP_PREFIX = ".tmp-";
+
+    private static final String TEMP_SUFFIX = ".tmp";
+
     private final File _actualFile;
 
     private FileOutputStream _out;
@@ -48,11 +52,9 @@ public class SafeFileOutputStream extends OutputStream {
         if (dir == null) {
             dir = new File(".");
         }
-        String prefix = _actualFile.getName();
-        while (prefix.length() < 3) {
-            prefix = "x" + prefix;
-        }
-        _tempFile = File.createTempFile(prefix, null, dir);
+        // The temp name is short and does not depend on the target name: a target named with the maximum
+        // file name length (255) would otherwise get a temp name over the limit.
+        _tempFile = File.createTempFile(TEMP_PREFIX, TEMP_SUFFIX, dir);
         _out = new FileOutputStream(_tempFile);
     }
 
@@ -64,25 +66,54 @@ public class SafeFileOutputStream extends OutputStream {
         if (_out == null) {
             return;
         }
-        _out.flush();
-        _out.close();
+        try {
+            _out.flush();
+            if (!failed) {
+                // make sure the data is on disk before it replaces the old file
+                _out.getFD().sync();
+            }
+        } catch (IOException e) {
+            failed = true;
+            deleteTempFileAfterClose();
+            throw e;
+        } finally {
+            closeQuietly();
+        }
+        if (failed) {
+            // nothing usable was written: don't leave the temporary file behind
+            deleteTempFile();
+        } else {
+            try {
+                AtomicFiles.replace(_tempFile.toPath(), _actualFile.toPath());
+            } catch (IOException e) {
+                deleteTempFile();
+                throw new IOException("Failed to replace " + _actualFile + " with " + _tempFile, e);
+            }
+        }
+    }
+
+    private void closeQuietly() throws IOException {
+        FileOutputStream out = _out;
+        if (out == null) {
+            // already closed, for example by deleteTempFileAfterClose() after a failed flush or sync
+            return;
+        }
         _out = null;
-        if (!failed) {
-            // logger.debug("Renaming " +
-            // _tempFile + " (" + _tempFile.length() + ") to " + _actualFile);
+        out.close();
+    }
 
-            if (_actualFile.exists() && !_actualFile.delete()) {
-                throw new IOException("delete() failed");
-            }
+    private void deleteTempFileAfterClose() {
+        try {
+            closeQuietly();
+        } catch (IOException ignored) {
+            // the original failure is reported
+        }
+        deleteTempFile();
+    }
 
-            if (!_tempFile.exists()) {
-                throw new IOException("source doesn't exist");
-            }
-
-            if (!_tempFile.renameTo(_actualFile)) {
-                throw new IOException("renameTo(" + _tempFile + ", "
-                        + _actualFile + ") failed");
-            }
+    private void deleteTempFile() {
+        if (_tempFile.exists() && !_tempFile.delete()) {
+            _tempFile.deleteOnExit();
         }
     }
 

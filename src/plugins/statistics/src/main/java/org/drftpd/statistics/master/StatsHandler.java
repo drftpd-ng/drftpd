@@ -117,7 +117,12 @@ public class StatsHandler extends ConfigHandler {
                 default -> throw new NumberFormatException("period value incorrect");
             };
 
-            bytes = Bytes.parseBytes(bString);
+            try {
+                bytes = Bytes.parseBytes(bString);
+            } catch (NumberFormatException e) {
+                // not swallowed below: refuse the reload instead of silently dropping a limit
+                throw new IllegalArgumentException("Invalid size '" + bString + "' in " + key.getKey() + " line for " + path, e);
+            }
 
             coll = Permission.makeUsers(st);
             perm = new CreditLimitPathPermission(path, direction, period, bytes, coll);

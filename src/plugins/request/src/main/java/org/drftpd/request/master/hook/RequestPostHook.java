@@ -27,6 +27,7 @@ import org.drftpd.master.commands.CommandResponse;
 import org.drftpd.master.usermanager.User;
 import org.drftpd.master.vfs.DirectoryHandle;
 import org.drftpd.master.vfs.ObjectNotValidException;
+import org.drftpd.request.master.Request;
 import org.drftpd.request.master.RequestSettings;
 import org.drftpd.request.master.metadata.RequestData;
 import org.drftpd.request.master.metadata.RequestEntry;
@@ -35,8 +36,11 @@ import org.drftpd.slave.exceptions.FileExistsException;
 
 import java.io.FileNotFoundException;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.StringTokenizer;
+import java.util.function.Function;
 
 /**
  * @author scitz0
@@ -68,13 +72,35 @@ public class RequestPostHook {
             // Reqfilled failed, abort
             return;
         }
-        User user = request.getSession().getUserNull(request.getUser());
-        if (user == null) {
-            logger.error("[doSITE_REQUEST::doREQFILLEDIncrement][Post-hook] User {} does not exists, this should not be possible", request.getUser());
+        // Set by SITE REQFILLED: the uploaders (reqfilled.credit=uploaders) or the user who ran it (=runner)
+        List<String> credited = response.getObject(Request.REQFILLED_CREDITED, null);
+        if (credited == null) {
+            logger.warn("[doSITE_REQUEST::doREQFILLEDIncrement][Post-hook] No credited users on the response of {}, nobody is credited", request.getUser());
             return;
         }
-        user.getKeyedMap().incrementInt(RequestUserData.REQUESTSFILLED);
-        user.commit();
+        creditFill(credited, name -> request.getSession().getUserNull(name));
+    }
+
+    /**
+     * Gives +1 REQUESTSFILLED to each named user, once per name; names that are not (or no longer) users
+     * are skipped.
+     *
+     * @param lookup the user of a name, null if there is none
+     * @return the names that were credited
+     */
+    public static List<String> creditFill(Collection<String> names, Function<String, User> lookup) {
+        List<String> done = new ArrayList<>();
+        for (String name : new LinkedHashSet<>(names)) {
+            User user = lookup.apply(name);
+            if (user == null || user.isDeleted()) {
+                logger.warn("[doSITE_REQUEST::doREQFILLEDIncrement][Post-hook] User {} does not exist, not crediting the fill", name);
+                continue;
+            }
+            user.getKeyedMap().incrementInt(RequestUserData.REQUESTSFILLED);
+            user.commit();
+            done.add(name);
+        }
+        return done;
     }
 
     @CommandHook(commands = "doSITE_REQDELETE", priority = 10, type = HookType.POST)
@@ -109,7 +135,13 @@ public class RequestPostHook {
             String from = request.getSession().getObject(RequestUserData.RENUSER_FROM);
             String to = request.getSession().getObject(RequestUserData.RENUSER_TO);
             DirectoryHandle requestDirHandle = new DirectoryHandle(RequestSettings.getSettings().getRequestPath());
-            RequestData reqData = requestDirHandle.getPluginMetaData(RequestData.REQUESTS);
+            RequestData reqData;
+            try {
+                reqData = requestDirHandle.getPluginMetaData(RequestData.REQUESTS);
+            } catch (KeyNotFoundException e) {
+                logger.debug("[doSITE_RENUSER::doPostRequestRenuser][Post-hook] No request data stored, nothing to rename");
+                return;
+            }
             int requestsUpdated = 0;
             for (RequestEntry reqEntry : reqData.getRequests()) {
                 if (reqEntry.getUser().equalsIgnoreCase(from)) {
@@ -165,19 +197,26 @@ public class RequestPostHook {
         String delUsername = st.nextToken();
         try {
             DirectoryHandle requestDirHandle = new DirectoryHandle(RequestSettings.getSettings().getRequestPath());
-            RequestData reqData = requestDirHandle.getPluginMetaData(RequestData.REQUESTS);
+            RequestData reqData;
+            try {
+                reqData = requestDirHandle.getPluginMetaData(RequestData.REQUESTS);
+            } catch (KeyNotFoundException e) {
+                // No request was ever made (or the data was never stored): nothing to clean up
+                logger.debug("[doSITE_DELUSER::doPostRequestDeluser][Post-hook] No request data stored, nothing to remove for {}", delUsername);
+                return;
+            }
             List<RequestEntry> deletedRequests = new ArrayList<>();
-            for (RequestEntry reqEntry : reqData.getRequests()) {
-                if (reqEntry.getUser().equalsIgnoreCase(delUsername)) {
-                    try {
-                        logger.debug("[doSITE_DELUSER::doPostRequestDeluser][Post-hook] Removing request {}", reqEntry.getDirectoryName());
-                        requestDirHandle.getDirectoryUnchecked(reqEntry.getDirectoryName()).deleteUnchecked();
-                        deletedRequests.add(reqEntry);
-                    } catch (FileNotFoundException e) {
-                        logger.error("Request {} exists in metadata, but not in VFS", reqEntry.getDirectoryName(), e);
-                    } catch (ObjectNotValidException e) {
-                        logger.error("Request {} exists in metadata, but has an error in VFS", reqEntry.getDirectoryName(), e);
-                    }
+            for (RequestEntry reqEntry : reqData.getRequestsByUser(delUsername)) {
+                try {
+                    logger.debug("[doSITE_DELUSER::doPostRequestDeluser][Post-hook] Removing request {}", reqEntry.getDirectoryName());
+                    requestDirHandle.getDirectoryUnchecked(reqEntry.getDirectoryName()).deleteUnchecked();
+                    deletedRequests.add(reqEntry);
+                } catch (FileNotFoundException e) {
+                    // Directory already gone: still drop the stale entry of the deleted user
+                    logger.warn("Request {} exists in metadata, but not in VFS, removing the entry", reqEntry.getDirectoryName());
+                    deletedRequests.add(reqEntry);
+                } catch (ObjectNotValidException e) {
+                    logger.error("Request {} exists in metadata, but has an error in VFS", reqEntry.getDirectoryName(), e);
                 }
             }
             logger.debug("[doSITE_DELUSER::doPostRequestDeluser][Post-hook] Deleted {} requests", deletedRequests.size());
@@ -189,10 +228,8 @@ public class RequestPostHook {
                 }
                 requestDirHandle.addPluginMetaData(RequestData.REQUESTS, reqData);
             }
-        } catch (KeyNotFoundException e) {
-            logger.error("[doSITE_DELUSER::doPostRequestDeluser][Post-hook] Something went wrong in the pre hook as the Object are not registered");
         } catch (FileNotFoundException e) {
-            logger.error("[doSITE_DELUSER::doPostRequestDeluser][Post-hook] Something went wrong While trying to fix user references or directory names");
+            logger.debug("[doSITE_DELUSER::doPostRequestDeluser][Post-hook] Request directory does not exist, nothing to remove");
         }
     }
 }

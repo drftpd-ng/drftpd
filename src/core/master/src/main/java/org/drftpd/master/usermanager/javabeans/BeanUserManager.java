@@ -17,9 +17,9 @@
  */
 package org.drftpd.master.usermanager.javabeans;
 
-import com.cedarsoftware.util.io.JsonReader;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.drftpd.master.io.JsonData;
 import org.drftpd.master.usermanager.*;
 import org.drftpd.slave.exceptions.FileExistsException;
 
@@ -43,8 +43,24 @@ public class BeanUserManager extends AbstractUserManager {
     protected static final Logger logger = LogManager.getLogger(BeanUserManager.class);
     private static final String _userpath = "userdata/users/javabeans/";
     private static final String _grouppath = "userdata/groups/javabeans/";
-    private static final File _userpathFile = new File(_userpath);
-    private static final File _grouppathFile = new File(_grouppath);
+    private final File _userpathFile;
+    private final File _grouppathFile;
+    // canonical forms of the two directories, computed on first use
+    private volatile File _userpathCanonical;
+    private volatile File _grouppathCanonical;
+
+    public BeanUserManager() {
+        this(new File(_userpath), new File(_grouppath));
+    }
+
+    /**
+     * @param userpath  directory holding the user files
+     * @param grouppath directory holding the group files
+     */
+    protected BeanUserManager(File userpath, File grouppath) {
+        _userpathFile = userpath;
+        _grouppathFile = grouppath;
+    }
 
     /**
      * Testing routine.
@@ -170,10 +186,9 @@ public class BeanUserManager extends AbstractUserManager {
      * @throws GroupFileException, if an error (i/o) occured while loading data.
      */
     protected Group loadGroup(String groupName) throws GroupFileException {
-        try (InputStream in = new FileInputStream(getGroupFile(groupName));
-             JsonReader reader = new JsonReader(in)) {
+        try (InputStream in = new FileInputStream(getGroupFile(groupName))) {
             logger.debug("Loading '{}' Json group data from disk.", groupName);
-            BeanGroup group = (BeanGroup) reader.readObject();
+            BeanGroup group = JsonData.read(in, BeanGroup.class);
             group.setUserManager(this);
             return group;
         } catch (Exception e) {
@@ -188,10 +203,9 @@ public class BeanUserManager extends AbstractUserManager {
      * @throws UserFileException, if an error (i/o) occured while loading data.
      */
     protected User loadUser(String userName) throws UserFileException {
-        try (InputStream in = new FileInputStream(getUserFile(userName));
-             JsonReader reader = new JsonReader(in)) {
+        try (InputStream in = new FileInputStream(getUserFile(userName))) {
             logger.debug("Loading '{}' Json user data from disk.", userName);
-            BeanUser user = (BeanUser) reader.readObject();
+            BeanUser user = JsonData.read(in, BeanUser.class);
             user.setUserManager(this);
             return user;
         } catch (Exception e) {
@@ -320,10 +334,54 @@ public class BeanUserManager extends AbstractUserManager {
     }
 
     protected final File getUserFile(String username) {
-        return new File(_userpath + username + ".json");
+        File canonical = _userpathCanonical;
+        if (canonical == null) {
+            canonical = _userpathCanonical = canonicalOrNull(_userpathFile);
+        }
+        return fileIn(_userpathFile, canonical, username);
     }
 
     protected final File getGroupFile(String groupname) {
-        return new File(_grouppath + groupname + ".json");
+        File canonical = _grouppathCanonical;
+        if (canonical == null) {
+            canonical = _grouppathCanonical = canonicalOrNull(_grouppathFile);
+        }
+        return fileIn(_grouppathFile, canonical, groupname);
+    }
+
+    private static File canonicalOrNull(File dir) {
+        try {
+            return dir.getCanonicalFile();
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    static File fileIn(File dir, String name) {
+        return fileIn(dir, canonicalOrNull(dir), name);
+    }
+
+    /**
+     * @return the file of this user or group, which must be directly inside {@code dir}
+     * (the file itself may be a link, only its directory is resolved)
+     * @throws IllegalArgumentException if the name would lead to a file elsewhere
+     */
+    private static File fileIn(File dir, File canonicalDir, String name) {
+        String fileName = name + ".json";
+        File file = new File(dir, fileName);
+        // A name with a separator (or a Windows stream name) does not give a plain file in dir
+        boolean plainName = file.getName().equals(fileName)
+                && (File.separatorChar != '\\' || name.indexOf(':') == -1);
+        if (plainName) {
+            try {
+                File parent = file.getParentFile();
+                if (parent != null && canonicalDir != null && parent.getCanonicalFile().equals(canonicalDir)) {
+                    return file;
+                }
+            } catch (IOException ignored) {
+                // an unusable name, refused below
+            }
+        }
+        throw new IllegalArgumentException("Refusing a user/group file outside " + dir + ": " + name);
     }
 }

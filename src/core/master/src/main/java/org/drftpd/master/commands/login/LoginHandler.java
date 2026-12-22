@@ -52,7 +52,29 @@ import java.util.regex.PatternSyntaxException;
 public class LoginHandler extends CommandInterface {
     private static final Logger logger = LogManager.getLogger(LoginHandler.class);
 
+    /**
+     * Prefix in front of the user name in {@code USER} asking to kill the ghost
+     * connections of that user once logged in.
+     */
+    public static final char KILL_GHOSTS_PREFIX = '!';
+
     private ResourceBundle _bundle;
+
+    /**
+     * @return true if the {@code USER} argument starts with the kill-ghosts prefix
+     */
+    public static boolean hasKillGhostsPrefix(String argument) {
+        return argument != null && !argument.isEmpty() && argument.charAt(0) == KILL_GHOSTS_PREFIX;
+    }
+
+    /**
+     * Returns the user name a {@code USER} argument logs in as, that is the argument
+     * without a single leading kill-ghosts prefix. Every check made on the {@code USER}
+     * argument (pre hooks included) must use this name, not the raw argument.
+     */
+    public static String getLoginUsername(String argument) {
+        return hasKillGhostsPrefix(argument) ? argument.substring(1) : argument;
+    }
 
     public void initialize(String method, String pluginName, StandardCommandManager cManager) {
         super.initialize(method, pluginName, cManager);
@@ -277,9 +299,8 @@ public class LoginHandler extends CommandInterface {
         }
 
         // Handle killghosts part (the ! in front of the user)
-        String username = request.getArgument();
-        if (username.charAt(0) == '!') {
-            username = username.substring(1);
+        String username = getLoginUsername(request.getArgument());
+        if (hasKillGhostsPrefix(request.getArgument())) {
             request.getSession().setObject(BaseFtpConnection.KILLGHOSTS, true);
         }
         request.getSession().setObject(BaseFtpConnection.FAILEDUSERNAME, username);

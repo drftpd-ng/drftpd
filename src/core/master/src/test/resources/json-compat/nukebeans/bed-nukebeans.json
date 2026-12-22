@@ -1,0 +1,17 @@
+{
+  "@type":"org.apache.commons.collections4.map.LRUMap",
+  "/TV/V9.Nuke-GRP":{
+    "@type":"org.drftpd.master.commands.nuke.metadata.NukeData",
+    "_user":"drftpd",
+    "_path":"/TV/V9.Nuke-GRP",
+    "_reason":"w9test",
+    "_nukees":{
+      "@type":"java.util.HashMap",
+      "drftpd":300054
+    },
+    "_multiplier":1,
+    "_amount":0,
+    "_size":300054,
+    "_time":1795884810525
+  }
+}

@@ -132,6 +132,7 @@ public class MasterProtocolCentral {
             logger.debug("Reading slave response.");
             HandshakeWrapper hw = (HandshakeWrapper) in.readObject();
             logger.debug("Slave response read");
+            rslave.setReportedVersions(hw.getDrftpdVersion(), hw.getDrftpdCommit(), hw.getJavaVersion());
             if (!hw.pluginStatus()) {
                 logger.debug("There was an error during the handshake, check logs.", hw.getException());
                 throw hw.getException();

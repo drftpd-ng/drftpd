@@ -35,6 +35,7 @@ import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.List;
 import java.util.Set;
 import java.util.function.Function;
 
@@ -106,8 +107,15 @@ public class SlaveSelectionManager extends SlaveSelectionManagerInterface {
     /**
      * Checksums call us with null BaseFtpConnection.
      */
+    @Override
     public RemoteSlave getASlave(BaseFtpConnection conn, char direction, InodeHandle file)
             throws NoAvailableSlaveException {
+        return getASlave(conn, direction, file, List.of());
+    }
+
+    @Override
+    public RemoteSlave getASlave(BaseFtpConnection conn, char direction, InodeHandle file,
+                                 Collection<RemoteSlave> excluded) throws NoAvailableSlaveException {
         String status;
         Collection<RemoteSlave> availableSlaves;
         if (direction == Transfer.TRANSFER_RECEIVING_UPLOAD) {
@@ -122,6 +130,14 @@ public class SlaveSelectionManager extends SlaveSelectionManagerInterface {
             }
         } else {
             throw new IllegalArgumentException();
+        }
+
+        if (!excluded.isEmpty()) {
+            availableSlaves = new ArrayList<>(availableSlaves);
+            availableSlaves.removeAll(excluded);
+            if (availableSlaves.isEmpty()) {
+                throw new NoAvailableSlaveException();
+            }
         }
 
         return process(status, new ScoreChart(availableSlaves), conn, direction, file, null);

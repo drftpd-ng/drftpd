@@ -18,13 +18,12 @@
 package org.drftpd.archive.master.archivetypes;
 
 import org.drftpd.archive.master.Archive;
-import org.drftpd.master.GlobalContext;
 import org.drftpd.master.sections.SectionInterface;
 import org.drftpd.master.slavemanagement.RemoteSlave;
 import org.drftpd.master.vfs.DirectoryHandle;
 
 import java.io.FileNotFoundException;
-import java.util.HashSet;
+import java.util.Collections;
 import java.util.Properties;
 import java.util.Set;
 
@@ -53,25 +52,22 @@ public class MoveReleaseToMostFreeSlaves extends ArchiveType {
      */
     @Override
     public Set<RemoteSlave> findDestinationSlaves() {
-        HashSet<RemoteSlave> destSlaves = new HashSet<>();
-        for (RemoteSlave freeslave : GlobalContext.getGlobalContext().getSlaveManager().findSlavesBySpace(_numOfSlaves, new HashSet<>(), false)) {
-            for (RemoteSlave confslave : _slaveList) {
-                if (freeslave.getName().equals(confslave.getName())) {
-                    destSlaves.add(confslave);
-                    break;
-                }
-            }
-        }
+        return ArchiveDestinationSelection.mostFree(_slaveList, Collections.emptySet(), _numOfSlaves);
+    }
 
-        return destSlaves;
+    @Override
+    public boolean hasEnoughDestinations(Set<RemoteSlave> destinations) {
+        return destinations != null && destinations.size() >= _numOfSlaves;
     }
 
     /*
-     * Checks if the dir is already archived
+     * Checks if the dir is already archived: every file is on at least numofslaves slaves of the pool.
+     * Not necessarily on the slaves that are the most free right now, or a release would be moved
+     * again every time the free space ranking changes.
      */
     @Override
     protected boolean isArchivedDir(DirectoryHandle lrf) throws IncompleteDirectoryException, OfflineSlaveException, FileNotFoundException {
-        return isArchivedToSpecificSlaves(lrf, _numOfSlaves, findDestinationSlaves());
+        return isArchivedToSpecificSlaves(lrf, _numOfSlaves, _slaveList);
     }
 
     /*

@@ -106,6 +106,7 @@ public class SpeedTestCallable implements Callable<SpeedTestAnswer> {
             }
         } catch (Exception e) {
             logger.error("Received exception while being called. {}", e.getMessage());
+            logger.debug("Received exception while being called", e);
             throw new ExecutionException(e);
         } finally {
             try {

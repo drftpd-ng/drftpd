@@ -1,0 +1,31 @@
+{
+  "@type":"org.apache.commons.collections4.map.LRUMap",
+  "/TV/Compat.Nuke-GRP":{
+    "@type":"org.drftpd.master.commands.nuke.metadata.NukeData",
+    "_user":"compatuser",
+    "_path":"/TV/Compat.Nuke-GRP",
+    "_reason":"compat reason",
+    "_nukees":{
+      "@type":"java.util.HashMap",
+      "compatuser":3000000000,
+      "compatbeanuser":5
+    },
+    "_multiplier":3,
+    "_amount":9000000015,
+    "_size":3000000005,
+    "_time":1700000002000
+  },
+  "/MP3/Other.Nuke":{
+    "@type":"org.drftpd.master.commands.nuke.metadata.NukeData",
+    "_user":"drftpd",
+    "_path":"/MP3/Other.Nuke",
+    "_reason":"dupe",
+    "_nukees":{
+      "@type":"java.util.HashMap"
+    },
+    "_multiplier":0,
+    "_amount":0,
+    "_size":0,
+    "_time":1700000003000
+  }
+}

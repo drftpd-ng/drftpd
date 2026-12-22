@@ -47,7 +47,12 @@ import org.drftpd.master.vfs.DirectoryHandle;
 import org.drftpd.master.vfs.FileHandle;
 import org.drftpd.zipscript.common.sfv.SFVInfo;
 import org.drftpd.zipscript.common.sfv.SFVStatus;
+import org.drftpd.zipscript.master.Percent;
+import org.drftpd.zipscript.master.RaceNameMasker;
 import org.drftpd.zipscript.master.sfv.SFVTools;
+import org.drftpd.zipscript.master.sfv.ZipscriptStrictness;
+import org.drftpd.zipscript.master.badfile.BadFileEvent;
+import org.drftpd.zipscript.master.badfile.BadFileReason;
 import org.drftpd.zipscript.master.sfv.event.SFVMemberTransferEvent;
 import org.drftpd.zipscript.master.sfv.vfs.ZipscriptVFSDataSFV;
 
@@ -83,6 +88,12 @@ public class ZipscriptPostHook extends SFVTools {
             transferFile = response.getObject(DataConnectionHandler.TRANSFER_FILE);
         } catch (KeyNotFoundException e) {
             // We don't have a file, we shouldn't have ended up here but return anyway
+            return;
+        }
+
+        if (ZipscriptStrictness.isNoCheckDir(ConfigLoader.loadPluginConfig("zipscript.conf"),
+                transferFile.getParent().getPath())) {
+            // nocheck.dirs: no zipscript checks in this directory
             return;
         }
 
@@ -145,6 +156,12 @@ public class ZipscriptPostHook extends SFVTools {
             return;
         }
 
+        if (ZipscriptStrictness.isNoCheckDir(ConfigLoader.loadPluginConfig("zipscript.conf"),
+                transferFile.getParent().getPath())) {
+            // nocheck.dirs: no zipscript checks in this directory
+            return;
+        }
+
         String transferFileName = transferFile.getName();
         long checksum = response.getObjectLong(DataConnectionHandler.CHECKSUM);
         logger.debug("Running zipscript on stored file {} with CRC of {}", transferFileName, Checksum.formatChecksum(checksum));
@@ -167,7 +184,7 @@ public class ZipscriptPostHook extends SFVTools {
                     // Good! transfer checksum matches sfv checksum
                     response.addComment("checksum match: SLAVE/SFV:" +
                             Checksum.formatChecksum(checksum));
-                    if (transferFile.exists()) {
+                    if (transferFile.exists() && sfv.getSize() > 0) {
                         try {
                             BaseFtpConnection conn = (BaseFtpConnection) request.getSession();
                             RemoteSlave transferSlave = response.getObject(DataConnectionHandler.TRANSFER_SLAVE);
@@ -189,6 +206,7 @@ public class ZipscriptPostHook extends SFVTools {
                         // then it should be deleted.
                         logger.debug("0Byte File, Deleting...");
                         response.addComment("0Byte File, Deleting...");
+                        publishBadFile(request, transferFile, BadFileReason.ZERO_BYTE, "");
                         transferFile.deleteUnchecked();
                     } else
                         // The file has checksum = 0, although the size is != 0,
@@ -201,6 +219,8 @@ public class ZipscriptPostHook extends SFVTools {
                             Checksum.formatChecksum(sfvChecksum));
                     response.addComment(" deleting file");
                     response.setMessage("Checksum mismatch, deleting file");
+                    publishBadFile(request, transferFile, BadFileReason.BAD_CRC,
+                            "SLAVE: " + Checksum.formatChecksum(checksum) + " SFV: " + Checksum.formatChecksum(sfvChecksum));
                     transferFile.deleteUnchecked();
                 }
             } catch (NoAvailableSlaveException | SlaveUnavailableException e) {
@@ -218,6 +238,14 @@ public class ZipscriptPostHook extends SFVTools {
             // An .sfv was uploaded: files uploaded before it were never checked against it
             checkFilesUploadedBeforeSFV(transferFile, response);
         }
+    }
+
+    /**
+     * Announce a file that is about to be deleted by the zipscript, see {@link BadFileEvent}.
+     */
+    private void publishBadFile(CommandRequest request, FileHandle file, BadFileReason reason, String detail) {
+        GlobalContext.getEventService().publishAsync(
+                new BadFileEvent(request.getUser(), file.getParent(), file.getName(), reason, detail));
     }
 
     /**
@@ -252,6 +280,9 @@ public class ZipscriptPostHook extends SFVTools {
                     // The uploader got credits and stats for this file when it was uploaded, take them back
                     GlobalContext.getEventService().publish(new UploadRevokedEvent(dir, file.getName(),
                             file.getUsername(), file.getSize(), file.getXfertime(), file.lastModified()));
+                    GlobalContext.getEventService().publishAsync(new BadFileEvent(file.getUsername(), dir,
+                            file.getName(), BadFileReason.BAD_CRC,
+                            "SLAVE: " + slaveChecksum + " SFV: " + expectedChecksum));
                     file.deleteUnchecked();
                 } catch (FileNotFoundException e) {
                     // Already deleted, nothing to do
@@ -318,9 +349,16 @@ public class ZipscriptPostHook extends SFVTools {
             ZipscriptVFSDataSFV sfvData = new ZipscriptVFSDataSFV(dir);
             SFVInfo sfvInfo = sfvData.getSFVInfo();
             SFVStatus sfvStatus = sfvData.getSFVStatus();
+            if (sfvInfo.getSize() <= 0) {
+                // an .sfv without a valid entry has no race to show
+                return;
+            }
             Collection<UploaderPosition> racers = RankUtils.userSort(getSFVFiles(dir, sfvData),
                     "bytes", "high");
             Collection<GroupPosition> groups = RankUtils.topFileGroup(getSFVFiles(dir, sfvData));
+
+            RaceNameMasker masker = RaceNameMasker.load();
+            String maskSection = RaceNameMasker.sectionOf(dir);
 
             String racerline = _bundle.getString("cwd.racers.body");
             String groupline = _bundle.getString("cwd.groups.body");
@@ -353,12 +391,12 @@ public class ZipscriptPostHook extends SFVTools {
 
                 Map<String, Object> raceenv = new HashMap<>();
                 raceenv.put("speed", Bytes.formatBytes(stat.getXferspeed()) + "/s");
-                raceenv.put("user", stat.getUsername());
-                raceenv.put("group", raceuser.getGroup());
+                raceenv.put("user", masker.user(stat.getUsername(), String.valueOf(raceuser.getGroup()), maskSection));
+                raceenv.put("group", masker.groupOf(stat.getUsername(), String.valueOf(raceuser.getGroup()), maskSection));
                 raceenv.put("files", "" + stat.getFiles());
                 raceenv.put("bytes", Bytes.formatBytes(stat.getBytes()));
                 raceenv.put("position", String.valueOf(position));
-                raceenv.put("percent", (stat.getFiles() * 100) / sfvInfo.getSize() + "%");
+                raceenv.put("percent", Percent.of(stat.getFiles(), sfvInfo.getSize()) + "%");
 
                 raceTextBuilder.append(ReplacerUtils.jprintf(racerline, raceenv));
                 raceTextBuilder.append('\n');
@@ -375,11 +413,11 @@ public class ZipscriptPostHook extends SFVTools {
 
             for (GroupPosition stat : groups) {
                 Map<String, Object> raceenv = new HashMap<>();
-                raceenv.put("group", stat.getGroupname());
+                raceenv.put("group", masker.group(stat.getGroupname(), maskSection));
                 raceenv.put("position", String.valueOf(position));
                 raceenv.put("bytes", Bytes.formatBytes(stat.getBytes()));
                 raceenv.put("files", Integer.toString(stat.getFiles()));
-                raceenv.put("percent", (stat.getFiles() * 100) / sfvInfo.getSize() + "%");
+                raceenv.put("percent", Percent.of(stat.getFiles(), sfvInfo.getSize()) + "%");
                 raceenv.put("speed", Bytes.formatBytes(stat.getXferspeed()) + "/s");
                 raceTextBuilder.append(ReplacerUtils.jprintf(groupline, raceenv));
                 raceTextBuilder.append('\n');
@@ -392,7 +430,7 @@ public class ZipscriptPostHook extends SFVTools {
             env.put("completefiles", sfvStatus.getPresent() + "/" + sfvInfo.getSize());
             env.put("totalbytes", Bytes.formatBytes(getSFVTotalBytes(dir, sfvData)));
             env.put("totalspeed", Bytes.formatBytes(getXferspeed(dir, sfvData)) + "/s");
-            env.put("totalpercent", (sfvStatus.getPresent() * 100) / sfvInfo.getSize() + "%");
+            env.put("totalpercent", Percent.of(sfvStatus.getPresent(), sfvInfo.getSize()) + "%");
 
             raceTextBuilder.append(_bundle.getString("cwd.totals.body"));
             raceTextBuilder.append('\n');

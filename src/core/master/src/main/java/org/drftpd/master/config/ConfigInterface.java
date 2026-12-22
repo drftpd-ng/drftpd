@@ -42,7 +42,12 @@ public interface ConfigInterface {
 
     VFSPermissions getVFSPermissions();
 
-    void reload();
+    /**
+     * Reloads the configuration.
+     *
+     * @return a note worth showing to the admin, or null
+     */
+    String reload();
 
     boolean checkPathPermission(String directive, User fromUser, DirectoryHandle path);
 

@@ -7,7 +7,7 @@
     <parent>
         <groupId>org.drftpd</groupId>
         <artifactId>drftpd-core</artifactId>
-        <version>4.0.12-SNAPSHOT</version>
+        <version>${revision}</version>
         <relativePath>../</relativePath>
     </parent>
 
@@ -21,6 +21,24 @@
                 <artifactId>maven-dependency-plugin</artifactId>
                 <version>3.11.0</version>
                 <executions>
+                    <execution>
+                        <!-- json-io of DrFTPD 4.0.x, for the tests that check 4.0.x reads the files 5.0 writes (JsonDowngradeTest) -->
+                        <id>copy-json-io-4.14</id>
+                        <phase>generate-test-resources</phase>
+                        <goals>
+                            <goal>copy</goal>
+                        </goals>
+                        <configuration>
+                            <artifactItems>
+                                <artifactItem>
+                                    <groupId>com.cedarsoftware</groupId>
+                                    <artifactId>json-io</artifactId>
+                                    <version>4.14.2</version>
+                                </artifactItem>
+                            </artifactItems>
+                            <outputDirectory>${project.build.directory}/json-io-4.14</outputDirectory>
+                        </configuration>
+                    </execution>
                     <execution>
                         <id>copy-dependencies</id>
                         <phase>package</phase>
@@ -104,19 +122,7 @@
         <dependency>
             <groupId>org.apache.lucene</groupId>
             <artifactId>lucene-core</artifactId>
-            <version>3.6.2</version>
-        </dependency>
-        <dependency>
-            <groupId>org.apache.lucene</groupId>
-            <artifactId>lucene-queries</artifactId>
-            <version>3.6.2</version>
-            <exclusions>
-                <!-- Only needed by JakartaRegexpCapabilities; RegexQuery defaults to java.util.regex -->
-                <exclusion>
-                    <groupId>jakarta-regexp</groupId>
-                    <artifactId>jakarta-regexp</artifactId>
-                </exclusion>
-            </exclusions>
+            <version>10.6.0</version>
         </dependency>
         <dependency>
             <groupId>com.google.code.gson</groupId>
@@ -126,13 +132,14 @@
         <dependency>
             <groupId>org.springframework.security</groupId>
             <artifactId>spring-security-crypto</artifactId>
-            <version>6.5.11</version>
+            <version>7.2.0</version>
         </dependency>
         <dependency>
-            <!-- commons-logging API needed at runtime by spring-security-crypto; routes to log4j-api -->
-            <groupId>org.springframework</groupId>
-            <artifactId>spring-jcl</artifactId>
-            <version>6.2.19</version>
+            <!-- commons-logging API needed at runtime by spring-security-crypto (Argon2); routes to log4j-api.
+                 Spring 7 has no spring-jcl any more and uses commons-logging itself -->
+            <groupId>commons-logging</groupId>
+            <artifactId>commons-logging</artifactId>
+            <version>1.4.0</version>
         </dependency>
         <dependency>
             <groupId>org.apache.httpcomponents.client5</groupId>
@@ -162,7 +169,7 @@
         <dependency>
             <groupId>com.cedarsoftware</groupId>
             <artifactId>json-io</artifactId>
-            <version>4.14.2</version>
+            <version>4.119.0</version>
         </dependency>
         <dependency>
             <groupId>org.apache.logging.log4j</groupId>
@@ -171,8 +178,7 @@
         </dependency>
         <dependency>
             <groupId>org.apache.logging.log4j</groupId>
-            <artifactId>log4j-slf4j-impl</artifactId>
-            <version>2.26.1</version>
+            <artifactId>log4j-slf4j2-impl</artifactId>
         </dependency>
         <dependency>
             <groupId>org.elasticsearch</groupId>

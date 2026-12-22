@@ -20,6 +20,7 @@ package org.drftpd.master.commands.sitemanagement;
 import org.apache.logging.log4j.Level;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.drftpd.master.config.ConfigManager;
 import org.drftpd.master.GlobalContext;
 import org.drftpd.master.commands.CommandInterface;
 import org.drftpd.master.commands.CommandRequest;
@@ -88,20 +89,53 @@ public class SiteManagementHandler extends CommandInterface {
     }
 
     public CommandResponse doSITE_RELOAD(CommandRequest request) {
+        // every step runs even if another one failed, the reply lists what did
+        List<String> failures = new ArrayList<>();
+        String note = null;
         try {
             GlobalContext.getGlobalContext().getSectionManager().reload();
-            GlobalContext.getGlobalContext().reloadFtpConfig();
+        } catch (RuntimeException e) {
+            logger.log(Level.FATAL, "Error reloading config", e);
+            failures.add(describe(e));
+        }
+        try {
+            note = GlobalContext.getGlobalContext().reloadFtpConfig();
+        } catch (RuntimeException e) {
+            logger.log(Level.FATAL, "Error reloading config", e);
+            failures.add(describe(e));
+        }
+        try {
             GlobalContext.getGlobalContext().getSlaveSelectionManager().reload();
+        } catch (IOException | RuntimeException e) {
+            logger.log(Level.FATAL, "Error reloading config", e);
+            failures.add(describe(e));
+        }
+        try {
             // Send event to every plugins
             GlobalContext.getEventService().publish(new ReloadEvent());
-        } catch (IOException e) {
+        } catch (RuntimeException e) {
             logger.log(Level.FATAL, "Error reloading config", e);
-            return new CommandResponse(200, e.getMessage());
+            failures.add(describe(e));
         }
 
         // Clear base system classloader also
         ResourceBundle.clearCache(ClassLoader.getSystemClassLoader());
-        return StandardCommandManager.genericResponse("RESPONSE_200_COMMAND_OK");
+        if (!failures.isEmpty()) {
+            return new CommandResponse(200, String.join("; ", failures));
+        }
+        CommandResponse response = StandardCommandManager.genericResponse("RESPONSE_200_COMMAND_OK");
+        if (note != null) {
+            response.addComment(note);
+        }
+        return response;
+    }
+
+    private static String describe(Exception e) {
+        // the permissions failure already explains itself
+        if (e instanceof ConfigManager.ReloadFailedException) {
+            return e.getMessage();
+        }
+        return "Error reloading config: " + e;
     }
 
     public CommandResponse doSITE_SHUTDOWN(CommandRequest request) {

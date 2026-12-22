@@ -35,6 +35,10 @@ public class NukePreHook {
 
     @CommandHook(commands = {"doMKD", "doRNTO"}, priority = 1000, type = HookType.PRE)
     public CommandRequestInterface doNukeCheck(CommandRequest request) {
+        if (!request.hasArgument()) {
+            // Syntax error, let the command handle it
+            return request;
+        }
         String path = VirtualFileSystem.fixPath(request.getArgument());
 
         if (!path.startsWith(VirtualFileSystem.separator)) {

@@ -43,6 +43,22 @@ public interface UserManager extends TimeEventInterface {
 
     Group createGroup(String groupname) throws GroupFileException, FileExistsException;
 
+    /**
+     * Checks a name for a new user, or for renaming the user oldName (null for a new user), without changing anything.
+     *
+     * @throws IllegalArgumentException if the name is not allowed
+     * @throws UserExistsException      if the name, or a name only differing by case, is taken
+     */
+    void checkNewUserName(String newName, String oldName) throws UserExistsException;
+
+    /**
+     * Checks a name for a new group, or for renaming the group oldName (null for a new group), without changing anything.
+     *
+     * @throws IllegalArgumentException if the name is not allowed
+     * @throws GroupExistsException     if the name, or a name only differing by case, is taken
+     */
+    void checkNewGroupName(String newName, String oldName) throws GroupExistsException;
+
     Collection<Group> getAllGroups();
 
     /**

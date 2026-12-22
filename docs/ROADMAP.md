@@ -2,6 +2,8 @@
 
 2026-11-20 · **Status: proposal, for discussion.** Nothing here is decided until the maintainers agree.
 
+> **Update, 2026-12-10:** 4.0.12 was released on 2026-12-08. 5.0 work happens on the `5.0` branch; Java 25 (#530), Lucene 10 (#534), the VFS ref-count change (#494) and IPv6 phase 1 (#523) are merged there. The Java 17 notes below are about 4.0.12.
+
 ## Why a roadmap now
 
 - The last release is **4.0.11 (March 2023)**. Since then, more than 40 pull requests are open at the same time: bug fixes, small opt-in features, and a few changes that break compatibility.
@@ -108,7 +110,7 @@ These features are opt-in and additive, so they can come in minor releases (5.1,
 
 | Feature | Issue | State |
 | --- | --- | --- |
-| IPv6, phase 1 (EPRT/EPSV, IPv6 masks) | #19 | Draft PR #523, RFC 0001 (#524). Could also be in 5.0 if ready |
+| IPv6, phase 1 (EPRT/EPSV, IPv6 masks) and EPSV ADDRESS | #19 | In 5.0: #523 (via #691), RFC 0001; EPSV ADDRESS #713, RFC 0007. Phase 2 next |
 | IPv6, phases 2 and 3 | #19 | Outlined in RFC 0001 |
 | FXP between sites, with SSCN | — | WIP PR #512 |
 | FTP client certificate authentication | #136 | RFC 0003 (#544) |

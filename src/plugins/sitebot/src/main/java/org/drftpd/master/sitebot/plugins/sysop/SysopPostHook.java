@@ -25,8 +25,18 @@ import org.drftpd.master.commands.CommandResponse;
 import org.drftpd.master.commands.StandardCommandManager;
 import org.drftpd.master.network.BaseFtpConnection;
 import org.drftpd.master.sitebot.plugins.sysop.event.SysopEvent;
+import org.drftpd.master.util.LogMasker;
+
+import java.util.Map;
 
 public class SysopPostHook {
+
+    /** Handler methods of the commands that take a password -> how their message is built */
+    private static final Map<String, String> PASSWORD_HANDLERS = Map.of(
+            "doSITE_CHPASS", "CHPASS",
+            "doSITE_ADDUSER", "ADDUSER",
+            "doSITE_GADDUSER", "GADDUSER",
+            "doSITE_PASSWD", "PASSWD");
 
     @CommandHook(commands = {"doPASS", "doIDNT", "doUSER"}, type = HookType.POST)
     public void doLOGINPostHook(CommandRequest request, CommandResponse response) {
@@ -71,35 +81,60 @@ public class SysopPostHook {
         if (cmd.startsWith("SITE ")) {
             cmd = cmd.substring(5);
         }
-        String arg = request.getArgument();
-        String code = String.valueOf(response.getCode());
-        String message;
-        switch (cmd) {
-            case "CHPASS", "ADDUSER" -> {
-                int i = arg.indexOf(" ");
-                if (i == -1) {
-                    //Syntax check to not throw an StringIndexOutOfBoundsException
-                    return;
-                }
-                message = cmd + " " + arg.substring(0, arg.indexOf(" "));
-            }
-            case "GADDUSER" -> {
-                String[] arguments = arg.split(" ");
-                if (arguments.length < 2) {
-                    //Syntax check to not throw an ArrayIndexOutOfBoundsException
-                    return;
-                }
-                message = cmd + " " + arguments[0] + " " + arguments[1];
-            }
-            case "PASSWD" -> message = cmd + " ********";
-            default -> message = cmd + " " + arg;
+        String method = request.getProperties() == null ? null : request.getProperties().getProperty("method");
+        String message = formatMessage(cmd, method, request.getCommand(), request.getArgument());
+        if (message == null) {
+            return;
         }
+        String code = String.valueOf(response.getCode());
         if ((code.startsWith("5") || code.startsWith("4")) && !code.startsWith("530") && showFailed(cmd)) {
             GlobalContext.getEventService().publishAsync(new SysopEvent(request.getUser(), message, response.getMessage(),
                     false, false));
         } else if (showSuccessful(cmd)) {
             GlobalContext.getEventService().publishAsync(new SysopEvent(request.getUser(), message, response.getMessage(),
                     false, true));
+        }
+    }
+
+    /**
+     * Builds the sysop message for a SITE command without its password. The commands that
+     * take a password are recognised by their handler method, as their name can be changed
+     * in the commands configuration.
+     *
+     * @param cmd     the command name without "SITE ", upper case
+     * @param method  the handler method of the command, may be null
+     * @param command the command as dispatched
+     * @param arg     the argument, may be null
+     * @return the message, or null if nothing should be announced
+     */
+    static String formatMessage(String cmd, String method, String command, String arg) {
+        String kind = method == null ? null : PASSWORD_HANDLERS.get(method);
+        if (kind == null) {
+            kind = cmd;
+        }
+        switch (kind) {
+            case "CHPASS", "ADDUSER" -> {
+                int i = arg == null ? -1 : arg.indexOf(" ");
+                if (i == -1) {
+                    //Syntax check to not throw an StringIndexOutOfBoundsException
+                    return null;
+                }
+                return cmd + " " + arg.substring(0, i);
+            }
+            case "GADDUSER" -> {
+                String[] arguments = arg == null ? new String[0] : arg.split(" ");
+                if (arguments.length < 2) {
+                    //Syntax check to not throw an ArrayIndexOutOfBoundsException
+                    return null;
+                }
+                return cmd + " " + arguments[0] + " " + arguments[1];
+            }
+            case "PASSWD" -> {
+                return cmd + " ********";
+            }
+            default -> {
+                return cmd + " " + LogMasker.maskArgument(method, command, arg);
+            }
         }
     }
 

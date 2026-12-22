@@ -1,10 +1,14 @@
-FROM amazoncorretto:17-alpine3.19 AS baseimage
+# The jars are platform independent, so the build stage always runs on the machine that runs the
+# build (no QEMU emulation). Only the runtime stages below are built for each target platform.
+ARG BUILDPLATFORM
+
+FROM amazoncorretto:25-alpine3.24 AS baseimage
 RUN set -ux \
     && adduser drftpd -u 1000 -D -h /home/drftpd
 
 
 # build drftpd from ./drftpd-source
-FROM baseimage AS drftpd-build
+FROM --platform=$BUILDPLATFORM amazoncorretto:25-alpine3.24 AS drftpd-build
 RUN mkdir /drftpd-source
 COPY drftpd-source /drftpd-source/
 RUN set -ux \
@@ -15,9 +19,7 @@ RUN set -ux \
     && cd /drftpd-source \
     && mvn clean \
     && mvn validate \
-    && mvn install \
-    && git rev-parse --short HEAD > runtime/master/HEAD.version \
-    && git rev-parse --short HEAD > runtime/slave/HEAD.version
+    && mvn install
 
 
 # build master image
@@ -30,6 +32,7 @@ RUN set -ux \
     && cp -r config config.dist \
     && mkdir index.bkp \
     && mkdir userdata \
+    && echo '#!/bin/sh' > initconfig \
     && echo 'cp -rn config.dist/* config/' >> initconfig \
     && echo 'if [ ! -f "config/drftpd.key" ] ; then keytool -genkeypair -keyalg EC -groupname secp384r1 -alias drftpd -dname CN=drftpd -keypass drftpd -keystore "config/drftpd.key" -storetype pkcs12 -storepass drftpd -validity 365 ; fi' >> initconfig \
     && chmod a+x initconfig
@@ -54,6 +57,7 @@ WORKDIR /home/drftpd/slave
 RUN set -ux \
     && cp -r config config.dist \
     && mkdir site \
+    && echo "#!/bin/sh" > initconfig \
     && echo "cp -rn config.dist/* config/" >> initconfig \
     && chmod a+x initconfig
 

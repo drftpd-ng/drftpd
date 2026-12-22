@@ -22,6 +22,7 @@ import org.drftpd.common.extensibility.HookType;
 import org.drftpd.master.commands.CommandRequest;
 import org.drftpd.master.commands.CommandRequestInterface;
 import org.drftpd.master.commands.StandardCommandManager;
+import org.drftpd.master.commands.login.LoginHandler;
 import org.drftpd.master.commands.usermanagement.expireduser.metadata.ExpiredUserData;
 import org.drftpd.master.network.BaseFtpConnection;
 import org.drftpd.master.usermanager.NoSuchUserException;
@@ -51,7 +52,7 @@ public class ExpiredUserPreHook {
         User newUser;
 
         try {
-            newUser = conn.getGlobalContext().getUserManager().getUserByNameIncludeDeleted(request.getArgument());
+            newUser = conn.getGlobalContext().getUserManager().getUserByNameIncludeDeleted(LoginHandler.getLoginUsername(request.getArgument()));
         } catch (NoSuchUserException | UserFileException | RuntimeException ex) {
             return request;
         }

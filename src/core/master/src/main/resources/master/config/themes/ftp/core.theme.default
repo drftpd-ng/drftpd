@@ -1,1 +1,2 @@
 statusline=[Ul: ${uploaded}] [Dl: ${downloaded}] [Average speed: ${averagespeed}]\n[Credits: ${credits}] [Ratio: 1:${org.drftpd.master.commands.usermanagement.UserManagement@ratio}].
+indexstatus=${key}: ${value}

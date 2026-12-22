@@ -1,29 +1,100 @@
 ## UPGRADING
 
 To upgrade from 3.x to 4.x you will not be able to keep the virtual file system
-or slave files. Userfiles will be converted correctly if password is not encrypted.
+or slave files. User files are converted with their passwords: the password hash types of 3.x
+(none, MD2, MD5, SHA-1, SHA-256, SHA-384, SHA-512, bcrypt) are the same in 4.x.
 
-Follow the installation documentation and do now install into the version 4.x:
+Follow the installation documentation and do a new install of version 4.x:
 
 https://github.com/drftpd-ng/drftpd/blob/master/README.md
 
-Next if you have user files that predate 4.x, they need to be converted. There is a script in "TODO"
-that is called "TODO: Migrate-v3-to-v4.sh". Next start the master and readd slaves.
+Next if you have user files that predate 4.x, they need to be converted with the tools in
+tools/upgrade (see tools/upgrade/README.md): migrate-v3-v4.py converts the user files, then
+contrib/Upgrade.java creates the groups. Next start the master and readd slaves.
 Themes and all .conf files have to be rebuild in 4.x. Copying over the files will
 give you alot of problems. The virtual file system will be built when slaves are
 merged for the first time.
 
 ## To upgrade from 4.x to the latest:
 
+Upgrading to 5.0: read "Upgrading to 5.0" below before you start (Java 25, backup, and the changes to
+the virtual file system and to the search index that an older version cannot read).
+
 Before performing a upgrade of DrFTPD, make sure to delete the following folders:
 - src
 
 ### Compile
-- Run mvn clean
+- Run mvn clean (needed: it removes the jars of the old version)
 - Run mvn validate
 - Run mvn install
 
+### Install
+
+If the master or a slave runs from another directory than runtime/master or runtime/slave, stop it and
+delete all the jars in its lib and build directories before you copy the new lib and build. Copying over
+the old ones is not enough: the version is part of the file names, so the old jars stay next to the new
+ones and java loads both. The old version (or a mix of the two) then runs. Put your own plugins back
+afterwards, built for the new version. Copy the start scripts too.
+
+Since 4.0.15 master.sh, master.bat, slave.sh and slave.bat check this: when lib and build hold two versions
+of a DrFTPD, Lucene or json-io jar, they list the files and do not start. If you start java yourself (own
+service file), nothing checks it for you.
+
 Regarding the configuration files, check that you are using the new ones once the build is done.
+
+### Keystore path and password (4.0.12 and later)
+
+The keystore for TLS with FTP clients (control and data connections on the master, data transfers on
+the slave) used to be config/drftpd.key with the fixed password "drftpd". Both are now configurable with
+two optional keys, in master.conf and in slave.conf:
+
+    ssl.keystore.path=config/drftpd.key
+    ssl.keystore.password=drftpd
+
+When the keys are missing these defaults apply, so an existing installation keeps working with no change.
+A wrong or empty password is reported at startup (the log line names ssl.keystore.password) and TLS
+stays disabled. Nothing is retried with another password. A trailing space on the password line is part
+of the password. On a slave the failure is now logged once (it used to disable TLS silently).
+
+- genkey.sh / genkey.bat now generate a random password (24 characters) instead of "drftpd" and print the
+  lines to use: ADD ssl.keystore.password to master.conf and to slave.conf, and SET (replace the existing
+  value of) slavemanager.ssl.keystore.password in master.conf and master.ssl.keystore.password in
+  slave.conf, which are already in the shipped files with the value drftpd. The password is not stored
+  anywhere else. To give a slave its own key (needed to pin slave certificates) run the script on that
+  slave: only the slave.conf lines apply there. If you run the script and forget these lines, TLS fails to start because the
+  keystore password no longer matches the default.
+- To get the old behaviour run ./genkey.sh -p drftpd (genkey.bat -p drftpd).
+- New genkey options: -p <password>, -n <hostname> (adds a DNS subject alternative name), -d <days>
+  (default 365) and -f. The script now refuses to overwrite an existing drftpd.key unless -f is given;
+  with -f the old key is replaced only once the new one was created. The key is still EC secp384r1, now
+  signed explicitly with SHA384withECDSA.
+- genkey.sh used to pass its arguments to keytool, so ./genkey.sh -validity 730 worked. It now reads
+  options itself and rejects keytool options with exit code 2. Put them after --:
+  ./genkey.sh -- -validity 730 (or use -d 730). genkey.bat never passed arguments on.
+- To change the password of an existing keystore:
+  keytool -storepasswd -keystore config/drftpd.key, then set the new value in ssl.keystore.password and
+  slavemanager.ssl.keystore.password (master.conf), ssl.keystore.password and
+  master.ssl.keystore.password (slave.conf).
+  (A PKCS12 keystore uses the same password for the store and the key.)
+
+### Master <-> slave TLS certificate warnings (4.0.12 and later)
+
+The default stays verification_mode=none on both sides (slavemanager.ssl.verification_mode in master.conf,
+master.ssl.verification_mode in slave.conf), so existing installations keep connecting as before. Both
+sides now log a WARN when certificates are not checked:
+
+- Master, at startup: slavemanager.ssl.verification_mode is none and at least one slave has no pinned
+  fingerprint (or no slave exists yet). When every slave is pinned an INFO line is logged instead.
+- Master, when a slave without a pinned fingerprint connects: one WARN per slave until the master
+  restarts (reconnects do not repeat it). It contains the command to pin the certificate the slave
+  presented: SITE SLAVE <slavename> SET fingerprint SHA256:<fingerprint>
+  Running that command for each slave silences the warnings. Pinning requires one key per slave, see
+  slave.conf.dist and "SITE SLAVE <name> SET fingerprint" in master.conf.dist.
+- Slave, at startup: master.ssl.verification_mode is none, the slave does not check the certificate of
+  the master. slave.conf.dist explains how to check it with master.ssl.verification_mode=certificate and
+  master.ssl.certificate_authorities.1 (the exported certificate of the master).
+
+The existing INFO line with the fingerprint of each connecting slave is unchanged.
 
 ### Command configuration files (4.0.12 and later)
 
@@ -38,3 +109,956 @@ DrFTPD loads X.conf when it exists and falls back to X.conf.dist otherwise.
   defines the command twice, and the master stops at startup with "already mapped". Remove the
   duplicate definition from your own X.conf to fix it.
 - If you never customised a command file, delete your X.conf so the shipped X.conf.dist is used.
+- SITE RESET (reset the transfer stats of a user or group, siteops only) is a new entry in core.conf.dist.
+  If you have your own core.conf, copy the "SITE RESET" block from
+  src/core/master/src/main/resources/master/config/commands/ftp/core.conf.dist to your
+  config/commands/ftp/core.conf, and the "reset" block from
+  src/core/master/src/main/resources/master/config/commands/irc/core.conf.dist to your
+  config/commands/irc/core.conf. Without it the command is not available.
+
+### Login prompt and version (4.0.12 and later)
+
+The version now comes from the build (the root pom <revision> plus the git commit), and the
+login_prompt line in perms.conf.dist uses ${version} instead of a hard-coded version:
+
+    login_prompt ${version} https://github.com/drftpd-ng/drftpd
+
+If you kept your own perms.conf, its login_prompt still shows the old text (for example
+"DrFTPD 4.0.12-git"). Replace the version in that line with ${version} so it always shows the
+running version, for example "DrFTPD 4.0.12 (87d6ba0)".
+
+### Control connection command line length (4.0.12 and later)
+
+A command line longer than control.line.max (master.conf, default 65536 chars, allowed 512 to 1048576)
+now gets "500 Command line too long." and the connection is closed. A line that arrives in several
+pieces is no longer cut at the 1 second read timeout.
+
+### Monthly allotment (monthly_allotment)
+
+Users can have a `monthly_allotment` (SITE CHANGE <user|=group|*> monthly_allotment <bytes>, 0 = off). At the
+monthly reset their credits are replaced with it. The refill only happens when the master is running at the
+month boundary, or when the startup catch-up (processTimeEventsSinceDate) covers it. Users created before this
+key existed read as 0 (off).
+
+### XferLog.DATE_FMT type change
+
+The public field XferLog.DATE_FMT changed type from SimpleDateFormat to DateTimeFormatter.
+Third-party plugins that use it must adapt (for example format with DATE_FMT.format(temporal)
+instead of DATE_FMT.format(date)).
+
+### SITE REQFILLED credits the uploaders (4.0.13 and later)
+
+SITE REQFILLED now gives the credit for a filled request (+1 REQUESTSFILLED) to the users who
+uploaded it instead of the user who runs the command. This is set by a new option in
+config/plugins/request.conf:
+
+    reqfilled.credit=uploaders
+
+- uploaders (the default, also used when the line is missing): any user allowed to run
+  SITE REQFILLED can fill a request. Files that count are not empty, not being uploaded, in the
+  request directory or its sub directories. If the zipscript plugin is installed and the release
+  has .sfv files, only the files listed in an SFV with a matching CRC count, and every SFV must be
+  complete: the fill is refused when one is not (the reply names the directory and how many of
+  its files are there), when an .sfv is still being uploaded, or when an SFV cannot be read now
+  (try again later). Like the zipscript, one SFV is read per directory (the first finished .sfv).
+  4.0.14 and later only trust an SFV whose uploader also uploaded the release: the zipscript
+  refuses a second .sfv in a directory and /REQUESTS/* is not sfv-first, so whoever uploads the
+  first .sfv of a request directory decided, and a fake .sfv could block a fill for ever or
+  narrow the credit to its uploader. An SFV is trusted when the owner of the .sfv file uploaded
+  more than half of the bytes of the files it lists that are there, and more than half of the
+  bytes of the files of its directory (.sfv files, empty files and files being uploaded left out;
+  a listed file weighs by its name, whatever its CRC). An SFV of which none of the listed files
+  is there is not trusted, and neither is one whose owner is not known (no owner, or the
+  "drftpd" owner the VFS gives to files found on a slave at remerge). An SFV that is not trusted
+  is ignored, as if its directory had no .sfv: it does not block the fill and does not narrow
+  the files that count, and the reply has one line per ignored SFV naming its directory and why
+  (not who uploaded it). A trusted SFV works as in 4.0.13.
+  The user name "drftpd" is reserved for that reason: do not create a user with that name, the
+  .sfv files it uploads are never trusted.
+  Note that while the uploader of the .sfv is still uploading, someone else who uploaded more
+  into that directory makes it not trusted.
+  4.0.15 and later: an .sfv that is not finished (being uploaded, empty or without a transfer time)
+  cannot be read, so only its owner and the files that are there decide, with the same rule: it is
+  ignored when its owner is not known or did not upload more than half of the bytes of the other files of the
+  directory (.sfv files, empty files and files being uploaded left out), and the reply says so.
+  It still blocks the fill, as before, when its owner uploaded most of them or when no other file
+  is there yet. Each unfinished .sfv of a directory is judged that way, and the fill is blocked
+  if any of them blocks (more than one can be there: the zipscript refuses a second .sfv only once
+  the first one is finished).
+  The files that count must add up to reqfilled.minsize, and each uploader whose own files that
+  count add up to reqfilled.minsize gets +1; users that no longer exist get nothing. If no
+  uploader qualifies the fill is refused. Without an SFV, or without the zipscript plugin, only
+  the sizes are checked.
+  Users matching request.fill.override (SITE REQFILLED in the ftp and irc command confs) can
+  force a fill: the SFV checks are skipped and the fill is done even if no uploader qualifies
+  (nobody is credited then); reqfilled.minsize still applies to the total.
+  The reply lists the credited users. The sitebot announce uses the new theme key
+  reqfilled.uploaders, which adds ${credited} to the old line and still names the user who ran
+  the command; without that key the old reqfilled line is used.
+- runner: the 4.0.12 behaviour, reply and announce. The user who runs the command gets the
+  credit, must own at least reqfilled.minsize of the files (request.fill.override: of all the
+  files), and SFV files are not checked.
+
+Any other value is logged as a warning naming reqfilled.credit and uploaders is used.
+reqfilled.minsize keeps its meaning and default (1MiB).
+
+If you use your own theme files, the new keys are reqfilled.incomplete, reqfilled.sfvpending,
+reqfilled.sfverror, reqfilled.nouploader, reqfilled.credited and reqfilled.nocredit
+(request.theme, ftp and irc) and reqfilled.uploaders (request.announcer.theme); 4.0.14 adds
+reqfilled.sfvignored.notuploader, reqfilled.sfvignored.nothingpresent and
+reqfilled.sfvignored.unknownowner (request.theme, ftp and irc, with ${request.sfvdir}); 4.0.15 adds
+reqfilled.sfvignored.pendingnotuploader (same files). Missing
+keys are taken from the .default files.
+
+### Log4j 2 master configuration (after 4.0.12)
+
+If you use your own copy of config/log4j2-master.xml (the build copies it to runtime/master/config
+and may not overwrite an edited one), merge these changes into it:
+
+- The commands, vfs and events appenders now archive to commands-, vfs- and events-<date>.log.gz
+  instead of index-<date>.log.gz. They all used the same file name, so their archives overwrote each
+  other. (Old archives were still cleaned up, by the index appender's */index-*.log.gz delete rule.)
+- The logger names for imdb, tvmaze and indexmanager now use the real package names
+  (org.drftpd.imdb.master, org.drftpd.tvmaze.master, org.drftpd.master.commands.indexmanager),
+  and the unused org.drftpd.master.network.BaseFtpConnection.service logger is removed.
+- The org.drftpd.master.commands.usermanagement logger is now at level info, so user and group
+  changes are written to sysop.log. This also covers its sub-packages, so messages from
+  IpSecurityManager and ExpiredUserManager now go to sysop.log too.
+
+### SiteBot DH1080 key exchange
+
+The DH1080 key exchange now follows FiSH 10 (mIRC) for the blowfish mode, see the
+blowfish.dh1080.* comments in irc.conf.dist.
+
+- A DH1080_INIT without a mode token (older FiSH, mircryption, FiSH 10 with dh1080_cbc=0)
+  asks for an ECB key and is now refused unless blowfish.dh1080.ecb=true. Before, the bot
+  answered it but used a CBC key while the client used ECB, so messages did not decrypt.
+  Set blowfish.dh1080.ecb=true if your users have such clients.
+- The bot answers a CBC exchange with "DH1080_FINISH <key> CBC" (upper case) and an ECB
+  exchange with no mode token, as FiSH 10 does.
+- Key exchanges started by the bot now complete. The bot starts one when a user writes to
+  it without a usable key, which includes a key set with SITE SETBLOWFISH in a mode that is
+  disabled in irc.conf (for example an ECB key while blowfish.dh1080.ecb=false). Such a key
+  is then replaced by a DH1080 CBC key, both in the bot and in the user's FiSH client.
+- A client that ignores " CBC" (older fish.py or fishlim versions) answers the bot's
+  DH1080_INIT without a mode token. With blowfish.dh1080.ecb=false the bot refuses that
+  reply with one WARN and starts no new exchange with that nick for 60 seconds.
+
+### SiteBot blowfish and FiSH 10
+
+The sitebot now encrypts and decrypts blowfish text as UTF-8, like FiSH 10 and modern mIRC.
+Incoming lines that are not valid UTF-8 are still read as ISO-8859-1 (legacy clients).
+
+- Accented letters and other non-ASCII text sent to or by the bot now show correctly instead of
+  as mojibake. Before, outgoing text used the JVM default charset (often windows-1252 on Windows)
+  and incoming text was always read as ISO-8859-1.
+- Blowfish keys are now turned into bytes as UTF-8 instead of the JVM default charset. ASCII keys
+  are not affected. A key with non-ASCII characters now gives the same bytes FiSH uses (blow.ini is
+  UTF-8 in modern mIRC); on a JVM whose default charset was not UTF-8 such a key used to give
+  different bytes, so a client that "worked" with it before may need its key set again.
+  irc.conf is read as ISO-8859-1, so write a non-ASCII channel key there with \uXXXX escapes.
+
+The sitebot now handles blowfish lines the way FiSH 10 does:
+
+- The mode is taken from each incoming line: "+OK *" (or "mcps *") is CBC, "+OK " or "mcps "
+  without the "*" is ECB, with the same key. A channel or user key set to ECB now also accepts
+  CBC lines. Replies still use the configured mode.
+- New irc.conf option blowfish.ecb.fallback, default false: when false, ECB lines sent for a key
+  configured as CBC are still ignored, as before. Set it to true to accept them like FiSH does
+  (users who set the key in FiSH without the cbc: prefix send ECB).
+- channel.N.blowkey can be written FiSH style as cbc:<key>: the prefix is removed and the channel
+  uses CBC, whatever channel.N.blowmode says (a warning is logged if it said ecb).
+- SITE SETBLOWFISH / SETKEY accept a cbc: prefix (any case) and store the key as CBC. A key
+  without the prefix is stored as ECB, as before. Note that ECB keys from the userfile are only
+  used when blowfish.dh1080.ecb=true; otherwise a DH1080 exchange is started instead.
+- A line cut by the IRC server is decrypted up to its last complete block and passed to the
+  listeners. A cut line is usually detected and then not run as a command, since its arguments
+  may be cut short. Detection is best effort: a cut that falls exactly at the end of an
+  encrypted block (every 12 characters in ECB, every 10 or 11 characters in CBC) decodes
+  cleanly and is not detected.
+- Text after the first space of an encrypted line (for example a timestamp added by a BNC) is
+  not encrypted and is now dropped.
+- Lines that cannot be decrypted are ignored and logged; the bot no longer treats the text
+  "An error occurred in decryption process" as user input, and no longer sends "An error
+  occurred in encryption process" unencrypted to the channel when encryption fails.
+- ECB output no longer adds a whole block of zero bytes when the text already fills its last
+  block, and its base64 now matches FiSH exactly. FiSH reads both old and new output.
+- Long replies are split to fit line.length.max in bytes for the mode in use, so CBC lines can
+  be longer than before and non-ASCII text no longer goes over the limit.
+
+### SITE RESCAN makesfv needs updated slaves
+
+The makesfv option of SITE RESCAN uses a new writeSfv command in the zipscript protocol. A slave
+that was not updated answers it with an error, and the master reports "Unable to create". Update
+the slaves together with the master if you want to use makesfv. The other options do not need it.
+
+### Archive: most-free types and destination slaves
+
+MoveReleaseToMostFreeSlaves and MoveReleaseOffSlavesToMostFreeSlaves now choose the destinations
+from the slavename.N pool only. If fewer than numofslaves of them are usable (the pool is smaller
+than numofslaves, or slaves of the pool are offline), the rule logs a WARN each cycle and does not
+archive, where it used to archive to the slaves it found. Check that each rule lists at least
+numofslaves slaves. The destinations are picked once per release, and a release that is on
+numofslaves slaves of the pool counts as archived even if they are no longer the most free.
+
+### Slave: optional expiry of unused PASV listeners
+
+New optional slave.conf setting passive.listener.timeout.seconds. It is disabled by default (0 or
+unset), so nothing changes unless you set it. Sites with many abandoned PASV connections can set it
+to e.g. 180 (allowed: 30..3600); a client that then waits longer than that between PASV and
+STOR/RETR gets a failed transfer and has to send PASV again.
+
+## Upgrading to 5.0
+
+### Before you start: Java 25 and a backup (5.0)
+
+- 5.0 needs Java 25 or newer on the master and on every slave. The start scripts (master.sh, slave.sh,
+  master.bat, slave.bat) refuse an older Java with a clear message; the Docker images use Java 25.
+- Back up userdata/ (users, groups, the VFS in userdata/vfs) and config/ before the first start.
+- Going back to 4.x needs 4.0.13 or later, or that backup. 5.0 saves the per-slave file counts of a
+  directory (.dirProperties in userdata/vfs) in a new format (#494). 4.0.13 and later read it (#701).
+  A master older than 4.0.13 that reads a directory saved by 5.0 fails to load it, deletes its
+  .dirProperties and recreates the directory with owner and group drftpd: owner, group, times and
+  plugin data (for example zipscript and mediainfo results) of every such directory are lost. To go
+  back to 4.0.12 or older, restore the backup of userdata/vfs.
+- The search index is rebuilt in the Lucene 10 format (see "search index" below). A 4.x master does
+  not start at all on that index: it stops with "Cannot create instance of IndexingEngine"
+  (IndexFormatTooOldException in the log). To go back to 4.x, also move userdata/index away, start
+  the 4.x master (it creates an empty index) and run SITE REBUILDINDEX. An old index put back instead
+  (from the backup or userdata/index.incompatible-<date>) misses every change made under 5.0, so run
+  SITE REBUILDINDEX in that case too.
+- After the upgrade, run SITE FIXSLAVECOUNT / once (from the root directory) to rewrite every
+  directory in the new format.
+
+### IPv6: passive transfers with EPSV ADDRESS (5.0)
+
+Clients that support the EPSV ADDRESS extension (docs/rfc/0007-epsv-address-extension.md) can
+download and upload in passive mode over IPv6: the EPSV reply names the slave. No new command
+entries are needed, EPSV and OPTS are already in core.conf.dist.
+
+The reply uses each slave's pasv_addr, or the address the slave connects to the master from. For
+IPv6 clients to reach a slave this way:
+- set pasv_addr to the slave's public IPv6 address, if the master sees it under another one;
+- leave the slave's bind address unset (or set it to an IPv6 address), so it listens on IPv6.
+A slave with an IPv4 pasv_addr still works for IPv6 clients that have IPv4 as well: the reply then
+carries net-prt 1 and the IPv4 address.
+
+A slave can have one passive address per family: keep pasv_addr for IPv4 and add the IPv6 one with
+  SITE SLAVE <name> SET pasv_addr6 <IPv6 address>
+pasv_addr6 is deliberately stricter than pasv_addr, which SITE SLAVE SET stores as given, whatever
+it holds. For pasv_addr6, SITE SLAVE SET refuses anything but an IPv6 address a client can connect
+to: no host name (and no DNS lookup), no :: (unspecified), no multicast (ff00::/8), no IPv4-mapped
+(::ffff:a.b.c.d), IPv4-compatible (::a.b.c.d) or IPv4-translated (::ffff:0:a.b.c.d) form, and no
+zone id (fe80::1%eth0). Loopback (::1), link-local, unique local and global addresses are accepted.
+A link-local address (fe80::/10) is accepted, but a remote client can't use it without a zone id,
+which the reply can't carry: only a client on the same link could. Then PASV and CPSV use the IPv4
+address as before, and EPSV with the extension uses the address of the family the client asks for
+("EPSV 1" or "EPSV 2"), or of its control connection when it asks for none, else the other one. The
+slave must listen on both families: leave its bind.ip unset.
+Compatibility: without pasv_addr6 nothing changes. pasv_addr keeps its meaning, and a host name in
+it still gives its first address only, for every client: an IPv6 client is not sent to the AAAA
+record of a dual-stack name unless that address is set in pasv_addr6. Transfer logs and events
+still name the slave by its pasv_addr, also for transfers made over pasv_addr6.
+Set pasv_addr6 on every slave or on none: the slave for a transfer is chosen at PRET, before the
+client says which family it wants, so on a site where only some slaves have pasv_addr6 an IPv6-only
+client works or fails depending on the slave it gets (it is sent that slave's IPv4 address, or gets
+522 for "EPSV 2").
+
+A bare EPSV (no "1" or "2") gets the address of the control connection's family. To give it the
+slave's IPv6 address even when the control connection is IPv4, set in master.conf:
+  epsv_prefer_ipv6=1
+(1 on, 0 off; true and false are accepted too, any other value counts as 0 and logs a warning.)
+Then a bare EPSV from a client with the extension gets the slave's pasv_addr6 (or IPv6 pasv_addr)
+when it has one, else its IPv4 address. "EPSV 1", "EPSV 2", PASV, CPSV and clients without the
+extension are not affected. The value is read on each EPSV, so SITE RELOAD applies it.
+Use case: the master is reachable over IPv4 only (an IPv4-only host, or a name with only an A
+record) while the slaves are dual-stack, and the clients send a bare EPSV, not "EPSV 2". Without
+the option their transfers never use IPv6, even though the clients and the slaves have it.
+Risk: a client connected over IPv4 that has no IPv6 route gets an address it can't reach, and must
+retry with "EPSV 1". Turn it on only if your users have working IPv6. Default 0: nothing changes.
+With 1, this is a deliberate deviation from the SHOULD in section 4.5 item 3 of the EPSV ADDRESS
+draft (same address family as the control connection).
+
+The slave is chosen as for PASV, without looking at the address family. "EPSV 2" when the chosen
+slave has no IPv6 address (pasv_addr6, or an IPv6 pasv_addr) gets "522 ... use (1)", even if
+another slave with one has the file. The check runs before the slave listens, and a refused EPSV
+keeps the PRET, REST and any EPRT/PORT address, so the client can send EPSV (or EPSV 1), or fall
+back to EPRT, without starting over.
+
+EPSV error replies follow the table of the EPSV ADDRESS draft (section 4.8), so they differ from
+PASV in three cases. Scripts or clients that check the codes may need updating:
+- EPSV without PRET: 503 (PASV: 500). This applies to every client, also those that never send
+  OPTS EPSV ADDRESS ON: a client that falls back to PASV or EPRT only on 500 now sees 503 instead.
+- No slave can serve the transfer, or the slave can't do the TLS data connection the client asked
+  for with PROT P: 425 (PASV: 450 and 421).
+- EPSV after a PRET of another command than RETR/STOR (refused with 504): 503 (PASV: 502).
+These codes are untested with real clients (cbftp, FlashFXP, lftp): nobody has checked yet how
+they react to 425 instead of 450, or to 503 instead of 500.
+
+### SiteBot: IRC TLS certificates are verified by default (5.0)
+
+Compatibility: the sitebot now verifies the certificate of every IRC server it connects to with
+use_ssl=true. Before 5.0 any certificate was accepted (unless ssl.strictTrust=true, which checked
+the chain but never the host name), except for servers with SASL configured. The certificate must
+now chain to a CA trusted by the Java runtime (or to a certificate in config/plugins/irc/certs with
+ssl.strictTrust=true) and be valid for server.N.host. When it is not, the bot logs an ERROR naming
+the server and the reason and tries the next server, so a bot whose servers all fail no longer
+connects.
+
+- Servers with a certificate from a public CA, used with the name on the certificate (for example
+  irc.libera.chat), need no change.
+- server.N.host must be the name on the certificate: an IP address (such as the 127.0.0.1 that
+  irc.conf.dist shipped before 5.0) or another alias now fails verification, unless the
+  certificate lists it. irc.conf.dist now ships the placeholder irc.example.net.
+- Self-signed or otherwise untrusted certificates (private ircds, EFnet) need one of:
+  - server.N.ssl.fingerprint=SHA256:<hex> to accept exactly that certificate (recommended); or
+  - the certificate in config/plugins/irc/certs with ssl.strictTrust=true (its name must still
+    match server.N.host); or
+  - server.N.ssl.verify=false to accept any certificate, as before. A WARN is logged at startup
+    for that server, plus one more if a password (server password, SASL, NickServ) or channel keys
+    would be sent over it, and the bot logs the fingerprint of the certificate it gets at every
+    connect, ready to be pinned.
+- A server with SASL configured needs sasl.allow_insecure_tls=true (as in 4.x) to skip
+  verification: ssl.verify=false alone is ignored for it, with a WARN.
+- Any server.N.ssl.verify value other than true or false is logged and verification stays on.
+- A WARN is also logged at startup for a server with use_ssl=false when a password (server
+  password, SASL with sasl.allow_plaintext=true, NickServ) or channel keys would be sent to it in
+  clear text.
+- NickServ IDENTIFY lines (PRIVMSG NickServ :IDENTIFY, NICKSERV/NS IDENTIFY, IDENTIFY) are masked
+  in the [RAW OUTPUT] debug log, like PASS and AUTHENTICATE.
+
+### Master <-> slave TLS: full checks the host name, a configured CA requires a certificate (5.0)
+
+Security fix GHSA-5w4h-6mpj-vj5v. Compatibility: two settings now check what they say. With the shipped
+verification_mode=none on both sides nothing changes.
+
+- Slave, master.ssl.verification_mode=full: the slave now checks that the certificate of the master
+  is valid for master.host in slave.conf (a DNS name in the certificate, or an IP address listed in it).
+  Before 5.0 full only checked that the certificate was trusted, like certificate. The default genkey
+  certificate (CN=drftpd) names no host, so a slave using full with it no longer connects; the slave
+  logs "Handshake failure" with the reason. Either create the master key with ./genkey.sh -n <host>
+  (the name or IP address the slaves use as master.host) and export it again for the slaves, or set
+  master.ssl.verification_mode=certificate, which keeps checking the certificate but not the name.
+- Master, slavemanager.ssl.client_authentication=optional with certificate_authorities (or
+  truststore.path) set and verification_mode certificate or full: optional is now treated as required,
+  and logged at startup. Before 5.0 a slave that sent no certificate was accepted in that configuration.
+  Give every slave a key whose certificate comes from that CA (master.ssl.keystore.* in slave.conf), or
+  remove certificate_authorities / truststore.path. Set client_authentication=required to keep the
+  new behaviour without the startup line.
+- Master, slavemanager.ssl.verification_mode=full: an INFO line at startup says it checks the same as
+  certificate, the master has no host name to check a slave certificate against.
+- Fingerprint pinning (SITE SLAVE <name> SET fingerprint) is not affected.
+
+### Traffic: optional x.activateat (5.0)
+
+New optional key x.activateat=<percent> (1-100) for the Default, Kick and Ban types of traffic.conf.
+The type then only acts on a slow transfer once at least that percent of the release (the parent
+directory of the transferred file) is complete, i.e. that share of its SFV entries is present (not empty,
+not still being uploaded, and never the file of the slow transfer itself; offline files count as
+present)
+according to the zipscript plugin. Without the key nothing changes. If the directory has no SFV, or
+completeness cannot be determined, the type acts as before. An invalid value is logged as a WARN
+naming the key and the entry and is ignored. A type that matches but is not activated yet still ends
+the first-match search, so later entries are not tried for that transfer. The traffic plugin now
+builds against the zipscript plugin (as archive and autonuke already do), but only uses it when the
+key is set.
+
+### Links: sorted views (5.0)
+
+New link type SORTED in links.conf (issues #67 and #592): links to releases under a directory per
+genre, year, artist (ID3/FLAC tags from the zipscript) or audio language (mediainfo plugin), such
+as /SORTED/BY-GENRE/Techno/<release>. Nothing changes until you add an entry; see the Sorted
+part of links.conf.dist and its commented example. Keys: x.type=SORTED, x.sortby, x.dirname, the
+usual x.section, x.exclude, x.sectionexclude, x.deleteon, x.linkname, and the optional x.unknown and
+x.subdirs. x.section may list several sections (MP3,FLAC). An invalid entry, a second entry with
+the same x.dirname, or an x.dirname inside the entry's sections is skipped with a WARN in the log.
+Put the views outside every section (or in x.exclude of the other link types).
+- Links are made when the metadata arrives, so releases already on the site are not linked until
+  you run SITE FIXLINKS once in the section (it walks the tree in the background).
+- sortby=language needs the mediainfo plugin to check the audio files (mediainfo.conf extensions).
+  Most MP3/FLAC files carry no language, so expect most releases in the Unknown directory.
+- The links plugin now depends on the mediainfo plugin at build time.
+
+### Upgrading to 5.0: search index (Lucene 3.6 -> Lucene 10)
+
+Build with "mvn clean install" (not just "mvn install"): the clean step removes the old
+lucene-core/lucene-queries 3.6.2 jars from runtime/master/lib, they must not stay next to
+lucene-core 10. The same goes for a lib directory you copy to, see "Install" above.
+
+The search index (userdata/index) written by previous versions can't be read anymore. Nothing has
+to be done by hand:
+- On the first start the master logs a warning, renames userdata/index to
+  userdata/index.incompatible-<date> (nothing is deleted) and creates a new index.
+- Once the plugins are loaded, it rebuilds the index from the virtual file system in the
+  background, like SITE REBUILDINDEX does. Until it is done, SITE SEARCH/FIND, the dupe checks
+  (dupecheck plugin) and the IMDB/TvMaze listings built from the index only see part of the site.
+  SITE INDEXSTATUS FULL shows "rebuild: in progress" with the progress meanwhile.
+- How long it takes: the rebuild walks the whole VFS (userdata/vfs) and indexes every file and
+  directory, reading the inode of each one from its JSON file on disk. The time is roughly
+  proportional to the number of inodes, and depends mostly on the disk of the master (and on its
+  file cache: a second rebuild is faster than the first one). There is no fixed figure; to get an
+  estimate for your site, look at the master log: every 30 seconds it logs a line such as
+  "Index rebuild in progress: 120000 inodes indexed in 0h01m00s (2000 inodes/s)". Divide the
+  number of files and directories of your site ("find userdata/vfs | wc -l" gives an upper bound)
+  by the rate shown after the first minute or two. The end is logged as "Index rebuild done: ...".
+  The master serves clients meanwhile, but the rebuild causes disk I/O on the master.
+- If the master is stopped before the rebuild is done, the index is flagged as incomplete and the
+  rebuild starts again on the next start. The same goes for an interrupted SITE REBUILDINDEX.
+- No index backup is made while a rebuild is required or running.
+- If the automatic rebuild fails (see the master log), run SITE REBUILDINDEX.
+- Once the new index is complete, the userdata/index.incompatible-<date> directory and the old
+  backups in index.bkp (also Lucene 3.6 indexes) can be deleted. Keep them as long as you may go
+  back to 4.x.
+
+Downgrading to a previous version: a 4.x master does not start on the Lucene 10 index. Move
+userdata/index away first, start 4.x (it creates an empty index) and run SITE REBUILDINDEX. Putting
+the old index back (userdata/index.incompatible-<date> renamed to userdata/index) also lets 4.x
+start, but that index misses every change made under 5.0: run SITE REBUILDINDEX anyway.
+The virtual file system needs the backup too, see "Before you start" above.
+
+The -regex option of SITE SEARCH/FIND keeps the java.util.regex syntax and must still match the
+whole path. Third party plugins implementing IndexDataExtensionInterface or
+QueryTermExtensionInterface have to be ported (the in-tree zipscript, imdb and tvmaze plugins
+show how).
+
+### Stored data: json-io 4.119 (5.0)
+
+Users, groups, slaves, the nuke log (nukebeans.json) and the VFS (.dirProperties and the file entries
+under userdata/vfs) are written with json-io 4.119 (was 4.14.2). Files written by 4.x are read as they
+are, nothing to convert. Files written by 5.0 carry the class (@type) of every object, so they are
+larger (15 to 20%, more for the small slave files). The json-io 4.14.2 of 4.x still reads them, but going back to 4.x
+still needs the backup described in "Before you start" (the directory file counts of #494).
+
+Only DrFTPD's own classes (org.drftpd.*) and the JDK and library types they hold can be created from
+these files. Any other class named in a file is read as a map, as a class of a removed plugin always
+was, and json-io's own list of dangerous classes is refused. A third party plugin that stores objects
+of classes outside org.drftpd.* in the VFS or in users would see them read back as maps: the master
+logs a WARN "class X is not allowed in DrFTPD data files" once per class, and the class of that data
+is lost the next time the file is written. Keep such classes under org.drftpd.
+
+Reading a file runs code of the DrFTPD classes it names: their static initializers, and the
+constructor without arguments or with one argument (then given a value from the file). Setters are
+not called. Plugin authors: keep the constructors of stored classes free of side effects.
+
+### IMDB: details from OMDb, set omdb.apikey (5.0)
+
+IMDb now answers requests from servers to imdb.com/title/tt.../reference (and imdb.com/find) with a
+bot challenge: HTTP 202 and an empty page. The IMDB plugin scraped that page for every movie (NFO
+links, SITE IMDB / !imdb, the data the autonuke IMDB rules use), so on most sites it silently found
+nothing. 5.0 can take the details from the OMDb API instead: set the new key omdb.apikey in imdb.conf
+(free key from https://www.omdbapi.com/apikey.aspx; the free tier allows 1000 requests a day).
+
+- With a key, details come from www.omdbapi.com only (?i=<tt id>&plot=short); imdb.com is not
+  contacted. Stored values keep their old formats (lists separated by |, rating in tenths, N|A
+  when missing). Series, episodes and games are refused as TV shows were. Answers are cached
+  in memory by IMDB id for search.cache.days (search.cache.failed_minutes for ids OMDb does
+  not know), so the releases of one movie cost one request. An invalid key or "Request limit
+  reached!" is logged once at WARN (without the key) and the movie is treated as not found.
+  Detail requests count against search.max_per_minute (cache hits do not). With
+  search.source=omdb the name search and the details share that one budget (a TMDb or suggest
+  name search counts its own requests separately); over the limit an NFO is left unresolved
+  (not cached, a later NFO or rescan retries) and SITE IMDB answers notfound.busy.
+- SITE IMDB / !imdb through OMDb: a trailing year is sent as the year, and if that finds nothing the
+  whole text is searched once more ("blade runner 2049"). Unlike the 4.x fix (first exact-title hit,
+  else first hit), 5.0 picks the result with the release-name scorer (min score, ambiguity check),
+  which is stricter.
+- If omdb.apikey is unset (or invalid: WARN naming the key), search.omdb.apikey is used for the
+  details too. search.timeout, search.cache.* and search.max_per_minute apply even when
+  search.enabled=false.
+- Compatibility: without any OMDb key imdb.com is still scraped as before (it works from some
+  addresses). When IMDb blocks it, one WARN per reload says so and asks for omdb.apikey; the movie
+  is treated as not found, as before.
+
+### IMDB: lookup by release name (5.0)
+
+The IMDB plugin can find a movie from the release directory name on MKD and SITE PRE (issue #56,
+RFC docs/rfc/0002-imdb-lookup-without-nfo.md), instead of waiting for an .nfo with an IMDB link.
+It is off by default: nothing changes until you set search.enabled=true in imdb.conf (see the new
+"Search by release name" part of imdb.conf.dist). New keys: search.enabled, search.source,
+search.omdb.apikey, search.tmdb.apikey, search.min_score, search.accept_without_year,
+search.tvmovie, search.max_per_minute, search.cache.days, search.cache.failed_minutes,
+search.timeout and tag.x; in autonuke.conf, x.imdb.search.
+
+- Sources: omdb (OMDb API) and tmdb (TMDb API) are documented APIs and need a free key; suggest
+  is the undocumented IMDb suggestion endpoint (no key; IMDb's conditions of use forbid automated
+  data collection without permission). With search.source empty, omdb or tmdb is used when its
+  key is set; otherwise a WARN is logged and the search stays off. suggest is only used when
+  search.source=suggest is set.
+- A match needs search.min_score (default 90: exact title and exact year). Names without a year
+  get no match unless search.accept_without_year=true, which accepts a single exact title hit.
+  Two hits within 5 points are both refused. TV names are skipped.
+- An IMDB link in an NFO always wins: it replaces a search result (one INFO line in the log) and
+  is announced as before; the search result itself is announced once, on MKD or PRE.
+  An NFO without a link triggers the name search if the release has no IMDB data yet.
+- Compatibility: the IMDB data stored on a directory now records its source (nfo or search) and
+  the match score. Data stored before 5.0 has no source and reads as nfo. Deleting an NFO no longer
+  removes IMDB data that was found by search.
+- Compatibility: an NFO uploaded while the same directory is still waiting in the IMDB queue is
+  merged with the waiting item (it used to be read twice); NFOs are now read before name searches,
+  and at most 1000 name searches wait in the queue (more are dropped, logged at DEBUG).
+- Compatibility: after an NFO upload the announce waits up to 120 s (was 20 s) while the NFO of
+  that directory is still queued or being read. An NFO that confirms the id found by search is not
+  announced a second time.
+- Compatibility: the IMDBInfo stored and sent by slaves keeps its pre-5.0 serialVersionUID, so 4.x
+  slaves and 5.0 masters still exchange it.
+- Compatibility: autonuke IMDB rules ignore data found by search (the release is treated as having
+  no IMDB data) unless the rule sets x.imdb.search=true. Any other value than true is false.
+- SITE IMDB (!imdb on IRC) no longer scrapes imdb.com/find, which IMDb blocks for bots and which
+  never found anything. It now looks the title up through the configured name search source
+  ("inception" or "inception 2010"; with a year the usual search.min_score rules apply, without one
+  the best exact title hit is used) and prints the same reply as before. With search.enabled=false
+  (the default) it searches through OMDb when an OMDb key is set (omdb.apikey or search.omdb.apikey,
+  default scoring, search.max_per_minute applies); without any source it answers that the search is
+  not configured: set omdb.apikey (or search.enabled=true with search.tmdb.apikey or
+  search.source=suggest) in imdb.conf. The url.search key is gone (ignored if still present). New theme keys notfound.nosearch
+  and notfound.busy come with imdb.theme.default; an imdb.theme override only needs them to change
+  the text.
+- Any invalid search.* value or tag.x expression logs a WARN naming the key and keeps the search
+  off. API keys are never written to the log or announced.
+- Outbound requests only go to the fixed host of the chosen source (www.omdbapi.com,
+  api.themoviedb.org or v3.sg.media-imdb.com) over https, with timeouts and no redirects, plus
+  www.omdbapi.com for the details when an OMDb key is set, else url.base as before. At most search.max_per_minute searches a minute; more wait
+  in the IMDB queue. Results are cached in memory (search.cache.days, search.cache.failed_minutes).
+
+### perms.conf: optional deny reason (5.0)
+
+The makedir, upload, download, delete, deleteown, rename, renameown and wipe lines and their regex
+variants (makedirex, uploadex, ...) accept an optional reason at the end of the line:
+
+    makedirex [._-](german|italian)[._-] !* reason="German releases are not allowed here"
+
+When that line is the first one matching the path and denies the user, MKD, STOR/APPE, RETR, DELE/RMD,
+RNTO and SITE WIPE answer "Access denied: German releases are not allowed here" with the usual code
+(530, 550 for SITE WIPE) instead of the generic text. SITE WIPE also shows the reason of a delete or
+deleteown line that refuses the delete. The exact syntax, at the end of the line after the groups:
+
+    reason="<text>"    the double quotes close at the end of the line
+    reason=<word>      a single word, the last token of the line
+
+No word of the text may start with % * - = or !. Nothing changes for existing lines: a token starting with
+reason= was never a valid ACL entry (it never matched anybody), and any use of reason= other than the two
+forms above (e.g. "reason=a =siteop") keeps exactly its old meaning, with a WARN at load naming the line.
+Without a reason the replies are the same as before. The path pattern before the groups is not affected
+even if it contains reason=, quotes, '=' or '#'. privpath lines ignore the reason, hidden paths still
+answer "not found", and a recursive SITE WIPE refused because of a protected path inside the directory
+keeps the generic reply.
+
+### New SRR plugin (5.0)
+
+New plugin src/plugins/srr (jars drftpd-srr-common, -master, -slave) that builds ReScene .srr files
+for RAR 4 releases. The plugin is part of the default build, so it is in every new runtime. As with
+every plugin that has a slave part, every slave must run a build that contains it, even when no
+section is configured: the master announces the SrrProtocol extension at the handshake and refuses
+a slave without the srr jars. Upgrade the slaves together with the master.
+
+- SRRs are written on the master, outside the VFS: <srr.dir>/<section>/<release>.srr (srr.dir=srr by
+  default). Release directories, listings, dupe checks and statistics do not change. No slave writes.
+- File names in srr.dir are percent-encoded the same way on every OS, so the directory can be copied
+  between Windows and Unix: '%' becomes %25; control characters and < > : " / \ | ? * become %XX;
+  the first letter of a Windows device name (CON, PRN, AUX, NUL, COM0-9, LPT0-9, alone or with any
+  extension) is encoded ("Con.Air.1997.1080p.BluRay.x264-GRP" -> "%43on.Air.1997.1080p.BluRay.x264-GRP.srr");
+  a trailing dot or space is encoded ("name." -> "name%2E"). Decoding every %XX gives the release
+  name back, and two release names never give the same file. Releases whose names differ only in
+  case share a file on a case-insensitive file system (Windows, macOS).
+- Automatic builds only in the sections listed in config/plugins/srr.conf (section.1=..., none by
+  default), build.delay.seconds after the race is complete (SFV finished). Without any section only
+  SITE SRR <dir> (siteop, config/commands/ftp/srr.conf) builds or rebuilds an SRR.
+- Nuked releases are skipped. RAR 5 releases are skipped with one INFO line in the master log.
+- When a slave holding a volume is offline the build is retried (retry.delay.seconds=300,
+  retry.max=12), then given up with a WARN line.
+- Nothing is uploaded to or looked up on srrdb.com: there is no network code in this plugin.
+- Invalid values in srr.conf disable the plugin (ERROR line in the master log) until the file is fixed
+  and the configuration reloaded.
+
+### Each slave should have its own TLS key (5.0)
+
+Until now the documentation told you to copy the master's drftpd.key to every slave. That file holds
+the master's private key. Anyone who gets the files of one slave could then pose as the master to
+every slave that checks the master's certificate (master.ssl.verification_mode=certificate), and to FTP
+clients that pinned it: a copied key defeats those checks and slave pinning. Each slave should
+have its own key, and receive only the master's public certificate. Nothing is enforced and no default
+changes: a site that keeps copying drftpd.key keeps working.
+
+To move an existing site:
+- On each slave, run ./genkey.sh (genkey.bat on Windows) in the slave's directory, move the new
+  drftpd.key to config/ and set the printed passwords in config/slave.conf (ssl.keystore.password and
+  master.ssl.keystore.password). Note the SHA-256 fingerprint it prints.
+- On the master, run genkey again only if you want drftpd.pem for a new key; for the existing key export
+  it with: keytool -exportcert -rfc -alias drftpd -keystore config/drftpd.key -file drftpd.pem
+  Copy drftpd.pem to each slave as config/master.pem and set in config/slave.conf:
+    master.ssl.verification_mode=certificate
+    master.ssl.certificate_authorities.1=config/master.pem
+- On the master, pin each slave's certificate: SITE SLAVE <slavename> SET fingerprint SHA256:<fingerprint>
+- Last, make sure no slave still holds the master's drftpd.key (the old copy was replaced in the first
+  step, check backups and old directories as well). If the master's key may have been exposed, create a
+  new key on the master with ./genkey.sh -f and repeat the steps for drftpd.pem.
+
+What changes for clients: on data connections to a slave, FTP clients now see that slave's own
+certificate instead of the master's. A client that checks certificates on data connections may ask
+you to accept the new one (once per slave).
+
+Detection: when a slave "uses the same TLS key as the master", the slave logs a WARN each time it connects
+to the master, and the master logs a WARN when that slave connects (once per slave until the master
+restarts). The slave-side check always works: the slave compares the master's certificate with its own
+keystore. The master-side check needs the slave's certificate, which a slave only sends when
+slavemanager.ssl.client_authentication in master.conf is optional (the default) or required: with none,
+only the slave warns. The warning does not stop the slave. Only the key of the master link
+(master.ssl.keystore.*) is compared: if ssl.keystore.path (data connections) points to another file,
+check that it is not a copy of the master's key either.
+
+If the master already checks slave certificates (slavemanager.ssl.verification_mode=certificate with the
+shared certificate as its CA), it will refuse a slave once that slave has its own key: pin the slave's
+fingerprint instead (SITE SLAVE <slavename> SET fingerprint), or add the slave's drftpd.pem to the
+master's slavemanager.ssl.certificate_authorities.
+
+genkey.sh and genkey.bat now also write the public certificate to drftpd.pem (next to drftpd.key,
+replaced on every run) and print its SHA-256 fingerprint, ready for SITE SLAVE <slavename> SET
+fingerprint. drftpd.key is private: keep it on the machine that made it. genkey.sh now creates it
+readable by its owner only (mode 600), and genkey.bat removes the inherited permissions and gives access
+to the current user and SYSTEM only (it prints a warning and goes on if icacls fails). drftpd.pem keeps the
+usual permissions. A drftpd.key made by an older genkey keeps its permissions: restrict it yourself
+(chmod 600 config/drftpd.key, or icacls on Windows).
+If DrFTPD runs as a Windows service under another account (NetworkService, a dedicated account,
+a service wrapper), grant that account read access to drftpd.key, or the master or slave cannot
+load its key at startup.
+
+### Slave versions in SITE SLAVES MORE (5.0)
+
+A slave now sends its DrFTPD version (with the git commit when known) and its Java version in the
+handshake. Nothing to configure.
+
+- SITE SLAVES MORE (and the IRC commands "slaves more" and "slave <name> more") add them to the
+  existing line:
+  slave1:address=[192.0.2.10]port=[1099]version=[5.0.0 (abc1234)]java=[25.0.1]. The default
+  slave.online, slave.offline and slave.remerging lines of SITE SLAVES do not change; custom themes
+  can use ${slaveversion} and ${slavejava} in them. An offline slave still shows "name:offline".
+- A slave older than this change shows version=[unknown]java=[unknown] and the master logs at WARN
+  "Slave <name> did not report its DrFTPD version, ...". It keeps working: the handshake object
+  keeps the serialVersionUID of older builds, so old slaves can connect to a new master and new
+  slaves to an old master.
+- When a slave reports another DrFTPD version than the master, the master logs at WARN
+  "Slave <name> runs DrFTPD <slave version> but the master runs <master version>". The connection is
+  not refused. Builds that differ only by git commit are not reported.
+- SITE SLAVES MORE used to answer "No slaves are currently loaded": "more" was also taken as a slave
+  name prefix. It now lists the same slaves as SITE SLAVES without argument (default.slave.output if
+  set, otherwise all). A slave whose name starts with "more" is no longer listed alone by
+  SITE SLAVES MORE; SITE SLAVES <prefix> is unchanged.
+- The texts a slave sends are limited and cleaned: the master keeps at most 256 characters of each while
+  reading the handshake, then keeps only ASCII letters, digits, space and . _ + ( ) - (any other
+  character, such as a control, bidi or zero-width character, becomes "?") and cuts each value to
+  64 characters.
+- Log lines that name a slave keep the old "name:address=[...]port=[...]" form.
+- SITE STATUS HW <slave> still asks the slave for its full system information as before; the texts it
+  shows are cleaned (see "SITE STATUS HW cleans what a slave reports" below).
+
+### Slaves filter what they read from the master (5.0)
+
+The slave now reads only the classes of the master/slave protocol from the master connection: the list
+of protocol extensions at the handshake, and command objects (AsyncCommandArgument and AsyncCommand,
+which hold strings). Any other class, nesting deeper than 8 levels, an array of more than 10000
+elements or more than 20000 objects in one message is refused before the object is created. The slave
+logs "Refused ... from the master connection: not part of the master/slave protocol" at ERROR and stops,
+as for any other protocol error. A class the slave does not have at all ends it with a
+ClassNotFoundException instead.
+
+- Nothing to configure. Masters of this version and older ones (4.0.x, earlier 5.0) send nothing else,
+  so a new slave still connects to an old master.
+- A third-party plugin whose master part sends its own command class (a subclass of
+  AsyncCommandArgument) is refused: send an AsyncCommandArgument with string arguments instead. No
+  plugin shipped with DrFTPD does this.
+- A JVM-wide filter set with -Djdk.serialFilter still applies on top: it can refuse more, not less.
+- A slave whose protocol handshake fails (a plugin the master has is missing on the slave) now stops
+  right away with "Protocol handshake with the master failed". Before, it went on and failed at the
+  next read, once the master had dropped it.
+- This limits what a fake master could make the slave build. It does not replace checking the master's
+  certificate: set master.ssl.verification_mode=certificate in slave.conf (see slave.conf.dist) so a
+  slave only talks to its own master.
+
+### SITE SPEEDTEST and slaves behind NAT (5.0)
+
+Before, SITE SPEEDTEST could not locate a slave with a private address and advised to set its
+pasv_addr to the public IP. If you did that only for the speed test, remove it again
+(SITE SLAVE <name> UNSET pasv_addr), or set it back to what your clients need: clients connect to
+pasv_addr for passive transfers. The slave is now located from its nearest speedtest.net server.
+That position is kept in memory only, not in the slave properties lat and lon: it is asked again after
+a master restart or with SITE SPEEDTEST -update. When the slave cannot answer, the last position found
+for it since the master started is used. lat and lon set by hand win, unless -update is used
+on a slave with a public address: the ipinfo.io result then replaces them (and is saved in lat and
+lon). A slave that does not answer the nearest-server request in time (its timeout property, 60 seconds
+by default) is not set offline, unlike in 4.0.14: the request fails and the slave is simply not located.
+The one exception is the usual limit for slow replies: a slave that already owes 8 late replies to the
+master is set offline.
+To set the position by hand:
+  SITE SLAVE <name> SET lat 48.8566
+  SITE SLAVE <name> SET lon 2.3522
+
+### SITE STATUS HW cleans what a slave reports (5.0)
+
+SITE STATUS HW (and the IRC hw status) shows texts a slave reads from its own system: OS name and
+version, Java version and vendor, DrFTPD version and root paths. A modified slave could put a line
+break in them and add lines to the FTP reply or the IRC message. They are now cleaned first. Nothing
+to configure.
+
+- Control characters (CR and LF included, and the IRC colour, bold and reset codes), format characters
+  (bidi overrides, zero-width characters), line and paragraph separators, private use, lone surrogate
+  and unassigned code points each become "?". Every other character is kept: commas ("Azul Systems,
+  Inc."), accented letters in a root path, other scripts.
+- Each text is trimmed and cut to 128 characters (Unicode code points: an emoji counts as one), a
+  root path to 256. An empty text shows "N/A".
+- Normal values show exactly as before. Custom themes need no change.
+- This is looser than the cleaning of the versions in SITE SLAVES MORE (ASCII letters, digits and a few
+  signs, 64 characters), which only ever holds version strings.
+
+### TLS on FXP data connections is encrypted, not authenticated (5.0)
+
+Nothing changes; this only writes down how DrFTPD already behaves (issue #756).
+
+- On ordinary transfers DrFTPD is the TLS server of the data connection, as for the control
+  connection (AUTH TLS), and asks the client for no certificate.
+- With SSCN ON or CPSV (FXP between two sites), the master or the slave is the TLS client of the data
+  connection and accepts any certificate from the other site: other FTP servers nearly always use
+  self-signed certificates, so checking them would break FXP. The data is encrypted, but the other
+  site is not authenticated: someone in the network path can read or change an FXP transfer.
+- The slave -> master link is not affected: set master.ssl.verification_mode=certificate in
+  slave.conf (see slave.conf.dist). The sitebot checks IRC servers with server.N.ssl.verify.
+- Since 5.0 the other site's certificate can be checked, see the next section. It is off by default.
+
+### Optional check of the FXP peer's TLS certificate (5.0)
+
+New keys, the same in master.conf and slave.conf (issue #756). Without them nothing changes: every
+certificate is accepted on SSCN ON / CPSV data connections, as before. They only act where DrFTPD is
+the TLS client of a data connection; ordinary transfers and AUTH TLS (DrFTPD is the TLS server) are
+not affected.
+
+    ssl.data.verification_mode=certificate
+    ssl.data.fingerprint.1=SHA256:<64 hex digits of the other site's certificate>
+    #ssl.data.certificate_authorities.1=config/fxp-ca.pem
+
+- ssl.data.verification_mode: none (the default) or certificate. full is refused: FXP peers are
+  given by IP address in the PORT / PASV replies, so there is no host name to check, and the host
+  name is never checked.
+- ssl.data.fingerprint.N: the SHA-256 fingerprints of the certificates to accept, in the formats SITE
+  SLAVE <name> SET fingerprint takes (SHA256: prefix optional, any case, colons allowed). Pin the
+  certificates the other site uses on its data connections: for a DrFTPD site that is the certificate
+  of each of its slaves, which is not the one its control connection shows. Ask the other site's admin
+  (genkey.sh prints the fingerprint); a refused certificate is also logged with its fingerprint, but
+  check it with them before you pin it. A pinned certificate is accepted whatever its dates, as for
+  the slave and sitebot pins. This is the mode to use with self-signed certificates.
+- ssl.data.certificate_authorities.N: PEM files (relative to the DrFTPD directory, use / in the path
+  on Windows too) of CAs whose certificates are accepted, dates checked, no revocation check. Use it
+  only with a private CA that signs the certificates of the sites you trade with: any certificate it
+  signed is accepted, for any address.
+- A certificate is accepted when it is pinned or when a configured CA signed it.
+- With certificate, at least one fingerprint or CA is needed: the JDK's public CAs are never used,
+  since without a host name check they would accept any site's certificate.
+- The master checks the peer on directory listings with SSCN ON; each slave checks it on the file
+  transfers it makes, so FXP file transfers need the keys in every slave.conf.
+- A refused certificate fails the data connection: the transfer fails with the usual FTP error and
+  the master or the slave logs a WARN with the peer address, the certificate fingerprint and subject,
+  and which key to change.
+- An unknown ssl.data.* key, an invalid value, a gap in the numbering (.1 and .3 without .2), fingerprints
+  or CAs without ssl.data.verification_mode, or an unreadable or expired CA file stop the master or
+  the slave at startup with an error naming the key. The keys and the CA files are read at startup
+  only: a change needs a restart.
+
+### Slave names (4.0.14 and 5.0, security fix GHSA-5mcj-8v4w-f75f)
+
+SITE ADDSLAVE now only accepts slave names made of letters, digits, '.', '_' and '-', not starting
+with '.', at most 128 characters. Existing slaves are not affected: every slave file in
+userdata/slaves/ is still loaded at startup and its slave can connect, whatever its name.
+A slave that connects is only looked up among the slaves already loaded (at startup or with
+SITE ADDSLAVE): a slave file copied into userdata/slaves/ while the master runs is used after a
+restart.
+
+### Commands that can now be refused (4.0.15 and 5.0, security fix GHSA-vc9w-mfgq-57g9)
+
+No configuration change is needed, but some commands that worked before can now be refused:
+
+- Group admins: SITE CHANGE ratio, CHPASS, ADDIP, DELIP, DELUSER, PURGE, READD and USER only work on
+  members of a group they administer, and never on a siteop or on another group admin, even of the same
+  group. Ask a siteop for those. With * or =group, SITE CHANGE ratio changes nobody when one of the users
+  is refused. A user who is neither siteop nor group admin can't use SITE CHANGE, even if your command
+  configuration allows it.
+- PRET: the RETR or STOR that follows must be the same command for the same file, or it gets a 503. A
+  client that sends another file name after PRET must send a new PRET first.
+- SITE RESCAN works with the permissions of the user who runs it: a bad or empty file is only deleted or
+  renamed if that user may do so (delete/deleteown, rename/renameown in perms.conf), otherwise the reply
+  says "permission denied" and the file stays. makesfv needs the upload permission in the directory.
+  Hidden paths (privpath) are treated as missing. If other users rescan for you, give them these
+  permissions.
+- SITE WIPE of a link needs the wipe permission on the target and the delete permission on the link, and
+  a target directory that is not empty needs -r.
+- download and upload rules in perms.conf are matched against the real path: the stored upper and lower
+  case, with ".." resolved and links followed. Check rules written for the path of a link: they no longer
+  apply, the rule for the target does.
+- RNTO and SITE LINK refuse names that MKD refuses, for example with a backslash or a *. SITE LINK takes
+  a name as link name, not a path.
+
+### Invalid master.ip / bind.ip stop the master / slave (4.0.14 and 5.0)
+
+master.ip (master.conf) and bind.ip (slave.conf) used to fall back silently to every interface when
+the value could not be resolved (a typo for example): the FTP port, the slave port and the data
+connections were then open on all interfaces while the admin thought they were restricted.
+Now a value that is set but cannot be resolved stops the master (or the slave) at startup, with an
+error that names the key and the value. Fix the value, or comment the line out (or leave it empty) to
+use all interfaces as before. An unset or empty value, or a valid address, works as before.
+master.ip is read once at startup: a change made in master.conf and reloaded with SITE RELOAD is
+logged as needing a restart, the master keeps the startup address until then.
+A host name in master.ip or bind.ip is resolved once, at startup. A host name that only resolves
+after boot (DNS not ready yet) now stops the master or the slave, where it used to fall back to all
+interfaces: use an IP literal, or start the service after network-online.target with
+Restart=on-failure (systemd). A DNS change for that host name needs a restart of the master or the
+slave to be used.
+SITE STATUS NETWORK (FTP only, not IRC) shows the master.ip in use, or "all interfaces" when it is
+not set (it used to show 0.0.0.0). The line now uses the new theme variable ${net.listen}:
+"FTP listening on 192.0.2.10:2121" for an IPv4 address (as before), "FTP listening on
+[2001:db8::10]:2121" for an IPv6 address (short form), and "FTP listening on all interfaces, port
+2121" when master.ip is not set. A custom serverstatus theme that uses ${net.bindip} and
+${net.port} still works (${net.bindip} shows the address without brackets, IPv6 in the short form,
+or "all interfaces"); use ${net.listen} to get the new format.
+
+### Slave remerge in one thread (5.0)
+
+The slave now walks each root once with Files.walkFileTree and reads only the attributes of each entry,
+in one thread, then sends the directories to the master as before. What the master receives does not
+change: the same listings, in the same order. Nothing to configure.
+
+- threadedremerge, threadedthreads, rootCollectionThreads and concurrent.root.iteration in slave.conf
+  are no longer used. You can remove them; a slave that still has one logs a WARN at start naming it.
+- The slave sends its first listing once it has walked all its roots, no longer while it walks. On a
+  large slave the master may see nothing for a while at the start of a remerge.
+- An entry that can't be read (a directory without permission, a file deleted during the walk) is
+  logged and reported to the sitebot, and the remerge goes on, as before. A directory that can't be
+  opened is listed empty, so the master drops that slave from what it had there, as before.
+- A file found in more than one root is now reported to the log and the sitebot ("File found in
+  multiple roots"). The copy of the first root in slave.conf is used, as before.
+- Two names that differ only by case (possible on Linux): the slave sends the first one it finds, as
+  before, and now logs and reports the other to the sitebot.
+- A master and slaves of different 5.0 builds still work together: the master/slave messages did not
+  change.
+
+### Slave listener address: master.slave.ip (5.0)
+
+New optional master.conf setting master.slave.ip: the local address of the slave listener
+(master.bindport). It lets the FTP port stay on a public address while the slaves connect over a
+private network or a VPN, so the slave port is no longer reachable from the internet. For example:
+master.ip=203.0.113.10 and master.slave.ip=10.8.0.1, then on each slave master.host=10.8.0.1.
+
+- Unset or empty (the default), the slave listener uses master.ip as before: nothing changes for a
+  site that does not set it.
+- '*' means all interfaces, so a site can set master.ip for FTP and still keep the slave listener on
+  every interface.
+- A comma-separated list opens one slave listener per address (see "Bind addresses per role" below).
+- An IPv6 address with a zone id (fe80::1%eth0) is refused, with an error naming master.slave.ip.
+- Like master.ip, a host name is resolved once at startup, and a value that cannot be resolved
+  stops the master with an error naming master.slave.ip, the value and master.conf. A change
+  reloaded with SITE RELOAD is logged as needing a restart; the master keeps the startup address.
+  A DNS change for a host name also needs a restart.
+- The slave listener is bound at startup, before the FTP listener: if that fails (the address is not
+  up on this host, or master.bindport is in use) the master stops with an error naming
+  master.slave.ip, master.bindport and the address. Before, the master went on serving FTP without
+  a slave listener.
+- A VPN interface often comes up late at boot, after the master: its address is then not up yet (or
+  a host name does not resolve yet) and the master stops. Use an IP address rather than a host name,
+  and start the master after the VPN, e.g. with systemd: After= the VPN unit and
+  network-online.target (Wants=network-online.target), and Restart=on-failure.
+- SITE STATUS NETWORK shows the slave listener (on FTP only, not on IRC), in the same format as the
+  FTP listener (new theme variable ${net.slavelisten}): "slave listener on 10.8.0.1:1099", "slave
+  listener on [fd00::1]:1099" for an IPv6 address (short form), or "slave listener on all
+  interfaces, port 1099".
+- Slave IP masks: a slave whose link moves to the VPN connects from its VPN address. Its masks
+  (SITE SLAVE <name> ADDMASK) must match that address, or the master refuses it with "... is not a
+  valid ip for <name>". Add the new mask before you restart.
+
+A slave without pasv_addr is advertised to clients at the address it connected from. Once its link
+goes over a VPN, that is a private address, and clients outside the VPN can't open passive data
+connections. When a slave without pasv_addr connects from a private (10/8, 172.16/12, 192.168/16,
+IPv6 fc00::/7), loopback, link-local or shared (100.64.0.0/10) address, the master now logs a WARN
+naming the slave, the address clients will be given and the fix: SITE SLAVE <name> SET pasv_addr
+<address>, with the address clients should connect to. This can happen without master.slave.ip too
+(a slave on the same LAN as the master). It is only a log line, once per slave connect. If your clients
+really are on that network, set pasv_addr to that address to silence it. SITE SLAVE <name> now shows
+the address given to clients and where it comes from: "pasv_addr" or "address the slave connected
+from" (new FTP theme line slave.pasvaddr). When pasv_addr6 is set, a second line shows the address
+IPv6 clients using EPSV ADDRESS get (new FTP theme line slave.pasvaddr6). SITE SLAVES and the IRC
+commands do not change.
+
+### Slave day, week and month counters (4.0.15 and 5.0)
+
+The day, week and month transfer counters of the slaves were never reset, so they hold everything the
+slave transferred since it was added. They are now reset at the start of each day, week and month,
+while the master runs. If you use the monthlytraffic filter (slaveselection-up.conf,
+slaveselection-down.conf), the month counter is right from the next 1st on: until then a slave over
+its limit stays excluded.
+
+### Bind addresses per role and lists of addresses (5.0)
+
+RFC 0008 phase 2 (docs/rfc/0008-bind-addresses-per-role.md). Three new optional keys, and lists of
+addresses in every bind address setting. A site that sets none of the new keys and keeps one address
+(or none) in master.ip, master.slave.ip and bind.ip behaves as before.
+
+- master.data.ip (master.conf): the master's own PASV/EPSV listeners and the source of its active
+  (PORT/EPRT) connections, used for directory listings. Unset or empty, it is master.ip, as before.
+- bind.master.ip (slave.conf): the source address of the slave's connection to the master, for
+  example its VPN address. Unset or empty, it is bind.ip, as before.
+- bind.data.ip (slave.conf): the slave's PASV listeners and the source of its active connections to
+  clients. Unset or empty, it is bind.ip, as before.
+- '*' in a role key (master.slave.ip, master.data.ip, bind.master.ip, bind.data.ip) means all
+  interfaces, even when master.ip or bind.ip is set.
+- Lists: master.ip, master.slave.ip, master.data.ip, bind.ip, bind.master.ip and bind.data.ip accept a
+  comma-separated list, for example master.ip=203.0.113.10, 2001:db8::10. A host name in a list gives
+  its first address, resolved once at startup.
+  - The FTP listener (master.ip) and the slave listener (master.slave.ip) open one socket per
+    address, all on the same port. An error accepting a connection on an FTP listener is logged and
+    retried a second later; a listener that is closed stops the master (logged as FATAL) rather than
+    leave one address silently without a listener. Before, the error ended the listener and the master
+    kept running without it.
+  - A data connection or the link to the master uses the first address of the peer's family (IPv4
+    or IPv6): the client's address for an active connection, the client's control connection for the
+    master's passive listener, master.host's address for the slave's link. When the list has no
+    address of that family, the connection is refused with a WARN in the log naming the key; it never
+    falls back to an unbound socket. Before, such a connection failed too, with a less clear error.
+    The client only reads "No local IPv6 address for this connection" (or IPv4), not the addresses.
+  - The master's passive listener uses the address the client logged in on when it is in the list.
+    When master.data.ip has only other addresses, PASV answers with the one it listens on, and EPSV,
+    which can't name an address, is refused for listings.
+  - With pasv_addr set in perms.conf, PASV answers with it, as before: the listener uses that address
+    when it is in the list, else (behind a NAT) the first one of its family. EPSV is not refused behind
+    a NAT: forward the pasv_ports range to the address the client logs in on, or to master.data.ip.
+  - A slave's passive listener uses the first address of bind.data.ip, whatever the client's family
+    (the slave isn't told the family yet). So for now list one family only in bind.data.ip (or in
+    bind.ip when bind.data.ip is unset): with both, passive transfers of the clients of the other
+    family fail. The slave logs a WARN at startup when the list has both families.
+  - A list is checked strictly: an empty entry (a,,b), '*' mixed with addresses, an IPv6 zone id
+    (fe80::1%eth0), an entry that can't be resolved, or two entries giving the same address stop the
+    master or the slave at startup, with an error naming the key, the entry and the file.
+    A wildcard address (0.0.0.0 or ::) in a list is refused the same way: it would take the port on
+    every address of its family. Use '*' or leave the key unset for all interfaces.
+  - An older version given a list refuses to start (it can't resolve it), rather than listening on
+    every interface.
+- One address keeps the old rules: master.ip and bind.ip still accept a single address with a numeric
+  zone id, and a single value in master.slave.ip is read as in the previous section.
+- Each address of master.data.ip, bind.master.ip and bind.data.ip when they are set, and of a list in
+  master.ip or bind.ip, is checked at startup with a test bind on a free port, closed at once. An
+  address that isn't up on this host stops the process with an error naming the key and the address,
+  instead of failing at the first transfer. Where the kernel allows binding an address that isn't up
+  yet (net.ipv4.ip_nonlocal_bind / net.ipv6.ip_nonlocal_bind), the test bind passes. One address in
+  master.ip or bind.ip with the role keys unset is not test bound, as before.
+- master.data.ip is read once at startup like master.ip: a change reloaded with SITE RELOAD is logged
+  as needing a restart. slave.conf is read at startup only, as before.
+- SITE STATUS NETWORK (FTP only): with a list, ${net.listen} and ${net.slavelisten} show each address,
+  separated by ", " (for example "127.0.0.1:2121, [::1]:2121"), and ${net.bindip} / ${net.slavebindip}
+  the addresses. With one address the text is unchanged. New theme variable ${net.databindip}: the
+  addresses of master.data.ip (or "all interfaces"); the default theme doesn't use it.
+- What clients are told to connect to doesn't change: the slave's pasv_addr (or pasv_addr6), else the
+  address it connected from. bind.data.ip is not sent to the master yet, so a slave whose link moves to
+  a VPN still needs pasv_addr (see the WARN described in the previous section).
+
+### Slave without a free passive port stays online (5.0)
+
+When no port of slave.portfrom..slave.portto was free, the master set the slave offline, which also
+ended its running transfers. The slave now stays online and the master uses another slave for that
+transfer. When no other slave can serve it, PASV answers 450, EPSV 425, and the client can try
+again. The master logs a WARN naming the slave ("could not listen for a connection"): if it comes
+back often, widen the range in slave.conf. Update the slaves too: an older slave is still set
+offline.

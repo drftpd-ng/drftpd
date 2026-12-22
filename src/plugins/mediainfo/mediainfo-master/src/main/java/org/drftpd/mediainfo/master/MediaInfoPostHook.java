@@ -162,7 +162,9 @@ public class MediaInfoPostHook {
         try {
             mediaInfo = mediaData.getMediaInfo();
         } catch (IOException | NoAvailableSlaveException | SlaveUnavailableException e) {
-            logger.warn(e.getMessage());
+            // Routine when a slave is offline, so the stack trace is only logged at debug level
+            logger.warn("MediaInfo lookup failed: {}", e.getMessage());
+            logger.debug("MediaInfo lookup failed", e);
             return;
         }
 
@@ -208,7 +210,7 @@ public class MediaInfoPostHook {
         try {
             nuker = GlobalContext.getGlobalContext().getUserManager().getUserByNameUnchecked(_langNuker);
         } catch (NoSuchUserException | UserFileException e) {
-            logger.error("Error loading audio language nuker '{}': {}", _langNuker, e.getMessage());
+            logger.error("Error loading audio language nuker '{}': {}", _langNuker, e.getMessage(), e);
             return;
         }
         String reason = "Audio language not allowed (found: " + languages + ", allowed: " + allowed + ")";
@@ -216,7 +218,7 @@ public class MediaInfoPostHook {
             NukeData nd = NukeUtils.nuke(release, _langNukex.get(secName), reason, nuker);
             GlobalContext.getEventService().publishAsync(new NukeEvent(nuker, "NUKE", nd));
         } catch (NukeException e) {
-            logger.error("Error nuking {} for audio language: {}", release.getPath(), e.getMessage());
+            logger.error("Error nuking {} for audio language: {}", release.getPath(), e.getMessage(), e);
         }
     }
 

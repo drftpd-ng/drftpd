@@ -1,0 +1,50 @@
+{
+  "@type":"org.drftpd.master.vfs.VirtualFileSystemDirectory",
+  "_size":2048,
+  "_placeHolderLastModified":false,
+  "_slaveRefCounts":{
+    "@type":"java.util.TreeMap",
+    "slave1":{
+      "@type":"java.util.concurrent.atomic.AtomicInteger",
+      "value":1
+    }
+  },
+  "_username":"compatuser",
+  "_group":"compatgroup",
+  "_keyedMap":{
+    
+  },
+  "_pluginMap":{
+    "@keys":[
+      {
+        "@type":"org.drftpd.common.dynamicdata.Key",
+        "_key":"imdb",
+        "_owner":"org.drftpd.imdb.common.IMDBInfo"
+      }
+    ],
+    "@items":[
+      {
+        "@type":"org.drftpd.imdb.common.IMDBInfo",
+        "_nfoFileName":"compat.nfo",
+        "_nfoURL":"https://www.imdb.com/title/tt0000001/",
+        "_checksum":752,
+        "_title":"Compat Movie",
+        "_year":2001,
+        "_language":"English",
+        "_country":"USA",
+        "_director":"Some Director",
+        "_genres":"Drama, Sci-Fi",
+        "_plot":"A plot with \"quotes\" and ümlauts.",
+        "_rating":78,
+        "_votes":123456,
+        "_runtime":142,
+        "_foundMovie":true
+      }
+    ]
+  },
+  "_untypedPluginMap":{
+    "@type":"java.util.TreeMap"
+  },
+  "_lastModified":1796911209203,
+  "_creationTime":1700000000000
+}

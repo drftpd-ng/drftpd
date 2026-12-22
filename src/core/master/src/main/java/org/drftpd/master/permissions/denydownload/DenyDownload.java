@@ -41,6 +41,10 @@ public class DenyDownload {
 
     @CommandHook(commands = "doRETR", type = HookType.PRE)
     public CommandRequestInterface doPermissionCheck(CommandRequest request) {
+        if (!request.hasArgument()) {
+            // Syntax error, let RETR handle it
+            return request;
+        }
         try {
             User user = request.getSession().getUserNull(request.getUser());
             InodeHandle inode = request.getCurrentDirectory().getInodeHandle(request.getArgument(), user);

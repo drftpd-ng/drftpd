@@ -78,7 +78,7 @@ public class SpeedTestHandler extends AbstractHandler {
         try {
             readConf();
         } catch (Exception e) {
-            logger.error("Error loading config/plugins/speedtest.net.slave.conf :: {}", e.getMessage());
+            logger.error("Error loading config/plugins/speedtest.net.slave.conf :: {}", e.getMessage(), e);
         }
     }
 
@@ -170,6 +170,7 @@ public class SpeedTestHandler extends AbstractHandler {
             }
         } catch (Exception e) {
             logger.warn("Failed fetching speedtest.net servers from {} :: {}", url, e.getMessage());
+            logger.debug("Failed fetching speedtest.net servers from {}", url, e);
         }
         return new AsyncResponseSpeedTestServers(ac.getIndex(), json);
     }
@@ -247,7 +248,7 @@ public class SpeedTestHandler extends AbstractHandler {
                     // we execute parallel processes in the same time, so we need to divide by the concurrency
                     totalTime += time / threadList.size();
                 } catch (InterruptedException e) {
-                    logger.error(e.getMessage());
+                    logger.error("Speedtest failed: {}", e.getMessage(), e);
                     close(executor);
                     return 0;
                 } catch (ExecutionException e) {
@@ -255,7 +256,7 @@ public class SpeedTestHandler extends AbstractHandler {
                         limitReached = true;
                         payload = StringUtils.repeat(_payload, i - 2);
                     } else {
-                        logger.error(e.getMessage());
+                        logger.error("Speedtest failed: {}", e.getMessage(), e);
                         close(executor);
                         return 0;
                     }
@@ -330,7 +331,7 @@ public class SpeedTestHandler extends AbstractHandler {
             try {
                 downloadUrl = new URI(tmpURL);
             } catch (URISyntaxException e) {
-                logger.error("URI syntax error for {} :: {}", tmpURL, e.getMessage());
+                logger.error("URI syntax error for {} :: {}", tmpURL, e.getMessage(), e);
                 close(executor);
                 return 0;
             }
@@ -354,7 +355,7 @@ public class SpeedTestHandler extends AbstractHandler {
                     // we execute parallel processes in the same time, so we need to divide by the concurrency
                     totalTime += time / threadList.size();
                 } catch (InterruptedException | ExecutionException e) {
-                    logger.error(e.getMessage());
+                    logger.error("Speedtest failed: {}", e.getMessage(), e);
                     close(executor);
                     return 0;
                 }

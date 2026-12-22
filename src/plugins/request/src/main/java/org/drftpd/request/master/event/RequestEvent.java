@@ -21,6 +21,8 @@ import org.drftpd.master.event.Event;
 import org.drftpd.master.usermanager.User;
 import org.drftpd.master.vfs.DirectoryHandle;
 
+import java.util.List;
+
 /**
  * Event that represents a REQUEST/REQFILLED/REQDELETE event.
  *
@@ -33,6 +35,7 @@ public class RequestEvent extends Event {
     private final User _requestOwner;
     private final DirectoryHandle _requestRoot;
     private final String _requestName;
+    private final List<String> _credited;
 
     /**
      * This constructor is useful for REQUEST events since the {@code request owner} is equals to {@code command issuer}
@@ -56,12 +59,24 @@ public class RequestEvent extends Event {
      * @param requestName   what the user requested
      */
     public RequestEvent(String command, User commandIssuer, DirectoryHandle requestRoot, User requestOwner, String requestName) {
+        this(command, commandIssuer, requestRoot, requestOwner, requestName, null);
+    }
+
+    /**
+     * For REQFILLED events: same as above, with the users who got credit for the fill.
+     *
+     * @param credited the names of the uploaders who got +1 REQUESTSFILLED (reqfilled.credit=uploaders),
+     *                 may be empty; null when the command issuer got the credit (reqfilled.credit=runner)
+     */
+    public RequestEvent(String command, User commandIssuer, DirectoryHandle requestRoot, User requestOwner, String requestName,
+                        List<String> credited) {
         super(command);
 
         _issuer = commandIssuer;
         _requestRoot = requestRoot;
         _requestOwner = requestOwner;
         _requestName = requestName;
+        _credited = credited == null ? null : List.copyOf(credited);
     }
 
     public User getCommandIssuer() {
@@ -78,6 +93,14 @@ public class RequestEvent extends Event {
 
     public String getRequestName() {
         return _requestName;
+    }
+
+    /**
+     * @return the names of the uploaders who got credit for a REQFILLED (may be empty), null for other
+     * events and when the command issuer got the credit (reqfilled.credit=runner)
+     */
+    public List<String> getCredited() {
+        return _credited;
     }
 
 }

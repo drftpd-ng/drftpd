@@ -24,6 +24,7 @@ import org.drftpd.common.extensibility.HookType;
 import org.drftpd.master.GlobalContext;
 import org.drftpd.master.commands.CommandRequest;
 import org.drftpd.master.commands.CommandResponse;
+import org.drftpd.master.cron.OneShotTimer;
 import org.drftpd.master.sections.SectionInterface;
 import org.drftpd.master.vfs.DirectoryHandle;
 import org.drftpd.master.vfs.ObjectNotValidException;
@@ -32,7 +33,6 @@ import org.drftpd.nukefilter.master.event.NukeFilterEvent;
 import java.io.FileNotFoundException;
 import java.util.ArrayList;
 import java.util.Iterator;
-import java.util.Timer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -670,9 +670,8 @@ public class NukeFilterPostHook {
      */
     private void nuke(NukeFilterNukeItem nfni, String ircString) {
         //start timer to nuke target in 'delay' seconds
-        Timer timer = new Timer();
-        NukeFilterNukeTask nfnt = new NukeFilterNukeTask(nfni);
-        timer.schedule(nfnt, nfni.getDelay() * 1000);
+        // Own daemon timer, cancelled once the nuke ran: no leftover thread, no dependence on the shared timer.
+        OneShotTimer.schedule(new NukeFilterNukeTask(nfni), nfni.getDelay() * 1000L);
         //create and unleash NukeFilterEvent
         NukeFilterEvent nfe = new NukeFilterEvent(nfni, ircString);
         GlobalContext.getEventService().publishAsync(nfe);

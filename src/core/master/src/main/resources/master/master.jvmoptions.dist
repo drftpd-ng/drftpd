@@ -1,0 +1,15 @@
+# master.jvmoptions: JVM options for master.sh / master.bat.
+# Copy this file to master.jvmoptions (same directory) to use it. When that file exists it is
+# used INSTEAD of the default JVM options built into the script (these defaults are repeated below).
+# Upgrades never overwrite master.jvmoptions. One option per line, # starts a comment.
+# Keep -Xmx high enough for your master.
+-Djdk.tls.acknowledgeCloseNotify=true
+-Xms3G
+-Xmx3G
+-XX:+UseG1GC
+# Optional: caps the largest unit used when formatting sizes (K, M, G, T, P or E), global.
+#-Dbytes.maxunit=M
+
+# Recommended: exit on OutOfMemoryError instead of running on in a broken state,
+# so that a service manager (systemd, WinSW...) can restart the master.
+#-XX:+ExitOnOutOfMemoryError

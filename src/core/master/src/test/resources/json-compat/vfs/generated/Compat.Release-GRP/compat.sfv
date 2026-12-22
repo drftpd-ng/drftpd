@@ -1,0 +1,32 @@
+{
+  "@type":"org.drftpd.master.vfs.VirtualFileSystemFile",
+  "_slaves":{
+    "@type":"java.util.HashSet",
+    "@items":[
+      "slave2"
+    ]
+  },
+  "_size":321,
+  "_username":"compatuser",
+  "_group":"compatgroup",
+  "_keyedMap":{
+    "@keys":[
+      {
+        "@type":"org.drftpd.common.dynamicdata.Key",
+        "_key":"checksum",
+        "_owner":"org.drftpd.master.vfs.VirtualFileSystemFile"
+      }
+    ],
+    "@items":[
+      305441741
+    ]
+  },
+  "_pluginMap":{
+    
+  },
+  "_untypedPluginMap":{
+    "@type":"java.util.TreeMap"
+  },
+  "_lastModified":1796903157251,
+  "_creationTime":1796903157251
+}

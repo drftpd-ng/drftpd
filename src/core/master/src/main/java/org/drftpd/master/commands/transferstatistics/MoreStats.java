@@ -52,6 +52,8 @@ public class MoreStats extends CommandInterface {
 
     public static int getPeriod(String strperiod) {
         int period = PERIOD_ALL;
+        // doGroupStats passes lowercase names ("dayup"), the user commands uppercase ones
+        strperiod = strperiod.toUpperCase(Locale.ROOT);
 
         /*
         if (strperiod.equals("AL")) {
@@ -331,6 +333,7 @@ public class MoreStats extends CommandInterface {
             response.addComment(ConfigLoader.loadTextFile("traffic_header.txt"));
         } catch (IOException ioe) {
             logger.warn("Error reading traffic_header - {}", ioe.getMessage());
+            logger.debug("Error reading traffic_header", ioe);
         }
 
         addTrafficComment("Total Uploads", TotalUpAvrage, TotalUp, TotalFilesUp, response);
@@ -346,6 +349,7 @@ public class MoreStats extends CommandInterface {
             response.addComment(ConfigLoader.loadTextFile("traffic_footer.txt"));
         } catch (IOException ioe) {
             logger.warn("Error reading traffic_footer - {}", ioe.getMessage());
+            logger.debug("Error reading traffic_footer", ioe);
         }
 
         return response;

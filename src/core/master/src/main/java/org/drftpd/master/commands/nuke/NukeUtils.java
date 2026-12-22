@@ -41,7 +41,6 @@ import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.Hashtable;
 import java.util.Map;
 
 /**
@@ -55,6 +54,20 @@ public class NukeUtils {
     public static final String _nukePrefix = "[NUKED]-";
     private static final Logger logger = LogManager.getLogger(NukeUtils.class);
     private static final Object _lock = new Object();
+
+    /**
+     * Parses a nuke multiplier. 0 is valid (the nukees lose no credits), negative values are not: they
+     * would turn the penalty into credits for the nukees.
+     *
+     * @throws NumberFormatException if the text is not an integer or is negative
+     */
+    public static int parseMultiplier(String text) throws NumberFormatException {
+        int multiplier = Integer.parseInt(text);
+        if (multiplier < 0) {
+            throw new NumberFormatException("multiplier must be 0 or greater");
+        }
+        return multiplier;
+    }
 
     /**
      * Calculates the amount of nuked bytes according to the ratio of the user,
@@ -82,8 +95,19 @@ public class NukeUtils {
         return 0L;
     }
 
+    /**
+     * Kept so that plugins compiled against the old signature still link.
+     *
+     * @deprecated use {@link #getNukeUsers(DirectoryHandle, Map)}
+     */
+    @Deprecated
     public static void getNukeUsers(DirectoryHandle nukeDir,
-                                    Hashtable<String, Long> nukees) throws FileNotFoundException {
+                                    java.util.Hashtable<String, Long> nukees) throws FileNotFoundException {
+        getNukeUsers(nukeDir, (Map<String, Long>) nukees);
+    }
+
+    public static void getNukeUsers(DirectoryHandle nukeDir,
+                                    Map<String, Long> nukees) throws FileNotFoundException {
         for (InodeHandle inode : nukeDir.getInodeHandlesUnchecked()) {
 
             try {
@@ -187,6 +211,9 @@ public class NukeUtils {
      */
     public static NukeData nuke(DirectoryHandle nukeDir, int multiplier, String reason, User user)
             throws NukeException {
+        if (multiplier < 0) {
+            throw new NukeException("Invalid multiplier: " + multiplier + " (must be 0 or greater)");
+        }
         synchronized (_lock) {
             //Start with checking if this dir is already nuked
             NukeData end = NukeBeans.getNukeBeans().findPath(getPathWithoutNukePrefix(nukeDir.getPath()));
@@ -198,7 +225,7 @@ public class NukeUtils {
             GlobalContext.getGlobalContext().getSlaveManager().cancelTransfersInDirectory(nukeDir);
 
             //get nukees with string as key
-            Hashtable<String, Long> nukees = new Hashtable<>();
+            Map<String, Long> nukees = new HashMap<>();
 
             try {
                 getNukeUsers(nukeDir, nukees);
