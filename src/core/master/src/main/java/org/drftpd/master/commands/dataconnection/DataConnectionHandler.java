@@ -298,12 +298,15 @@ public class DataConnectionHandler extends CommandInterface {
             return new SlaveListen(null, StandardCommandManager.genericResponse("RESPONSE_502_COMMAND_NOT_IMPLEMENTED"));
         }
         logger.debug("{} {} started", command, what);
+        // slaves that could not listen for this transfer, they are not asked again for it
+        List<RemoteSlave> cannotListen = new ArrayList<>();
         while (true) {
             RemoteSlave slave = null;
             // connection generation of the selected slave, read before the listen is issued
             long generation = 0L;
             try {
-                slave = conn.getGlobalContext().getSlaveSelectionManager().getASlave(conn, direction, ts.getTransferFile());
+                slave = conn.getGlobalContext().getSlaveSelectionManager().getASlave(conn, direction,
+                        ts.getTransferFile(), cannotListen);
                 logger.debug("{} {} slave selected {}", command, what, slave.getName());
                 generation = slave.getConnectionGeneration();
                 // read before the listen, so a slave that is gone or announces the wrong address
@@ -341,9 +344,10 @@ public class DataConnectionHandler extends CommandInterface {
                 // try the next one
                 logger.error("Slave unavailable for {}", what.toLowerCase(), e);
             } catch (RemoteIOException e) {
-                // the error came from the connection the listen was sent on, not from a newer one
-                slave.setOffline("Slave could not listen for a connection", generation);
-                logger.error("Slave could not listen for a connection", e);
+                // it answered, so it stays online with its running transfers: try another slave for this one
+                logger.warn("Slave {} could not listen for a connection, trying another slave: {}", slave.getName(),
+                        e.getCause().toString());
+                cannotListen.add(slave);
             } catch (SSLUnavailableException e) {
                 logger.error("{} {} SSLUnavailableException", command, what, e);
                 // 421 would tell the client that the control connection is closing (RFC 959), which it isn't

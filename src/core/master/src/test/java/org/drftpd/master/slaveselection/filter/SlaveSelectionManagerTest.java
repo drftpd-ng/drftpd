@@ -19,9 +19,15 @@ package org.drftpd.master.slaveselection.filter;
 
 import org.drftpd.master.event.ReloadEvent;
 import org.drftpd.master.exceptions.FatalException;
+import org.drftpd.master.exceptions.NoAvailableSlaveException;
+import org.drftpd.master.slavemanagement.DummyRemoteSlave;
+import org.drftpd.master.slavemanagement.RemoteSlave;
+import org.drftpd.slave.network.Transfer;
 import org.junit.jupiter.api.Test;
 
+import java.util.Collection;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 
@@ -39,6 +45,31 @@ public class SlaveSelectionManagerTest {
         }
         return new SlaveSelectionManager(cfg ->
                 new FilterChain(cfg, FilterChainTest.filtersMap(), _configs.get(cfg)));
+    }
+
+    @Test
+    public void testExcludedSlavesAreNotSelected() throws Exception {
+        for (String type : TYPES) {
+            _configs.put("slaveselection-" + type + ".conf", new Properties());
+        }
+        RemoteSlave a = new DummyRemoteSlave("a");
+        RemoteSlave b = new DummyRemoteSlave("b");
+        List<RemoteSlave> online = List.of(a, b);
+        SlaveSelectionManager ssm = new SlaveSelectionManager(cfg ->
+                new FilterChain(cfg, FilterChainTest.filtersMap(), _configs.get(cfg))) {
+            @Override
+            public Collection<RemoteSlave> getAvailableSlaves() {
+                return online;
+            }
+        };
+        for (int i = 0; i < 5; i++) {
+            assertSame(b, ssm.getASlave(null, Transfer.TRANSFER_RECEIVING_UPLOAD, null, List.of(a)));
+        }
+        assertThrows(NoAvailableSlaveException.class,
+                () -> ssm.getASlave(null, Transfer.TRANSFER_RECEIVING_UPLOAD, null, List.of(a, b)));
+        // without exclusions both are used
+        assertNotSame(ssm.getASlave(null, Transfer.TRANSFER_RECEIVING_UPLOAD, null),
+                ssm.getASlave(null, Transfer.TRANSFER_RECEIVING_UPLOAD, null));
     }
 
     @Test

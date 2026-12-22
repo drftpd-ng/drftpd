@@ -846,3 +846,12 @@ the address given to clients and where it comes from: "pasv_addr" or "address th
 from" (new FTP theme line slave.pasvaddr). When pasv_addr6 is set, a second line shows the address
 IPv6 clients using EPSV ADDRESS get (new FTP theme line slave.pasvaddr6). SITE SLAVES and the IRC
 commands do not change.
+
+### Slave without a free passive port stays online (5.0)
+
+When no port of slave.portfrom..slave.portto was free, the master set the slave offline, which also
+ended its running transfers. The slave now stays online and the master uses another slave for that
+transfer. When no other slave can serve it, PASV answers 450, EPSV 425, and the client can try
+again. The master logs a WARN naming the slave ("could not listen for a connection"): if it comes
+back often, widen the range in slave.conf. Update the slaves too: an older slave is still set
+offline.

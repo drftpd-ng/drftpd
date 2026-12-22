@@ -89,9 +89,11 @@ public class PortRange {
      * @param ssf The Server Socket Factory we need to create a listening socket on
      * @param bindIP The Internet IP Address. if Null we will listen on all ip's
      *
-     * @return A newly initialize ServerSocket or null
+     * @return A newly initialize ServerSocket
+     *
+     * @throws IOException when no port of the range is free, or no socket can be bound
      */
-    public ServerSocket getPort(ServerSocketFactory ssf, InetAddress bindIP) {
+    public ServerSocket getPort(ServerSocketFactory ssf, InetAddress bindIP) throws IOException {
         ServerSocket ss = null;
         if (_minPort != 0) {
             int pos = rand.nextInt(_maxPort - _minPort + 1) + _minPort;
@@ -108,7 +110,7 @@ public class PortRange {
                     pos = _minPort;
                 }
                 if (pos == initPos) {
-                    throw new RuntimeException("PortRange exhausted");
+                    throw new IOException("PortRange exhausted, no port from " + _minPort + " to " + _maxPort + " is free");
                 }
             }
         } else
@@ -117,7 +119,7 @@ public class PortRange {
                 ss = createServerSocket(0, ssf, bindIP);
             } catch (IOException e) {
                 logger.error("Unable to bind anonymous port", e);
-                throw new RuntimeException(e);
+                throw e;
             }
         }
 
