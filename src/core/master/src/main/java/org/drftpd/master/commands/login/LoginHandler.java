@@ -148,53 +148,114 @@ public class LoginHandler extends CommandInterface {
             return StandardCommandManager.genericResponse("RESPONSE_503_BAD_SEQUENCE_OF_COMMANDS");
         }
 
+        // Already logged in: nothing to check, and no reason to close the connection
+        if (conn.isAuthenticated()) {
+            conn.setObject(BaseFtpConnection.FAILEDLOGIN, false);
+            if (!conn.getObject(BaseFtpConnection.CERTLOGIN, false)) {
+                return StandardCommandManager.genericResponse("RESPONSE_503_BAD_SEQUENCE_OF_COMMANDS");
+            }
+            // USER answered 232, but some clients send PASS anyway
+            return new CommandResponse(230, conn.jprintf(_bundle, "pass.success", conn.getUsername()));
+        }
+
         // set user password and login
         String pass = request.hasArgument() ? request.getArgument() : "";
 
+        // The certificate may have been taken off the account since USER
+        CommandResponse refused = checkCertificateRequired(conn, conn.getUserNullUnchecked());
+        if (refused != null) {
+            return refused;
+        }
+
         // login failure - close connection
         if (conn.getUserNullUnchecked().checkPassword(pass)) {
-            conn.setAuthenticated(true);
-            GlobalContext.getEventService().publishAsync(new UserEvent(conn.getUserNull(), "LOGIN", System.currentTimeMillis()));
-
-            CommandResponse response = new CommandResponse(230, conn.jprintf(_bundle, "pass.success", conn.getUsername()));
-
-            try {
-                response.addComment(ConfigLoader.loadTextFile("welcome.txt"));
-            } catch (IOException e) {
-                // Not mandatory to have a welcome text, so if it is not present only show a message in debug mode
-                logger.debug("No welcome.txt found, silently ignoring this");
-            }
-            request.getSession().setObject(BaseFtpConnection.FAILEDUSERNAME, "");
-            request.getSession().setObject(BaseFtpConnection.FAILEDLOGIN, false);
-
-            // Land the user in its home directory if one is configured
-            DirectoryHandle homeDir = getHomeDirectory(conn.getUserNull());
-            if (homeDir != null) {
-                response.setCurrentDirectory(homeDir);
-            }
-
-            // Handle killing of ghosts
-            if (request.getSession().getObject(BaseFtpConnection.KILLGHOSTS, false)) {
-                for (BaseFtpConnection conn2 : GlobalContext.getConnectionManager().getConnections()) {
-                    try {
-                        // Do not kill this connection
-                        if (!conn.equals(conn2)) {
-                            if (conn2.getUser().equals(conn.getUser())) {
-                                if ((System.currentTimeMillis() - conn2.getLastActive()) > (30 * 1000)) {
-                                    conn2.stop("Killed on self request by using '!' prefix");
-                                }
-                            }
-                        }
-                    } catch (NoSuchUserException e) {
-                        // The user might have logged of or be deleted, so ignore
-                    }
-                }
-            }
-            return response;
+            String fingerprint = conn.getObject(BaseFtpConnection.CLIENTCERT, null);
+            boolean certificate = ClientCertificate.isOnAccount(conn.getUserNullUnchecked(), fingerprint);
+            logger.info("'{}' logged in with {}", conn.getUserNullUnchecked().getName(),
+                    certificate ? "password and certificate " + fingerprint : "password");
+            return completeLogin(conn, request, 230);
         }
 
         request.getSession().setObject(BaseFtpConnection.FAILEDREASON, "PASS Failed");
         return new CommandResponse(530, conn.jprintf(_bundle, "pass.fail", request.getUser() == null ? request.getSession().getObject(BaseFtpConnection.FAILEDUSERNAME, "") : request.getUser()));
+    }
+
+    /**
+     * Logs the user of the connection in, once the password or the certificate has been checked.
+     *
+     * @param code 230, or 232 when no password is needed (RFC 2228)
+     */
+    private CommandResponse completeLogin(BaseFtpConnection conn, CommandRequest request, int code) {
+        conn.setAuthenticated(true);
+        GlobalContext.getEventService().publishAsync(new UserEvent(conn.getUserNull(), "LOGIN", System.currentTimeMillis()));
+
+        CommandResponse response = new CommandResponse(code, conn.jprintf(_bundle, "pass.success", conn.getUsername()));
+
+        try {
+            response.addComment(ConfigLoader.loadTextFile("welcome.txt"));
+        } catch (IOException e) {
+            // Not mandatory to have a welcome text, so if it is not present only show a message in debug mode
+            logger.debug("No welcome.txt found, silently ignoring this");
+        }
+        request.getSession().setObject(BaseFtpConnection.FAILEDUSERNAME, "");
+        request.getSession().setObject(BaseFtpConnection.FAILEDLOGIN, false);
+
+        // Land the user in its home directory if one is configured
+        DirectoryHandle homeDir = getHomeDirectory(conn.getUserNull());
+        if (homeDir != null) {
+            response.setCurrentDirectory(homeDir);
+        }
+
+        // Handle killing of ghosts
+        if (request.getSession().getObject(BaseFtpConnection.KILLGHOSTS, false)) {
+            for (BaseFtpConnection conn2 : GlobalContext.getConnectionManager().getConnections()) {
+                try {
+                    // Do not kill this connection
+                    if (!conn.equals(conn2)) {
+                        if (conn2.getUser().equals(conn.getUser())) {
+                            if ((System.currentTimeMillis() - conn2.getLastActive()) > (30 * 1000)) {
+                                conn2.stop("Killed on self request by using '!' prefix");
+                            }
+                        }
+                    }
+                } catch (NoSuchUserException e) {
+                    // The user might have logged of or be deleted, so ignore
+                }
+            }
+        }
+        return response;
+    }
+
+    /**
+     * @return the reply refusing the user, or null unless the user matches usercertrequired and the
+     * certificate of this connection is missing or not on the account
+     */
+    private CommandResponse checkCertificateRequired(BaseFtpConnection conn, User user) {
+        String fingerprint = conn.getObject(BaseFtpConnection.CLIENTCERT, null);
+        ClientCertificate.Decision decision = ClientCertificate.decide(
+                GlobalContext.getConfig().checkPermission(ClientCertificate.PERM_REQUIRED, user), false,
+                fingerprint, ClientCertificate.isOnAccount(user, fingerprint));
+        switch (decision) {
+            case MISSING -> {
+                conn.setObject(BaseFtpConnection.FAILEDREASON, "CERT Missing");
+                if (GlobalContext.getGlobalContext().getClientAuthMode() == ClientCertificate.Mode.NONE) {
+                    logger.warn("'{}' matches {} in perms.conf but clients are not asked for a certificate: set "
+                            + "{}=want in master.conf and restart", user.getName(), ClientCertificate.PERM_REQUIRED,
+                            ClientCertificate.CLIENT_AUTH_KEY);
+                } else {
+                    logger.warn("'{}' refused: no client certificate", user.getName());
+                }
+                return new CommandResponse(530, "Client certificate required");
+            }
+            case MISMATCH -> {
+                conn.setObject(BaseFtpConnection.FAILEDREASON, "CERT Mismatch");
+                logger.warn("'{}' refused: the client certificate {} is not on the account", user.getName(), fingerprint);
+                return new CommandResponse(530, "Client certificate required");
+            }
+            default -> {
+                return null;
+            }
+        }
     }
 
     /**
@@ -290,6 +351,7 @@ public class LoginHandler extends CommandInterface {
         request.getSession().setObject(BaseFtpConnection.FAILEDLOGIN, true);
         conn.setAuthenticated(false);
         conn.setUser(null);
+        conn.setObject(BaseFtpConnection.CERTLOGIN, false);
 
         // argument check
         if (!request.hasArgument()) {
@@ -367,6 +429,19 @@ public class LoginHandler extends CommandInterface {
 
                 if (ftpResponse != null) {
                     return new CommandResponse(ftpResponse.getCode(), ftpResponse.getMessage());
+                }
+
+                CommandResponse refused = checkCertificateRequired(conn, newUser);
+                if (refused != null) {
+                    return refused;
+                }
+                String fingerprint = conn.getObject(BaseFtpConnection.CLIENTCERT, null);
+                if (ClientCertificate.decide(false, GlobalContext.getConfig().checkPermission(ClientCertificate.PERM_LOGIN, newUser),
+                        fingerprint, ClientCertificate.isOnAccount(newUser, fingerprint)) == ClientCertificate.Decision.LOGIN) {
+                    logger.info("'{}' logged in with certificate {}", newUser.getName(), fingerprint);
+                    conn.setUser(newUser.getName());
+                    conn.setObject(BaseFtpConnection.CERTLOGIN, true);
+                    return completeLogin(conn, request, 232);
                 }
 
                 request.getSession().setObject(BaseFtpConnection.FAILEDLOGIN, false);

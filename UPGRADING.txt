@@ -670,6 +670,31 @@ a slave without the srr jars. Upgrade the slaves together with the master.
 - Invalid values in srr.conf disable the plugin (ERROR line in the master log) until the file is fixed
   and the configuration reloaded.
 
+### Release rules check (5.0)
+
+New master plugin src/plugins/rulescheck (jar drftpd-rulescheck-master), phase 1 of RFC 0011. It checks
+the names of releases against rule sets you write, and only reports. It is part of the default build and
+off: without a change to its configuration no release is checked and nothing is stored.
+
+To use it:
+- Copy config/plugins/rulescheck/example-tv-hd.rules.dist to a name of your own ending in .rules and edit
+  it. The file explains the format. DrFTPD ships no copies of scene rule documents.
+- Copy config/plugins/rulescheck.conf.dist to rulescheck.conf, list your file as ruleset.1, SITE RELOAD.
+- SITE RULESET -status shows whether the file was accepted, with the line of the first error if not.
+  SITE RULESCHECK -name <name> <section path> tries a name. Both work while enabled=false.
+- Set enabled=true and SITE RELOAD.
+
+Good to know:
+- The commands are SITE RULESET (everyone) and SITE RULESCHECK (siteop). SITE RULES still shows rules.txt.
+- Details go to logs/rulescheck.log. If you keep your own config/log4j2-master.xml, add the rulescheck
+  appender and the org.drftpd.rulescheck.audit logger of the shipped one, otherwise only rejected rule
+  files are logged.
+- The announce type rules.fail follows your default.* lines in irc.announce.conf like every other type.
+  Set its destination to null to keep it off IRC.
+- The result is stored with the release directory (.dirProperties). If the plugin is removed later the
+  directories still load, and the stored results are no longer used.
+- A name is checked on MKD and SITE PRE only. After a rename, run SITE RULESCHECK <dir> to update it.
+
 ### Each slave should have its own TLS key (5.0)
 
 Until now the documentation told you to copy the master's drftpd.key to every slave. That file holds
@@ -1062,3 +1087,46 @@ transfer. When no other slave can serve it, PASV answers 450, EPSV 425, and the 
 again. The master logs a WARN naming the slave ("could not listen for a connection"): if it comes
 back often, widen the range in slave.conf. Update the slaves too: an older slave is still set
 offline.
+
+### New command SITE DOCTOR (5.0)
+
+SITE DOCTOR (siteop only) checks the site and changes nothing. If you use your own
+config/commands/ftp/core.conf or config/commands/irc/core.conf, copy the SITE DOCTOR and doctor entries
+from the .dist files, then run SITE RELOAD.
+
+- SITE DOCTOR runs every check, SITE DOCTOR config and SITE DOCTOR slaves only that part.
+- FAIL needs attention: a command that can't be loaded, a bind address that would stop the next start, a
+  pasv_addr that doesn't resolve, an expired or unreadable certificate, an offline slave. WARN is
+  something to look at, such as a certificate that expires within 30 days.
+- The command definitions are read from disk, so run it before SITE RELOAD to check them. master.conf and
+  perms.conf are checked as last loaded.
+
+### TLS client certificates for FTP users (5.0)
+
+Optional, nothing changes without ssl.client_auth in master.conf (issue #136). To use it:
+
+1. Set ssl.client_auth=want in master.conf and restart the master. Clients without a certificate still
+   log in as before. need makes the TLS handshake of every client without one fail.
+2. Make a certificate for the user, self-signed is fine, for example:
+     openssl req -x509 -newkey rsa:3072 -nodes -days 3650 -subj "/CN=user" -keyout user.key -out user.crt
+     openssl x509 -in user.crt -noout -fingerprint -sha256
+3. Put the fingerprint on the account: SITE CHANGE <user> cert add <fingerprint>
+4. Set who uses it in perms.conf (uncomment the lines from perms.conf.dist):
+   - usercertrequired: certificate and password. Without a certificate of the account, USER answers 530.
+   - usercertlogin: the certificate is enough, USER answers 232 and no password is asked. Without one the
+     password is asked as usual.
+   A user matching both logs in with the certificate only, and never without it.
+
+- SITE CERT is a new command: copy its entry from config/commands/ftp/core.conf.dist to your core.conf.
+  It shows the certificate of the connection; SITE CERT LIST and DEL manage those of the own account.
+- In your own core.conf also change "perms %" of PASS to "perms % *": some clients send PASS after 232 and
+  get 500 otherwise (they stay logged in).
+- SITE CERT ADD adds the certificate of the connection to the own account. Only siteops may use it, see
+  selfadd in core.conf.dist before you open it to more users.
+- Add your own certificate before you put yourself in usercertrequired, or you lock yourself out of FTP.
+- Only the fingerprint counts. Names, issuer and expiry date of the certificate are not checked. To revoke
+  a certificate, remove it with SITE CHANGE <user> cert del <fingerprint>; sessions already logged in stay.
+- Behind a bouncer that ends the TLS connection itself the master sees no certificate of the user: don't
+  put its users in usercertrequired.
+- usercertrequired is for FTP logins. The IRC commands that take a user name and password don't ask for a
+  certificate.

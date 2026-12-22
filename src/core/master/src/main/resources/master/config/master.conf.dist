@@ -209,6 +209,13 @@ disk.commit.delay=10000
 #ssl.keystore.password=drftpd
 # The password is used exactly as written, a trailing space on the line is part of it.
 
+# Ask FTP clients for a TLS client certificate in AUTH TLS (issue #136): none, want or need.
+# want: clients without a certificate continue as usual. need: their TLS handshake fails, so nobody can
+# log in over TLS without one. Who has to use a certificate, or can log in with one, is set in perms.conf
+# (usercertrequired, usercertlogin). Read at startup only, an invalid value stops the master.
+# Default: [none]
+#ssl.client_auth=want
+
 # Check of the other site's certificate on TLS data connections where this master is the TLS client:
 # SSCN ON / CPSV, used for FXP between two sites (issue #756). Ordinary transfers and AUTH TLS, where
 # DrFTPD is the TLS server, are not affected.

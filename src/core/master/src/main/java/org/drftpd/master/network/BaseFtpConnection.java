@@ -69,6 +69,11 @@ public class BaseFtpConnection extends Session implements Runnable {
     public static final Key<Boolean>        BOUNCERALLOWED = new Key<>(BaseFtpConnection.class, "bouncerallowed");
     public static final Key<List<HostMask>> HOSTMASKS = new Key<>(BaseFtpConnection.class, "hostmasks");
 
+    /** SHA-256 fingerprint of the client certificate presented in AUTH TLS, not set without one */
+    public static final Key<String>         CLIENTCERT = new Key<>(BaseFtpConnection.class, "clientcert");
+    /** The user was logged in by the certificate at USER, no password was checked */
+    public static final Key<Boolean>        CERTLOGIN = new Key<>(BaseFtpConnection.class, "certlogin");
+
     private static final Logger logger = LogManager.getLogger(BaseFtpConnection.class);
 
     /**
