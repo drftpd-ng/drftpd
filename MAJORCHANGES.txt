@@ -132,6 +132,11 @@
   address, or none, works as before. See UPGRADING.txt. A wildcard address (0.0.0.0, ::) in a list
   is refused too, and the slave warns at startup when bind.data.ip lists both families (its passive
   listeners use only the first address for now).
+* The day, week and month transfer counters of the slaves are reset again at the start of each day,
+  week and month. They only ever grew, so a slave that reached the limit of the monthlytraffic filter
+  (slaveselection-up.conf, slaveselection-down.conf) stayed excluded for good. See UPGRADING.txt.
+* SITE DELSLAVE: a deleted slave no longer comes back after a restart. Its file could be written again
+  after it was deleted, for example when the slave was online.
 
 ==== 4.0.13
 * Going back from 5.0: directories whose .dirProperties were saved by 5.0 now load instead of being
