@@ -2,6 +2,8 @@ package org.drftpd.master;
 
 import org.drftpd.common.util.BindAddressList;
 import org.drftpd.master.config.ConfigInterface;
+import org.drftpd.master.network.BaseFtpConnection;
+import org.drftpd.master.slavemanagement.SlaveManager;
 import org.drftpd.master.tests.DummyGlobalContext;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -36,6 +38,9 @@ class MasterDataBindIPTest {
                 new Class<?>[]{ConfigInterface.class}, (proxy, method, args) -> {
                     if (method.getName().equals("getMainProperties")) {
                         return _cfg;
+                    }
+                    if (method.getName().equals("getHideIps")) {
+                        return false;
                     }
                     throw new UnsupportedOperationException(method.getName());
                 });
@@ -133,7 +138,7 @@ class MasterDataBindIPTest {
     void dataIpWithoutThePeersFamilyRefusesTheConnection() throws Exception {
         _cfg.setProperty("master.data.ip", "127.0.0.1");
         IOException e = assertThrows(IOException.class, () -> Master.getDataBindIPs().forPeer(ip("2001:db8::7")));
-        assertTrue(e.getMessage().contains("master.data.ip"), e.getMessage());
+        assertEquals("No local IPv6 address for this connection", e.getMessage());
     }
 
     @Test
@@ -267,6 +272,46 @@ class MasterDataBindIPTest {
         Properties p = new Properties();
         p.setProperty(key, value);
         return p;
+    }
+
+    @Test
+    void anErrorOnOneConnectionOnlyClosesThatConnection() throws Exception {
+        for (Throwable t : List.of(new OutOfMemoryError("test"), new IllegalStateException("test"),
+                new IOException("test"))) {
+            Socket sock = new Socket();
+            assertDoesNotThrow(() -> Master.startConnection(sock, s -> {
+                if (t instanceof Error e) {
+                    throw e;
+                }
+                if (t instanceof RuntimeException e) {
+                    throw e;
+                }
+                throw (IOException) t;
+            }));
+            assertTrue(sock.isClosed());
+        }
+        Socket good = new Socket();
+        Master.startConnection(good, s -> { });
+        assertFalse(good.isClosed());
+        good.close();
+    }
+
+    @Test
+    void aConnectionThatCannotBeStartedIsNotLeftRegistered() {
+        ((DummyGlobalContext) GlobalContext._gctx).setSlaveManager(new SlaveManager("test") {
+            @Override
+            public void addShutdownHook() {
+                // the constructor of Master asks for it, a test JVM needs none
+            }
+        });
+        Master master = new Master();
+        BaseFtpConnection conn = new BaseFtpConnection() { };
+        assertThrows(OutOfMemoryError.class, () -> master.execute(conn, r -> {
+            throw new OutOfMemoryError("unable to create native thread");
+        }));
+        assertEquals(List.of(), master.getConnections());
+        master.execute(conn, r -> { });
+        assertEquals(List.of(conn), master.getConnections());
     }
 
     @Test

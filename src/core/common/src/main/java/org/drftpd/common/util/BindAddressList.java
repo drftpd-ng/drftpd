@@ -18,6 +18,8 @@
 
 package org.drftpd.common.util;
 
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 import org.drftpd.common.network.InetAddressUtils;
 
 import java.io.IOException;
@@ -43,6 +45,8 @@ import java.util.Properties;
  * the key, the entry and the file. A host name gives its first address, resolved once.
  */
 public final class BindAddressList {
+
+    private static final Logger logger = LogManager.getLogger(BindAddressList.class);
 
     private static final BindAddressList ALL = new BindAddressList("", "", Collections.emptyList(), false);
 
@@ -189,6 +193,25 @@ public final class BindAddressList {
         return v4 && v6;
     }
 
+    /** @return true when the list has an address of the same family (IPv4 or IPv6) as {@code address} */
+    public boolean hasFamilyOf(InetAddress address) {
+        for (InetAddress a : _addresses) {
+            if (serves(a, address)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Whether a socket bound to {@code local} can talk to {@code peer}: both are of the same family, or
+     * {@code local} is a wildcard address (0.0.0.0 or ::, only possible as a single value), which the JDK binds on
+     * both families where the host has them.
+     */
+    private static boolean serves(InetAddress local, InetAddress peer) {
+        return local.isAnyLocalAddress() || (local instanceof Inet6Address) == (peer instanceof Inet6Address);
+    }
+
     /** @return the first address, or null for all interfaces */
     public InetAddress first() {
         return _addresses.isEmpty() ? null : _addresses.get(0);
@@ -215,7 +238,8 @@ public final class BindAddressList {
      * unknown (null), in which case the first address is returned instead.
      *
      * @throws IOException when the list has no address of the peer's family: the connection is refused rather
-     *                     than made from an unbound socket
+     *                     than made from an unbound socket. Its message can end up in an FTP reply, so it holds no
+     *                     key and no address: those are only logged
      */
     public InetAddress forPeer(InetAddress peer) throws IOException {
         if (_addresses.isEmpty()) {
@@ -224,15 +248,26 @@ public final class BindAddressList {
         if (peer == null) {
             return first();
         }
-        boolean v6 = peer instanceof Inet6Address;
         for (InetAddress a : _addresses) {
-            if ((a instanceof Inet6Address) == v6) {
+            if (serves(a, peer)) {
                 return a;
             }
         }
-        throw new IOException("No " + (v6 ? "IPv6" : "IPv4") + " address in " + _key + " (" + toText() + ") for a"
-                + " connection with " + InetAddressUtils.toShortString(peer) + ": add one to " + _key
-                + ", or set it to '" + BindAddress.ALL_INTERFACES + "' for all interfaces");
+        String family = peer instanceof Inet6Address ? "IPv6" : "IPv4";
+        // the peer is not named: it can be a client, and the master may have to hide its address (hideips)
+        logger.warn("No {} address in {} ({}) for an {} connection: it is refused. Add one to {} if such"
+                + " connections should work", family, _key, toText(), family, _key);
+        throw new IOException("No local " + family + " address for this connection");
+    }
+
+    /**
+     * The address of a passive listener for a client whose control connection came in on {@code local}: that very
+     * address when it is in the list, because it is where the client connects to, else as {@link #forPeer}.
+     *
+     * @throws IOException when the list has no address of that family
+     */
+    public InetAddress forControlAddress(InetAddress local) throws IOException {
+        return local != null && _addresses.contains(local) ? local : forPeer(local);
     }
 
     /**

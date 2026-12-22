@@ -522,7 +522,17 @@ public class SlaveManager extends SslConfigurationLoader implements Runnable, Ti
             }
             // connections are handled one at a time, whichever listener accepted them, as with a single listener
             synchronized (_acceptLock) {
-                handleSlaveConnection(socket);
+                try {
+                    handleSlaveConnection(socket);
+                } catch (Throwable t) {
+                    // an Error on one connection must not end the thread of this listener
+                    logger.error("Could not handle the connection from {}, closing it",
+                            socket.getRemoteSocketAddress(), t);
+                    try {
+                        socket.close();
+                    } catch (IOException ignored) {
+                    }
+                }
             }
         }
     }

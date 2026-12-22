@@ -90,7 +90,7 @@ A socket that serves **one connection** binds one address, chosen by the peer's 
 | Socket | Peer | Address chosen |
 | --- | --- | --- |
 | Master active connection | The client's `PORT`/`EPRT` address | The first address of `master.data.ip` in the same family |
-| Master passive listener | The client of this session | The first address in the family of the client's control connection (`EPSV` requires the same address as the control connection) |
+| Master passive listener | The client of this session | The control connection's own address when it is in the list (`EPSV` requires it), else the first address in its family: `PASV` then names that address and `EPSV` is refused. With `pasv_addr` in perms.conf, `PASV` uses that address when it is in the list, else (behind a NAT) the first one of its family, and `EPSV` is not refused behind a NAT |
 | Slave link to the master | `master.host` | The first address of `bind.master.ip` in the family of the master's address |
 | Slave active connection | The client's address, from the master's `connect` | The first address of `bind.data.ip` in the same family |
 | Slave passive listener | Unknown to the slave today | The first address of `bind.data.ip` (see below) |

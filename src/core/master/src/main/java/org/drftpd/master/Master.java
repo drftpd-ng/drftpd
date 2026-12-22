@@ -41,6 +41,7 @@ import java.io.PrintWriter;
 import java.net.*;
 import java.util.*;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.SynchronousQueue;
 import java.util.concurrent.ThreadPoolExecutor;
@@ -345,14 +346,41 @@ public class Master {
 
     private static void acceptLoop(ServerSocket server) {
         while (true) {
+            Socket sock;
             try {
-                getConnectionManager().start(server.accept());
-            } catch(SocketTimeoutException e) {
-                // Ignore
-            } catch(IOException e) {
+                sock = server.accept();
+            } catch (SocketTimeoutException e) {
+                continue;
+            } catch (Throwable e) {
                 if (!acceptFailed(server, e)) {
                     System.exit(1);
                 }
+                continue;
+            }
+            startConnection(sock, getConnectionManager()::start);
+        }
+    }
+
+    /** What to do with an accepted connection, see {@link #start(Socket)}. */
+    @FunctionalInterface
+    interface ConnectionStarter {
+        void start(Socket sock) throws IOException;
+    }
+
+    /**
+     * Hands an accepted connection over. Whatever goes wrong with one connection only closes that connection: an
+     * exception or Error here must not end the thread of a listener, or its address would silently stop taking
+     * connections.
+     */
+    static void startConnection(Socket sock, ConnectionStarter starter) {
+        try {
+            starter.start(sock);
+        } catch (Throwable t) {
+            logger.error("Could not start the connection from {}, closing it",
+                    GlobalContext.getConfig().getHideIps() ? "<iphidden>" : sock.getRemoteSocketAddress(), t);
+            try {
+                sock.close();
+            } catch (IOException ignored) {
             }
         }
     }
@@ -365,14 +393,14 @@ public class Master {
      *
      * @return true to keep accepting on this listener, false when the master must stop
      */
-    static boolean acceptFailed(ServerSocket server, IOException e) {
+    static boolean acceptFailed(ServerSocket server, Throwable e) {
         String where = InetAddressUtils.toShortString(server.getInetAddress()) + ":" + server.getLocalPort();
         if (server.isClosed()) {
             logger.fatal("The FTP listener on {} is closed and can't accept connections any more, stopping the"
                     + " master", where, e);
             return false;
         }
-        logger.error("Caught IOException while accepting a new connection on {}, retrying in 1 second", where, e);
+        logger.error("Error while accepting a new connection on {}, retrying in 1 second", where, e);
         try {
             Thread.sleep(1000);
         } catch (InterruptedException ie) {
@@ -550,14 +578,23 @@ public class Master {
         conn.setObject(BaseFtpConnection.HOSTMASKS, masks);
         conn.setObject(BaseFtpConnection.BOUNCERALLOWED, bouncer_allowed);
 
+        execute(conn, _pool);
+    }
+
+    /** Registers the connection and starts it in the pool. One that can't be started is not left registered. */
+    void execute(BaseFtpConnection conn, Executor pool) {
         _conns.add(conn);
         try {
-            _pool.execute(conn);
+            pool.execute(conn);
         } catch (RejectedExecutionException e) {
             logger.warn("The pool rejected to start connection, closing");
             conn.printOutput(new FtpReply(421, "Connection closing"));
             conn.shutdownSocket();
             _conns.remove(conn);
+        } catch (RuntimeException | Error e) {
+            // no thread could be started for example: it would count as a connected user until a restart
+            _conns.remove(conn);
+            throw e;
         }
     }
 

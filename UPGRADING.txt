@@ -872,8 +872,15 @@ addresses in every bind address setting. A site that sets none of the new keys a
   - A data connection or the link to the master uses the first address of the peer's family (IPv4
     or IPv6): the client's address for an active connection, the client's control connection for the
     master's passive listener, master.host's address for the slave's link. When the list has no
-    address of that family, the connection is refused with an error naming the key; it never falls
-    back to an unbound socket. Before, such a connection failed too, with a less clear error.
+    address of that family, the connection is refused with a WARN in the log naming the key; it never
+    falls back to an unbound socket. Before, such a connection failed too, with a less clear error.
+    The client only reads "No local IPv6 address for this connection" (or IPv4), not the addresses.
+  - The master's passive listener uses the address the client logged in on when it is in the list.
+    When master.data.ip has only other addresses, PASV answers with the one it listens on, and EPSV,
+    which can't name an address, is refused for listings.
+  - With pasv_addr set in perms.conf, PASV answers with it, as before: the listener uses that address
+    when it is in the list, else (behind a NAT) the first one of its family. EPSV is not refused behind
+    a NAT: forward the pasv_ports range to the address the client logs in on, or to master.data.ip.
   - A slave's passive listener uses the first address of bind.data.ip, whatever the client's family
     (the slave isn't told the family yet). So for now list one family only in bind.data.ip (or in
     bind.ip when bind.data.ip is unset): with both, passive transfers of the clients of the other

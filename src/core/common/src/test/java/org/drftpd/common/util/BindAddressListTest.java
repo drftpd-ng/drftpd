@@ -197,6 +197,18 @@ class BindAddressListTest {
     }
 
     @Test
+    void aPassiveListenerUsesTheControlConnectionsOwnAddress() throws Exception {
+        BindAddressList l = base("127.0.0.1, 127.0.0.2, ::1");
+        // the client logged in on the second IPv4 address: PASV and EPSV send it back there
+        assertEquals(ip("127.0.0.2"), l.forControlAddress(ip("127.0.0.2")));
+        assertEquals(ip("::1"), l.forControlAddress(ip("::1")));
+        assertEquals(ip("127.0.0.1"), l.forControlAddress(ip("192.0.2.7")));
+        assertEquals(ip("127.0.0.1"), l.forControlAddress(null));
+        assertNull(base(null).forControlAddress(ip("127.0.0.2")));
+        assertThrows(IOException.class, () -> base("::1").forControlAddress(ip("127.0.0.1")));
+    }
+
+    @Test
     void allInterfacesBindsNothingForAnyPeer() throws Exception {
         assertNull(base(null).forPeer(ip("192.0.2.7")));
         assertNull(base(null).forPeer(ip("2001:db8::7")));
@@ -207,10 +219,11 @@ class BindAddressListTest {
     void noAddressOfThePeersFamilyIsRefusedNotUnbound() throws Exception {
         BindAddressList l = role("127.0.0.1,127.0.0.2", base(null));
         IOException e = assertThrows(IOException.class, () -> l.forPeer(ip("2001:db8::7")));
-        assertTrue(e.getMessage().contains("No IPv6 address in master.data.ip (127.0.0.1, 127.0.0.2)"), e.getMessage());
+        // the text can reach an FTP client: no key, no address
+        assertEquals("No local IPv6 address for this connection", e.getMessage());
         // one address works the same way: a peer of the other family is refused with a clear message
         IOException e4 = assertThrows(IOException.class, () -> base("::1").forPeer(ip("192.0.2.7")));
-        assertTrue(e4.getMessage().contains("No IPv4 address in master.ip (::1)"), e4.getMessage());
+        assertEquals("No local IPv4 address for this connection", e4.getMessage());
     }
 
     // Test bind at startup
@@ -251,6 +264,11 @@ class BindAddressListTest {
         // one value is read as in phase 1, a list is not involved
         assertEquals(List.of(ip("0.0.0.0")), base("0.0.0.0").getAddresses());
         assertFalse(base("0.0.0.0").isList());
+        // bound on both families by the JDK: it serves IPv6 peers too, as before lists existed
+        assertEquals(ip("0.0.0.0"), base("0.0.0.0").forPeer(ip("2001:db8::7")));
+        assertEquals(ip("0.0.0.0"), base("0.0.0.0").forPeer(ip("192.0.2.7")));
+        assertEquals(ip("::"), base("::").forPeer(ip("192.0.2.7")));
+        assertEquals(ip("0.0.0.0"), base("0.0.0.0").forControlAddress(ip("2001:db8::7")));
     }
 
     @Test

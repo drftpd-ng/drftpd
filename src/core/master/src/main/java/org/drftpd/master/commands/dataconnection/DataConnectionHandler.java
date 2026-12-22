@@ -198,16 +198,24 @@ public class DataConnectionHandler extends CommandInterface {
             logger.debug("PASV initiate local transfer");
             // setup a PassiveConnection for a local transfer, LIST/NLST
             PassiveConnection pc;
+            InetAddress bindIP;
+            String pasvAddr = masterPasvAddr();
+            InetSocketAddress announced = pasvAddr == null ? null : new InetSocketAddress(pasvAddr, 0);
             try {
-                pc = new PassiveConnection(ts.getSendFilesEncrypted() ? conn.getGlobalContext().getSSLContext() : null, conn.getGlobalContext().getPortRange(), false, masterDataBindIP(conn));
+                bindIP = masterPasvBindIP(Master.getDataBindIPs(), conn.getControlSocket().getLocalAddress(),
+                        announced == null ? null : announced.getAddress());
+                pc = new PassiveConnection(ts.getSendFilesEncrypted() ? conn.getGlobalContext().getSSLContext() : null, conn.getGlobalContext().getPortRange(), false, bindIP);
             } catch (IOException e1) {
                 reset(conn);
                 return new CommandResponse(500, e1.getMessage());
             }
-            try {
-                address = new InetSocketAddress(GlobalContext.getConfig().getPasvAddress(), pc.getLocalPort());
-            } catch (NullPointerException e) {
-                address = new InetSocketAddress(conn.getControlSocket().getLocalAddress(), pc.getLocalPort());
+            if (announced == null) {
+                address = new InetSocketAddress(masterPassiveAddress(bindIP, conn.getControlSocket().getLocalAddress()),
+                        pc.getLocalPort());
+            } else if (announced.isUnresolved()) {
+                address = InetSocketAddress.createUnresolved(pasvAddr, pc.getLocalPort());
+            } else {
+                address = new InetSocketAddress(announced.getAddress(), pc.getLocalPort());
             }
             ts.setLocalPassiveConnection(pc);
         } else {
@@ -254,20 +262,53 @@ public class DataConnectionHandler extends CommandInterface {
         return response;
     }
 
-    /**
-     * The address of the master's own passive listener for this session: the first address of master.data.ip in
-     * the family of the client's control connection (EPSV requires the control connection's address), or null for
-     * all interfaces (RFC 0008 phase 2).
-     *
-     * @throws IOException when master.data.ip has no address of that family
-     */
-    static InetAddress masterDataBindIP(BaseFtpConnection conn) throws IOException {
-        BindAddressList addresses = Master.getDataBindIPs();
-        if (addresses.isAllInterfaces()) {
+    /** pasv_addr of perms.conf: where clients reach the master's own passive listeners, or null when it is unset. */
+    private static String masterPasvAddr() {
+        try {
+            return GlobalContext.getConfig().getPasvAddress();
+        } catch (NullPointerException e) {
             return null;
         }
-        Socket control = conn.getControlSocket();
-        return addresses.forPeer(control == null ? null : control.getLocalAddress());
+    }
+
+    /**
+     * The address of the master's own listener for PASV: the one the reply names must be the one that listens. With
+     * a pasv_addr that is in master.data.ip, that address; with another pasv_addr (behind a NAT), the first address
+     * of its family; otherwise, as for EPSV, the address of the client's control connection when it is in the list,
+     * else the first one of its family. Null for all interfaces (RFC 0008 phase 2).
+     *
+     * @param pasvAddr the resolved pasv_addr, null when it is unset or can't be resolved
+     * @throws IOException when master.data.ip has no address of the family
+     */
+    static InetAddress masterPasvBindIP(BindAddressList addresses, InetAddress control, InetAddress pasvAddr)
+            throws IOException {
+        if (pasvAddr != null && addresses.hasFamilyOf(pasvAddr)) {
+            return addresses.forControlAddress(pasvAddr);
+        }
+        return addresses.forControlAddress(control);
+    }
+
+    /**
+     * Whether a client that got an EPSV reply (a port only) can reach a listener on {@code bindIP}: it connects to the
+     * address it logged in on. With a pasv_addr that is not one of our addresses the master is behind a NAT, whose
+     * rules we can't know, so EPSV is not refused then.
+     */
+    static boolean epsvCanReach(InetAddress bindIP, InetAddress control, boolean behindNat) {
+        return behindNat || masterPassiveAddress(bindIP, control).equals(control);
+    }
+
+    /** Whether pasv_addr (null when unset) names an address that is not in master.data.ip, so one of a NAT. */
+    static boolean isNatAddress(BindAddressList addresses, String pasvAddr) {
+        return pasvAddr != null
+                && !addresses.getAddresses().contains(new InetSocketAddress(pasvAddr, 0).getAddress());
+    }
+
+    /**
+     * The address clients reach the master's own passive listener at, when no pasv_addr is set in perms.conf: the
+     * address it is bound to, or the control connection's address when it listens on all interfaces.
+     */
+    static InetAddress masterPassiveAddress(InetAddress bindIP, InetAddress control) {
+        return bindIP == null || bindIP.isAnyLocalAddress() ? control : bindIP;
     }
 
     /** The outcome of {@link #listenOnSlave}: the address the client connects to, or an error reply. */
@@ -587,8 +628,19 @@ public class DataConnectionHandler extends CommandInterface {
 
         PassiveConnection pc;
         try {
+            InetAddress control = conn.getControlSocket().getLocalAddress();
+            BindAddressList addresses = Master.getDataBindIPs();
+            InetAddress bindIP = addresses.forControlAddress(control);
+            if (!epsvCanReach(bindIP, control, isNatAddress(addresses, masterPasvAddr()))) {
+                // The client would connect to the control connection's address, where nothing listens. Leave the
+                // PRET in place so it can fall back
+                logger.debug("EPSV refused: master.data.ip gives {}, the control connection is on {}", bindIP, control);
+                CommandResponse response = new CommandResponse(500, "EPSV can't be used for listings on this address");
+                response.addComment("Use active mode (EPRT or PORT), or PASV over IPv4.");
+                return response;
+            }
             pc = new PassiveConnection(ts.getSendFilesEncrypted() ? conn.getGlobalContext().getSSLContext() : null,
-                    conn.getGlobalContext().getPortRange(), false, masterDataBindIP(conn));
+                    conn.getGlobalContext().getPortRange(), false, bindIP);
         } catch (IOException e) {
             reset(conn);
             return new CommandResponse(500, e.getMessage());

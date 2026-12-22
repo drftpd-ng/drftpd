@@ -43,6 +43,9 @@ master.port=2121
 # Leave it commented (or empty) to use master.ip, as before; '*' means all interfaces even when
 #  master.ip is set. A comma-separated list gives one address per family: each connection uses the
 #  first address of the client's family (IPv4 or IPv6), and is refused if the list has none.
+# List the addresses of master.ip here too if clients use EPSV for listings: unless the master is
+#  behind a NAT, EPSV only works on the address the client logged in on. PASV answers with the address
+#  used here, or with pasv_addr when that is set.
 # Same rules as master.slave.ip: an invalid value stops the master, and so does an address that
 #  can't be bound at startup (checked with a test bind). Read at startup only.
 #master.data.ip=203.0.113.10
