@@ -94,6 +94,14 @@ nocheck.dirs=
 # Default: [false]
 m3u.create.enabled=false
 
+# Create a text file with the race result (users, groups and total) when the last file of an .sfv release
+# arrives. Names hidden with hideuser.* are hidden in it too. An existing file is never replaced, so when a
+# file is deleted and uploaded again later, the stats stay those of the first time the release was complete.
+# The file belongs to the user who completed the release. Its name can't end in .sfv.
+# Default: [false]
+racestats.file.enabled=false
+racestats.file.name=race-stats.txt
+
 # Check integrity of .zip files on upload.
 # Default: [true]
 stor.zip.integrity.check.enabled=true

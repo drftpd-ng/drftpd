@@ -28,11 +28,18 @@ import org.drftpd.master.GlobalContext;
 import org.drftpd.master.exceptions.NoAvailableSlaveException;
 import org.drftpd.master.exceptions.SlaveUnavailableException;
 import org.drftpd.master.slavemanagement.RemoteSlave;
+import org.drftpd.master.usermanager.NoSuchUserException;
 import org.drftpd.master.usermanager.User;
+import org.drftpd.master.usermanager.UserFileException;
+import org.drftpd.master.util.GroupPosition;
+import org.drftpd.master.util.RankUtils;
+import org.drftpd.master.util.UploaderPosition;
 import org.drftpd.master.vfs.DirectoryHandle;
 import org.drftpd.master.vfs.FileHandle;
+import org.drftpd.master.vfs.ListUtils;
 import org.drftpd.slave.exceptions.FileExistsException;
 import org.drftpd.zipscript.common.sfv.AsyncResponseSFVInfo;
+import org.drftpd.zipscript.master.RaceNameMasker;
 import org.drftpd.zipscript.master.sfv.SFVTools;
 import org.drftpd.zipscript.master.sfv.ZipscriptIssuer;
 import org.drftpd.zipscript.master.sfv.event.SFVMemberTransferEvent;
@@ -43,6 +50,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.Locale;
 import java.util.Properties;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -55,6 +63,8 @@ import java.util.concurrent.RejectedExecutionException;
 public class ReleaseFileCreator implements PluginInterface {
 
     private static final Logger logger = LogManager.getLogger(ReleaseFileCreator.class);
+
+    private static final String DEFAULT_STATS_NAME = "race-stats.txt";
 
     private ExecutorService _executor;
 
@@ -84,7 +94,7 @@ public class ReleaseFileCreator implements PluginInterface {
             return;
         }
         Properties cfg = ConfigLoader.loadPluginConfig("zipscript.conf");
-        if (!enabled(cfg, "m3u.create.enabled")) {
+        if (!enabled(cfg, "m3u.create.enabled") && !enabled(cfg, "racestats.file.enabled")) {
             return;
         }
         try {
@@ -104,6 +114,9 @@ public class ReleaseFileCreator implements PluginInterface {
             Collection<FileHandle> releaseFiles = SFVTools.getSFVFiles(dir, event.getSFVData());
             if (enabled(cfg, "m3u.create.enabled")) {
                 createPlaylist(event, releaseFiles);
+            }
+            if (enabled(cfg, "racestats.file.enabled")) {
+                createRaceStats(event, releaseFiles, cfg.getProperty("racestats.file.name", DEFAULT_STATS_NAME).trim());
             }
         } catch (FileNotFoundException e) {
             logger.debug("{} was changed or deleted, not creating its files", dir.getPath(), e);
@@ -128,6 +141,43 @@ public class ReleaseFileCreator implements PluginInterface {
         if (name != null && content != null) {
             createFile(event, name, content);
         }
+    }
+
+    private void createRaceStats(SFVMemberTransferEvent event, Collection<FileHandle> releaseFiles, String name)
+            throws IOException, NoAvailableSlaveException, SlaveUnavailableException {
+        if (!isValidStatsName(name)) {
+            logger.error("Invalid racestats.file.name '{}' in zipscript.conf, no race stats file created", name);
+            return;
+        }
+        DirectoryHandle dir = event.getDirectory();
+        RaceNameMasker masker = RaceNameMasker.load();
+        String section = RaceNameMasker.sectionOf(dir);
+        List<RaceStatsText.Position> users = new ArrayList<>();
+        for (UploaderPosition p : RankUtils.userSort(releaseFiles, "bytes", "high")) {
+            String user = p.getUsername();
+            String group;
+            try {
+                group = String.valueOf(GlobalContext.getGlobalContext().getUserManager().getUserByName(user).getGroup());
+            } catch (NoSuchUserException | UserFileException e) {
+                // Not listed, as in the other race stats: without the group we can't tell if the user is hidden
+                logger.debug("Unable to look up racer {}", user, e);
+                continue;
+            }
+            users.add(new RaceStatsText.Position(masker.user(user, group, section) + "/"
+                    + masker.groupOf(user, group, section), p.getFiles(), p.getBytes(), p.getXferspeed()));
+        }
+        List<RaceStatsText.Position> groups = new ArrayList<>();
+        for (GroupPosition p : RankUtils.topFileGroup(releaseFiles)) {
+            groups.add(new RaceStatsText.Position(masker.group(p.getGroupname(), section), p.getFiles(),
+                    p.getBytes(), p.getXferspeed()));
+        }
+        RaceStatsText.Position total = new RaceStatsText.Position("", releaseFiles.size(),
+                SFVTools.getSFVTotalBytes(dir, event.getSFVData()), SFVTools.getXferspeed(dir, event.getSFVData()));
+        createFile(event, name, RaceStatsText.format(dir.getName(), users, groups, total));
+    }
+
+    static boolean isValidStatsName(String name) {
+        return !name.isEmpty() && ListUtils.isLegalFileName(name) && !name.toLowerCase(Locale.ROOT).endsWith(".sfv");
     }
 
     /**
