@@ -200,6 +200,9 @@
 * The TLS settings of the master <-> slave connection (slavemanager.ssl.*, master.ssl.*) are now read by
   DrFTPD itself instead of the elasticsearch-ssl-config library (#603), which is no longer shipped. The
   settings, their defaults and the key files that work stay the same.
+* Windows: saving a user, group, slave, directory or .srr file is tried again for about one second when
+  another program, such as a virus scanner, has the file open. It failed at once before ("Unable to write
+  ... to disk", AccessDeniedException) and that save was lost until the next change.
 
 ==== 4.0.13
 * Going back from 5.0: directories whose .dirProperties were saved by 5.0 now load instead of being

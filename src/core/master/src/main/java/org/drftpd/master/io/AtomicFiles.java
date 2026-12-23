@@ -17,7 +17,9 @@
  */
 package org.drftpd.master.io;
 
+import java.io.File;
 import java.io.IOException;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -28,14 +30,50 @@ import java.nio.file.StandardCopyOption;
  * either the old or the new complete file.
  */
 public final class AtomicFiles {
+
+    /** Waits between the attempts on Windows, in milliseconds: about one second in all. */
+    static final long[] RETRY_DELAYS = {10, 20, 50, 100, 200, 300, 300};
+
+    @FunctionalInterface
+    interface Mover {
+        void move(Path temp, Path target) throws IOException;
+    }
+
     private AtomicFiles() {
     }
 
     /**
      * Moves temp over target. temp must be in the same directory as target and already be synced to disk.
      * On failure temp is left in place for the caller to clean up.
+     * <p>
+     * Windows refuses to replace a file while another program (virus scanner, backup, search index) has it open,
+     * mostly for a few milliseconds: the move is tried again for about one second there.
      */
     public static void replace(Path temp, Path target) throws IOException {
+        replace(temp, target, File.separatorChar == '\\', AtomicFiles::move);
+    }
+
+    static void replace(Path temp, Path target, boolean windows, Mover mover) throws IOException {
+        for (int attempt = 0; ; attempt++) {
+            try {
+                mover.move(temp, target);
+                return;
+            } catch (AccessDeniedException e) {
+                // elsewhere an open file does not matter, and a directory in the way will not go away
+                if (!windows || attempt == RETRY_DELAYS.length || Files.isDirectory(target)) {
+                    throw e;
+                }
+                try {
+                    Thread.sleep(RETRY_DELAYS[attempt]);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw e;
+                }
+            }
+        }
+    }
+
+    private static void move(Path temp, Path target) throws IOException {
         try {
             Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
         } catch (AtomicMoveNotSupportedException e) {
