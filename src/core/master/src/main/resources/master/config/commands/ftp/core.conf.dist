@@ -57,6 +57,20 @@ method doDELE
 perms *
 }
 
+EPRT {
+plugin org.drftpd.master.commands.dataconnection
+class DataConnectionHandler
+method doEPRT
+perms *
+}
+
+EPSV {
+plugin org.drftpd.master.commands.dataconnection
+class DataConnectionHandler
+method doEPSV
+perms *
+}
+
 FEAT {
 plugin org.drftpd.master.commands.misc
 class Misc
@@ -134,7 +148,8 @@ PASS {
 plugin org.drftpd.master.commands.login
 class LoginHandler
 method doPASS
-perms %
+# * is for clients that send PASS although a certificate already logged them in at USER
+perms % *
 }
 
 PASV {
@@ -411,6 +426,22 @@ help Show total bandwidth use.
 help.specific ${command}
 }
 
+# selfadd - who may add the certificate of the connection to the own account. Whoever logs in with a
+# stolen password could do it too, and with usercertlogin (perms.conf) keep access after the password is
+# changed, so only siteops by default. They add the certificate of a user with SITE CHANGE <user> cert add.
+SITE CERT {
+plugin org.drftpd.master.commands.login
+class CertificateHandler
+method doSITE_CERT
+perms *
+selfadd =siteop
+help Show and manage the TLS client certificates of your account.
+help.specific ${command} - show the certificate of this connection
+help.specific ${command} add - add the certificate of this connection to your account
+help.specific ${command} del <fingerprint>
+help.specific ${command} list [user] (another user: siteop only)
+}
+
 # Backwards compatibility
 SITE CHANGE {
 plugin org.drftpd.master.commands.usermanagement
@@ -420,9 +451,10 @@ perms =gadmin =siteop
 help Change parameters for a user.
 help.specific ${command} <username> <field> <value>
 help.specific Valid fields: group, created, ratio, idle_time, credits, tagline
-help.specific num_logins # [opt perIP], comment, wkly_allotment, max_sim #dn #up
+help.specific num_logins # [opt perIP], comment, wkly_allotment, monthly_allotment, max_sim #dn #up
 help.specific homedir <path|none> (user and group placeholders are expanded at login)
 help.specific homedir is NOT a chroot: the user can still CWD / and go anywhere perms.conf allows
+help.specific cert add|del <SHA-256 fingerprint of the TLS client certificate>
 }
 
 SITE CHANGEGROUP {
@@ -452,9 +484,10 @@ perms =gadmin =siteop
 help Change parameters for a user.
 help.specific ${command} <username> <field> <value>
 help.specific Valid fields: group, created, ratio, idle_time, credits, tagline
-help.specific num_logins # [opt perIP], comment, wkly_allotment, max_sim #dn #up
+help.specific num_logins # [opt perIP], comment, wkly_allotment, monthly_allotment, max_sim #dn #up
 help.specific homedir <path|none> (user and group placeholders are expanded at login)
 help.specific homedir is NOT a chroot: the user can still CWD / and go anywhere perms.conf allows
+help.specific cert add|del <SHA-256 fingerprint of the TLS client certificate>
 }
 
 SITE CHGRP {
@@ -591,6 +624,15 @@ method doDiskfree
 perms *
 help Displays current free space.
 help.specific ${command}
+}
+
+SITE DOCTOR {
+plugin org.drftpd.master.commands.doctor
+class Doctor
+method doSITE_DOCTOR
+perms =siteop
+help Check the configuration and the state of the site.
+help.specific ${command} [config|slaves]
 }
 
 SITE FAIRNESS {
@@ -1051,6 +1093,17 @@ help Rename a user.
 help.specific ${command} <old_username> <new_username>
 }
 
+SITE RESET {
+plugin org.drftpd.master.commands.usermanagement
+class UserManagementHandler
+method doSITE_RESET
+perms =siteop
+help Reset the transfer stats of a user or group.
+help.specific ${command} <day|week|month|all> <user|=group>
+help.specific Zeroes uploaded/downloaded bytes, files and time of that period.
+help.specific all also resets the all-time stats. Credits and ratio are not changed.
+}
+
 SITE RULES {
 plugin org.drftpd.master.commands.textoutput
 class Textoutput
@@ -1107,6 +1160,7 @@ help.specific ${command} <SLAVENAME>
 help.specific Show the stored information set on the specified slave.
 help.specific ${command} <SLAVENAME> SET <key> <value>
 help.specific Add any information you want to the slave.
+help.specific Passive addresses: SET pasv_addr <address> (PASV, EPSV), SET pasv_addr6 <IPv6 address> (EPSV ADDRESS for IPv6 clients only; stricter than pasv_addr: IPv6 literal only).
 help.specific ${command} <SLAVENAME> UNSET <key>
 help.specific Remove any information you want from the slave.
 help.specific ${command} <SLAVENAME> ADDMASK <ident@host>

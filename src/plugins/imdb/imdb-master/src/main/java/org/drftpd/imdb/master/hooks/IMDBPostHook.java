@@ -23,11 +23,15 @@ import org.drftpd.imdb.common.IMDBInfo;
 import org.drftpd.imdb.master.IMDBConfig;
 import org.drftpd.imdb.master.IMDBPrintThread;
 import org.drftpd.imdb.master.IMDBUtils;
+import org.drftpd.imdb.master.vfs.IMDBVFSDataNFO;
 import org.drftpd.master.GlobalContext;
 import org.drftpd.master.commands.CommandRequest;
 import org.drftpd.master.commands.CommandResponse;
+import org.drftpd.master.commands.dataconnection.DataConnectionHandler;
 import org.drftpd.master.sections.SectionInterface;
 import org.drftpd.master.vfs.DirectoryHandle;
+import org.drftpd.master.vfs.FileHandle;
+import org.drftpd.master.vfs.ObjectNotValidException;
 
 import java.io.FileNotFoundException;
 
@@ -47,7 +51,13 @@ public class IMDBPostHook {
         if (!fileName.endsWith(".nfo") || fileName.endsWith("imdb.nfo"))
             return;
 
-        DirectoryHandle workingDir = request.getCurrentDirectory();
+        // The directory the file was uploaded to, not the client's current directory:
+        // STOR accepts absolute paths and paths relative to the current directory.
+        DirectoryHandle workingDir = uploadDirectory(request, response);
+        if (workingDir.isRoot()) {
+            // The root directory is not part of any section
+            return;
+        }
 
         SectionInterface sec = GlobalContext.getGlobalContext().getSectionManager().lookup(workingDir);
         if (!IMDBUtils.containSection(sec, IMDBConfig.getInstance().getRaceSections())) {
@@ -60,6 +70,36 @@ public class IMDBPostHook {
         imdb.start();
     }
 
+    /**
+     * Search IMDB by the name of a new release directory (search.enabled=true, RFC 0002).
+     */
+    @CommandHook(commands = "doMKD", priority = 1000, type = HookType.POST)
+    public void searchOnMKD(CommandRequest request, CommandResponse response) {
+        if (response.getCode() != 257 || IMDBConfig.getInstance().getNameSearch() == null) {
+            return;
+        }
+        DirectoryHandle dir;
+        try {
+            dir = request.getCurrentDirectory().getDirectoryUnchecked(request.getArgument());
+        } catch (FileNotFoundException | ObjectNotValidException e) {
+            return;
+        }
+        IMDBConfig.getInstance().queueNameSearch(dir, true);
+    }
+
+    /**
+     * Resolves the directory that holds the file targeted by a STOR command.
+     * Uses the transferred file when the command recorded it and otherwise resolves the
+     * argument against the current directory, like the STOR command itself does.
+     */
+    static DirectoryHandle uploadDirectory(CommandRequest request, CommandResponse response) {
+        FileHandle transferFile = response.getObject(DataConnectionHandler.TRANSFER_FILE, null);
+        if (transferFile != null) {
+            return transferFile.getParent();
+        }
+        return request.getCurrentDirectory().getNonExistentFileHandle(request.getArgument()).getParent();
+    }
+
     @CommandHook(commands = {"doDELE", "doSITE_WIPE"}, priority = 10, type = HookType.POST)
     public void cleanup(CommandRequest request, CommandResponse response) {
         if (response.getCode() != 250 && response.getCode() != 200) {
@@ -70,7 +110,12 @@ public class IMDBPostHook {
         deleFileName = request.getArgument().toLowerCase();
         if (deleFileName.endsWith(".nfo") && !deleFileName.endsWith("imdb.nfo")) {
             try {
-                request.getCurrentDirectory().removePluginMetaData(IMDBInfo.IMDBINFO);
+                DirectoryHandle dir = request.getCurrentDirectory();
+                IMDBInfo stored = new IMDBVFSDataNFO(dir).getIMDBInfoFromCache();
+                // Data found by name search does not depend on the NFO
+                if (stored == null || !stored.isFromSearch()) {
+                    dir.removePluginMetaData(IMDBInfo.IMDBINFO);
+                }
             } catch (FileNotFoundException e) {
                 // No inode to remove imdb info from
             }

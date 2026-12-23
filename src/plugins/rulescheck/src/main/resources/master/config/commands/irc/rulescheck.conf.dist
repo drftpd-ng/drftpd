@@ -1,0 +1,11 @@
+ruleset {
+plugin org.drftpd.rulescheck.master
+class RulesCheckCommands
+method doSITE_RULESET
+perms *
+status.perms =siteop
+help Shows the release rules of a directory.
+help.specific ${command} <path>
+input all
+output source
+}

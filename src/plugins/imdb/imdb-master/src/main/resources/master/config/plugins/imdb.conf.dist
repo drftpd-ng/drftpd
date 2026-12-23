@@ -5,7 +5,18 @@
 # IMDB URL settings - change these if IMDB changes its domain.
 # Title URLs are built as <url.base>/title/<id>.
 url.base=https://imdb.com
-url.search=https://imdb.com/find?s=all&q=
+
+# OMDb API key for the movie details (title, year, rating, votes, genres, plot, ...).
+# IMDb now answers requests from servers to imdb.com/title/tt.../reference with a bot challenge
+# (HTTP 202, empty page), so scraping it finds nothing on most sites: NFO links, SITE IMDB / !imdb and
+# the autonuke IMDB rules then get no data. With a key, details come from www.omdbapi.com only (one
+# request per IMDB id, cached for search.cache.days) and imdb.com is not contacted.
+# Free key: https://www.omdbapi.com/apikey.aspx (free tier: 1000 requests a day).
+# Without it imdb.com is still scraped (it works from some addresses); a block is logged once (WARN)
+# per reload. If unset, search.omdb.apikey below is used for the details too. With an OMDb key,
+# SITE IMDB / !imdb can search titles through OMDb even when search.enabled=false.
+# The key is sent in the request URL (how OMDb works) and is never logged or announced.
+#omdb.apikey=
 
 # Sections plugin should announce IMDB info on races/pre.
 #race.section.x=SECTION
@@ -31,3 +42,71 @@ imdbbar.directory=true
 # Only dirs matching "(\w+\.){3,}\w+-\w+" pattern will pass so only add dirs to exclude that also match this pattern.
 exclude=
 
+
+####################################################################################################
+## Search by release name (RFC 0002, issue #56)
+## Finds the IMDB id from the directory name on MKD and SITE PRE in the race.section.x sections,
+## instead of waiting for an .nfo with an IMDB link. Off by default.
+## - SITE IMDB / !imdb <title> [year] also uses this source (imdb.com/find is no longer scraped). With
+##   search.enabled=false they search through OMDb if an OMDb key is set (omdb.apikey above or
+##   search.omdb.apikey), else they answer that the search is not configured.
+## - An IMDB link in an .nfo always wins: it replaces a search result (logged at INFO).
+## - TV names (S01E02, S01, 1x02, dated) are skipped, as are names with neither a year nor a tag.
+## - exclude and filter.x above apply to the search too.
+## - Data found by search is ignored by autonuke IMDB rules unless the rule sets x.imdb.search=true.
+## - Any invalid search.* value (or tag.x) logs a WARN naming the key and keeps the search off.
+####################################################################################################
+
+# Search IMDB by release name (true) or only use the NFO (false).
+search.enabled=false
+
+# Where to search: omdb or tmdb (documented APIs, free key needed), or suggest.
+# Left empty, omdb is used if search.omdb.apikey is set, else tmdb if search.tmdb.apikey is set;
+# with neither the search stays off (WARN). suggest is never chosen unless set here.
+# suggest = the IMDb suggestion endpoint behind the imdb.com search box. It needs no key, but it is
+# undocumented, can change or be blocked without notice, and IMDb's conditions of use forbid
+# automated data collection without permission. Check those conditions before you enable it.
+#search.source=omdb
+
+# API keys (https://www.omdbapi.com/apikey.aspx, https://www.themoviedb.org/settings/api).
+# TMDb accepts the v3 API key or the v4 read access token. Keys are never logged or announced;
+# keep this file readable by the site admin only.
+# The OMDb key and the TMDb v3 key are sent in the request URL (that is how both APIs work), so a proxy
+# that inspects HTTPS traffic may log them. The TMDb v4 read access token is sent in a header instead.
+#search.omdb.apikey=
+#search.tmdb.apikey=
+
+# Minimum score (1-100) to accept a match. Exact title (case, punctuation, &/and and a leading
+# "The" ignored) = 60, exact year = 40, year off by one = 20; a year further off rejects the hit.
+# 90 means exact title and exact year. Two hits within 5 points of each other are both refused.
+search.min_score=90
+
+# Release names without a year: never accept a hit (false, the default), or accept it if it is
+# the only one with exactly that title (true). Without a year remakes cannot be told apart, so
+# true gives more wrong matches.
+search.accept_without_year=false
+
+# Also accept TV movies (suggest source only, the others only return movies).
+search.tvmovie=false
+
+# At most this many searches a minute (1-1000). Over that, searches wait in the IMDB queue.
+# With search.source=omdb, the name search and the OMDb detail requests (cache misses only)
+# draw on this one budget, not one each; with tmdb or suggest the name search counts its own
+# requests, and the OMDb detail requests (and the SITE IMDB title search through OMDb, when
+# search.enabled=false) the others. Over the budget an NFO is left unresolved for now (not
+# cached, so a later NFO or rescan retries) and SITE IMDB says it is busy.
+search.max_per_minute=30
+
+# Cache lifetime of found ids in days (0-365) and of searches that found nothing or failed,
+# in minutes (0-10080). One search serves the 720p, 1080p and 2160p releases of a movie.
+# OMDb details (omdb.apikey) use the same lifetimes, cached by IMDB id, also with search.enabled=false;
+# so do search.timeout and search.max_per_minute (for SITE IMDB / !imdb through OMDb).
+search.cache.days=7
+search.cache.failed_minutes=60
+
+# Connect and request timeout in seconds (1-60).
+search.timeout=10
+
+# Extra tags that end the title (regular expressions matched case-insensitively against a whole
+# word of the name), added to the built-in list (resolutions, sources, codecs, editions, languages).
+#tag.x=

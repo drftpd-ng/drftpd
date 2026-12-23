@@ -29,16 +29,24 @@ import org.drftpd.master.commands.CommandRequestInterface;
 import org.drftpd.master.commands.CommandResponse;
 import org.drftpd.master.exceptions.NoAvailableSlaveException;
 import org.drftpd.master.exceptions.SlaveUnavailableException;
+import org.drftpd.master.network.BaseFtpConnection;
+import org.drftpd.master.network.TransferState;
 import org.drftpd.master.permissions.GlobPathPermission;
 import org.drftpd.master.permissions.Permission;
 import org.drftpd.master.usermanager.User;
 import org.drftpd.master.vfs.DirectoryHandle;
 import org.drftpd.master.vfs.FileHandle;
 import org.drftpd.zipscript.common.sfv.SFVInfo;
+import org.drftpd.zipscript.master.sfv.ZipscriptStrictness;
+import org.drftpd.zipscript.master.sfv.banned.ZipscriptBannedFilenamesPreHook;
+import org.drftpd.zipscript.master.badfile.BadFileEvent;
+import org.drftpd.zipscript.master.badfile.BadFileReason;
 import org.drftpd.zipscript.master.sfv.vfs.ZipscriptVFSDataSFV;
 
 import java.io.FileNotFoundException;
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Properties;
 import java.util.StringTokenizer;
 import java.util.regex.PatternSyntaxException;
@@ -107,12 +115,28 @@ public class ZipscriptPreHook {
         String checkName = checkFile.getName().toLowerCase();
         // Read config
         Properties cfg = ConfigLoader.loadPluginConfig("zipscript.conf");
+        if (ZipscriptStrictness.isNoCheckDir(cfg, checkFile.getParent().getPath())) {
+            // nocheck.dirs: no zipscript checks in this directory
+            return request;
+        }
         boolean restrictSfvEnabled = cfg.getProperty("sfv.restrict.files", "false").equals("true");
         boolean sfvFirstEnforcedPath = checkSfvFirstEnforcedPath(checkFile.getParent(),
                 request.getSession().getUserNull(request.getUser()));
         if (checkSfvDenySubdir(checkFile)) {
             request.setAllowed(false);
             request.setDeniedResponse(new CommandResponse(533, "Requested action not taken. Cannot Upload Due To Subdir"));
+            return request;
+        }
+        String nfoDenied = checkNfoDenied(cfg, checkFile);
+        if (nfoDenied != null) {
+            request.setAllowed(false);
+            request.setDeniedResponse(new CommandResponse(533, nfoDenied));
+            return request;
+        }
+        String sfvDenied = checkSfvDenied(cfg, checkFile, request);
+        if (sfvDenied != null) {
+            request.setAllowed(false);
+            request.setDeniedResponse(new CommandResponse(533, sfvDenied));
             return request;
         }
         try {
@@ -136,6 +160,12 @@ public class ZipscriptPreHook {
                         request.setAllowed(false);
                         request.setDeniedResponse(new CommandResponse(533,
                                 "Requested action not taken. File not found in sfv."));
+                        // a banned name is refused by the banned.filenames hook with its own reply, it
+                        // is not a file "not in the sfv"
+                        if (!ZipscriptBannedFilenamesPreHook.isBanned(checkFile.getParent().getPath(), checkFile.getName())) {
+                            GlobalContext.getEventService().publishAsync(new BadFileEvent(request.getUser(),
+                                    checkFile.getParent(), checkFile.getName(), BadFileReason.NOT_IN_SFV, ""));
+                        }
                     }
                 }
             } else {
@@ -161,6 +191,46 @@ public class ZipscriptPreHook {
                     checkFile.getParent().getPath(), checkFile.getName());
         }
         return request;
+    }
+
+    /**
+     * @return the reason to deny the upload of this file according to the nfo.* options, or null
+     */
+    private String checkNfoDenied(Properties cfg, FileHandle file) {
+        if (!file.getName().toLowerCase().endsWith(".nfo")) {
+            return null;
+        }
+        return ZipscriptStrictness.checkNfoUpload(cfg, file.getName(), fileNames(file.getParent()));
+    }
+
+    /**
+     * @return the reason to deny the upload of this file according to sfv.deny.resume, or null
+     */
+    private String checkSfvDenied(Properties cfg, FileHandle file, CommandRequest request) {
+        if (!file.getName().toLowerCase().endsWith(".sfv")) {
+            return null;
+        }
+        TransferState transfer = request.getSession() instanceof BaseFtpConnection
+                ? ((BaseFtpConnection) request.getSession()).getTransferState() : null;
+        String denied = ZipscriptStrictness.checkSfvUpload(cfg, file.getName(), fileNames(file.getParent()),
+                transfer == null ? 0L : transfer.getResumePosition());
+        if (denied != null && transfer != null) {
+            // The REST was for the STOR refused here, the next one starts at 0 unless it has its own
+            transfer.setResumePosition(0L);
+        }
+        return denied;
+    }
+
+    private static List<String> fileNames(DirectoryHandle dir) {
+        List<String> names = new ArrayList<>();
+        try {
+            for (FileHandle f : dir.getFilesUnchecked()) {
+                names.add(f.getName());
+            }
+        } catch (FileNotFoundException e) {
+            // directory no longer exists....ignore
+        }
+        return names;
     }
 
     private boolean checkAllowedExtension(String file) {

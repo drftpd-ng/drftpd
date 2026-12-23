@@ -54,6 +54,80 @@ public class HardwareStatusTest {
     }
 
     @Test
+    public void ordinaryTextsAreKeptAsTheyAre() {
+        for (String v : Arrays.asList("Linux", "Windows 11", "6.6.87.2-microsoft-standard-WSL2", "10.0.26300",
+                "25.0.1", "17.0.12+7", "Azul Systems, Inc.", "Amazon.com Inc.", "5.0.0-SNAPSHOT (4fb26ee)")) {
+            assertEquals(v, HardwareStatus.text(v));
+        }
+        assertEquals("/mnt/données/site", HardwareStatus.clean("/mnt/données/site", HardwareStatus.MAX_PATH_LENGTH));
+    }
+
+    @Test
+    public void controlAndInvisibleCharactersFromASlaveBecomeQuestionMarks() {
+        // CR LF would start a new FTP reply or IRC line
+        assertEquals("Linux??200 fake reply", HardwareStatus.text("Linux\r\n200 fake reply"));
+        assertEquals("a?b", HardwareStatus.text("a\u0007b"));
+        assertEquals("a?b", HardwareStatus.text("a\u0085b"));
+        // bidi override, zero-width space, line separator
+        assertEquals("1.0?gpj.exe", HardwareStatus.text("1.0\u202Egpj.exe"));
+        assertEquals("a?b", HardwareStatus.text("a\u200Bb"));
+        assertEquals("a?b", HardwareStatus.text("a\u2028b"));
+        assertEquals("N/A", HardwareStatus.text("   "));
+    }
+
+    @Test
+    public void otherCodePointsASlaveShouldNotSendBecomeQuestionMarks() {
+        // a lone high or low surrogate (not a pair)
+        assertEquals("a?b", HardwareStatus.text("a\uD800b"));
+        assertEquals("a?b", HardwareStatus.text("a\uDC00b"));
+        assertEquals("a?", HardwareStatus.text("a\uD800"));
+        // private use, unassigned
+        assertEquals("a?b", HardwareStatus.text("a\uE000b"));
+        assertEquals("a?b", HardwareStatus.text("a\u0378b"));
+        // IRC colour, bold and reset codes
+        assertEquals("?04red? bold?", HardwareStatus.text("\u000304red\u0002 bold\u000F"));
+        // only control characters: nothing readable is left, but the slave did send something
+        assertEquals("???", HardwareStatus.text("\u0000\u0001\u001B"));
+        // a supplementary character that is shown stays whole
+        assertEquals("a\uD83D\uDE00b", HardwareStatus.text("a\uD83D\uDE00b"));
+    }
+
+    @Test
+    public void spacesAreTrimmedBeforeAndAfterTheCut() {
+        assertEquals("Linux", HardwareStatus.text("   Linux   "));
+        // leading spaces do not count towards the limit
+        String padded = " ".repeat(500) + "x".repeat(HardwareStatus.MAX_TEXT_LENGTH);
+        assertEquals("x".repeat(HardwareStatus.MAX_TEXT_LENGTH), HardwareStatus.text(padded));
+        // a cut that ends on a space is trimmed again
+        String spaceAtCut = "x".repeat(HardwareStatus.MAX_TEXT_LENGTH - 1) + "  yyy";
+        assertEquals("x".repeat(HardwareStatus.MAX_TEXT_LENGTH - 1), HardwareStatus.text(spaceAtCut));
+        // leading spaces are skipped up to MAX_LEADING_SPACES only: the scan stays bounded
+        String tooPadded = " ".repeat(HardwareStatus.MAX_LEADING_SPACES + HardwareStatus.MAX_TEXT_LENGTH) + "Linux";
+        assertEquals("N/A", HardwareStatus.text(tooPadded));
+        String justPadded = " ".repeat(HardwareStatus.MAX_LEADING_SPACES) + "Linux";
+        assertEquals("Linux", HardwareStatus.text(justPadded));
+        // the cut counts the '?' replacements
+        String controls = "\u0007".repeat(1000);
+        assertEquals("?".repeat(HardwareStatus.MAX_TEXT_LENGTH), HardwareStatus.text(controls));
+    }
+
+    @Test
+    public void longTextsAreCut() {
+        String longValue = "x".repeat(1000);
+        assertEquals(HardwareStatus.MAX_TEXT_LENGTH, HardwareStatus.text(longValue).length());
+        SystemInfo si = SystemInfo.collect("x", List.of("/" + "d".repeat(1000)));
+        Object label = HardwareStatus.rootEnvs("slave1", si, true).get(0).get("hw.root.label");
+        assertEquals(HardwareStatus.MAX_PATH_LENGTH, label.toString().length());
+        // the limit counts code points: a character outside the BMP counts as one and is never cut in half
+        String emoji = "a".repeat(HardwareStatus.MAX_TEXT_LENGTH - 1) + "\uD83D\uDE00" + "b";
+        String cut = HardwareStatus.text(emoji);
+        assertEquals(HardwareStatus.MAX_TEXT_LENGTH, cut.codePointCount(0, cut.length()));
+        assertTrue(cut.endsWith("\uD83D\uDE00"), cut);
+        String emojis = HardwareStatus.text("\uD83D\uDE00".repeat(1000));
+        assertEquals("\uD83D\uDE00".repeat(HardwareStatus.MAX_TEXT_LENGTH), emojis);
+    }
+
+    @Test
     public void summaryOfAnEmptyInfoIsAllUnknown() {
         Map<String, Object> env = HardwareStatus.summaryEnv("slave1", new SystemInfo());
         assertEquals("slave1", env.get("hw.name"));

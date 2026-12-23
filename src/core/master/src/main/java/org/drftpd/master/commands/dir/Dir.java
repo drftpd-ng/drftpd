@@ -23,6 +23,7 @@ import org.drftpd.common.dynamicdata.Key;
 import org.drftpd.common.io.PermissionDeniedException;
 import org.drftpd.common.util.Bytes;
 import org.drftpd.master.GlobalContext;
+import org.drftpd.master.util.LegacyDateTimeFormatter;
 import org.drftpd.master.commands.*;
 import org.drftpd.master.event.DirectoryFtpEvent;
 import org.drftpd.master.exceptions.NoAvailableSlaveException;
@@ -33,8 +34,8 @@ import org.drftpd.master.vfs.*;
 import org.drftpd.slave.exceptions.FileExistsException;
 
 import java.io.FileNotFoundException;
-import java.text.SimpleDateFormat;
-import java.util.Date;
+import java.time.Instant;
+import java.time.format.DateTimeFormatter;
 import java.util.StringTokenizer;
 
 
@@ -56,7 +57,7 @@ public class Dir extends CommandInterface {
     public static final Key<Long> LASTMODIFIED = new Key<>(Dir.class, "lastModified");
     public static final Key<Boolean> WIPE_RECURSIVE = new Key<>(Dir.class, "wipe_recursive");
     public static final Key<String> WIPE_PATH = new Key<>(Dir.class, "wipe_path");
-    private static final SimpleDateFormat DATE_FMT = new SimpleDateFormat(
+    private static final DateTimeFormatter DATE_FMT = LegacyDateTimeFormatter.ofPattern(
             "yyyyMMddHHmmss.SSS");
     private static final Logger logger = LogManager.getLogger(Dir.class);
 
@@ -174,7 +175,7 @@ public class Dir extends CommandInterface {
             // It is too much (potentially unsafe) information for all users
             // If the logging is set to debug we can see the underlying exception which helps troubleshooting
             logger.debug(e);
-            return StandardCommandManager.genericResponse("RESPONSE_530_ACCESS_DENIED");
+            return StandardCommandManager.deniedResponse("RESPONSE_530_ACCESS_DENIED", e);
         }
         if (victim.isFile() || victim.isLink()) { // link or file
             GlobalContext.getEventService().publishAsync(
@@ -217,10 +218,8 @@ public class Dir extends CommandInterface {
         }
 
         try {
-            synchronized (DATE_FMT) {
-                return new CommandResponse(213,
-                        DATE_FMT.format(new Date(reqFile.lastModified())));
-            }
+            return new CommandResponse(213,
+                    DATE_FMT.format(Instant.ofEpochMilli(reqFile.lastModified())));
         } catch (FileNotFoundException e) {
             return new CommandResponse(550, e.getMessage());
         }
@@ -280,7 +279,7 @@ public class Dir extends CommandInterface {
                 // It is too much (potentially unsafe) information for all users
                 // If the logging is set to debug we can see the underlying exception which helps troubleshooting
                 logger.debug(e);
-                return StandardCommandManager.genericResponse("RESPONSE_530_ACCESS_DENIED");
+                return StandardCommandManager.deniedResponse("RESPONSE_530_ACCESS_DENIED", e);
             }
 
             DirectoryFtpEvent event = new DirectoryFtpEvent(
@@ -466,6 +465,11 @@ public class Dir extends CommandInterface {
                 return StandardCommandManager.genericResponse("RESPONSE_550_REQUESTED_ACTION_NOT_TAKEN");
             }
         }
+        // a new name follows the rules of MKD; one that stays the same is only moved
+        if (!newName.equals(fromInode.getName()) && !ListUtils.isLegalFileName(newName)) {
+            return StandardCommandManager.genericResponse("RESPONSE_553_REQUESTED_ACTION_NOT_TAKEN");
+        }
+
         InodeHandle toInode;
         if (fromInode.isDirectory()) {
             toInode = new DirectoryHandle(toDir.getPath() + VirtualFileSystem.separator + newName);
@@ -488,7 +492,7 @@ public class Dir extends CommandInterface {
             // It is too much (potentially unsafe) information for all users
             // If the logging is set to debug we can see the underlying exception which helps troubleshooting
             logger.debug(e);
-            return StandardCommandManager.genericResponse("RESPONSE_530_ACCESS_DENIED");
+            return StandardCommandManager.deniedResponse("RESPONSE_530_ACCESS_DENIED", e);
         } catch (FileNotFoundException e) {
             logger.info("FileNotFoundException on renameTo()", e);
             return new CommandResponse(500, "FileNotFound - " + e.getMessage());
@@ -595,6 +599,10 @@ public class Dir extends CommandInterface {
 
         String targetName = st.nextToken();
         String linkName = st.nextToken();
+        // the link is made in the current directory: a path here would be used as its name, see MKD
+        if (!ListUtils.isLegalFileName(linkName)) {
+            return StandardCommandManager.genericResponse("RESPONSE_553_REQUESTED_ACTION_NOT_TAKEN");
+        }
         User user = request.getSession().getUserNull(request.getUser());
 
         try {
@@ -676,28 +684,55 @@ public class Dir extends CommandInterface {
             wipeFile = request.getCurrentDirectory().getInodeHandle(arg, user);
             wipeFile.checkWipePermission(user);
 
-            if (wipeFile.isDirectory() && !recursive) {
-                if (!((DirectoryHandle) wipeFile).isEmpty(user)) {
-                    return new CommandResponse(550, "Can't wipe, directory not empty");
+            LinkHandle link = null;
+            if (wipeFile.isLink()) {
+                // the link target is what really gets wiped: every check below applies to it, not to the link
+                link = (LinkHandle) wipeFile;
+                try {
+                    wipeFile = link.getTargetInodeUnchecked();
+                } catch (FileNotFoundException e) {
+                    // dangling link, the link itself is all there is to wipe
+                    wipeFile = null;
                 }
             }
 
-            // a recursive wipe also removes everything below, refuse it if any of it is protected
-            wipeFile.checkWipeSubtreePermission(user);
+            if (wipeFile != null) {
+                if (link != null) {
+                    wipeFile.checkWipePermission(user);
+                }
 
-            if (wipeFile.isLink()) {
-                InodeHandle linkFile = wipeFile;
-                wipeFile = ((LinkHandle) wipeFile).getTargetInodeUnchecked();
-                // the link target is what really gets wiped, check it too
-                wipeFile.checkWipePermission(user);
+                if (wipeFile.isDirectory() && !recursive) {
+                    if (!((DirectoryHandle) wipeFile).isEmpty(user)) {
+                        return new CommandResponse(550, "Can't wipe, directory not empty");
+                    }
+                }
+
+                // a recursive wipe also removes everything below, refuse it if any of it is protected
                 wipeFile.checkWipeSubtreePermission(user);
-                linkFile.delete(request.getSession().getUserNull(request.getUser()));
+
+                if (link != null) {
+                    // the link goes too: refuse before anything is deleted if the user may not delete it
+                    link.checkDeletePermission(user);
+                }
+
+                wipeFile.delete(user);
             }
 
-            wipeFile.delete(request.getSession().getUserNull(request.getUser()));
-            if (wipeFile.isDirectory()) {
+            if (link != null) {
+                // only once the target is gone, so a refused or failed target wipe leaves the link in place
+                try {
+                    link.delete(user);
+                } catch (FileNotFoundException e) {
+                    if (wipeFile == null) {
+                        throw e;
+                    }
+                    // the link was inside the directory it pointed to and went with it
+                }
+            }
+
+            if (wipeFile != null && wipeFile.isDirectory()) {
                 GlobalContext.getEventService().publishAsync(
-                        new DirectoryFtpEvent(request.getSession().getUserNull(request.getUser()), "WIPE", (DirectoryHandle) wipeFile));
+                        new DirectoryFtpEvent(user, "WIPE", (DirectoryHandle) wipeFile));
             }
         } catch (FileNotFoundException e) {
             return StandardCommandManager.genericResponse("RESPONSE_550_REQUESTED_ACTION_NOT_TAKEN");
@@ -706,7 +741,7 @@ public class Dir extends CommandInterface {
             // It is too much (potentially unsafe) information for all users
             // If the logging is set to debug we can see the underlying exception which helps troubleshooting
             logger.debug(e);
-            return StandardCommandManager.genericResponse("RESPONSE_550_REQUESTED_ACTION_NOT_TAKEN");
+            return StandardCommandManager.deniedResponse("RESPONSE_550_REQUESTED_ACTION_NOT_TAKEN", e);
         }
 
         return response;

@@ -44,6 +44,20 @@ public abstract class SlaveSelectionManagerInterface {
     public abstract RemoteSlave getASlave(BaseFtpConnection conn, char direction, InodeHandle file)
             throws NoAvailableSlaveException;
 
+    /**
+     * Same as {@link #getASlave(BaseFtpConnection, char, InodeHandle)}, without the given slaves: they are online
+     * but could not serve this request, for example because they have no free passive port.
+     */
+    public RemoteSlave getASlave(BaseFtpConnection conn, char direction, InodeHandle file,
+                                 Collection<RemoteSlave> excluded) throws NoAvailableSlaveException {
+        // for implementations that don't know about it: never return an excluded slave, the caller would loop
+        RemoteSlave slave = getASlave(conn, direction, file);
+        if (excluded.contains(slave)) {
+            throw new NoAvailableSlaveException();
+        }
+        return slave;
+    }
+
     public abstract RemoteSlave getASlaveForJobDownload(FileHandle file, Collection<RemoteSlave> destinationSlaves)
             throws NoAvailableSlaveException, FileNotFoundException;
 

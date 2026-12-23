@@ -17,14 +17,13 @@
  */
 package org.drftpd.master.commands.nuke;
 
-import com.cedarsoftware.util.io.JsonIoException;
-import com.cedarsoftware.util.io.JsonReader;
-import com.cedarsoftware.util.io.JsonWriter;
+import com.cedarsoftware.io.JsonIoException;
 import org.apache.commons.collections4.map.LRUMap;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.drftpd.common.util.Bytes;
 import org.drftpd.master.commands.nuke.metadata.NukeData;
+import org.drftpd.master.io.JsonData;
 import org.drftpd.master.io.SafeFileOutputStream;
 import org.drftpd.master.vfs.VirtualFileSystem;
 import org.drftpd.slave.exceptions.ObjectNotFoundException;
@@ -78,7 +77,7 @@ public class NukeBeans {
      *
      * @return NukeBeans.
      */
-    public static NukeBeans getNukeBeans() {
+    public static synchronized NukeBeans getNukeBeans() {
         if (_nukeBeans == null) {
             logger.debug("Instantiating NukeBeans.");
             newInstance();
@@ -91,9 +90,11 @@ public class NukeBeans {
      * Creates a new instance of NukeBeans. De-serialize the .json/xml.
      */
 
-    public static void newInstance() {
-        _nukeBeans = new NukeBeans();
-        _nukeBeans.loadLRUMap();
+    public static synchronized void newInstance() {
+        // Load completely before publishing, readers must never see a half loaded nukelog.
+        NukeBeans loaded = new NukeBeans();
+        loaded.loadLRUMap();
+        _nukeBeans = loaded;
     }
 
     /**
@@ -112,7 +113,7 @@ public class NukeBeans {
             int multiplier = 3;
             long nukedAmount = multiplier * size;
             String reason = "Testing";
-            Map<String, Long> nukees = new Hashtable<>();
+            Map<String, Long> nukees = new HashMap<>();
             nukees.put("test" + i, nukedAmount);
 
             // actual NukeEvent
@@ -242,11 +243,8 @@ public class NukeBeans {
      * @throws IOException
      */
     public void commit() throws IOException {
-        Map<String, Object> params = new HashMap<>();
-        params.put(JsonWriter.PRETTY_PRINT, true);
-        try (OutputStream out = new SafeFileOutputStream(_nukebeansPath + VirtualFileSystem.separator + "nukebeans.json");
-             JsonWriter writer = new JsonWriter(out, params)) {
-            writer.write(_nukes);
+        try (OutputStream out = new SafeFileOutputStream(_nukebeansPath + VirtualFileSystem.separator + "nukebeans.json")) {
+            JsonData.write(out, _nukes);
         } catch (IOException | JsonIoException e) {
             throw new IOException(e.getMessage());
         }
@@ -267,9 +265,8 @@ public class NukeBeans {
     @SuppressWarnings("unchecked")
     private void loadLRUMap() {
         Map<String, NukeData> nukees = new LRUMap(200);
-        try (InputStream in = new FileInputStream(_nukebeansPath + VirtualFileSystem.separator + "nukebeans.json");
-             JsonReader reader = new JsonReader(in)) {
-            nukees.putAll((Map<String, NukeData>) reader.readObject());
+        try (InputStream in = new FileInputStream(_nukebeansPath + VirtualFileSystem.separator + "nukebeans.json")) {
+            nukees.putAll((Map<String, NukeData>) JsonData.read(in, Map.class));
             logger.debug("Loaded log from .json, size: {}", nukees.size());
         } catch (FileNotFoundException e) {
             // Lets see if there is a legacy xml nuke log to load
@@ -277,7 +274,7 @@ public class NukeBeans {
         } catch (IOException e) {
             logger.error("IOException reading json nuke log file", e);
         }
-        _nukeBeans.setLRUMap(nukees);
+        setLRUMap(nukees);
     }
 
     /**

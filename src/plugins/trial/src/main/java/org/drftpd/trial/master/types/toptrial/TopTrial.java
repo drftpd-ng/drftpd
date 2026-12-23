@@ -264,16 +264,15 @@ public class TopTrial extends TrialType {
                 //Passing
                 if (top) {
                     env.put("above", Bytes.formatBytes(uploaded - quota));
-                    env.put("perc_above", (((uploaded - quota) * 100 / quota ) + 100) + "%");
+                    env.put("perc_above", percentAbove(uploaded, quota));
                     response.addComment(request.getSession().jprintf(bundle, "toptrial.top.passed", env, requestuser));
                 }
             } else {
                 //Failing
                 long missing = quota - user.getUploadedBytesForPeriod(getPeriod());
-                long percentquota = missing * 100 / quota;
                 env.put("missing", Bytes.formatBytes(missing));
-                env.put("perc_missing", percentquota + "%");
-                env.put("perc_complete", (100 - percentquota) + "%");
+                env.put("perc_missing", percentMissing(missing, quota));
+                env.put("perc_complete", percentComplete(missing, quota));
                 if (top) {
                     response.addComment(request.getSession().jprintf(bundle, "toptrial.top.failed", env, requestuser));
                 } else {
@@ -282,6 +281,31 @@ public class TopTrial extends TrialType {
             }
             i++;
         }
+    }
+
+    /*
+     * The quota is 0 with the default settings (min <= 0 and percent 0), so there is nothing to take a
+     * percentage of: show "-" instead of dividing by zero.
+     */
+    static String percentAbove(long uploaded, long quota) {
+        if (quota <= 0) {
+            return "-";
+        }
+        return (((uploaded - quota) * 100 / quota) + 100) + "%";
+    }
+
+    static String percentMissing(long missing, long quota) {
+        if (quota <= 0) {
+            return "-";
+        }
+        return (missing * 100 / quota) + "%";
+    }
+
+    static String percentComplete(long missing, long quota) {
+        if (quota <= 0) {
+            return "-";
+        }
+        return (100 - missing * 100 / quota) + "%";
     }
 
     @Override

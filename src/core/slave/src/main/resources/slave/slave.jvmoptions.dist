@@ -1,0 +1,13 @@
+# slave.jvmoptions: JVM options for slave.sh / slave.bat.
+# Copy this file to slave.jvmoptions (same directory) to use it. When that file exists it is
+# used INSTEAD of the default JVM options built into the script (these defaults are repeated below).
+# Upgrades never overwrite slave.jvmoptions. One option per line, # starts a comment.
+# Keep -Xmx high enough for your slave.
+-Djdk.tls.acknowledgeCloseNotify=true
+-Xms1G
+-Xmx1G
+-XX:+UseG1GC
+
+# Recommended: exit on OutOfMemoryError instead of running on in a broken state,
+# so that a service manager (systemd, WinSW...) can restart the slave.
+#-XX:+ExitOnOutOfMemoryError

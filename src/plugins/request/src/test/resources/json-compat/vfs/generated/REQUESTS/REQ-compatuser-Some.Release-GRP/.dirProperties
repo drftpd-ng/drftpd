@@ -1,0 +1,21 @@
+{
+  "@type":"org.drftpd.master.vfs.VirtualFileSystemDirectory",
+  "_size":0,
+  "_placeHolderLastModified":false,
+  "_slaveRefCounts":{
+    "@type":"java.util.TreeMap"
+  },
+  "_username":"compatuser",
+  "_group":"compatgroup",
+  "_keyedMap":{
+    
+  },
+  "_pluginMap":{
+    
+  },
+  "_untypedPluginMap":{
+    "@type":"java.util.TreeMap"
+  },
+  "_lastModified":1796911217084,
+  "_creationTime":1796911217084
+}

@@ -45,3 +45,7 @@ hs_err_pid*
 /dependencies/
 /lib/
 /core/master/userdata/vfs/.dirProperties
+.flattened-pom.xml
+
+# json compatibility fixtures: VFS entries named like the files they describe (r01.rar, compat1.zip)
+!/src/**/src/test/resources/json-compat/**

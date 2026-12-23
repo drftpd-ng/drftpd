@@ -1,0 +1,17 @@
+{
+  "@type":"org.drftpd.master.vfs.VirtualFileSystemLink",
+  "_link":"/Compat.Release-GRP/Sample",
+  "_username":"drftpd",
+  "_group":"drftpd",
+  "_keyedMap":{
+    
+  },
+  "_pluginMap":{
+    
+  },
+  "_untypedPluginMap":{
+    "@type":"java.util.TreeMap"
+  },
+  "_lastModified":1796903157251,
+  "_creationTime":1796903157251
+}

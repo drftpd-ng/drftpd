@@ -1,0 +1,34 @@
+{
+  "@type":"org.drftpd.master.slavemanagement.RemoteSlave",
+  "_name":"slave1",
+  "_ipMasks":[
+    {
+      "@type":"org.drftpd.common.util.HostMask",
+      "_hostMask":"127.0.0.1",
+      "_identMask":"*"
+    }
+  ],
+  "_keysAndValues":{
+    "lastConnect":"1796902245111",
+    "lastOnline":"1796902314833"
+  },
+  "_renameQueue":[],
+  "_uploadedBytes":[
+    151208012,151208012,151208012,151208012
+  ],
+  "_downloadedBytes":[
+    212057637,212057637,212057637,212057637
+  ],
+  "_downloadedFiles":[
+    0,0,0,0
+  ],
+  "_downloadedMilliSeconds":[
+    0,0,0,0
+  ],
+  "_uploadedFiles":[
+    0,0,0,0
+  ],
+  "_uploadedMilliSeconds":[
+    0,0,0,0
+  ]
+}

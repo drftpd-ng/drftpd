@@ -187,9 +187,10 @@ perms =gadmin =siteop
 help Change parameters for a user.
 help.specific ${command} <username> <field> <value>
 help.specific Valid fields: group, created, ratio, idle_time, credits, tagline
-help.specific num_logins # [opt perIP], comment, wkly_allotment, max_sim #dn #up
+help.specific num_logins # [opt perIP], comment, wkly_allotment, monthly_allotment, max_sim #dn #up
 help.specific homedir <path|none> (user and group placeholders are expanded at login)
 help.specific homedir is NOT a chroot: the user can still CWD / and go anywhere perms.conf allows
+help.specific cert add|del <SHA-256 fingerprint of the TLS client certificate>
 input all
 output source
 }
@@ -225,9 +226,10 @@ perms =gadmin =siteop
 help Change parameters for a user.
 help.specific ${command} <username> <field> <value>
 help.specific Valid fields: group, created, ratio, idle_time, credits, tagline
-help.specific num_logins # [opt perIP], comment, wkly_allotment, max_sim #dn #up
+help.specific num_logins # [opt perIP], comment, wkly_allotment, monthly_allotment, max_sim #dn #up
 help.specific homedir <path|none> (user and group placeholders are expanded at login)
 help.specific homedir is NOT a chroot: the user can still CWD / and go anywhere perms.conf allows
+help.specific cert add|del <SHA-256 fingerprint of the TLS client certificate>
 input all
 output source
 }
@@ -394,6 +396,17 @@ method doDiskfree
 perms *
 help Displays current free space.
 help.specific ${command}
+input all
+output source
+}
+
+doctor {
+plugin org.drftpd.master.commands.doctor
+class Doctor
+method doSITE_DOCTOR
+perms =siteop
+help Check the configuration and the state of the site.
+help.specific ${command} [config|slaves]
 input all
 output source
 }
@@ -950,6 +963,19 @@ method doSITE_RENUSER
 perms =siteop
 help Rename a user.
 help.specific ${command} <old_username> <new_username>
+input all
+output source
+}
+
+reset {
+plugin org.drftpd.master.commands.usermanagement
+class UserManagementHandler
+method doSITE_RESET
+perms =siteop
+help Reset the transfer stats of a user or group.
+help.specific ${command} <day|week|month|all> <user|=group>
+help.specific Zeroes uploaded/downloaded bytes, files and time of that period.
+help.specific all also resets the all-time stats. Credits and ratio are not changed.
 input all
 output source
 }

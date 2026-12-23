@@ -1,0 +1,22 @@
+# status.perms: who can use SITE RULESET -status
+SITE RULESET {
+plugin org.drftpd.rulescheck.master
+class RulesCheckCommands
+method doSITE_RULESET
+perms *
+status.perms =siteop
+help Shows the release rules of a directory.
+help.specific ${command} [path] - rules of the current directory, or of path
+help.specific ${command} -status - loaded and rejected rule files (siteop)
+}
+
+SITE RULESCHECK {
+plugin org.drftpd.rulescheck.master
+class RulesCheckCommands
+method doSITE_RULESCHECK
+perms =siteop
+help Checks a release against the release rules.
+help.specific ${command} <dir> - checks a release and stores the result
+help.specific ${command} -n <dir> - only shows the result
+help.specific ${command} -name <name> [path] - tries a name, nothing is created
+}

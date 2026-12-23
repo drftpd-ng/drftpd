@@ -77,6 +77,12 @@ public class TransferState {
     private FtpRequest _pretRequest = null;
 
     /**
+     * VFS path the PRET argument named, resolved against the current directory at PRET time.
+     * RETR/STOR must name the same path, as their pre-hooks only check their own argument.
+     */
+    private String _pretPath = null;
+
+    /**
      * Where in the file should we start sending from?
      * Used for resume of transfers
      */
@@ -145,6 +151,7 @@ public class TransferState {
         _transfer = null;
         _transferFile = null;
         _pretRequest = null;
+        _pretPath = null;
         _isPasv = false;
         _portAddress = null;
 
@@ -184,7 +191,8 @@ public class TransferState {
         // get socket depending on the selection
         if (isPort()) {
             try {
-                ActiveConnection ac = new ActiveConnection(_encryptedDataChannel ? GlobalContext.getGlobalContext().getSSLContext() : null, _portAddress, getSSLHandshakeClientMode(), Master.getBindIP());
+                ActiveConnection ac = new ActiveConnection(_encryptedDataChannel ? GlobalContext.getGlobalContext().getSSLContext() : null, _portAddress, getSSLHandshakeClientMode(),
+                        Master.getDataBindIPs().forPeer(_portAddress.getAddress()));
 
                 dataSocket = ac.connect(GlobalContext.getConfig().getCipherSuites(), GlobalContext.getConfig().getSSLProtocols(), 0);
             } catch (IOException ex) {
@@ -250,6 +258,14 @@ public class TransferState {
 
     public void setPreTransferRequest(FtpRequest ghostRequest) {
         _pretRequest = ghostRequest;
+    }
+
+    public String getPretPath() {
+        return _pretPath;
+    }
+
+    public void setPretPath(String pretPath) {
+        _pretPath = pretPath;
     }
 
     public RemoteSlave getTransferSlave() {

@@ -24,6 +24,7 @@ import org.drftpd.common.network.AsyncCommandArgument;
 import org.drftpd.common.network.AsyncResponse;
 import org.drftpd.common.protocol.HandshakeWrapper;
 import org.drftpd.common.protocol.ProtocolException;
+import org.drftpd.common.util.Version;
 import org.drftpd.slave.Slave;
 import org.reflections.Reflections;
 
@@ -87,14 +88,15 @@ public class SlaveProtocolCentral {
     public void handshakeWithMaster() {
         HandshakeWrapper hw = new HandshakeWrapper();
         hw.setPluginStatus(true);
+        hw.setVersions(Version.getVersion(), Version.getCommit(), System.getProperty("java.version"));
 
         try {
             // reading the plugin list from the socket
-            Object o = getSlaveObject().getInputStream().readObject();
+            Object o = getSlaveObject().readFromMaster();
 
             if (o instanceof AsyncCommandArgument) {
                 AsyncCommandArgument ac = (AsyncCommandArgument) o;
-                throw new RuntimeException("An error happened: " + ac.getArgs());
+                throw new RuntimeException("Master refused the connection (" + ac.getArgs() + "), check the master log for the reason");
             }
 
             List<String> protocols = (List<String>) o;
@@ -120,6 +122,10 @@ public class SlaveProtocolCentral {
             getSlaveObject().getOutputStream().writeObject(hw);
         } catch (IOException e) {
             throw new RuntimeException(e);
+        }
+        if (!hw.pluginStatus()) {
+            // the master drops the connection on a failed handshake, stop now instead of going online on it
+            throw new RuntimeException("Protocol handshake with the master failed, see the error above, Slave stopping");
         }
     }
 

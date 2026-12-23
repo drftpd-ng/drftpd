@@ -48,7 +48,11 @@ public class NukeAction implements ActionInterface {
             throw new ImproperUsageException("Missing argument for " + action + " action");
         }
         // -nuke <multiplier> [reason]
-        _multiplier = Integer.parseInt(args[0]);
+        try {
+            _multiplier = NukeUtils.parseMultiplier(args[0]);
+        } catch (NumberFormatException e) {
+            throw new ImproperUsageException("Invalid multiplier: " + e.getMessage());
+        }
         if (args.length == 2) {
             _reason = args[1];
         }

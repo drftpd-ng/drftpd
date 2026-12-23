@@ -141,7 +141,37 @@ public class VFSPermissions {
     }
 
     public boolean checkPathPermission(String type, User user, InodeHandle inode, boolean defaults, boolean invertUserSemantic) {
+        PathPermission perm = findMatchingRule(type, inode);
+        if (perm == null) {
+            return defaults;
+        }
+        if (invertUserSemantic) {
+            return !perm.check(user);
+        }
+        return perm.check(user);
+    }
 
+    /**
+     * Same check as {@link #checkPathPermission(String, User, InodeHandle, boolean)}, also returning the rule
+     * that decided, so that the caller can tell the client the reason configured on a denying rule.
+     */
+    public PermissionDecision checkPathPermissionDecision(String type, User user, InodeHandle inode, boolean defaults) {
+        PathPermission perm = findMatchingRule(type, inode);
+        if (perm == null) {
+            return new PermissionDecision(defaults, null);
+        }
+        return new PermissionDecision(perm.check(user), perm);
+    }
+
+    public PermissionDecision checkPathPermissionDecision(String type, User user, InodeHandle inode) {
+        return checkPathPermissionDecision(type, user, inode, false);
+    }
+
+    /**
+     * @return the first rule of the given type whose path matches, directives in priority order and lines
+     * in perms.conf order, null when none matches.
+     */
+    private PathPermission findMatchingRule(String type, InodeHandle inode) {
         if (!verifyType(type)) {
             throw new IllegalArgumentException("Invalid VFS perm type.");
         }
@@ -150,7 +180,7 @@ public class VFSPermissions {
         TreeMap<Integer, String> order = _priorities.get(type);
 
         if (map == null) {
-            return defaults;
+            return null;
         }
 
         if (order == null) {
@@ -172,16 +202,13 @@ public class VFSPermissions {
             if (!perms.isEmpty()) {
                 for (PathPermission perm : perms) {
                     if (perm.checkPath(inode)) {
-                        if (invertUserSemantic) {
-                            return !perm.check(user);
-                        }
-                        return perm.check(user);
+                        return perm;
                     }
                 }
             }
         }
 
-        return defaults;
+        return null;
     }
 
     /**

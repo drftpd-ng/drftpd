@@ -99,17 +99,12 @@ public class MoveReleaseOffSlavesToMostFreeSlaves extends ArchiveType {
      */
     @Override
     public Set<RemoteSlave> findDestinationSlaves() {
-        HashSet<RemoteSlave> destSlaves = new HashSet<>();
-        for (RemoteSlave freeslave : GlobalContext.getGlobalContext().getSlaveManager().findSlavesBySpace(_numOfSlaves, _offOfSlaves, false)) {
-            for (RemoteSlave confslave : _slaveList) {
-                if (freeslave.getName().equals(confslave.getName())) {
-                    destSlaves.add(confslave);
-                    break;
-                }
-            }
-        }
+        return ArchiveDestinationSelection.mostFree(_slaveList, _offOfSlaves, _numOfSlaves);
+    }
 
-        return destSlaves;
+    @Override
+    public boolean hasEnoughDestinations(Set<RemoteSlave> destinations) {
+        return destinations != null && destinations.size() >= _numOfSlaves;
     }
 
     /*
@@ -149,9 +144,9 @@ public class MoveReleaseOffSlavesToMostFreeSlaves extends ArchiveType {
      * that are not in it. Files that are not on an offofslave are left untouched.
      */
     @Override
-    protected Job createJob(FileHandle file) throws FileNotFoundException {
+    protected Job createJob(FileHandle file, Set<RemoteSlave> destinations) throws FileNotFoundException {
         Set<String> free = new HashSet<>();
-        for (RemoteSlave rslave : findDestinationSlaves()) {
+        for (RemoteSlave rslave : destinations) {
             free.add(rslave.getName());
         }
         Set<String> off = new HashSet<>();

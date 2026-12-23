@@ -24,6 +24,8 @@ import org.drftpd.common.slave.LightRemoteInode;
 import org.drftpd.master.GlobalContext;
 import org.drftpd.master.slavemanagement.RemoteSlave;
 import org.drftpd.master.usermanager.User;
+import org.drftpd.master.vfs.perms.PathPermissionDeniedException;
+import org.drftpd.master.vfs.perms.PermissionDecision;
 import org.drftpd.slave.exceptions.FileExistsException;
 
 import java.io.FileNotFoundException;
@@ -196,9 +198,10 @@ public class DirectoryHandle extends InodeHandle implements DirectoryHandleInter
         return getFilesUnchecked(sortedInodes);
     }
 
-    private Set<FileHandle> getFilesUnchecked(Collection<InodeHandle> inodes) throws FileNotFoundException {
+    private Set<FileHandle> getFilesUnchecked(Collection<InodeHandle> inodes) {
         Set<FileHandle> set = new LinkedHashSet<>();
-        for (InodeHandle handle : getInode().getInodes()) {
+        // only the given inodes: getFiles(user) and getSortedFiles(user) pass the visible ones, in order
+        for (InodeHandle handle : inodes) {
             if (handle instanceof FileHandle) {
                 set.add((FileHandle) handle);
             }
@@ -440,7 +443,8 @@ public class DirectoryHandle extends InodeHandle implements DirectoryHandleInter
     public FileHandle getFile(String name, User user) throws FileNotFoundException, ObjectNotValidException {
         FileHandle file = getFileUnchecked(name);
 
-        checkHiddenPath(file.getParent(), user);
+        // the file itself too, not only its directory: a privpath rule can hide a single file
+        checkHiddenPath(file, user);
 
         return file;
     }
@@ -494,14 +498,142 @@ public class DirectoryHandle extends InodeHandle implements DirectoryHandleInter
         rslave.simpleDelete(getPath() + lrf.getPath());
     }
 
+    /**
+     * True if the remerge must leave the slave on this inode although the slave's listing does not match it: the
+     * listing may have been taken before the inode was created, renamed or uploaded on the slave. That is the case
+     * when it was created or renamed/moved after the remerge started, for a file whose upload to this slave ended,
+     * or which was copied to this slave from another one, after the remerge started (during an instant remerge, or
+     * during a manual remerge), or whose upload to this slave is still running. The next remerge reconciles it. Only times of the master clock are used: the modification time of a
+     * file can come from the slave's clock (remerged files), and transfers on other slaves say nothing about this
+     * slave's copy.
+     */
+    private boolean keepSlaveDuringRemerge(InodeHandle inode, RemoteSlave remoteSlave, long remergeStartedAt)
+            throws FileNotFoundException {
+        if (remergeStartedAt > 0L) {
+            long created = inode.creationTime();
+            // the creation time is set by the master, at most lowered to the slave's time for remerged files; a
+            // time in the future (clock step) is not trusted
+            if (created >= remergeStartedAt && created <= System.currentTimeMillis()) {
+                logger.debug("[{}][{}] Keeping the slave on {}: created after the remerge started", getPath(),
+                        remoteSlave.getName(), inode.getPath());
+                return true;
+            }
+            // a rename keeps the creation time: a listing of the new parent can predate the move as well. A moved
+            // directory is not walked, like a new one
+            if (duringRemerge(inode.getInode().getMovedAt(), remergeStartedAt)) {
+                logger.debug("[{}][{}] Keeping the slave on {}: moved after the remerge started", getPath(),
+                        remoteSlave.getName(), inode.getPath());
+                return true;
+            }
+        }
+        if (!inode.isFile()) {
+            // the modification time of a directory follows its content and the slaves' listings, its files are
+            // checked one by one instead
+            return false;
+        }
+        FileHandle file = (FileHandle) inode;
+        if (remergeStartedAt > 0L && file.getReceivedAt(remoteSlave) >= remergeStartedAt) {
+            // an upload to it ended, or a copy from another slave (job manager, archive) added it
+            logger.debug("[{}][{}] Keeping the slave on {}: uploaded or copied to it after the remerge started",
+                    getPath(), remoteSlave.getName(), inode.getPath());
+            return true;
+        }
+        if (file.isUploadingTo(remoteSlave)) {
+            logger.debug("[{}][{}] Keeping the slave on {}: an upload to it is running", getPath(),
+                    remoteSlave.getName(), inode.getPath());
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * @return true if the given master time is set, not before the remerge started and not in the future
+     */
+    private static boolean duringRemerge(long time, long remergeStartedAt) {
+        return remergeStartedAt > 0L && time >= remergeStartedAt && time <= System.currentTimeMillis();
+    }
+
+    /**
+     * True if a name the slave listed in this directory, which the VFS does not have, was renamed or moved away
+     * after the remerge started: the listing predates the move and the slave's copy is under the new name now.
+     */
+    private boolean movedAwayDuringRemerge(String name, long remergeStartedAt) {
+        if (remergeStartedAt <= 0L) {
+            return false;
+        }
+        try {
+            return duringRemerge(getInode().getMovedAwayAt(name), remergeStartedAt);
+        } catch (FileNotFoundException e) {
+            return false;
+        }
+    }
+
+    /**
+     * True if this directory, which the VFS does not have, or one of its parents was renamed or moved away after
+     * the remerge started: the slave's listing of it predates the move.
+     */
+    private boolean pathMovedAwayDuringRemerge(long remergeStartedAt) {
+        if (remergeStartedAt <= 0L) {
+            return false;
+        }
+        String child = getPath();
+        while (!child.equals(VirtualFileSystem.separator)) {
+            String parent = VirtualFileSystem.stripLast(child);
+            try {
+                VirtualFileSystemInode inode = VirtualFileSystem.getVirtualFileSystem().getInodeByPath(parent);
+                return inode.isDirectory() && duringRemerge(
+                        ((VirtualFileSystemDirectory) inode).getMovedAwayAt(VirtualFileSystem.getLast(child)),
+                        remergeStartedAt);
+            } catch (FileNotFoundException e) {
+                child = parent;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * {@link InodeHandle#removeSlave(RemoteSlave)} for an inode the slave did not list, except for what
+     * {@link #keepSlaveDuringRemerge} keeps. A directory is walked the same way as by
+     * {@link #removeSlave(RemoteSlave)}, so the files kept inside it keep the slave as well.
+     */
+    private void removeSlaveForRemerge(InodeHandle inode, RemoteSlave remoteSlave, long remergeStartedAt)
+            throws FileNotFoundException {
+        if (keepSlaveDuringRemerge(inode, remoteSlave, remergeStartedAt)) {
+            return;
+        }
+        if (!inode.isDirectory()) {
+            inode.removeSlave(remoteSlave);
+            return;
+        }
+        DirectoryHandle dir = (DirectoryHandle) inode;
+        if (dir.getInode().getRefCountForSlave(remoteSlave.getName()) == 0) {
+            return;
+        }
+        boolean empty = dir.isEmptyUnchecked();
+        for (InodeHandle child : dir.getInodeHandlesUnchecked()) {
+            removeSlaveForRemerge(child, remoteSlave, remergeStartedAt);
+        }
+        if (!empty && dir.isEmptyUnchecked()) { // if it wasn't empty before, but is now, delete it
+            dir.deleteUnchecked();
+        }
+    }
+
     public void remerge(List<LightRemoteInode> files, RemoteSlave remoteSlave, long lastModified) throws IOException {
         logger.debug("[{}][{}] Handling remerge request", getPath(), remoteSlave.getName());
+        long remergeStartedAt = remoteSlave.getRemergeStartedAt();
         Iterator<LightRemoteInode> sourceItr = files.iterator();
         // source comes pre-sorted from the slave
         List<InodeHandle> destinationList = null;
         try {
             destinationList = new ArrayList<>(getInodeHandlesUnchecked());
         } catch (FileNotFoundException e) {
+            if (pathMovedAwayDuringRemerge(remergeStartedAt)) {
+                // the slave listed it before it was moved: its files are under the new path now, do not create the
+                // old one again
+                logger.debug("[{}][{}] Skipping the listing: the directory was moved after the remerge started",
+                        getPath(), remoteSlave.getName());
+                return;
+            }
             try {
                 // create directory for merging
                 getParent().createDirectoryRecursive(getName(), true);
@@ -550,7 +682,7 @@ public class DirectoryHandle extends InodeHandle implements DirectoryHandleInter
                 while (destination != null) {
                     // can removeSlave()'s from all types of Inodes, no type
                     // checking needed
-                    destination.removeSlave(remoteSlave);
+                    removeSlaveForRemerge(destination, remoteSlave, remergeStartedAt);
 
                     if (destinationItr.hasNext()) {
                         destination = destinationItr.next();
@@ -567,7 +699,10 @@ public class DirectoryHandle extends InodeHandle implements DirectoryHandleInter
                 logger.debug("[{}][{}] hit case 2 (destination == null)", getPath(), remoteSlave.getName());
 
                 while (source != null) {
-                    if (source.isFile()) {
+                    if (movedAwayDuringRemerge(source.getName(), remergeStartedAt)) {
+                        logger.debug("[{}][{}] Not creating {} again: moved after the remerge started", getPath(),
+                                remoteSlave.getName(), source.getName());
+                    } else if (source.isFile()) {
                         try {
                             createRemergedFile(source, remoteSlave, false);
                         } catch (FileExistsException e) {
@@ -615,7 +750,11 @@ public class DirectoryHandle extends InodeHandle implements DirectoryHandleInter
                     remoteSlave.getName(), compare);
 
             if (compare < 0) {
-                if (source.isFile()) {
+                if (movedAwayDuringRemerge(source.getName(), remergeStartedAt)) {
+                    // the listing predates the rename of this name: not a new file, and not a missing directory
+                    logger.debug("[{}][{}] Not creating {} again: moved after the remerge started", getPath(),
+                            remoteSlave.getName(), source.getName());
+                } else if (source.isFile()) {
                     // add the file
                     try {
                         createRemergedFile(source, remoteSlave, false);
@@ -648,7 +787,7 @@ public class DirectoryHandle extends InodeHandle implements DirectoryHandleInter
                 }
             } else if (compare > 0) {
                 // remove the slave
-                destination.removeSlave(remoteSlave);
+                removeSlaveForRemerge(destination, remoteSlave, remergeStartedAt);
                 // advance one runner
                 if (destinationItr.hasNext()) {
                     destination = destinationItr.next();
@@ -691,7 +830,13 @@ public class DirectoryHandle extends InodeHandle implements DirectoryHandleInter
                     if (source.length() != destinationFile.getSize()) {
                         // handle collision
                         Set<RemoteSlave> rslaves = destinationFile.getSlaves();
-                        if (rslaves.contains(remoteSlave) && rslaves.size() == 1) {
+                        if (rslaves.contains(remoteSlave)
+                                && keepSlaveDuringRemerge(destinationFile, remoteSlave, remergeStartedAt)) {
+                            // the slave listed its copy before it changed (an upload to it still running, or done
+                            // after the remerge started): the other size is not a collision and not the file's
+                            // size, leave the file alone, even when this is its only slave (the upload sets the
+                            // size). A file the master does not have on this slave is a real collision, handled below
+                        } else if (rslaves.contains(remoteSlave) && rslaves.size() == 1) {
                             // size of the file has changed, but since this is the only slave with the file, just change the size
                             destinationFile.setSize(source.length());
                         } else {
@@ -865,8 +1010,9 @@ public class DirectoryHandle extends InodeHandle implements DirectoryHandleInter
 
         checkHiddenPath(newDir, user);
 
-        if (!getVFSPermissions().checkPathPermission("makedir", user, newDir)) {
-            throw new PermissionDeniedException("You are not allowed to create a directory at " + newDir.getParent());
+        PermissionDecision decision = getVFSPermissions().checkPathPermissionDecision("makedir", user, newDir);
+        if (!decision.allowed()) {
+            throw new PathPermissionDeniedException("You are not allowed to create a directory at " + newDir.getParent(), decision);
         }
 
         return createDirectoryUnchecked(name, user.getName(), user.getGroup().getName());
@@ -935,8 +1081,9 @@ public class DirectoryHandle extends InodeHandle implements DirectoryHandleInter
 
         checkHiddenPath(this, user);
 
-        if (!getVFSPermissions().checkPathPermission("upload", user, getNonExistentFileHandle(name))) {
-            throw new PermissionDeniedException("You are not allowed to upload to " + getPath());
+        PermissionDecision decision = getVFSPermissions().checkPathPermissionDecision("upload", user, getNonExistentFileHandle(name));
+        if (!decision.allowed()) {
+            throw new PathPermissionDeniedException("You are not allowed to upload to " + getPath(), decision);
         }
 
         return createFileUnchecked(name, user.getName(), user.getGroup().getName(), initialSlave);
@@ -981,20 +1128,89 @@ public class DirectoryHandle extends InodeHandle implements DirectoryHandleInter
     }
 
     /**
-     * For use during PRET
-     * Returns a FileHandle for a possibly non-existant directory in this path
-     * No verification to its existence is made
-     *
-     * @return
+     * Returns a FileHandle for a path given by a user, relative to this directory, that may not exist yet
+     * (PRET, STOR, permission checks before a transfer).
+     * <p>
+     * The path is the one the VFS really uses for that argument: the VFS resolves "." and "..", looks names up
+     * without case and follows links inside a path, so "/pub/../vip/file", "/VIP/file" or a path through a link
+     * all reach /vip/file. Permission checks (perms.conf globs, matched with case) must see that real path, not
+     * the spelling, or they can be bypassed. When the parent directory exists the result is its real path plus
+     * the last name (the stored name when that entry exists, the link target for a link); otherwise the
+     * argument is only normalized.
      */
     public FileHandle getNonExistentFileHandle(String argument) {
-        if (argument.startsWith(VirtualFileSystem.separator)) {
-            // absolute path, easy to handle
-            return new FileHandle(argument);
+        String path = argument.startsWith(VirtualFileSystem.separator) ? argument
+                : (isRoot() ? "" : getPath()) + VirtualFileSystem.separator + argument;
+        return new FileHandle(realPath(path));
+    }
+
+    /**
+     * The path the VFS reaches for an absolute path, see {@link #getNonExistentFileHandle(String)}.
+     */
+    static String realPath(String path) {
+        VirtualFileSystem vfs = VirtualFileSystem.getVirtualFileSystem();
+        try {
+            return followLinks(vfs, vfs.getInodeByPath(path)).getPath();
+        } catch (FileNotFoundException | RuntimeException e) {
+            // does not exist (yet): the parent may
         }
-        // path must be relative
-        return new FileHandle(getPath() + VirtualFileSystem.separator
-                + argument);
+        String normalized = normalize(path);
+        int last = normalized.lastIndexOf(VirtualFileSystem.separator);
+        if (last < 0 || normalized.equals(VirtualFileSystem.separator)) {
+            return normalized;
+        }
+        String parent = last == 0 ? VirtualFileSystem.separator : normalized.substring(0, last);
+        String name = normalized.substring(last + 1);
+        // the parent as the VFS reaches it from the spelled path, which can differ from the normalized one
+        String spelledParent = path.lastIndexOf(VirtualFileSystem.separator) <= 0 ? VirtualFileSystem.separator
+                : path.substring(0, path.lastIndexOf(VirtualFileSystem.separator));
+        for (String candidate : new String[]{spelledParent, parent}) {
+            try {
+                VirtualFileSystemInode dir = followLinks(vfs, vfs.getInodeByPath(candidate));
+                if (dir.isDirectory()) {
+                    String dirPath = dir.getPath();
+                    return (dirPath.equals(VirtualFileSystem.separator) ? "" : dirPath) + VirtualFileSystem.separator + name;
+                }
+            } catch (FileNotFoundException | RuntimeException e) {
+                // try the next one
+            }
+        }
+        return normalized;
+    }
+
+    private static VirtualFileSystemInode followLinks(VirtualFileSystem vfs, VirtualFileSystemInode inode)
+            throws FileNotFoundException {
+        // a few levels, links to links are rare and a loop must not hang the command
+        for (int i = 0; i < 8 && inode.isLink(); i++) {
+            String target = ((VirtualFileSystemLink) inode).getLinkPath();
+            if (!target.startsWith(VirtualFileSystem.separator)) {
+                String parent = inode.getParent().getPath();
+                target = (parent.equals(VirtualFileSystem.separator) ? "" : parent) + VirtualFileSystem.separator + target;
+            }
+            inode = vfs.getInodeByPath(target);
+        }
+        if (inode.isLink()) {
+            throw new FileNotFoundException("Too many levels of links");
+        }
+        return inode;
+    }
+
+    /**
+     * Lexical clean up of an absolute path: "//", "." and ".." ("/.." stays "/").
+     */
+    static String normalize(String path) {
+        Deque<String> parts = new ArrayDeque<>();
+        for (String part : path.split(VirtualFileSystem.separator)) {
+            if (part.isEmpty() || part.equals(".")) {
+                continue;
+            }
+            if (part.equals("..")) {
+                parts.pollLast();
+            } else {
+                parts.addLast(part);
+            }
+        }
+        return VirtualFileSystem.separator + String.join(VirtualFileSystem.separator, parts);
     }
 
     public void removeSlave(RemoteSlave rslave) throws FileNotFoundException {

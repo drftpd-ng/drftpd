@@ -22,11 +22,14 @@ import org.apache.logging.log4j.Logger;
 import org.drftpd.common.extensibility.CommandHook;
 import org.drftpd.common.extensibility.PluginDependencies;
 import org.drftpd.common.extensibility.PluginInterface;
+import org.drftpd.common.network.DataTlsPeerCheck;
 import org.drftpd.common.network.SSLGetContext;
 import org.drftpd.common.slave.SystemInfo;
 import org.drftpd.common.util.PortRange;
 import org.drftpd.common.util.PropertyHelper;
+import org.drftpd.common.util.Version;
 import org.drftpd.master.commands.CommandManagerInterface;
+import org.drftpd.master.commands.login.ClientCertificate;
 import org.drftpd.master.config.ConfigInterface;
 import org.drftpd.master.config.ConfigManager;
 import org.drftpd.master.cron.TimeEventInterface;
@@ -72,7 +75,7 @@ import static org.drftpd.common.util.ConfigLoader.configPath;
 
 public class GlobalContext {
 
-    public static final String VERSION = "DrFTPD 4.0.12-git";
+    public static final String VERSION = Version.getDisplay();
     private static final Logger logger = LogManager.getLogger(GlobalContext.class);
     protected static GlobalContext _gctx;
     private static final DirectoryHandle root = new DirectoryHandle(VirtualFileSystem.separator);
@@ -87,6 +90,7 @@ public class GlobalContext {
     private String _shutdownMessage = null;
     private final Timer _timer = new Timer("GlobalContextTimer");
     private SSLContext _sslContext;
+    private ClientCertificate.Mode _clientAuthMode = ClientCertificate.Mode.NONE;
     private TimeManager _timeManager;
     private IndexEngineInterface _indexEngine;
 
@@ -230,8 +234,14 @@ public class GlobalContext {
         return eventService;
     }
 
-    public void reloadFtpConfig() {
-        _config.reload();
+    public String reloadFtpConfig() {
+        try {
+            return _config.reload();
+        } finally {
+            // master.conf is applied even when perms.conf is rejected: master.ip and master.slave.ip are only
+            // read at startup
+            Master.checkBindIPOnReload(_config.getMainProperties());
+        }
     }
 
     private void loadSlaveSelectionManager(Properties cfg) {
@@ -353,11 +363,21 @@ public class GlobalContext {
      * Depends on root loaded if any slaves connect early.
      */
     private void loadSlaveManager() throws SlaveFileException {
-        // register slavemanager
-        _slaveManager = new SlaveManager();
+        registerSlaveManager(new SlaveManager());
+    }
+
+    /**
+     * Installs the slave manager and registers it for the time events: without them the day, week and month
+     * counters of the slaves are never reset.
+     */
+    protected void registerSlaveManager(SlaveManager slaveManager) {
+        _slaveManager = slaveManager;
+        addTimeEvent(slaveManager);
     }
 
     private void listenForSlaves() {
+        // bind here, on the startup thread: a slave listener that can't be bound stops the master
+        _slaveManager.bindSlaveListener();
         new Thread(_slaveManager, "Listening for slave connections - " + _slaveManager.toString()).start();
     }
 
@@ -414,6 +434,13 @@ public class GlobalContext {
 
         _config = new ConfigManager();
         _config.reload();
+        // resolve master.ip, master.slave.ip and master.data.ip once, before any listener uses them: an invalid
+        // value stops the master here
+        Master.getBindIP();
+        Master.getSlaveBindIP();
+        Master.getDataBindIPs();
+        // an invalid ssl.client_auth stops the master here too
+        _clientAuthMode = ClientCertificate.Mode.fromConfig(getConfig().getMainProperties());
 
         CommitManager.getCommitManager().start();
         _timeManager = new TimeManager();
@@ -421,9 +448,13 @@ public class GlobalContext {
         addTimeEvent(getUserManager());
 
         try {
-            _sslContext = SSLGetContext.getSSLContext();
+            _sslContext = SSLGetContext.getSSLContext(getConfig().getMainProperties());
+        } catch (DataTlsPeerCheck.ConfigException e) {
+            // an invalid ssl.data.* key: refuse to start rather than run with the check silently off
+            throw e;
         } catch (IOException e) {
             logger.warn("Couldn't load SSLContext, SSL/TLS disabled - {}", e.getMessage());
+            logger.debug("Couldn't load SSLContext, SSL/TLS disabled", e);
         } catch (Exception e) {
             logger.warn("Couldn't load SSLContext, SSL/TLS disabled", e);
         }
@@ -438,9 +469,18 @@ public class GlobalContext {
         loadSectionManager(getConfig().getMainProperties());
         loadIndexingEngine(getConfig().getMainProperties());
         loadPlugins();
+        // e.g. the automatic index rebuild: it starts once every plugin is loaded
+        getIndexEngine().pluginsLoaded();
 
         // Subscribe to events
         AnnotationProcessor.process(this);
+    }
+
+    /**
+     * @return whether FTP clients are asked for a certificate in AUTH TLS (ssl.client_auth, read at startup)
+     */
+    public ClientCertificate.Mode getClientAuthMode() {
+        return _clientAuthMode;
     }
 
     public SSLContext getSSLContext() {

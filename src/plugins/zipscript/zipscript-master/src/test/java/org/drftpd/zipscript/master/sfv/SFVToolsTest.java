@@ -122,4 +122,20 @@ public class SFVToolsTest {
 
         assertTrue(SFVTools.getFilesNotMatchingSFV(sfvInfo, dir).isEmpty());
     }
+
+    @Test
+    public void testLowercaseNamesStillMatchFiles() throws Exception {
+        DirectoryHandle dir = createDir("SFVToolsTest3");
+        upload(dir, "Track One.MP3", 1000L, 0x11111111L);
+
+        CaseInsensitiveTreeMap<String, Long> entries = new CaseInsensitiveTreeMap<>();
+        entries.put("Track One.MP3", 0x11111111L);
+        entries.put("Track Two.MP3", 0x22222222L);
+        SFVInfo sfvInfo = new SFVInfo();
+        sfvInfo.setEntries(SFVTools.lowercaseNames(entries));
+
+        assertEquals(List.of("track one.mp3", "track two.mp3"), new ArrayList<>(sfvInfo.getEntries().keySet()));
+        assertTrue(new FileHandle(dir.getPath() + VirtualFileSystem.separator + "track one.mp3").exists());
+        assertTrue(SFVTools.getFilesNotMatchingSFV(sfvInfo, dir).isEmpty());
+    }
 }

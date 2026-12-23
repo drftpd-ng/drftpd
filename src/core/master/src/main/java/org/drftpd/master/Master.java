@@ -22,6 +22,8 @@ import org.apache.logging.log4j.Logger;
 import org.drftpd.master.event.AnnotationProcessor;
 import org.drftpd.master.event.EventSubscriber;
 import org.drftpd.common.socks.Ident;
+import org.drftpd.common.network.InetAddressUtils;
+import org.drftpd.common.util.BindAddressList;
 import org.drftpd.common.util.HostMask;
 import org.drftpd.common.util.HostMaskCollection;
 import org.drftpd.common.util.PropertyHelper;
@@ -38,6 +40,8 @@ import java.io.IOException;
 import java.io.PrintWriter;
 import java.net.*;
 import java.util.*;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.SynchronousQueue;
 import java.util.concurrent.ThreadPoolExecutor;
@@ -57,7 +61,7 @@ public class Master {
 
     private HashMap<String, Properties> _cmds = null;
     private CommandManagerInterface _commandManager = null;
-    private final Vector<BaseFtpConnection> _conns = new Vector();
+    private final List<BaseFtpConnection> _conns = new CopyOnWriteArrayList<>();
     private ThreadPoolExecutor _pool = null;
     private List<HostMaskCollection> _hostmasks = null;
 
@@ -82,19 +86,173 @@ public class Master {
         return _master;
     }
 
-    public static InetAddress getBindIP() {
-        try {
-            String bindIP = PropertyHelper.getProperty(GlobalContext.getConfig().getMainProperties(), "master.ip", "");
-            logger.debug("'master.ip' has been resolved to {}", bindIP);
-            if (bindIP.length() > 0) {
-                return InetAddress.getByName(bindIP);
+    /** master.ip as resolved at startup, see {@link #getBindIPs()} */
+    private static volatile BindAddressList _bindIP;
+
+    /** the master.ip value _bindIP was resolved from, null until it is resolved */
+    private static volatile String _bindIPSetting;
+
+    /**
+     * The addresses of master.ip: the FTP listener binds each of them (all on master.port), and they are the
+     * default of master.slave.ip ({@link #getSlaveBindIPs()}) and master.data.ip ({@link #getDataBindIPs()}).
+     * One value is read as before; a comma-separated list is new in RFC 0008 phase 2.
+     * It is resolved once, the first time it is needed (at startup), and the same addresses are returned
+     * afterwards: a reload of master.conf does not change them, see {@link #checkBindIPOnReload(Properties)}.
+     *
+     * @return the addresses, empty for all interfaces when master.ip is unset or empty
+     * @throws IllegalArgumentException when master.ip is set but invalid; the master refuses to start
+     */
+    public static BindAddressList getBindIPs() {
+        if (_bindIPSetting == null) {
+            synchronized (Master.class) {
+                if (_bindIPSetting == null) {
+                    Properties cfg = GlobalContext.getConfig().getMainProperties();
+                    BindAddressList bindIP = BindAddressList.resolve(cfg, "master.ip", "master.conf");
+                    _bindIP = bindIP;
+                    _bindIPSetting = cfg.getProperty("master.ip", "").trim();
+                    logger.info("'master.ip' is {}", bindIP.isAllInterfaces()
+                            ? "not set, listening on all interfaces"
+                            : "'" + _bindIPSetting + "', using " + bindIP.toText());
+                }
             }
-        } catch(UnknownHostException e) {
-            logger.warn("'master.ip' is not a valid ip address");
-        } catch(Exception e) {
-            logger.error("Unknown error occurred trying to get 'master.ip' config", e);
         }
-        return null;
+        return _bindIP;
+    }
+
+    /**
+     * The first address of master.ip, see {@link #getBindIPs()}.
+     *
+     * @return the address, or null for all interfaces when master.ip is unset or empty
+     */
+    public static InetAddress getBindIP() {
+        return getBindIPs().first();
+    }
+
+    /** master.slave.ip as resolved at startup, see {@link #getSlaveBindIPs()} */
+    private static volatile BindAddressList _slaveBindIP;
+
+    /** the master.slave.ip value _slaveBindIP was resolved from ("" when unset), null until it is resolved */
+    private static volatile String _slaveBindIPSetting;
+
+    /**
+     * The addresses of master.slave.ip: the slave listener (master.bindport) binds each of them.
+     * Unset or empty means the addresses of master.ip ({@link #getBindIPs()}), as before this setting existed;
+     * {@code *} means all interfaces. Like master.ip it is resolved once, at startup, and kept until a restart.
+     *
+     * @return the addresses, empty for all interfaces
+     * @throws IllegalArgumentException when master.slave.ip (or master.ip) is invalid; the master refuses to start
+     */
+    public static BindAddressList getSlaveBindIPs() {
+        if (_slaveBindIPSetting == null) {
+            synchronized (Master.class) {
+                if (_slaveBindIPSetting == null) {
+                    BindAddressList masterIP = getBindIPs();
+                    Properties cfg = GlobalContext.getConfig().getMainProperties();
+                    BindAddressList slaveBindIP = BindAddressList.resolveRole(cfg, "master.slave.ip", "master.conf",
+                            masterIP);
+                    _slaveBindIP = slaveBindIP;
+                    _slaveBindIPSetting = cfg.getProperty("master.slave.ip", "").trim();
+                    if (_slaveBindIPSetting.isEmpty()) {
+                        logger.info("'master.slave.ip' is not set, the slave listener uses master.ip: {}",
+                                slaveBindIP.toText());
+                    } else {
+                        logger.info("'master.slave.ip' is '{}', the slave listener uses {}", _slaveBindIPSetting,
+                                slaveBindIP.toText());
+                    }
+                }
+            }
+        }
+        return _slaveBindIP;
+    }
+
+    /**
+     * The first address of master.slave.ip, see {@link #getSlaveBindIPs()}.
+     *
+     * @return the address, or null for all interfaces
+     */
+    public static InetAddress getSlaveBindIP() {
+        return getSlaveBindIPs().first();
+    }
+
+    /** master.data.ip as resolved at startup, see {@link #getDataBindIPs()} */
+    private static volatile BindAddressList _dataBindIP;
+
+    /** the master.data.ip value _dataBindIP was resolved from ("" when unset), null until it is resolved */
+    private static volatile String _dataBindIPSetting;
+
+    /**
+     * The addresses of master.data.ip: the master's own passive listeners and active connections (listings).
+     * Each connection uses the first address of its peer's family, see {@link BindAddressList#forPeer}.
+     * Unset or empty means the addresses of master.ip ({@link #getBindIPs()}), as before this setting existed;
+     * {@code *} means all interfaces. When the setting is given (not inherited from one master.ip address), each
+     * address is checked with a test bind. Resolved once, at startup, and kept until a restart.
+     *
+     * @return the addresses, empty for all interfaces
+     * @throws IllegalArgumentException when master.data.ip (or master.ip) is invalid or can't be bound; the master
+     *                                  refuses to start
+     */
+    public static BindAddressList getDataBindIPs() {
+        if (_dataBindIPSetting == null) {
+            synchronized (Master.class) {
+                if (_dataBindIPSetting == null) {
+                    BindAddressList masterIP = getBindIPs();
+                    Properties cfg = GlobalContext.getConfig().getMainProperties();
+                    BindAddressList dataBindIP = BindAddressList.resolveRole(cfg, "master.data.ip", "master.conf",
+                            masterIP);
+                    String setting = cfg.getProperty("master.data.ip", "").trim();
+                    if (!setting.isEmpty() || dataBindIP.isList()) {
+                        dataBindIP.checkBindable("master.conf");
+                    }
+                    _dataBindIP = dataBindIP;
+                    _dataBindIPSetting = setting;
+                    if (setting.isEmpty()) {
+                        logger.info("'master.data.ip' is not set, the master's data connections use master.ip: {}",
+                                dataBindIP.toText());
+                    } else {
+                        logger.info("'master.data.ip' is '{}', the master's data connections use {}", setting,
+                                dataBindIP.toText());
+                    }
+                }
+            }
+        }
+        return _dataBindIP;
+    }
+
+    /**
+     * Called after master.conf was read again: master.ip, master.slave.ip and master.data.ip are only read at
+     * startup, say so when one of them changed. The addresses resolved at startup stay in use.
+     *
+     * @return the keys that changed, empty when none did (or when they were not resolved yet)
+     */
+    public static List<String> checkBindIPOnReload(Properties cfg) {
+        List<String> changed = new ArrayList<>();
+        if (cfg == null) {
+            return changed;
+        }
+        if (changedOnReload(cfg, "master.ip", _bindIPSetting, _bindIP)) {
+            changed.add("master.ip");
+        }
+        if (changedOnReload(cfg, "master.slave.ip", _slaveBindIPSetting, _slaveBindIP)) {
+            changed.add("master.slave.ip");
+        }
+        if (changedOnReload(cfg, "master.data.ip", _dataBindIPSetting, _dataBindIP)) {
+            changed.add("master.data.ip");
+        }
+        return changed;
+    }
+
+    private static boolean changedOnReload(Properties cfg, String key, String startup, BindAddressList inUse) {
+        if (startup == null) {
+            return false;
+        }
+        String now = cfg.getProperty(key, "").trim();
+        if (now.equals(startup)) {
+            return false;
+        }
+        logger.warn("'{}' changed in master.conf from '{}' to '{}': this needs a restart of the master,"
+                + " it keeps using {} until then", key, startup, now,
+                inUse == null ? "all interfaces" : inUse.toText());
+        return true;
     }
 
     public static void boot() {
@@ -121,32 +279,24 @@ public class Master {
             // listen for connections
             ServerSocket server;
 
-            if (getBindIP() != null) {
-                server = new ServerSocket();
-                server.bind(new InetSocketAddress(getBindIP(), Integer.parseInt(PropertyHelper.getProperty(cfg, "master.port"))));
-                logger.info("Listening on {}:{}", server.getInetAddress(), server.getLocalPort());
-            } else {
-                server = new ServerSocket(Integer.parseInt(PropertyHelper.getProperty(cfg, "master.port")));
-                logger.info("Listening on port {}", server.getLocalPort());
-            }
-            server.setPerformancePreferences(1, 1, 0);
-            server.setSoTimeout(1000); // 1 second
+            // one listener per master.ip address (RFC 0008 phase 2), all bound before any accepts: one that
+            // can't be bound stops the master
+            List<ServerSocket> servers = bindFtpListeners(getBindIPs(),
+                    Integer.parseInt(PropertyHelper.getProperty(cfg, "master.port")));
+            server = servers.get(0);
 
             getConnectionManager().createThreadPool();
 
             // Load our hostsmasks from the user manager
             getConnectionManager().refreshIPMasks();
 
-            while (true) {
-                try {
-                    getConnectionManager().start(server.accept());
-                } catch(SocketTimeoutException e) {
-                    // Ignore
-                } catch(IOException e) {
-                    logger.error("Caught IOException while accepting new connection", e);
-                    break;
-                }
+            for (ServerSocket other : servers.subList(1, servers.size())) {
+                Thread t = new Thread(() -> acceptLoop(other), "FTP listener on "
+                        + InetAddressUtils.toShortString(other.getInetAddress()) + ":" + other.getLocalPort());
+                t.setDaemon(true);
+                t.start();
             }
+            acceptLoop(server);
             logger.error("Reached the end of 'main' thread");
 
             // catches subclasses of Error and Exception
@@ -155,6 +305,109 @@ public class Master {
             logger.error("", th);
             System.exit(1);
         }
+    }
+
+    /**
+     * Binds the FTP listener: one socket per address of master.ip, all on the same port, or one socket on all
+     * interfaces when master.ip is unset (as before lists existed).
+     *
+     * @throws IOException when an address can't be bound; the sockets already bound are closed
+     */
+    static List<ServerSocket> bindFtpListeners(BindAddressList addresses, int port) throws IOException {
+        List<ServerSocket> servers = new ArrayList<>();
+        try {
+            if (addresses.isAllInterfaces()) {
+                ServerSocket server = new ServerSocket(port);
+                servers.add(server);
+                logger.info("Listening on port {}", server.getLocalPort());
+            } else {
+                for (InetAddress bindIP : addresses.getAddresses()) {
+                    ServerSocket server = new ServerSocket();
+                    servers.add(server);
+                    server.bind(new InetSocketAddress(bindIP, port));
+                    logger.info("Listening on {}:{}", server.getInetAddress(), server.getLocalPort());
+                }
+            }
+            for (ServerSocket server : servers) {
+                server.setPerformancePreferences(1, 1, 0);
+                server.setSoTimeout(1000); // 1 second
+            }
+        } catch (IOException | RuntimeException e) {
+            for (ServerSocket server : servers) {
+                try {
+                    server.close();
+                } catch (IOException ignored) {
+                }
+            }
+            throw e;
+        }
+        return servers;
+    }
+
+    private static void acceptLoop(ServerSocket server) {
+        while (true) {
+            Socket sock;
+            try {
+                sock = server.accept();
+            } catch (SocketTimeoutException e) {
+                continue;
+            } catch (Throwable e) {
+                if (!acceptFailed(server, e)) {
+                    System.exit(1);
+                }
+                continue;
+            }
+            startConnection(sock, getConnectionManager()::start);
+        }
+    }
+
+    /** What to do with an accepted connection, see {@link #start(Socket)}. */
+    @FunctionalInterface
+    interface ConnectionStarter {
+        void start(Socket sock) throws IOException;
+    }
+
+    /**
+     * Hands an accepted connection over. Whatever goes wrong with one connection only closes that connection: an
+     * exception or Error here must not end the thread of a listener, or its address would silently stop taking
+     * connections.
+     */
+    static void startConnection(Socket sock, ConnectionStarter starter) {
+        try {
+            starter.start(sock);
+        } catch (Throwable t) {
+            logger.error("Could not start the connection from {}, closing it",
+                    GlobalContext.getConfig().getHideIps() ? "<iphidden>" : sock.getRemoteSocketAddress(), t);
+            try {
+                sock.close();
+            } catch (IOException ignored) {
+            }
+        }
+    }
+
+    /**
+     * An accept() that fails on an open listener (for example when the process is out of file descriptors) is
+     * logged and retried after a second: the address keeps taking connections once the cause is gone. A listener
+     * that is closed can't be used again: the master stops rather than keep running with one of its master.ip
+     * addresses silently lost.
+     *
+     * @return true to keep accepting on this listener, false when the master must stop
+     */
+    static boolean acceptFailed(ServerSocket server, Throwable e) {
+        String where = InetAddressUtils.toShortString(server.getInetAddress()) + ":" + server.getLocalPort();
+        if (server.isClosed()) {
+            logger.fatal("The FTP listener on {} is closed and can't accept connections any more, stopping the"
+                    + " master", where, e);
+            return false;
+        }
+        logger.error("Error while accepting a new connection on {}, retrying in 1 second", where, e);
+        try {
+            Thread.sleep(1000);
+        } catch (InterruptedException ie) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
+        return true;
     }
 
     public static GlobalContext getGlobalContext() {
@@ -166,9 +419,6 @@ public class Master {
     }
 
     public void createThreadPool() {
-        // Make sure we can accomodate the max connections
-        _conns.ensureCapacity(getMaxConnections());
-
         _pool = new ThreadPoolExecutor(getMaxConnections(), getMaxConnections(), Long.MAX_VALUE, TimeUnit.NANOSECONDS,
                 new SynchronousQueue<>(), new ConnectionThreadFactory(), new ThreadPoolExecutor.AbortPolicy());
         _pool.allowCoreThreadTimeOut(false);
@@ -196,10 +446,8 @@ public class Master {
         int userCount = 0;
         int ipCount = 0;
 
-        Enumeration<BaseFtpConnection> conns = _conns.elements();
-        while (conns.hasMoreElements()) {
+        for (BaseFtpConnection tempConnection : _conns) {
             try {
-                BaseFtpConnection tempConnection = conns.nextElement();
                 if (tempConnection.getUser().getName().equals(user.getName())) {
                     userCount++;
                     if (tempConnection.getClientAddress().equals(baseConnection.getClientAddress())) {
@@ -330,14 +578,23 @@ public class Master {
         conn.setObject(BaseFtpConnection.HOSTMASKS, masks);
         conn.setObject(BaseFtpConnection.BOUNCERALLOWED, bouncer_allowed);
 
+        execute(conn, _pool);
+    }
+
+    /** Registers the connection and starts it in the pool. One that can't be started is not left registered. */
+    void execute(BaseFtpConnection conn, Executor pool) {
         _conns.add(conn);
         try {
-            _pool.execute(conn);
+            pool.execute(conn);
         } catch (RejectedExecutionException e) {
             logger.warn("The pool rejected to start connection, closing");
             conn.printOutput(new FtpReply(421, "Connection closing"));
             conn.shutdownSocket();
             _conns.remove(conn);
+        } catch (RuntimeException | Error e) {
+            // no thread could be started for example: it would count as a connected user until a restart
+            _conns.remove(conn);
+            throw e;
         }
     }
 

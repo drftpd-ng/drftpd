@@ -1,0 +1,63 @@
+{
+  "@type":"org.drftpd.master.vfs.VirtualFileSystemFile",
+  "_slaves":{
+    "@type":"java.util.HashSet",
+    "@items":[
+      "slave1"
+    ]
+  },
+  "_size":7340032,
+  "_username":"compatuser",
+  "_group":"compatgroup",
+  "_keyedMap":{
+    "@keys":[
+      {
+        "@type":"org.drftpd.common.dynamicdata.Key",
+        "_key":"checksum",
+        "_owner":"org.drftpd.master.vfs.VirtualFileSystemFile"
+      },
+      {
+        "@type":"org.drftpd.common.dynamicdata.Key",
+        "_key":"xfertime",
+        "_owner":"org.drftpd.master.vfs.VirtualFileSystemFile"
+      }
+    ],
+    "@items":[
+      51966,
+      10
+    ]
+  },
+  "_pluginMap":{
+    "@keys":[
+      {
+        "@type":"org.drftpd.common.dynamicdata.Key",
+        "_key":"mp3",
+        "_owner":"org.drftpd.zipscript.common.mp3.MP3Info"
+      }
+    ],
+    "@items":[
+      {
+        "@type":"org.drftpd.zipscript.common.mp3.MP3Info",
+        "_id3tag":{
+          "_genre":-1,
+          "_track":0,
+          "_artist":"Compät Artist",
+          "_album":"Album \"X\"",
+          "_title":"Track",
+          "_comment":"",
+          "_year":"1995"
+        },
+        "_bitrate":320000,
+        "_samplerate":"44100",
+        "_encodingtype":"CBR",
+        "_stereoMode":"Joint Stereo",
+        "_runtime":183.5
+      }
+    ]
+  },
+  "_untypedPluginMap":{
+    "@type":"java.util.TreeMap"
+  },
+  "_lastModified":1700000003000,
+  "_creationTime":1700000002000
+}

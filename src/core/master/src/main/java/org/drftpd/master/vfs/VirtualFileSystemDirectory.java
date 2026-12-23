@@ -26,7 +26,6 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
-import java.util.concurrent.atomic.AtomicInteger;
 
 
 /**
@@ -42,7 +41,10 @@ public class VirtualFileSystemDirectory extends VirtualFileSystemInode {
     private final transient TreeMap<String, SoftReference<VirtualFileSystemInode>> _files =
             new CaseInsensitiveTreeMap<String, SoftReference<VirtualFileSystemInode>>();
     private boolean _placeHolderLastModified;
-    private Map<String, AtomicInteger> _slaveRefCounts = new TreeMap<>();
+    private Map<String, Integer> _slaveRefCounts = new TreeMap<>();
+    // Names renamed or moved out of this directory while a remerge was open, and when (master clock). Not saved,
+    // null when empty, see RemergeWindows
+    private transient TreeMap<String, Long> _movedAway;
 
     public VirtualFileSystemDirectory(String user, String group) {
         super(user, group);
@@ -61,6 +63,13 @@ public class VirtualFileSystemDirectory extends VirtualFileSystemInode {
     protected synchronized void addChild(VirtualFileSystemInode inode, boolean updateLastModified) {
         _files.put(inode.getName(), new SoftReference<>(
                 inode));
+        if (_movedAway != null) {
+            // the name is in use again, a listing that has it is not about the inode that moved away
+            _movedAway.remove(inode.getName());
+            if (_movedAway.isEmpty()) {
+                _movedAway = null;
+            }
+        }
         if (updateLastModified &&
                 (getLastModified() < inode.getLastModified() || _placeHolderLastModified)) {
             setLastModified(inode.getLastModified());
@@ -343,6 +352,63 @@ public class VirtualFileSystemDirectory extends VirtualFileSystemInode {
     }
 
     /**
+     * Records that the inode with this name was renamed or moved out of this directory at the given time (master
+     * clock), until a new inode takes the name. A slave's listing of this directory taken before the move still has
+     * the name: the remerge uses this record not to create it again.
+     */
+    protected void recordMovedAway(String name, long movedAt) {
+        // only while a remerge is open: a listing older than the move can only come from one
+        if (!RemergeWindows.track(this)) {
+            return;
+        }
+        synchronized (this) {
+            if (_movedAway == null) {
+                _movedAway = new CaseInsensitiveTreeMap<>();
+            }
+            _movedAway.put(name, movedAt);
+        }
+        if (!RemergeWindows.track(this)) {
+            // the last open remerge ended meanwhile
+            dropMovedAwayBefore(Long.MAX_VALUE);
+        }
+    }
+
+    /**
+     * Drops the moved-away records older than the given time (master clock).
+     *
+     * @return true if records are left
+     */
+    synchronized boolean dropMovedAwayBefore(long time) {
+        if (_movedAway == null) {
+            return false;
+        }
+        _movedAway.values().removeIf(movedAt -> movedAt < time);
+        if (_movedAway.isEmpty()) {
+            _movedAway = null;
+        }
+        return _movedAway != null;
+    }
+
+    /**
+     * @return true if this directory holds moved-away records (tests)
+     */
+    synchronized boolean hasMovedAwayRecords() {
+        return _movedAway != null;
+    }
+
+    /**
+     * @return when (master clock) the inode with this name was renamed or moved out of this directory, 0 if not since
+     * the master started or if a new inode took the name since
+     */
+    public synchronized long getMovedAwayAt(String name) {
+        if (_movedAway == null) {
+            return 0L;
+        }
+        Long movedAt = _movedAway.get(name);
+        return movedAt == null ? 0L : movedAt;
+    }
+
+    /**
      * Remove the inode from the directory tree.
      *
      * @param child
@@ -427,73 +493,70 @@ public class VirtualFileSystemDirectory extends VirtualFileSystemInode {
     }
 
     /**
-     * @return a copy of the slave reference counts of this directory. The values are new
-     * {@link AtomicInteger} objects, so changing them does not change the counts of this directory.
+     * @return a copy of the slave reference counts of this directory, changing it does not change
+     * the counts of this directory.
      */
-    public Map<String, AtomicInteger> getSlaveRefCounts() {
+    public Map<String, Integer> getSlaveRefCounts() {
         synchronized (_slaveRefCounts) {
-            return copySlaveRefCounts(_slaveRefCounts);
+            return new TreeMap<>(_slaveRefCounts);
         }
     }
 
-    public void setSlaveRefCounts(Map<String, AtomicInteger> slaveRefCounts) {
-        Map<String, AtomicInteger> copy = copySlaveRefCounts(slaveRefCounts);
+    public void setSlaveRefCounts(Map<String, Integer> slaveRefCounts) {
+        Map<String, Integer> normalized = normalizeSlaveRefCounts(slaveRefCounts);
         synchronized (_slaveRefCounts) {
             _slaveRefCounts.clear();
-            _slaveRefCounts.putAll(copy);
+            _slaveRefCounts.putAll(normalized);
         }
     }
 
-    /**
-     * Counts that are 0 (or less) are kept in .dirProperties files written by earlier versions,
-     * drop them once the directory is loaded. The on-disk format is unchanged.
-     */
     @Override
     public void inodeLoadCompleted() {
+        // Directories saved before slave ref counts were plain Integers store them as AtomicInteger,
+        // and json-io may also read numbers back as Long: convert everything to Integer once loaded.
         synchronized (_slaveRefCounts) {
-            _slaveRefCounts.entrySet().removeIf(entry -> {
-                AtomicInteger count = entry.getValue();
-                if (count == null || count.get() == 0) {
-                    return true;
-                }
-                if (count.get() < 0) {
-                    logger.warn("Dropping negative ref count {} for slave {} loaded for {}", count.get(), entry.getKey(), getName());
-                    return true;
-                }
-                return false;
-            });
+            Map<String, Integer> normalized = normalizeSlaveRefCounts(_slaveRefCounts);
+            _slaveRefCounts.clear();
+            _slaveRefCounts.putAll(normalized);
         }
         super.inodeLoadCompleted();
     }
 
     /**
-     * @return a new map holding new {@link AtomicInteger} objects with the positive counts of the given map.
+     * Returns a copy of the given counts with every value converted to Integer, whatever Number type
+     * it was deserialized as. Entries that are not positive are dropped, as a slave cannot hold a
+     * negative or zero number of files.
      */
-    private static Map<String, AtomicInteger> copySlaveRefCounts(Map<String, AtomicInteger> counts) {
-        Map<String, AtomicInteger> copy = new TreeMap<>();
+    static Map<String, Integer> normalizeSlaveRefCounts(Map<String, ?> counts) {
+        Map<String, Integer> normalized = new TreeMap<>();
         if (counts == null) {
-            return copy;
+            return normalized;
         }
-        for (Map.Entry<String, AtomicInteger> entry : counts.entrySet()) {
-            if (entry.getValue() != null && entry.getValue().get() > 0) {
-                copy.put(entry.getKey(), new AtomicInteger(entry.getValue().get()));
+        for (Map.Entry<String, ?> entry : counts.entrySet()) {
+            Object value = entry.getValue();
+            if (!(value instanceof Number)) {
+                logger.warn("Ignoring slave ref count for slave {} with unexpected value {}", entry.getKey(), value);
+                continue;
+            }
+            int count = ((Number) value).intValue();
+            if (count > 0) {
+                normalized.put(entry.getKey(), count);
+            } else if (count < 0) {
+                logger.warn("Ignoring negative slave ref count {} for slave {}", count, entry.getKey());
             }
         }
-        return copy;
+        return normalized;
     }
 
     /**
-     * Adds delta to the count of the given slave and removes the entry once it reaches 0.
-     * Must be called while holding the lock on _slaveRefCounts.
+     * Adds delta to the count for slave, removing the entry when it reaches 0.
+     * Must be called while holding the _slaveRefCounts lock.
      */
     private void adjustSlaveRefCount(String slave, int delta) {
-        AtomicInteger currentCount = _slaveRefCounts.get(slave);
-        if (currentCount == null) {
-            currentCount = new AtomicInteger(0);
-            _slaveRefCounts.put(slave, currentCount);
-        }
-        int newCount = currentCount.addAndGet(delta);
-        if (newCount <= 0) {
+        int newCount = _slaveRefCounts.getOrDefault(slave, 0) + delta;
+        if (newCount > 0) {
+            _slaveRefCounts.put(slave, newCount);
+        } else {
             if (newCount < 0) {
                 logger.warn("Ref count for slave {} on {} went negative ({}), removing it, run SITE FIXSLAVECOUNT to rebuild the counts", slave, getPath(), newCount);
             }
@@ -501,11 +564,11 @@ public class VirtualFileSystemDirectory extends VirtualFileSystemInode {
         }
     }
 
-    protected void addChildSlaveRefCounts(VirtualFileSystemInode childInode, Map<String, AtomicInteger> childRefCounts) {
+    protected void addChildSlaveRefCounts(VirtualFileSystemInode childInode, Map<String, Integer> childRefCounts) {
         if (!childRefCounts.isEmpty()) {
             synchronized (_slaveRefCounts) {
-                for (Map.Entry<String, AtomicInteger> refEntry : childRefCounts.entrySet()) {
-                    adjustSlaveRefCount(refEntry.getKey(), refEntry.getValue().intValue());
+                for (Map.Entry<String, Integer> refEntry : childRefCounts.entrySet()) {
+                    adjustSlaveRefCount(refEntry.getKey(), refEntry.getValue());
                 }
             }
             if (!isRoot()) {
@@ -515,17 +578,17 @@ public class VirtualFileSystemDirectory extends VirtualFileSystemInode {
         commit();
     }
 
-    protected void removeChildSlaveRefCounts(VirtualFileSystemInode childInode, Map<String, AtomicInteger> childRefCounts) {
+    protected void removeChildSlaveRefCounts(VirtualFileSystemInode childInode, Map<String, Integer> childRefCounts) {
         if (!childRefCounts.isEmpty()) {
             synchronized (_slaveRefCounts) {
-                for (Map.Entry<String, AtomicInteger> refEntry : childRefCounts.entrySet()) {
+                for (Map.Entry<String, Integer> refEntry : childRefCounts.entrySet()) {
                     if (!_slaveRefCounts.containsKey(refEntry.getKey())) {
                         // Shouldn't happen since we're removing a child, therefore we should have
                         // counts for the slaves referenced by the child
-                        logger.error("Removing child {} from {} child contained a count of {} for slave {} but the slave has no count against this directory", childInode.getPath(), getPath(), refEntry.getValue().intValue(), refEntry.getKey());
+                        logger.error("Removing child {} from {} child contained a count of {} for slave {} but the slave has no count against this directory", childInode.getPath(), getPath(), refEntry.getValue(), refEntry.getKey());
                         continue;
                     }
-                    adjustSlaveRefCount(refEntry.getKey(), -refEntry.getValue().intValue());
+                    adjustSlaveRefCount(refEntry.getKey(), -refEntry.getValue());
                 }
             }
             if (!isRoot()) {
@@ -564,18 +627,13 @@ public class VirtualFileSystemDirectory extends VirtualFileSystemInode {
     }
 
     protected int getRefCountForSlave(String slave) {
-        AtomicInteger slaveCount;
         synchronized (_slaveRefCounts) {
-            slaveCount = _slaveRefCounts.get(slave);
+            return _slaveRefCounts.getOrDefault(slave, 0);
         }
-        if (slaveCount == null) {
-            return 0;
-        }
-        return slaveCount.get();
     }
 
     protected void recalcSlaveRefCounts() {
-        TreeMap<String, AtomicInteger> updCounts = new TreeMap<>();
+        TreeMap<String, Integer> updCounts = new TreeMap<>();
         for (InodeHandle inode : getInodes()) {
             if (inode.isDirectory()) {
                 try {
@@ -586,13 +644,9 @@ public class VirtualFileSystemDirectory extends VirtualFileSystemInode {
                 }
             }
             try {
-                // Always sum into a new AtomicInteger: storing the child's object here and adding
-                // the other children to it would overwrite the child's own count (issue #52)
-                for (Map.Entry<String, AtomicInteger> entry : inode.getSlaveRefCounts().entrySet()) {
-                    int count = entry.getValue().get();
-                    if (count > 0) {
-                        updCounts.computeIfAbsent(entry.getKey(), k -> new AtomicInteger(0)).addAndGet(count);
-                    }
+                // Integers are immutable, so a child's counts can no longer be modified through this map
+                for (Map.Entry<String, Integer> entry : inode.getSlaveRefCounts().entrySet()) {
+                    updCounts.merge(entry.getKey(), entry.getValue(), Integer::sum);
                 }
             } catch (FileNotFoundException e) {
                 // Inode has been deleted, skip it

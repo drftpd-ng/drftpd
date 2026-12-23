@@ -3,8 +3,9 @@
 ###################################################################################################
 
 # Displayed as the site tagline on first connection.
+# ${version} is replaced by the running version and git commit, for example DrFTPD 4.0.12 (87d6ba0).
 # Leave it alone and you will see the version following by link.
-login_prompt DrFTPD 4.0.12-git https://github.com/drftpd-ng/drftpd
+login_prompt ${version} https://github.com/drftpd-ng/drftpd
 
 ###################################################################################################
 #                                                                                                 #
@@ -102,6 +103,22 @@ allow_connections        *
 # To be used if your master does not report the correct outside ip for
 #  PASV commands.
 #pasv_addr xxx.xxx.xxx.xxx
+#
+# pasv_addr here is the master's own address (directory listings). The address a slave
+#  announces for passive transfers is set per slave, not in this file:
+#   SITE SLAVE <slavename> SET pasv_addr <address or host name>
+#     used by PASV and CPSV, and by EPSV with the EPSV ADDRESS extension
+#   SITE SLAVE <slavename> SET pasv_addr6 <IPv6 address>
+#     optional: the address EPSV with the EPSV ADDRESS extension announces to IPv6
+#     clients, while pasv_addr stays the IPv4 one for PASV. Deliberately stricter
+#     than pasv_addr: SET refuses everything but an IPv6 address literal a client
+#     can connect to, so no host name, no ::, no multicast, no IPv4-mapped
+#     (::ffff:a.b.c.d), IPv4-compatible (::a.b.c.d) or IPv4-translated
+#     (::ffff:0:a.b.c.d) form, and no zone id. A link-local fe80:: address is
+#     accepted, but a remote client can't use it without a zone.
+#     Set it on every slave or on none: the slave is chosen at PRET, before the
+#     client says IPv4 or IPv6, so IPv6-only clients fail on slaves without it.
+#     Remove it with SITE SLAVE <slavename> UNSET pasv_addr6. See UPGRADING.txt.
 
 # If you have (an) ftp bouncer(s), you have to put their IP(s) here so that drftpd
 #  knows if the connection is from a bouncer or a regular user.
@@ -114,6 +131,15 @@ userrejectsecure        !*
 userrejectinsecure      *
 denydiruncrypted        *
 denydatauncrypted       *
+
+# TLS client certificates of FTP users, needs ssl.client_auth=want in master.conf (see UPGRADING.txt).
+# The SHA-256 fingerprint must be on the account: SITE CHANGE <user> cert add <fingerprint>
+# usercertrequired: only log in with a certificate that is on the account, then the password as usual
+# usercertlogin: a certificate that is on the account logs in without a password; without one the password
+#  is asked, unless usercertrequired matches too
+# Default: nobody
+#usercertrequired       =siteop
+#usercertlogin          =trusted
 
 # Hide IP's in logs?
 # Default: [true]
@@ -148,6 +174,36 @@ pre	/pre/* =siteop
 # EXAMPLES:                                                                                        #
 # denydownload /PATH* =group -user                                                                 #
 # denydownload /PATH* *                                                                            #
+#                                                                                                  #
+####################################################################################################
+
+####################################################################################################
+#                                                                                                  #
+# Release completeness rules (zipscript plugin). Both are OFF unless you add a line.              #
+#                                                                                                  #
+# downloadinc    /PATH* <who is exempt>                                                            #
+#   Denies downloading (RETR) any file of a release that is NOT complete yet (anti-leech of races).#
+#                                                                                                  #
+# deletecomplete /PATH* <who is exempt>                                                            #
+#   Denies DELE and SITE WIPE of any file or directory INSIDE a release that is complete.          #
+#   (The release directory itself can still be wiped, only what is inside it is protected.)        #
+#                                                                                                  #
+# How it works:                                                                                    #
+#  - The first line whose path matches the directory holding the file wins. If no line matches,    #
+#    nothing changes. The users/groups on the line are the EXEMPT ones: they may still            #
+#    download/delete. Use !* for "nobody is exempt".                                               #
+#  - The release is the directory holding the .sfv. A release with only .zip files uses the zip    #
+#    DIZ file total. A file in a subdirectory without its own sfv (CD1, Sample...) belongs to the  #
+#    nearest parent directory (up to 2 levels up) holding an .sfv or .zip files.                   #
+#  - Complete = every file listed in the sfv (or the DIZ total) is present. If the state cannot    #
+#    be determined (no sfv, slave offline, unreadable sfv) the command is ALLOWED.                 #
+#  - They are checked on RETR, DELE and SITE WIPE only. Plugins that delete without permission     #
+#    checks (AutoFreeSpace, REQDELETE, SITE FIND -wipe...) are not affected.                       #
+#                                                                                                  #
+# EXAMPLES:                                                                                        #
+# downloadinc    /MP3/* =siteop -uploader                                                          #
+# deletecomplete /MP3/* =siteop                                                                    #
+# deletecomplete /ARCHIVE/* !*                                                                     #
 #                                                                                                  #
 ####################################################################################################
 
@@ -188,6 +244,23 @@ pre	/pre/* =siteop
 # wipeex         ^/[^/]+$   !*    (nobody can wipe anything directly in the root dir)              #
 #                                                                                                  #
 ####################################################################################################
+
+# Optional reason shown to the FTP client when a line denies an action.
+# Works on the makedir, upload, download, delete, deleteown, rename, renameown
+#  and wipe lines and their 'ex' variants (not on privpath, a hidden path stays
+#  hidden). Exact syntax, always at the end of the line, after the groups:
+#    reason="<text>"   the quotes close at the end of the line
+#    reason=<word>     a single word, the last token of the line
+#  No word of the text may start with % * - = or ! (they would be read as
+#  groups/users). Anything else (e.g. 'reason=a =siteop') is not a reason: it is
+#  read as before (an ACL entry that matches nobody) and a WARN is logged.
+#  The text is only sent when this line is the first matching one and denies the
+#  user, as "530 Access denied: <text>" (550 for SITE WIPE; SITE WIPE also shows
+#  the reason of a delete/deleteown line that refuses the delete). Lines without
+#  reason keep the generic "530 Access denied". The pattern and the groups are
+#  never shown, only your text.
+# Example (MKD /0DAY/1029/Some.Release.German-GRP):
+#makedirex [._-](chinese|czech|danish|german|italian|polish|spanish)[._-] !* reason="German releases are not allowed here"
 
 # Allow only ASCII characters on MKD/STOR/RNTO.
 makedirex [^\p{ASCII}] !*

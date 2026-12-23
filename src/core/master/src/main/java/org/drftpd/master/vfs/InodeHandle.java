@@ -27,6 +27,8 @@ import org.drftpd.master.GlobalContext;
 import org.drftpd.master.slavemanagement.RemoteSlave;
 import org.drftpd.master.slavemanagement.SlaveManager;
 import org.drftpd.master.usermanager.User;
+import org.drftpd.master.vfs.perms.PathPermissionDeniedException;
+import org.drftpd.master.vfs.perms.PermissionDecision;
 import org.drftpd.master.vfs.perms.VFSPermissions;
 import org.drftpd.master.vfs.perms.WipeTreeCheck;
 import org.drftpd.slave.exceptions.FileExistsException;
@@ -37,7 +39,6 @@ import java.util.Collections;
 import java.util.Iterator;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.atomic.AtomicInteger;
 
 
 /**
@@ -133,6 +134,17 @@ public abstract class InodeHandle implements InodeHandleInterface, Comparable<In
      * @throws PermissionDeniedException if the user is not allowed to delete the file.
      */
     public void delete(User user) throws FileNotFoundException, PermissionDeniedException {
+        checkDeletePermission(user);
+        deleteUnchecked();
+    }
+
+    /**
+     * The checks of {@link #delete(User)} without deleting: hidden path, then 'deleteown' for the owner or 'delete'.
+     *
+     * @throws FileNotFoundException     if it doesn't exists.
+     * @throws PermissionDeniedException if the user is not allowed to delete the file.
+     */
+    public void checkDeletePermission(User user) throws FileNotFoundException, PermissionDeniedException {
         if (user == null) {
             throw new PermissionDeniedException("User cannot be null");
         }
@@ -141,9 +153,10 @@ public abstract class InodeHandle implements InodeHandleInterface, Comparable<In
 
         boolean allowed = false;
         if (user.getName().equals(getUsername())) {
-            if (!getVFSPermissions().checkPathPermission("deleteown", user, this)) {
+            PermissionDecision decision = getVFSPermissions().checkPathPermissionDecision("deleteown", user, this);
+            if (!decision.allowed()) {
                 // the user owns the file althought it doesnt have enough perms to delete it.
-                throw new PermissionDeniedException("You are not allowed to delete " + getPath());
+                throw new PathPermissionDeniedException("You are not allowed to delete " + getPath(), decision);
             }
             // the user owns the file and has enough perms to delete it.
 
@@ -151,11 +164,12 @@ public abstract class InodeHandle implements InodeHandleInterface, Comparable<In
             allowed = true;
         }
 
-        if (!allowed && !getVFSPermissions().checkPathPermission("delete", user, this)) {
-            throw new PermissionDeniedException("You are not allowed to delete " + getPath());
+        if (!allowed) {
+            PermissionDecision decision = getVFSPermissions().checkPathPermissionDecision("delete", user, this);
+            if (!decision.allowed()) {
+                throw new PathPermissionDeniedException("You are not allowed to delete " + getPath(), decision);
+            }
         }
-
-        deleteUnchecked();
     }
 
     /**
@@ -166,8 +180,9 @@ public abstract class InodeHandle implements InodeHandleInterface, Comparable<In
      * @throws PermissionDeniedException if a matching 'wipe' line excludes the user.
      */
     public void checkWipePermission(User user) throws PermissionDeniedException {
-        if (!getVFSPermissions().checkPathPermission("wipe", user, this, true)) {
-            throw new PermissionDeniedException("Wiping this path is not allowed");
+        PermissionDecision decision = getVFSPermissions().checkPathPermissionDecision("wipe", user, this, true);
+        if (!decision.allowed()) {
+            throw new PathPermissionDeniedException("Wiping this path is not allowed", decision);
         }
     }
 
@@ -353,9 +368,10 @@ public abstract class InodeHandle implements InodeHandleInterface, Comparable<In
 
         boolean allowed = false;
         if (user.getName().equals(getUsername())) {
-            if (!getVFSPermissions().checkPathPermission("renameown", user, this)) {
+            PermissionDecision decision = getVFSPermissions().checkPathPermissionDecision("renameown", user, this);
+            if (!decision.allowed()) {
                 // the user owns the file althought it doesnt have enough perms to rename it.
-                throw new PermissionDeniedException("You are not allowed to rename " + getPath());
+                throw new PathPermissionDeniedException("You are not allowed to rename " + getPath(), decision);
             }
             // the user owns the file and has enough perms to rename it.
 
@@ -363,8 +379,11 @@ public abstract class InodeHandle implements InodeHandleInterface, Comparable<In
             allowed = true;
         }
 
-        if (!allowed && !getVFSPermissions().checkPathPermission("rename", user, this)) {
-            throw new PermissionDeniedException("You are not allowed to rename " + getPath());
+        if (!allowed) {
+            PermissionDecision decision = getVFSPermissions().checkPathPermissionDecision("rename", user, this);
+            if (!decision.allowed()) {
+                throw new PathPermissionDeniedException("You are not allowed to rename " + getPath(), decision);
+            }
         }
 
         renameToUnchecked(toInode);
@@ -438,6 +457,10 @@ public abstract class InodeHandle implements InodeHandleInterface, Comparable<In
             }
 
             if (exists()) {
+                // its content was moved into the existing directory: a remerge must not bring the old name back
+                // from a listing older than this merge
+                VirtualFileSystemInode merged = getInode();
+                merged.getParent().recordMovedAway(merged.getName(), System.currentTimeMillis());
                 deleteUnchecked();
             }
 
@@ -576,7 +599,7 @@ public abstract class InodeHandle implements InodeHandleInterface, Comparable<In
         return getInode().getUntypedPluginMetaData(key);
     }
 
-    public Map<String, AtomicInteger> getSlaveRefCounts() throws FileNotFoundException {
+    public Map<String, Integer> getSlaveRefCounts() throws FileNotFoundException {
         return getInode().getSlaveRefCounts();
     }
 

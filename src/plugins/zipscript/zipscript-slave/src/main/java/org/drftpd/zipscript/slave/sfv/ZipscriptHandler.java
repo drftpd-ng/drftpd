@@ -27,6 +27,9 @@ import org.drftpd.zipscript.common.sfv.AsyncResponseSFVInfo;
 import org.drftpd.zipscript.common.sfv.SFVInfo;
 
 import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.StandardOpenOption;
 import java.util.zip.CRC32;
 import java.util.zip.CheckedInputStream;
 
@@ -48,11 +51,52 @@ public class ZipscriptHandler extends AbstractHandler {
 
     public AsyncResponse handleSfvFile(AsyncCommandArgument ac) {
         try {
+            String[] args = ac.getArgsArray();
+            if (args.length > 1 && SFVInfo.STRICT.equals(args[1])) {
+                checkStrict(getSlaveObject().getRoots().getFile(args[0]));
+            }
             return new AsyncResponseSFVInfo(ac.getIndex(),
-                    getSFVFile(getSlaveObject(), ac.getArgs()));
+                    getSFVFile(getSlaveObject(), args[0]));
         } catch (IOException e) {
             return new AsyncResponseException(ac.getIndex(), e);
         }
+    }
+
+    public AsyncResponse handleWriteSfv(AsyncCommandArgument ac) {
+        try {
+            String[] args = ac.getArgsArray();
+            return new AsyncResponseSFVInfo(ac.getIndex(), writeSFVFile(getSlaveObject(), args[0], args[1]));
+        } catch (IOException e) {
+            return new AsyncResponseException(ac.getIndex(), e);
+        }
+    }
+
+    static void checkStrict(File file) throws IOException {
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(new FileInputStream(file)))) {
+            String problem = SFVInfo.findProblem(reader);
+            if (problem != null) {
+                throw new IOException(SFVInfo.STRICT_FAILED + problem);
+            }
+        }
+    }
+
+    /**
+     * Creates a new SFV file (never overwrites) in a root holding the parent directory.
+     */
+    private SFVInfo writeSFVFile(Slave slave, String path, String content) throws IOException {
+        int split = path.lastIndexOf('/');
+        File dir = slave.getRoots().getFile(split <= 0 ? "/" : path.substring(0, split));
+        File file = new File(dir, path.substring(split + 1));
+        byte[] bytes = content.getBytes(StandardCharsets.UTF_8);
+        try (OutputStream out = Files.newOutputStream(file.toPath(), StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)) {
+            out.write(bytes);
+        }
+        CRC32 checksum = new CRC32();
+        checksum.update(bytes);
+        SFVInfo sfvInfo = SFVInfo.importSFVInfoFromFile(new BufferedReader(new StringReader(content)));
+        sfvInfo.setSFVFileName(file.getName());
+        sfvInfo.setChecksum(checksum.getValue());
+        return sfvInfo;
     }
 
     private SFVInfo getSFVFile(Slave slave, String path) throws IOException {
