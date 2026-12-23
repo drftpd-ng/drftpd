@@ -31,8 +31,12 @@ import java.nio.file.StandardCopyOption;
  */
 public final class AtomicFiles {
 
-    /** Waits between the attempts on Windows, in milliseconds: about one second in all. */
-    static final long[] RETRY_DELAYS = {10, 20, 50, 100, 200, 300, 300};
+    /**
+     * On Windows the move is tried again for about one second. The attempts are close together, to find the short
+     * moment between two programs, or two reads of the same program, that have the file open.
+     */
+    static final int RETRIES = 50;
+    private static final long RETRY_DELAY = 20;
 
     @FunctionalInterface
     interface Mover {
@@ -60,11 +64,11 @@ public final class AtomicFiles {
                 return;
             } catch (AccessDeniedException e) {
                 // elsewhere an open file does not matter, and a directory in the way will not go away
-                if (!windows || attempt == RETRY_DELAYS.length || Files.isDirectory(target)) {
+                if (!windows || attempt == RETRIES || Files.isDirectory(target)) {
                     throw e;
                 }
                 try {
-                    Thread.sleep(RETRY_DELAYS[attempt]);
+                    Thread.sleep(RETRY_DELAY);
                 } catch (InterruptedException interrupted) {
                     Thread.currentThread().interrupt();
                     throw e;

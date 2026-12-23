@@ -69,11 +69,11 @@ public class AtomicFilesTest {
     }
 
     @Test
-    public void testGivesUpAfterTheLastDelay() {
+    public void testGivesUpAfterTheLastRetry() {
         AccessDeniedException error = new AccessDeniedException("target");
         Refusing mover = new Refusing(Integer.MAX_VALUE, error);
         assertSame(error, assertThrows(AccessDeniedException.class, () -> replace(true, mover)));
-        assertEquals(AtomicFiles.RETRY_DELAYS.length + 1, mover._calls);
+        assertEquals(AtomicFiles.RETRIES + 1, mover._calls);
     }
 
     @Test
