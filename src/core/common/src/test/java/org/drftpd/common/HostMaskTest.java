@@ -77,6 +77,27 @@ public class HostMaskTest {
     }
 
     @Test
+    public void testMatchesRange() throws Exception {
+        assertTrue(new HostMask("*@10.0.0.0/22").matchesHost(InetAddress.getByName("10.0.3.255")));
+        assertFalse(new HostMask("*@10.0.0.0/22").matchesHost(InetAddress.getByName("10.0.4.0")));
+        assertTrue(new HostMask("ident@2001:db8:1:200::/56").matchesHost(v6("2001:db8:1:2ff::5")));
+        assertFalse(new HostMask("ident@2001:db8:1:200::/56").matchesHost(v6("2001:db8:1:300::5")));
+    }
+
+    @Test
+    public void testInvalidRangeMatchesNothing() throws Exception {
+        assertFalse(new HostMask("*@10.0.0.0/33").matchesHost(InetAddress.getByName("10.0.0.0")));
+        assertFalse(new HostMask("*@*/0").matchesHost(InetAddress.getByName("10.0.0.0")));
+    }
+
+    @Test
+    public void testHostNameMasks() throws Exception {
+        assertTrue(new HostMask("*@*.example.com").matchesHost(
+                InetAddress.getByAddress("a.example.com", new byte[]{1, 2, 3, 4})));
+        assertFalse(new HostMask("*@*.example.com").matchesHost(v6("::1")));
+    }
+
+    @Test
     public void testMatchesIdent() throws PatternSyntaxException {
         HostMask h = new HostMask("*@1.1.1.1");
         assertTrue(h.matchesIdent(null));

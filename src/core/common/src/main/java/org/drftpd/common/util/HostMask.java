@@ -18,6 +18,7 @@
 package org.drftpd.common.util;
 
 import org.drftpd.common.network.InetAddressUtils;
+import org.drftpd.common.network.NetworkRange;
 
 import java.net.InetAddress;
 import java.util.regex.Pattern;
@@ -85,9 +86,19 @@ public class HostMask {
     /**
      * Matches the address against the host part of the mask. IPv6 addresses are matched in their
      * short form ("2001:db8::1", "::1") and, for masks written before that, in the full form Java
-     * uses ("2001:db8:0:0:0:0:0:1"), both without a zone/scope id.
+     * uses ("2001:db8:0:0:0:0:0:1"), both without a zone/scope id. A network range ("10.0.0.0/22",
+     * "2001:db8::/48") is compared on the address bits, an invalid one matches nothing.
      */
     public boolean matchesHost(InetAddress a) throws PatternSyntaxException {
+        if (NetworkRange.isRange(getHostMask())) {
+            // Not kept in a field: the fields of this class are what is saved in the user files
+            try {
+                return NetworkRange.parse(getHostMask()).contains(a);
+            } catch (IllegalArgumentException e) {
+                return false;
+            }
+        }
+
         Pattern p = GlobPattern.compile(getHostMask());
 
         if (p.matcher(InetAddressUtils.toShortString(a)).matches()) {
