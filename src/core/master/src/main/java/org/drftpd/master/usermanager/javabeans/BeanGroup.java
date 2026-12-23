@@ -68,14 +68,22 @@ public class BeanGroup extends AbstractGroup {
     }
 
     public void purge() {
-        _purged = true;
+        synchronized (_fileLock) {
+            // a save in progress ends before this, later ones see the mark
+            _purged = true;
+        }
         _um.deleteGroup(getName());
     }
 
     public void writeToDisk() throws IOException {
-        if (_purged)
-            return;
+        synchronized (_fileLock) {
+            if (_purged)
+                return;
+            writeFile();
+        }
+    }
 
+    private void writeFile() throws IOException {
         try (OutputStream out = new SafeFileOutputStream(_um.getGroupFile(getName()))) {
             JsonData.write(out, this);
             logger.debug("Wrote groupfile for {}", this.getName());

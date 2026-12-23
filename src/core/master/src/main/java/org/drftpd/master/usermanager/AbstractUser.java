@@ -55,6 +55,11 @@ public abstract class AbstractUser extends User implements Commitable {
     private HostMaskCollection _hostMasks = new HostMaskCollection();
     private int _idleTime = 0; // no limit
     private String _username;
+    /**
+     * Held while the user file is written: a save can wait for a file that is open elsewhere. A new name or a
+     * purge must not come in between, or that save creates the file again after it was deleted.
+     */
+    protected final transient Object _fileLock = new Object();
 
     public AbstractUser(String username) {
         checkValidUser(username);
@@ -250,10 +255,23 @@ public abstract class AbstractUser extends User implements Commitable {
         }
     }
 
+    private void setName(String name) {
+        synchronized (_fileLock) {
+            _username = name;
+        }
+    }
+
     public void rename(String username) throws UserExistsException, UserFileException {
         getAbstractUserManager().renameUser(this, username); // throws ObjectExistsException
-        getAbstractUserManager().deleteUser(this.getName());
-        _username = username;
+        String oldName = getName();
+        // First the name, so that no save writes the old file after it was deleted
+        setName(username);
+        try {
+            getAbstractUserManager().deleteUser(oldName);
+        } catch (RuntimeException e) {
+            setName(oldName);
+            throw e;
+        }
         commit(); // throws IOException
     }
 
