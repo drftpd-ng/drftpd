@@ -3,6 +3,11 @@
   several spaces or tabs before the CRC, or with spaces around them. Those files were refused with
   "File not found in sfv" or never checked. The .sfv is read by the slaves: upgrade them too. An .sfv
   that was already read keeps its old entries until it is uploaded again.
+* Saving a user, group, slave, directory or the nuke log no longer deletes the old file before the new one
+  is in place: the file could be missing after the master was killed in between.
+* Windows: such a save is tried again for about one second when another program, such as a virus scanner,
+  has the file open. It failed at once before ("Unable to write ... to disk", "delete() failed") and that
+  save was lost until the next change.
 
 ==== 4.0.15
 * Security (GHSA-vc9w-mfgq-57g9): seven permission and validation fixes. Upgrade as soon as possible: some

@@ -18,9 +18,12 @@
 package org.drftpd.master.io;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.File;
+import java.io.InputStream;
 import java.nio.file.Files;
 import java.util.List;
 
@@ -60,6 +63,30 @@ public class SafeFileOutputStreamTest {
         SafeFileOutputStream out = new SafeFileOutputStream(target);
         out.write('x');
         assertThrows(java.io.IOException.class, out::close);
+        assertEquals(List.of("bob.json"), List.of(_dir.list()));
+    }
+
+    @Test
+    public void testTargetDoesNotExistYet() throws Exception {
+        File target = new File(_dir, "new.json");
+        try (SafeFileOutputStream out = new SafeFileOutputStream(target)) {
+            out.write("fresh".getBytes());
+        }
+        assertEquals("fresh", Files.readString(target.toPath()));
+        assertEquals(List.of("new.json"), List.of(_dir.list()));
+    }
+
+    @Test
+    @EnabledOnOs(OS.WINDOWS)
+    public void testFileHeldOpenKeepsTheOldFileAndLeavesNoTempFile() throws Exception {
+        File target = new File(_dir, "bob.json");
+        Files.writeString(target.toPath(), "old");
+        try (InputStream reader = Files.newInputStream(target.toPath())) {
+            SafeFileOutputStream out = new SafeFileOutputStream(target);
+            out.write("new".getBytes());
+            assertThrows(java.io.IOException.class, out::close);
+        }
+        assertEquals("old", Files.readString(target.toPath()));
         assertEquals(List.of("bob.json"), List.of(_dir.list()));
     }
 }

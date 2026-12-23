@@ -66,17 +66,11 @@ public class SafeFileWriter extends Writer {
         if (!failed) {
             LogManager.getLogger(SafeFileWriter.class).debug("Renaming {} ({}) to {}", _tempFile, _tempFile.length(), _actualFile);
 
-            if (_actualFile.exists() && !_actualFile.delete()) {
-                throw new IOException("delete() failed");
-            }
-
-            if (!_tempFile.exists()) {
-                throw new IOException("source doesn't exist");
-            }
-
-            if (!_tempFile.renameTo(_actualFile)) {
-                throw new IOException("renameTo(" + _tempFile + ", "
-                        + _actualFile + ") failed");
+            try {
+                AtomicFiles.replace(_tempFile.toPath(), _actualFile.toPath());
+            } catch (IOException e) {
+                _tempFile.delete();
+                throw new IOException("Failed to replace " + _actualFile + " with " + _tempFile, e);
             }
         }
     }
