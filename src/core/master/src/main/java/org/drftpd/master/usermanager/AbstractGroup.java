@@ -41,6 +41,11 @@ public abstract class AbstractGroup extends Group implements Commitable {
     protected KeyedMap<Key<?>, Object> _data = new KeyedMap<>();
     private ArrayList<String> _admins = new ArrayList<>();
     private String _groupname;
+    /**
+     * Held while the group file is written: a save can wait for a file that is open elsewhere. A new name or a
+     * purge must not come in between, or that save creates the file again after it was deleted.
+     */
+    protected final transient Object _fileLock = new Object();
 
     public AbstractGroup(String groupname) {
         checkValidGroupName(groupname);
@@ -118,10 +123,23 @@ public abstract class AbstractGroup extends Group implements Commitable {
         return getName().hashCode();
     }
 
+    private void setName(String name) {
+        synchronized (_fileLock) {
+            _groupname = name;
+        }
+    }
+
     public void rename(String groupname) throws GroupExistsException, GroupFileException {
         getAbstractUserManager().renameGroup(this, groupname); // throws ObjectExistsException
-        getAbstractUserManager().deleteGroup(this.getName());
-        _groupname = groupname;
+        String oldName = getName();
+        // First the name, so that no save writes the old file after it was deleted
+        setName(groupname);
+        try {
+            getAbstractUserManager().deleteGroup(oldName);
+        } catch (RuntimeException e) {
+            setName(oldName);
+            throw e;
+        }
         commit(); // throws IOException
     }
 

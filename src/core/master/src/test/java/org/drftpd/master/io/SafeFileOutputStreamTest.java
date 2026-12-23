@@ -17,10 +17,14 @@
  */
 package org.drftpd.master.io;
 
+import com.cedarsoftware.util.io.JsonWriter;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.File;
+import java.io.InputStream;
 import java.nio.file.Files;
 import java.util.List;
 
@@ -61,5 +65,85 @@ public class SafeFileOutputStreamTest {
         out.write('x');
         assertThrows(java.io.IOException.class, out::close);
         assertEquals(List.of("bob.json"), List.of(_dir.list()));
+    }
+
+    @Test
+    public void testTargetDoesNotExistYet() throws Exception {
+        File target = new File(_dir, "new.json");
+        try (SafeFileOutputStream out = new SafeFileOutputStream(target)) {
+            out.write("fresh".getBytes());
+        }
+        assertEquals("fresh", Files.readString(target.toPath()));
+        assertEquals(List.of("new.json"), List.of(_dir.list()));
+    }
+
+    @Test
+    @EnabledOnOs(OS.WINDOWS)
+    public void testFileHeldOpenKeepsTheOldFileAndLeavesNoTempFile() throws Exception {
+        File target = new File(_dir, "bob.json");
+        Files.writeString(target.toPath(), "old");
+        try (InputStream reader = Files.newInputStream(target.toPath())) {
+            SafeFileOutputStream out = new SafeFileOutputStream(target);
+            out.write("new".getBytes());
+            assertThrows(java.io.IOException.class, out::close);
+        }
+        assertEquals("old", Files.readString(target.toPath()));
+        assertEquals(List.of("bob.json"), List.of(_dir.list()));
+    }
+
+    @Test
+    public void testFailureReachesTheCallerThroughJsonWriter() throws Exception {
+        // JsonWriter.close() drops the exception of the stream it closes
+        File target = new File(_dir, "bob.json");
+        assertTrue(target.mkdir());
+        assertTrue(new File(target, "keep").createNewFile());
+        java.io.IOException e = assertThrows(java.io.IOException.class, () -> {
+            try (SafeFileOutputStream out = new SafeFileOutputStream(target);
+                 JsonWriter writer = new JsonWriter(out)) {
+                writer.write(List.of("new"));
+            }
+        });
+        assertTrue(e.getMessage().contains("bob.json"), e.getMessage());
+        assertEquals(List.of("bob.json"), List.of(_dir.list()));
+    }
+
+    @Test
+    public void testFailureIsReportedOnceMoreAtMost() throws Exception {
+        File target = new File(_dir, "bob.json");
+        assertTrue(target.mkdir());
+        assertTrue(new File(target, "keep").createNewFile());
+        SafeFileOutputStream out = new SafeFileOutputStream(target);
+        out.write('x');
+        java.io.IOException first = assertThrows(java.io.IOException.class, out::close);
+        java.io.IOException second = assertThrows(java.io.IOException.class, out::close);
+        assertNotSame(first, second, "try-with-resources can't add an exception to itself");
+        out.close();
+    }
+
+    @Test
+    public void testMaximumLengthTargetNameCanBeWritten() throws Exception {
+        // 255 is the file name limit of Windows and Linux: the temp file must not need a longer name
+        File target = new File(_dir, "a".repeat(255));
+        for (int i = 0; i < 2; i++) {
+            // the second round replaces the first
+            try (SafeFileOutputStream out = new SafeFileOutputStream(target)) {
+                out.write(("v" + i).getBytes());
+            }
+            assertEquals("v" + i, Files.readString(target.toPath()));
+        }
+        assertEquals(List.of(target.getName()), List.of(_dir.list()));
+    }
+
+    @Test
+    public void testTempFileNameIsIndependentOfTargetName() throws Exception {
+        File target = new File(_dir, "a".repeat(255));
+        try (SafeFileOutputStream out = new SafeFileOutputStream(target)) {
+            out.write('x');
+            for (String name : _dir.list()) {
+                if (!name.equals(target.getName())) {
+                    assertTrue(name.length() < 32, name);
+                }
+            }
+        }
     }
 }

@@ -27,6 +27,10 @@ import java.io.OutputStream;
  * @version $Id$
  */
 public class SafeFileOutputStream extends OutputStream {
+    private static final String TEMP_PREFIX = ".tmp-";
+
+    private static final String TEMP_SUFFIX = ".tmp";
+
     private final File _actualFile;
 
     private FileOutputStream _out;
@@ -35,6 +39,9 @@ public class SafeFileOutputStream extends OutputStream {
 
     // failed until it works
     private boolean failed = true;
+
+    // why close() failed, see there
+    private IOException _closeError;
 
     public SafeFileOutputStream(File file) throws IOException {
         _actualFile = file;
@@ -48,11 +55,9 @@ public class SafeFileOutputStream extends OutputStream {
         if (dir == null) {
             dir = new File(".");
         }
-        String prefix = _actualFile.getName();
-        while (prefix.length() < 3) {
-            prefix = "x" + prefix;
-        }
-        _tempFile = File.createTempFile(prefix, null, dir);
+        // The temp name is short and does not depend on the target name: a target named with the maximum
+        // file name length (255) would otherwise get a temp name over the limit.
+        _tempFile = File.createTempFile(TEMP_PREFIX, TEMP_SUFFIX, dir);
         _out = new FileOutputStream(_tempFile);
     }
 
@@ -60,10 +65,28 @@ public class SafeFileOutputStream extends OutputStream {
         this(new File(fileName));
     }
 
+    /**
+     * A failed close is reported by the next close() too: JsonWriter closes this stream and drops the exception,
+     * only the second close(), by the try-with-resources of the caller, can pass it on.
+     */
     public void close() throws IOException {
         if (_out == null) {
+            IOException error = _closeError;
+            _closeError = null;
+            if (error != null) {
+                throw new IOException(error.getMessage(), error);
+            }
             return;
         }
+        try {
+            closeAndReplace();
+        } catch (IOException e) {
+            _closeError = e;
+            throw e;
+        }
+    }
+
+    private void closeAndReplace() throws IOException {
         try {
             _out.flush();
         } finally {
@@ -74,22 +97,11 @@ public class SafeFileOutputStream extends OutputStream {
             // nothing usable was written: don't leave the temporary file behind
             deleteTempFile();
         } else {
-            // logger.debug("Renaming " +
-            // _tempFile + " (" + _tempFile.length() + ") to " + _actualFile);
-
-            if (_actualFile.exists() && !_actualFile.delete()) {
+            try {
+                AtomicFiles.replace(_tempFile.toPath(), _actualFile.toPath());
+            } catch (IOException e) {
                 deleteTempFile();
-                throw new IOException("delete() failed");
-            }
-
-            if (!_tempFile.exists()) {
-                throw new IOException("source doesn't exist");
-            }
-
-            if (!_tempFile.renameTo(_actualFile)) {
-                deleteTempFile();
-                throw new IOException("renameTo(" + _tempFile + ", "
-                        + _actualFile + ") failed");
+                throw new IOException("Failed to replace " + _actualFile + " with " + _tempFile, e);
             }
         }
     }
