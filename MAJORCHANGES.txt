@@ -168,8 +168,12 @@
   first address of the peer's family. A bad entry, a duplicate, '*' in a list, an IPv6 zone id in a
   list, or an address of a new key that can't be bound stops the master or the slave at startup. One
   address, or none, works as before. See UPGRADING.txt. A wildcard address (0.0.0.0, ::) in a list
-  is refused too, and the slave warns at startup when bind.data.ip lists both families (its passive
-  listeners use only the first address for now).
+  is refused too.
+* Bind addresses per role, RFC 0008 phase 3 (#752): the master tells the slave if the address it gives
+  the client is IPv4 or IPv6, and the slave's passive listener uses the first address of bind.data.ip
+  (or of a list in bind.ip) in that family, so both can list IPv4 and IPv6 addresses. A slave without
+  one refuses that transfer and stays online, and the master tries another slave. No change with
+  bind.data.ip unset and one address, or none, in bind.ip. See UPGRADING.txt.
 * Slave remerge (#441, by 17ggy6tf5d): the slave walks each root once and reads only the attributes
   of each entry, in one thread. The settings threadedremerge, threadedthreads, rootCollectionThreads
   and concurrent.root.iteration in slave.conf are no longer used. See UPGRADING.txt.
