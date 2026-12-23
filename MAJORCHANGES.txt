@@ -6,8 +6,9 @@
 * Saving a user, group, slave, directory or the nuke log no longer deletes the old file before the new one
   is in place: the file could be missing after the master was killed in between.
 * Windows: such a save is tried again for about one second when another program, such as a virus scanner,
-  has the file open. It failed at once before ("Unable to write ... to disk", "delete() failed") and that
-  save was lost until the next change.
+  has the file open. It failed at once before and that save was lost until the next change.
+* A save that fails is now logged as an error ("Unable to write ... to disk"). The error was dropped before
+  and nothing was in the log.
 
 ==== 4.0.15
 * Security (GHSA-vc9w-mfgq-57g9): seven permission and validation fixes. Upgrade as soon as possible: some

@@ -17,6 +17,7 @@
  */
 package org.drftpd.master.io;
 
+import com.cedarsoftware.util.io.JsonWriter;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledOnOs;
 import org.junit.jupiter.api.condition.OS;
@@ -88,5 +89,34 @@ public class SafeFileOutputStreamTest {
         }
         assertEquals("old", Files.readString(target.toPath()));
         assertEquals(List.of("bob.json"), List.of(_dir.list()));
+    }
+
+    @Test
+    public void testFailureReachesTheCallerThroughJsonWriter() throws Exception {
+        // JsonWriter.close() drops the exception of the stream it closes
+        File target = new File(_dir, "bob.json");
+        assertTrue(target.mkdir());
+        assertTrue(new File(target, "keep").createNewFile());
+        java.io.IOException e = assertThrows(java.io.IOException.class, () -> {
+            try (SafeFileOutputStream out = new SafeFileOutputStream(target);
+                 JsonWriter writer = new JsonWriter(out)) {
+                writer.write(List.of("new"));
+            }
+        });
+        assertTrue(e.getMessage().contains("bob.json"), e.getMessage());
+        assertEquals(List.of("bob.json"), List.of(_dir.list()));
+    }
+
+    @Test
+    public void testFailureIsReportedOnceMoreAtMost() throws Exception {
+        File target = new File(_dir, "bob.json");
+        assertTrue(target.mkdir());
+        assertTrue(new File(target, "keep").createNewFile());
+        SafeFileOutputStream out = new SafeFileOutputStream(target);
+        out.write('x');
+        java.io.IOException first = assertThrows(java.io.IOException.class, out::close);
+        java.io.IOException second = assertThrows(java.io.IOException.class, out::close);
+        assertNotSame(first, second, "try-with-resources can't add an exception to itself");
+        out.close();
     }
 }

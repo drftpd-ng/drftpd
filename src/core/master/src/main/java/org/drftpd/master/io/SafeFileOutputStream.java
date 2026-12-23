@@ -36,6 +36,9 @@ public class SafeFileOutputStream extends OutputStream {
     // failed until it works
     private boolean failed = true;
 
+    // why close() failed, see there
+    private IOException _closeError;
+
     public SafeFileOutputStream(File file) throws IOException {
         _actualFile = file;
 
@@ -60,10 +63,28 @@ public class SafeFileOutputStream extends OutputStream {
         this(new File(fileName));
     }
 
+    /**
+     * A failed close is reported by the next close() too: JsonWriter closes this stream and drops the exception,
+     * only the second close(), by the try-with-resources of the caller, can pass it on.
+     */
     public void close() throws IOException {
         if (_out == null) {
+            IOException error = _closeError;
+            _closeError = null;
+            if (error != null) {
+                throw new IOException(error.getMessage(), error);
+            }
             return;
         }
+        try {
+            closeAndReplace();
+        } catch (IOException e) {
+            _closeError = e;
+            throw e;
+        }
+    }
+
+    private void closeAndReplace() throws IOException {
         try {
             _out.flush();
         } finally {
