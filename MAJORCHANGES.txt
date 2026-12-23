@@ -9,6 +9,9 @@
   has the file open. It failed at once before and that save was lost until the next change.
 * A save that fails is now logged as an error ("Unable to write ... to disk"). The error was dropped before
   and nothing was in the log.
+* Links: a link whose name is over 255 bytes, for example (no-sample)-... of a release with a very long name,
+  is no longer created, with one warning for each directory. It could not be saved and was gone after a
+  restart.
 
 ==== 4.0.15
 * Security (GHSA-vc9w-mfgq-57g9): seven permission and validation fixes. Upgrade as soon as possible: some
