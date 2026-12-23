@@ -218,7 +218,11 @@ public class DataConnectionHandlerCannotListenTest {
         CommandRequest request = new CommandRequest(command, argument, _conn.getCurrentDirectory(), "user1",
                 _conn, new Properties());
         _conn.setRequest(new FtpRequest(argument == null ? command : command + " " + argument));
-        return command.equals("PRET") ? _handler.doPRET(request) : _handler.doPASVandCPSV(request);
+        return switch (command) {
+            case "PRET" -> _handler.doPRET(request);
+            case "EPSV" -> _handler.doEPSV(request);
+            default -> _handler.doPASVandCPSV(request);
+        };
     }
 
     @Test
@@ -260,5 +264,31 @@ public class DataConnectionHandlerCannotListenTest {
             assertEquals(1, s._listens, s.getName());
             assertEquals(0, s._offline, s.getName());
         }
+    }
+
+    @Test
+    public void epsvUsesTheNextSlaveAndTheFirstStaysOnline() {
+        ListeningSlave refuses = new ListeningSlave("refuses", false);
+        ListeningSlave free = new ListeningSlave("free", true);
+        _slaves.addAll(List.of(refuses, free));
+        _conn.setObject(DataConnectionHandler.EPSV_ADDRESS, true);
+        assertEquals(200, send("PRET", "RETR file.bin").getCode());
+        assertEquals(229, send("EPSV", null).getCode());
+        assertSame(free, _conn.getTransferState().getTransferSlave());
+        assertEquals(1, refuses._listens);
+        assertEquals(0, refuses._offline);
+    }
+
+    @Test
+    public void epsvRefusedByEverySlaveIs425AndKeepsThePret() {
+        ListeningSlave refuses = new ListeningSlave("refuses", false);
+        _slaves.add(refuses);
+        _conn.setObject(DataConnectionHandler.EPSV_ADDRESS, true);
+        assertEquals(200, send("PRET", "RETR file.bin").getCode());
+        assertEquals(425, send("EPSV", null).getCode());
+        assertEquals(1, refuses._listens);
+        assertEquals(0, refuses._offline);
+        assertTrue(_conn.getTransferState().isPreTransfer());
+        assertNull(_conn.getTransferState().getTransferSlave());
     }
 }
