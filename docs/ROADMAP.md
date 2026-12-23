@@ -83,7 +83,7 @@ Three of these PRs currently describe themselves as 4.0.12 (`MAJORCHANGES.txt`, 
 
 These dependencies are unmaintained or several major versions behind, and some changes break the plugin API. 5.0 is the moment to do them, since plugins already have to be rebuilt.
 
-- **Plugin discovery.** It uses the `reflections` library, which is no longer maintained. Replace it with the JDK's `ServiceLoader` or a small index generated at build time. This makes startup faster and removes the dependency.
+- **Plugin discovery.** Done (#602): the `reflections` library is gone, every jar lists its classes in `META-INF/services`.
 - **Logging.** SLF4J 1.7 with `log4j-slf4j-impl`: move to SLF4J 2 with `log4j-slf4j2-impl`.
 - **Smaller libraries.** Review the remaining old ones (for example `isoparser` in mediainfo) and drop or replace those that are unmaintained.
 - **Plugin API.** Document which interfaces are meant for plugins: commands, hooks, index extensions, events. Treat changes to them as breaking from 5.0 on, so third-party plugins know what is stable.

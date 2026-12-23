@@ -22,11 +22,11 @@ import org.apache.logging.log4j.Logger;
 import org.drftpd.master.event.AnnotationProcessor;
 import org.drftpd.common.dynamicdata.KeyNotFoundException;
 import org.drftpd.common.exceptions.DuplicateElementException;
+import org.drftpd.common.extensibility.ServiceTypes;
 import org.drftpd.common.io.PermissionDeniedException;
 import org.drftpd.master.GlobalContext;
 import org.drftpd.master.commands.usermanagement.UserManagement;
 import org.drftpd.slave.exceptions.FileExistsException;
-import org.reflections.Reflections;
 
 import java.io.File;
 import java.lang.ref.SoftReference;
@@ -498,7 +498,7 @@ public abstract class AbstractUserManager implements UserManager {
     private void loadResetHooks() {
         // Deal with prehooks
         ArrayList<UserResetPreHookInterface> prehooks = new ArrayList<>();
-        Set<Class<? extends UserResetPreHookInterface>> userresetprehooks = new Reflections("org.drftpd").getSubTypesOf(UserResetPreHookInterface.class);
+        Set<Class<? extends UserResetPreHookInterface>> userresetprehooks = ServiceTypes.find(UserResetPreHookInterface.class);
         try {
             for (Class<? extends UserResetPreHookInterface> userresetprehook : userresetprehooks) {
                 UserResetPreHookInterface hook = userresetprehook.getConstructor().newInstance();
@@ -513,7 +513,7 @@ public abstract class AbstractUserManager implements UserManager {
 
         // Deal with posthooks
         ArrayList<UserResetPostHookInterface> posthooks = new ArrayList<>();
-        Set<Class<? extends UserResetPostHookInterface>> userresetposthooks = new Reflections("org.drftpd").getSubTypesOf(UserResetPostHookInterface.class);
+        Set<Class<? extends UserResetPostHookInterface>> userresetposthooks = ServiceTypes.find(UserResetPostHookInterface.class);
         try {
             for (Class<? extends UserResetPostHookInterface> userresetposthook : userresetposthooks) {
                 UserResetPostHookInterface hook = userresetposthook.getConstructor().newInstance();

@@ -1,0 +1,2 @@
+org.drftpd.master.vfs.perms.def.VFSDefaultPermission
+org.drftpd.master.vfs.perms.regex.VFSRegexPermission

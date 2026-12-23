@@ -21,6 +21,7 @@
     <modules>
         <module>src/core</module>
         <module>src/plugins</module>
+        <module>src/discovery-test</module>
     </modules>
 
     <dependencyManagement>
@@ -31,8 +32,8 @@
                 <version>3.22.0</version>
             </dependency>
             <dependency>
-                <!-- SLF4J 2.x API for every library logging through SLF4J (reflections,
-                     httpclient5, isoparser pull 1.7.x / 1.8.0-beta4); bound to log4j by log4j-slf4j2-impl -->
+                <!-- SLF4J 2.x API for every library logging through SLF4J (httpclient5,
+                     isoparser pull 1.7.x / 1.8.0-beta4); bound to log4j by log4j-slf4j2-impl -->
                 <groupId>org.slf4j</groupId>
                 <artifactId>slf4j-api</artifactId>
                 <version>2.0.17</version>

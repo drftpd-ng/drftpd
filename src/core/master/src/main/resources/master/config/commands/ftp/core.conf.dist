@@ -311,6 +311,7 @@ method doSITE_ADDIP
 perms =gadmin =siteop
 help Add a new mask to a user.
 help.specific ${command} <username> <ident@ip>
+help.specific The ip can be an address, a wildcard mask (10.0.0.*) or a network range (10.0.0.0/22, 2001:db8:1:2::/64).
 }
 
 SITE ADDNOTE {

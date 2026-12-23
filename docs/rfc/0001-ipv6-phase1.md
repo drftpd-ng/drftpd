@@ -249,7 +249,7 @@ Phases 2 and 3 make passive mode and IP rules work as well over IPv6 as over IPv
 
 ### Phase 3: IP rules
 
-- Network ranges in IP masks, such as `*@2001:db8::/48`, for IPv4 and IPv6.
+- Network ranges in IP masks, such as `*@2001:db8::/48`, for IPv4 and IPv6. Done in [#794](https://github.com/drftpd-ng/drftpd/issues/794).
 - Bring the IPv4 `ipsecurity` checks and the new `ipsecurity6` rules into one model.
 - Review other address handling (logs, sitebot output, `SITE` commands that print addresses) to use the short form.
 

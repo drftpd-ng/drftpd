@@ -70,6 +70,7 @@ import org.apache.lucene.util.BytesRef;
 import org.apache.lucene.util.Version;
 import org.apache.lucene.util.automaton.TooComplexToDeterminizeException;
 import org.drftpd.master.event.AnnotationProcessor;
+import org.drftpd.common.extensibility.ServiceTypes;
 import org.drftpd.common.util.Bytes;
 import org.drftpd.common.util.ConfigLoader;
 import org.drftpd.master.GlobalContext;
@@ -79,7 +80,6 @@ import org.drftpd.master.vfs.DirectoryHandle;
 import org.drftpd.master.vfs.InodeHandle;
 import org.drftpd.master.vfs.VirtualFileSystem;
 import org.drftpd.master.vfs.event.ImmutableInodeHandle;
-import org.reflections.Reflections;
 
 import java.io.EOFException;
 import java.io.FileNotFoundException;
@@ -215,8 +215,7 @@ public class LuceneEngine implements IndexEngineInterface {
         logger.debug("Initializing Index");
 
         // Load index data extensions
-        Set<Class<? extends IndexDataExtensionInterface>> indexExtensions = new Reflections("org.drftpd")
-                .getSubTypesOf(IndexDataExtensionInterface.class);
+        Set<Class<? extends IndexDataExtensionInterface>> indexExtensions = ServiceTypes.find(IndexDataExtensionInterface.class);
         try {
             for (Class<? extends IndexDataExtensionInterface> indexExtension : indexExtensions) {
                 _dataExtensions.add(indexExtension.getConstructor().newInstance());
@@ -227,8 +226,7 @@ public class LuceneEngine implements IndexEngineInterface {
         }
 
         // Load query term extensions
-        Set<Class<? extends QueryTermExtensionInterface>> queryExtensions = new Reflections("org.drftpd")
-                .getSubTypesOf(QueryTermExtensionInterface.class);
+        Set<Class<? extends QueryTermExtensionInterface>> queryExtensions = ServiceTypes.find(QueryTermExtensionInterface.class);
         try {
             for (Class<? extends QueryTermExtensionInterface> queryExtension : queryExtensions) {
                 _queryExtensions.add(queryExtension.getConstructor().newInstance());

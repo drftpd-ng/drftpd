@@ -1,0 +1,13 @@
+org.drftpd.master.commands.config.hooks.DefaultConfigPostHook
+org.drftpd.master.commands.config.hooks.DefaultConfigPreHook
+org.drftpd.master.commands.dataconnection.hooks.DataConnectionPostHooks
+org.drftpd.master.commands.fxp.FXPPermissionPreHook
+org.drftpd.master.commands.nuke.NukePreHook
+org.drftpd.master.commands.pre.PermissionPreHook
+org.drftpd.master.commands.usermanagement.expireduser.ExpiredUserPostHook
+org.drftpd.master.commands.usermanagement.expireduser.ExpiredUserPreHook
+org.drftpd.master.commands.usermanagement.ipsecurity.hooks.IpSecurityHooks
+org.drftpd.master.commands.usermanagement.notes.NotesPostHook
+org.drftpd.master.commands.usermanagement.securepass.hooks.SecurePassHooks
+org.drftpd.master.commands.xdupe.XDupePreHook
+org.drftpd.master.permissions.denydownload.DenyDownload

@@ -48,6 +48,9 @@
     form used so far (*@0:0:0:0:0:0:0:1).
   - New "ipsecurity6" lines in ipsecurity.conf for adding IPv6 masks with site commands; copy the
     default line from ipsecurity.conf.dist, otherwise IPv6 masks are refused.
+  - IP masks of users and slaves accept network ranges, for IPv4 and IPv6 (#794): *@10.0.0.0/22,
+    *@2001:db8:1:200::/56. The ipsecurity and ipsecurity6 lines limit how wide a range can be, see
+    UPGRADING.txt.
   - Upgrade the master and all slaves together: older slaves can't connect out to IPv6 clients.
 * Now compiles and runs on JDK25 (LTS). JDK 17 is no longer supported: install a Java 25 runtime
   on the master and on every slave before upgrading. The Docker images use amazoncorretto:25.
@@ -200,6 +203,11 @@
 * The TLS settings of the master <-> slave connection (slavemanager.ssl.*, master.ssl.*) are now read by
   DrFTPD itself instead of the elasticsearch-ssl-config library (#603), which is no longer shipped. The
   settings, their defaults and the key files that work stay the same.
+* Plugins (#602): the classes of a plugin are found through the files in META-INF/services of its jar,
+  no longer by a search through all the jars with the unmaintained reflections library, which is removed
+  together with javassist. Plugins from elsewhere have to add these files: a class without an entry is not
+  loaded, and an error in the log tells which line is missing. See "Plugins: what plugin authors must
+  change" in UPGRADING.txt.
 * Events (#601): DrFTPD has its own small event bus, the unmaintained org.bushe EventBus library is no
   longer shipped. Nothing changes for the plugins of DrFTPD. Plugins from elsewhere have to change their
   imports and be rebuilt, see "Plugins: what plugin authors must change" in UPGRADING.txt.

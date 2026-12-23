@@ -1090,6 +1090,20 @@ again. The master logs a WARN naming the slave ("could not listen for a connecti
 back often, widen the range in slave.conf. Update the slaves too: an older slave is still set
 offline.
 
+### Network ranges in IP masks (5.0)
+
+The host part of an IP mask can be a network range, address/prefix length, for users (SITE ADDIP,
+ADDUSER, GADDUSER) and slaves (SITE SLAVE <name> ADDMASK): *@10.0.0.0/22, *@2001:db8:1:200::/56.
+Wildcard and host name masks work as before.
+
+- A range with an invalid address or prefix length is refused with the reason.
+- The rules of ipsecurity.conf apply. For IPv4 the prefix length must cover every octet that is an X in
+  an "ipsecurity" line with HOSTMASK 0: X.X.X.* allows /24 or narrower, X.X.*.* allows /16 or
+  narrower, *.X.X.X only /32. For IPv6 it must cover the GROUPS of an "ipsecurity6" line: 4 allows /64
+  or narrower. With the shipped rules a /22 needs an ident (ident@10.0.0.0/22), and a /56 needs a line
+  with GROUPS 3.
+- An older master never matches a range: remove these masks, or add wildcard ones, before going back.
+
 ### New command SITE DOCTOR (5.0)
 
 SITE DOCTOR (siteop only) checks the site and changes nothing. If you use your own
@@ -1138,7 +1152,57 @@ Optional, nothing changes without ssl.client_auth in master.conf (issue #136). T
 This only concerns you if you write plugins or use plugins that are not part of DrFTPD. The plugins that
 come with DrFTPD are ready.
 
-Every plugin has to be rebuilt against 5.0 with JDK 25.
+Every plugin has to be rebuilt against 5.0 with JDK 25, and its jar must now list its classes. DrFTPD no
+longer searches the jars for them: it reads the files in META-INF/services of each jar. A class that is
+not listed is not loaded, and the master or the slave logs an error at startup with its name, its jar and
+the missing line:
+
+  org.example.MyHooks in myplugin.jar is NOT loaded: it has a method with @CommandHook, but no
+  META-INF/services/org.drftpd.common.extensibility.CommandHook lists it. [...]
+
+To list the classes, create one file per type below in src/main/resources/META-INF/services of the plugin.
+The name of the file is the full name of the type. It holds the full names of your classes that extend or
+implement this type, one per line (# starts a comment):
+
+- Master:
+  org.drftpd.common.extensibility.PluginInterface
+  org.drftpd.common.extensibility.CommandHook (your classes that have methods with @CommandHook)
+  org.drftpd.master.commands.list.AddListElementsInterface
+  org.drftpd.master.permissions.ExtendedPermissions
+  org.drftpd.master.indexation.IndexDataExtensionInterface
+  org.drftpd.master.indexation.QueryTermExtensionInterface
+  org.drftpd.common.protocol.AbstractIssuer
+  org.drftpd.master.sections.conf.ConfigurableSectionInterface
+  org.drftpd.master.slaveselection.filter.Filter
+  org.drftpd.master.usermanager.UserResetPreHookInterface
+  org.drftpd.master.usermanager.UserResetPostHookInterface
+  org.drftpd.master.vfs.perms.VFSPermHandler
+- Slave:
+  org.drftpd.slave.diskselection.filter.DiskFilter
+  org.drftpd.slave.protocol.AbstractHandler
+- Types of the plugins of DrFTPD:
+  org.drftpd.archive.master.archivetypes.ArchiveType
+  org.drftpd.autonuke.master.Config
+  org.drftpd.find.master.option.OptionInterface
+  org.drftpd.find.master.action.ActionInterface
+  org.drftpd.links.master.LinkType
+  org.drftpd.master.sitebot.ListenerInterface
+  org.drftpd.master.sitebot.AbstractAnnouncer
+  org.drftpd.traffic.master.TrafficType
+  org.drftpd.trial.master.TrialType
+  org.drftpd.zipscript.master.sfv.list.ZipscriptListStatusBarInterface
+  org.drftpd.zipscript.master.zip.RescanPostProcessDirInterface
+
+For example, META-INF/services/org.drftpd.common.extensibility.CommandHook of a plugin with two hook classes:
+
+  org.example.MyPreHook
+  org.example.MyPostHook
+
+Inner classes are written with a $ (org.example.Hooks$Pre). The constructors do not change. Commands need
+no entry: config/commands names their class, as before. The classes may now be in any package, before only
+org.drftpd was searched.
+
+The reflections and javassist libraries are no longer in lib. A plugin that uses them has to bring them.
 
 Events: the org.bushe EventBus library (eventbus-1.4.jar) is no longer shipped, DrFTPD has its own event
 bus. Only the imports change:

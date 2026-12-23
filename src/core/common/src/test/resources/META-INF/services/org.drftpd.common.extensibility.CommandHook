@@ -1,0 +1,3 @@
+org.drftpd.common.extensibility.ServiceTypesTest$OldHook
+org.drftpd.common.extensibility.ServiceTypesTest$Hooks
+org.drftpd.common.extensibility.ServiceTypesTest$NotAPoint
