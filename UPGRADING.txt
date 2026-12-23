@@ -224,6 +224,8 @@ and may not overwrite an edited one), merge these changes into it:
 - The org.drftpd.master.commands.usermanagement logger is now at level info, so user and group
   changes are written to sysop.log. This also covers its sub-packages, so messages from
   IpSecurityManager and ExpiredUserManager now go to sysop.log too.
+- 5.0: the logger org.bushe.swing.event is now org.drftpd.master.event.EventService. With the old name,
+  errors of event subscribers go to the main log instead of events.log.
 
 ### SiteBot DH1080 key exchange
 
@@ -1149,5 +1151,7 @@ bus. Only the imports change:
 - GlobalContext.getEventService() has publish, publishAsync, subscribe, unsubscribe and getQueueSize. The
   other methods of the library, such as subscribeStrongly or topics given as text, are gone.
 - As before, the bus does not keep a subscriber alive: keep a reference to the object in your plugin.
-- A plugin that was not rebuilt fails with NoClassDefFoundError: org/bushe/... Don't put eventbus-1.4.jar
-  back in lib: the plugin would then load, but never get an event.
+- Replace every use of org.bushe. A plugin that still calls its AnnotationProcessor fails with
+  NoClassDefFoundError: org/bushe/... A class that only has the old @EventSubscriber, for example a command
+  class (CommandInterface subscribes it), loads without any error but never gets an event.
+- Don't put eventbus-1.4.jar back in lib: old plugins would then load, but never get an event.
