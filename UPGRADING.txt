@@ -1215,7 +1215,8 @@ bus. Only the imports change:
 - GlobalContext.getEventService() has publish, publishAsync, subscribe, unsubscribe and getQueueSize. The
   other methods of the library, such as subscribeStrongly or topics given as text, are gone.
 - As before, the bus does not keep a subscriber alive: keep a reference to the object in your plugin.
-- Replace every use of org.bushe. A plugin that still calls its AnnotationProcessor fails with
-  NoClassDefFoundError: org/bushe/... A class that only has the old @EventSubscriber, for example a command
-  class (CommandInterface subscribes it), loads without any error but never gets an event.
+- Replace every use of org.bushe. With a plugin that still calls its AnnotationProcessor in startPlugin, the
+  master does not start: it logs NoClassDefFoundError: org/bushe/... and stops. A class that only has the
+  old @EventSubscriber, for example a command class (CommandInterface subscribes it), loads without any
+  error but never gets an event.
 - Don't put eventbus-1.4.jar back in lib: old plugins would then load, but never get an event.
