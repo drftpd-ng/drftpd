@@ -1,0 +1,4 @@
+org.drftpd.zipscript.slave.flac.ZipscriptFlacHandler
+org.drftpd.zipscript.slave.mp3.ZipscriptMP3Handler
+org.drftpd.zipscript.slave.sfv.ZipscriptHandler
+org.drftpd.zipscript.slave.zip.ZipscriptZipHandler

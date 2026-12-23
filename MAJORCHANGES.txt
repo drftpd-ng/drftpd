@@ -203,6 +203,11 @@
 * The TLS settings of the master <-> slave connection (slavemanager.ssl.*, master.ssl.*) are now read by
   DrFTPD itself instead of the elasticsearch-ssl-config library (#603), which is no longer shipped. The
   settings, their defaults and the key files that work stay the same.
+* Plugins (#602): the classes of a plugin are found through the files in META-INF/services of its jar,
+  no longer by a search through all the jars with the unmaintained reflections library, which is removed
+  together with javassist. Plugins from elsewhere have to add these files: a class without an entry is not
+  loaded, and an error in the log tells which line is missing. See "Plugins: what plugin authors must
+  change" in UPGRADING.txt.
 
 ==== 4.0.13
 * Going back from 5.0: directories whose .dirProperties were saved by 5.0 now load instead of being

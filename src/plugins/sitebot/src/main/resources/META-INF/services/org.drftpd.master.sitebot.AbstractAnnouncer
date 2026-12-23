@@ -1,0 +1,6 @@
+org.drftpd.master.sitebot.announce.BasicAnnouncer
+org.drftpd.master.sitebot.announce.NukeAnnouncer
+org.drftpd.master.sitebot.announce.PreAnnouncer
+org.drftpd.master.sitebot.announce.StoreAnnouncer
+org.drftpd.master.sitebot.plugins.dailystats.announce.StatsAnnouncer
+org.drftpd.master.sitebot.plugins.sysop.announce.SysopAnnouncer

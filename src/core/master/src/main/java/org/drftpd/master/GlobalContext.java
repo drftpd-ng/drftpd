@@ -25,6 +25,7 @@ import org.bushe.swing.event.annotation.AnnotationProcessor;
 import org.drftpd.common.extensibility.CommandHook;
 import org.drftpd.common.extensibility.PluginDependencies;
 import org.drftpd.common.extensibility.PluginInterface;
+import org.drftpd.common.extensibility.ServiceTypes;
 import org.drftpd.common.network.DataTlsPeerCheck;
 import org.drftpd.common.network.SSLGetContext;
 import org.drftpd.common.slave.SystemInfo;
@@ -50,10 +51,6 @@ import org.drftpd.master.usermanager.UserManager;
 import org.drftpd.master.vfs.CommitManager;
 import org.drftpd.master.vfs.DirectoryHandle;
 import org.drftpd.master.vfs.VirtualFileSystem;
-import org.reflections.Reflections;
-import org.reflections.scanners.MethodAnnotationsScanner;
-import org.reflections.util.ClasspathHelper;
-import org.reflections.util.ConfigurationBuilder;
 
 import javax.net.ssl.SSLContext;
 import java.io.File;
@@ -101,11 +98,7 @@ public class GlobalContext {
      * you're not doing it correctly, GlobalContext is a Singleton
      */
     protected GlobalContext() {
-        Reflections reflections = new Reflections(new ConfigurationBuilder()
-                .setUrls(ClasspathHelper.forPackage("org.drftpd"))
-                .setScanners(new MethodAnnotationsScanner()));
-
-        hooksMethods = reflections.getMethodsAnnotatedWith(CommandHook.class);
+        hooksMethods = ServiceTypes.findAnnotatedMethods(CommandHook.class);
         logger.debug("We have annotated (found) [{}] hook methods", hooksMethods.size());
     }
 
@@ -315,12 +308,20 @@ public class GlobalContext {
     }
 
     private void loadPlugins() {
-        Set<Class<? extends PluginInterface>> plugins = new Reflections("org.drftpd").getSubTypesOf(PluginInterface.class);
+        Set<Class<? extends PluginInterface>> plugins = ServiceTypes.find(PluginInterface.class);
         logger.debug("We have found [{}] PluginInterface SubTypes", plugins.size());
+        startPlugins(plugins, _plugins);
+    }
+
+    /**
+     * Starts the plugins, each one after the plugins it depends on, and adds them to {@code started}.
+     */
+    static void startPlugins(Set<Class<? extends PluginInterface>> plugins, List<PluginInterface> started) {
         List<String> alreadyResolved = new ArrayList<>();
         try {
-            boolean allResolve = false;
-            while (!allResolve) {
+            boolean progress = true;
+            while (progress) {
+                progress = false;
                 for (Class<? extends PluginInterface> plugin : plugins) {
                     PluginDependencies annotation = plugin.getAnnotation(PluginDependencies.class);
                     List<Class<? extends PluginInterface>> dependencies = annotation != null ?
@@ -330,13 +331,19 @@ public class GlobalContext {
                     if (alreadyResolved.containsAll(depNames) && !alreadyInstantiate) {
                         PluginInterface pluginInterface = plugin.getConstructor().newInstance();
                         pluginInterface.startPlugin();
-                        _plugins.add(pluginInterface);
+                        started.add(pluginInterface);
                         logger.info("Loaded plugin {}", plugin.getName());
                         alreadyResolved.add(plugin.getName());
+                        progress = true;
                     }
-                    if (plugins.size() == _plugins.size()) {
-                        allResolve = true;
-                    }
+                }
+            }
+            for (Class<? extends PluginInterface> plugin : plugins) {
+                if (!alreadyResolved.contains(plugin.getName())) {
+                    // only a plugin with dependencies can be left over
+                    List<String> missing = Arrays.stream(plugin.getAnnotation(PluginDependencies.class).refs())
+                            .map(Class::getName).filter(name -> !alreadyResolved.contains(name)).toList();
+                    logger.error("Plugin {} is NOT started: it depends on {}, not loaded", plugin.getName(), missing);
                 }
             }
         } catch (Exception e) {

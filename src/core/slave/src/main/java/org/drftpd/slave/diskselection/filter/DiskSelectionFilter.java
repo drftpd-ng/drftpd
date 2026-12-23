@@ -20,13 +20,13 @@ package org.drftpd.slave.diskselection.filter;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.drftpd.common.extensibility.ServiceTypes;
 import org.drftpd.common.misc.CaseInsensitiveHashMap;
 import org.drftpd.common.util.ConfigLoader;
 import org.drftpd.slave.Slave;
 import org.drftpd.slave.diskselection.DiskSelectionInterface;
 import org.drftpd.slave.vfs.Root;
 import org.drftpd.slave.vfs.RootCollection;
-import org.reflections.Reflections;
 
 import java.io.IOException;
 import java.lang.reflect.Modifier;
@@ -151,8 +151,7 @@ public class DiskSelectionFilter extends DiskSelectionInterface {
     private void initFilters() {
         CaseInsensitiveHashMap<String, Class<? extends DiskFilter>> filtersMap = new CaseInsensitiveHashMap<>();
 
-        Set<Class<? extends DiskFilter>> aFilters = new Reflections("org.drftpd")
-                .getSubTypesOf(DiskFilter.class);
+        Set<Class<? extends DiskFilter>> aFilters = ServiceTypes.find(DiskFilter.class);
         List<Class<? extends DiskFilter>> filters = aFilters.stream()
                 .filter(aClass -> !Modifier.isAbstract(aClass.getModifiers())).collect(Collectors.toList());
         try {

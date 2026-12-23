@@ -1,0 +1,6 @@
+org.drftpd.archive.master.archivetypes.ConstantMirroring
+org.drftpd.archive.master.archivetypes.MoveReleaseOffMultipleSlavesToSpecificSlaves
+org.drftpd.archive.master.archivetypes.MoveReleaseOffSlavesToMostFreeSlaves
+org.drftpd.archive.master.archivetypes.MoveReleaseToMostFreeSlaves
+org.drftpd.archive.master.archivetypes.MoveReleaseToSpecificFolder
+org.drftpd.archive.master.archivetypes.MoveReleaseToSpecificSlaves

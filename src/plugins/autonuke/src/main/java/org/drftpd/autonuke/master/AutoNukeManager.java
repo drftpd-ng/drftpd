@@ -22,12 +22,12 @@ import org.apache.logging.log4j.Logger;
 import org.bushe.swing.event.annotation.AnnotationProcessor;
 import org.bushe.swing.event.annotation.EventSubscriber;
 import org.drftpd.common.extensibility.PluginInterface;
+import org.drftpd.common.extensibility.ServiceTypes;
 import org.drftpd.common.misc.CaseInsensitiveHashMap;
 import org.drftpd.common.util.ConfigLoader;
 import org.drftpd.master.GlobalContext;
 import org.drftpd.master.event.ReloadEvent;
 import org.drftpd.master.vfs.DirectoryHandle;
-import org.reflections.Reflections;
 
 import java.util.Properties;
 import java.util.Set;
@@ -122,8 +122,7 @@ public class AutoNukeManager implements PluginInterface {
     private void initConfigs() {
         CaseInsensitiveHashMap<String, Class<? extends Config>> configsMap = new CaseInsensitiveHashMap<>();
 
-        Set<Class<? extends Config>> configHandlers = new Reflections("org.drftpd")
-                .getSubTypesOf(Config.class);
+        Set<Class<? extends Config>> configHandlers = ServiceTypes.find(Config.class);
         for (Class<? extends Config> configHandler : configHandlers) {
             String name = configHandler.getSimpleName().replace("Config", "");
             configsMap.put(name, configHandler);

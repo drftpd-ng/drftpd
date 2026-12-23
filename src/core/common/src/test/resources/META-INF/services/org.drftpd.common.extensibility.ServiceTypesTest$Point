@@ -1,0 +1,8 @@
+# comment line
+org.drftpd.common.extensibility.ServiceTypesTest$First   # trailing comment
+
+org.drftpd.common.extensibility.ServiceTypesTest$Second
+org.drftpd.common.extensibility.ServiceTypesTest$First
+org.drftpd.common.extensibility.ServiceTypesTest$Abstract
+org.drftpd.common.extensibility.ServiceTypesTest$NotAPoint
+org.drftpd.common.extensibility.DoesNotExist

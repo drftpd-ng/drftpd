@@ -1144,3 +1144,60 @@ Optional, nothing changes without ssl.client_auth in master.conf (issue #136). T
   put its users in usercertrequired.
 - usercertrequired is for FTP logins. The IRC commands that take a user name and password don't ask for a
   certificate.
+
+### Plugins: what plugin authors must change (5.0)
+
+This only concerns you if you write plugins or use plugins that are not part of DrFTPD. The plugins that
+come with DrFTPD are ready.
+
+Every plugin has to be rebuilt against 5.0 with JDK 25, and its jar must now list its classes. DrFTPD no
+longer searches the jars for them: it reads the files in META-INF/services of each jar. A class that is
+not listed is not loaded, and the master or the slave logs an error at startup with its name, its jar and
+the missing line:
+
+  org.example.MyHooks in myplugin.jar is NOT loaded: it has a method with @CommandHook, but no
+  META-INF/services/org.drftpd.common.extensibility.CommandHook lists it. [...]
+
+To list the classes, create one file per type below in src/main/resources/META-INF/services of the plugin.
+The name of the file is the full name of the type. It holds the full names of your classes that extend or
+implement this type, one per line (# starts a comment):
+
+- Master:
+  org.drftpd.common.extensibility.PluginInterface
+  org.drftpd.common.extensibility.CommandHook (your classes that have methods with @CommandHook)
+  org.drftpd.master.commands.list.AddListElementsInterface
+  org.drftpd.master.permissions.ExtendedPermissions
+  org.drftpd.master.indexation.IndexDataExtensionInterface
+  org.drftpd.master.indexation.QueryTermExtensionInterface
+  org.drftpd.common.protocol.AbstractIssuer
+  org.drftpd.master.sections.conf.ConfigurableSectionInterface
+  org.drftpd.master.slaveselection.filter.Filter
+  org.drftpd.master.usermanager.UserResetPreHookInterface
+  org.drftpd.master.usermanager.UserResetPostHookInterface
+  org.drftpd.master.vfs.perms.VFSPermHandler
+- Slave:
+  org.drftpd.slave.diskselection.filter.DiskFilter
+  org.drftpd.slave.protocol.AbstractHandler
+- Types of the plugins of DrFTPD:
+  org.drftpd.archive.master.archivetypes.ArchiveType
+  org.drftpd.autonuke.master.Config
+  org.drftpd.find.master.option.OptionInterface
+  org.drftpd.find.master.action.ActionInterface
+  org.drftpd.links.master.LinkType
+  org.drftpd.master.sitebot.ListenerInterface
+  org.drftpd.master.sitebot.AbstractAnnouncer
+  org.drftpd.traffic.master.TrafficType
+  org.drftpd.trial.master.TrialType
+  org.drftpd.zipscript.master.sfv.list.ZipscriptListStatusBarInterface
+  org.drftpd.zipscript.master.zip.RescanPostProcessDirInterface
+
+For example, META-INF/services/org.drftpd.common.extensibility.CommandHook of a plugin with two hook classes:
+
+  org.example.MyPreHook
+  org.example.MyPostHook
+
+Inner classes are written with a $ (org.example.Hooks$Pre). The constructors do not change. Commands need
+no entry: config/commands names their class, as before. The classes may now be in any package, before only
+org.drftpd was searched.
+
+The reflections and javassist libraries are no longer in lib. A plugin that uses them has to bring them.

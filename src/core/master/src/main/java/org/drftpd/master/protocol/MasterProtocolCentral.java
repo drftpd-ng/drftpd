@@ -19,11 +19,11 @@ package org.drftpd.master.protocol;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.drftpd.common.extensibility.ServiceTypes;
 import org.drftpd.common.protocol.AbstractIssuer;
 import org.drftpd.common.protocol.HandshakeWrapper;
 import org.drftpd.common.protocol.ProtocolException;
 import org.drftpd.master.slavemanagement.RemoteSlave;
-import org.reflections.Reflections;
 
 import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
@@ -61,8 +61,7 @@ public class MasterProtocolCentral {
         HashMap<Class<?>, AbstractIssuer> issuersMap = new HashMap<>();
         ArrayList<String> protocols = new ArrayList<>();
 
-        Set<Class<? extends AbstractIssuer>> issuers = new Reflections("org.drftpd")
-                .getSubTypesOf(AbstractIssuer.class);
+        Set<Class<? extends AbstractIssuer>> issuers = ServiceTypes.find(AbstractIssuer.class);
         List<Class<? extends AbstractIssuer>> issuerProtocols = issuers.stream()
                 .filter(aClass -> !Modifier.isAbstract(aClass.getModifiers())).collect(Collectors.toList());
         try {

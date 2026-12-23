@@ -19,11 +19,11 @@ package org.drftpd.master.vfs.perms;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.drftpd.common.extensibility.ServiceTypes;
 import org.drftpd.master.permissions.GlobPathPermission;
 import org.drftpd.master.permissions.PathPermission;
 import org.drftpd.master.usermanager.User;
 import org.drftpd.master.vfs.InodeHandle;
-import org.reflections.Reflections;
 
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
@@ -58,8 +58,7 @@ public class VFSPermissions {
         _directiveToType = new HashMap<>();
         _priorities = new HashMap<>();
 
-        Set<Class<? extends VFSPermHandler>> vfsHandlers = new Reflections("org.drftpd")
-                .getSubTypesOf(VFSPermHandler.class);
+        Set<Class<? extends VFSPermHandler>> vfsHandlers = ServiceTypes.find(VFSPermHandler.class);
         List<Class<? extends VFSPermHandler>> vfsProtocols = vfsHandlers.stream()
                 .filter(aClass -> !Modifier.isAbstract(aClass.getModifiers())).collect(Collectors.toList());
         try {

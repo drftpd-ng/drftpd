@@ -20,6 +20,7 @@ package org.drftpd.find.master;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.bushe.swing.event.annotation.AnnotationProcessor;
+import org.drftpd.common.extensibility.ServiceTypes;
 import org.drftpd.common.misc.CaseInsensitiveHashMap;
 import org.drftpd.common.util.Bytes;
 import org.drftpd.find.master.action.ActionInterface;
@@ -39,7 +40,6 @@ import org.drftpd.master.usermanager.User;
 import org.drftpd.master.vfs.DirectoryHandle;
 import org.drftpd.master.vfs.FileHandle;
 import org.drftpd.master.vfs.InodeHandle;
-import org.reflections.Reflections;
 
 import java.io.FileNotFoundException;
 import java.util.*;
@@ -72,7 +72,7 @@ public class Find extends CommandInterface {
         AnnotationProcessor.process(this);
 
         // Load all options
-        Set<Class<? extends OptionInterface>> options = new Reflections("org.drftpd").getSubTypesOf(OptionInterface.class);
+        Set<Class<? extends OptionInterface>> options = ServiceTypes.find(OptionInterface.class);
         logger.debug("We have found [{}] OptionInterface SubTypes", options.size());
         try {
             for (Class<? extends OptionInterface> option : options) {
@@ -89,7 +89,7 @@ public class Find extends CommandInterface {
                     + " extension point definition has changed in the plugin.xml", e);
         }
 
-        Set<Class<? extends ActionInterface>> actions = new Reflections("org.drftpd").getSubTypesOf(ActionInterface.class);
+        Set<Class<? extends ActionInterface>> actions = ServiceTypes.find(ActionInterface.class);
         logger.debug("We have found [{}] ActionInterface SubTypes", actions.size());
         try {
             for (Class<? extends ActionInterface> action : actions) {

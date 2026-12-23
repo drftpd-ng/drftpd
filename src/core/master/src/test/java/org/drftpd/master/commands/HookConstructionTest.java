@@ -18,15 +18,12 @@
 package org.drftpd.master.commands;
 
 import org.drftpd.common.extensibility.CommandHook;
+import org.drftpd.common.extensibility.ServiceTypes;
 import org.drftpd.master.commands.usermanagement.expireduser.ExpiredUserPostHook;
 import org.drftpd.master.commands.usermanagement.notes.NotesPostHook;
 import org.drftpd.master.util.ThemeResourceBundle;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.reflections.Reflections;
-import org.reflections.scanners.MethodAnnotationsScanner;
-import org.reflections.util.ClasspathHelper;
-import org.reflections.util.ConfigurationBuilder;
 
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
@@ -97,11 +94,8 @@ public class HookConstructionTest {
     @Test
     public void everyHookWithAThemeBundleGetsItFromItsConstructor() throws Exception {
         ThemeResourceBundle bundle = themes();
-        Reflections reflections = new Reflections(new ConfigurationBuilder()
-                .setUrls(ClasspathHelper.forPackage("org.drftpd"))
-                .setScanners(new MethodAnnotationsScanner()));
         Set<Class<?>> hookClasses = new TreeSet<>((a, b) -> a.getName().compareTo(b.getName()));
-        for (Method method : reflections.getMethodsAnnotatedWith(CommandHook.class)) {
+        for (Method method : ServiceTypes.findAnnotatedMethods(CommandHook.class)) {
             hookClasses.add(method.getDeclaringClass());
         }
         assertTrue(hookClasses.size() > 5, "hook classes found: " + hookClasses);

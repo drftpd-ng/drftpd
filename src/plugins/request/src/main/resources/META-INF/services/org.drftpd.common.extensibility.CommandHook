@@ -1,0 +1,2 @@
+org.drftpd.request.master.hook.RequestPostHook
+org.drftpd.request.master.hook.RequestPreHook

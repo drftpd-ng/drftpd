@@ -26,7 +26,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Libraries logging through SLF4J (reflections, httpclient5, ...) must end up in log4j,
+ * Libraries logging through SLF4J (httpclient5, ...) must end up in log4j,
  * not in the NOP fallback ("no providers were found").
  */
 class Slf4jBindingTest {
