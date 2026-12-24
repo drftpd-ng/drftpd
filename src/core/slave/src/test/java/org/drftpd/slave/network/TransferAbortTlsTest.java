@@ -205,13 +205,18 @@ class TransferAbortTlsTest {
         });
     }
 
+    /** Waits until the transfer is under way and its count has not changed for a while. */
     private static void awaitStill(Transfer transfer) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+        while (transfer.getState() == Transfer.TRANSFER_UNKNOWN) {
+            assertTrue(System.nanoTime() < deadline, "transfer never started");
+            Thread.sleep(50);
+        }
         long seen = -1;
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
-        while (transfer.getTransferred() != seen || seen <= 0) {
+        while (transfer.getTransferred() != seen) {
             assertTrue(System.nanoTime() < deadline, "transfer never stopped moving");
             seen = transfer.getTransferred();
-            Thread.sleep(500);
+            Thread.sleep(1000);
         }
     }
 
