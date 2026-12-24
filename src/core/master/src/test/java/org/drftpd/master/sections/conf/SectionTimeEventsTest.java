@@ -22,6 +22,8 @@ import org.drftpd.master.sections.SectionInterface;
 import org.drftpd.master.vfs.DirectoryHandle;
 import org.junit.jupiter.api.Test;
 
+import java.time.ZonedDateTime;
+import java.time.ZoneId;
 import java.util.Calendar;
 import java.util.List;
 
@@ -41,12 +43,12 @@ public class SectionTimeEventsTest {
         Calendar cal = Calendar.getInstance();
         cal.clear();
         cal.set(2026, Calendar.DECEMBER, 4, 0, 0, 0);
-        tm.doReset(cal);
+        tm.doReset(cal.toInstant().atZone(ZoneId.systemDefault()));
     }
 
     @Test
     public void reloadReplacesThePreviousRegistrations() {
-        TimeManager tm = new TimeManager(Calendar.getInstance());
+        TimeManager tm = new TimeManager(ZonedDateTime.now());
         SectionTimeEvents events = new SectionTimeEvents(tm::addTimeEvent, tm::removeTimeEvent);
 
         DatedSectionRolloverTest.RecordingSection first = daily();
@@ -67,7 +69,7 @@ public class SectionTimeEventsTest {
 
     @Test
     public void sameSectionReplacedByItselfRollsOnce() {
-        TimeManager tm = new TimeManager(Calendar.getInstance());
+        TimeManager tm = new TimeManager(ZonedDateTime.now());
         SectionTimeEvents events = new SectionTimeEvents(tm::addTimeEvent, tm::removeTimeEvent);
         DatedSectionRolloverTest.RecordingSection section = daily();
         events.replace(List.of(section));
@@ -78,7 +80,7 @@ public class SectionTimeEventsTest {
 
     @Test
     public void removedSectionsStopRolling() {
-        TimeManager tm = new TimeManager(Calendar.getInstance());
+        TimeManager tm = new TimeManager(ZonedDateTime.now());
         SectionTimeEvents events = new SectionTimeEvents(tm::addTimeEvent, tm::removeTimeEvent);
         DatedSectionRolloverTest.RecordingSection section = daily();
         events.replace(List.of(section));

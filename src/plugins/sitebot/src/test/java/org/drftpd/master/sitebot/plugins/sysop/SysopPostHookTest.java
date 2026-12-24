@@ -17,10 +17,10 @@
  */
 package org.drftpd.master.sitebot.plugins.sysop;
 
-import org.bushe.swing.event.EventSubscriber;
 import org.drftpd.master.GlobalContext;
 import org.drftpd.master.commands.CommandRequest;
 import org.drftpd.master.commands.CommandResponse;
+import org.drftpd.master.event.EventSubscriber;
 import org.drftpd.master.sitebot.plugins.sysop.event.SysopEvent;
 import org.drftpd.master.vfs.DirectoryHandle;
 import org.junit.jupiter.api.Test;
@@ -37,6 +37,19 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
 public class SysopPostHookTest {
+
+    public static final class Subscriber {
+        private final BlockingQueue<SysopEvent> _events;
+
+        private Subscriber(BlockingQueue<SysopEvent> events) {
+            _events = events;
+        }
+
+        @EventSubscriber
+        public void onSysopEvent(SysopEvent event) {
+            _events.add(event);
+        }
+    }
 
     @Test
     public void testDefaultNamesUnchanged() {
@@ -68,8 +81,8 @@ public class SysopPostHookTest {
             SysopManager.CONFIG = new HashMap<>();
         }
         BlockingQueue<SysopEvent> events = new LinkedBlockingQueue<>();
-        EventSubscriber<SysopEvent> subscriber = events::add;
-        GlobalContext.getEventService().subscribeStrongly(SysopEvent.class, subscriber);
+        Subscriber subscriber = new Subscriber(events);
+        GlobalContext.getEventService().subscribe(subscriber);
         try {
             Properties p = new Properties();
             p.setProperty("method", "doSITE_CHPASS");
@@ -83,7 +96,7 @@ public class SysopPostHookTest {
             assertFalse(event.getMessage().contains("hunter2secret"), event.getMessage());
             assertEquals("SETPW bob", event.getMessage());
         } finally {
-            GlobalContext.getEventService().unsubscribe(SysopEvent.class, subscriber);
+            GlobalContext.getEventService().unsubscribe(subscriber);
         }
     }
 }

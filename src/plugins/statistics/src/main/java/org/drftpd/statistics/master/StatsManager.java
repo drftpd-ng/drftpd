@@ -19,8 +19,8 @@ package org.drftpd.statistics.master;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
-import org.bushe.swing.event.annotation.AnnotationProcessor;
-import org.bushe.swing.event.annotation.EventSubscriber;
+import org.drftpd.master.event.AnnotationProcessor;
+import org.drftpd.master.event.EventSubscriber;
 import org.drftpd.common.dynamicdata.Key;
 import org.drftpd.common.extensibility.PluginInterface;
 import org.drftpd.master.GlobalContext;
@@ -33,11 +33,15 @@ import org.drftpd.master.stats.ExtendedTimedStats;
 import org.drftpd.master.usermanager.NoSuchUserException;
 import org.drftpd.master.usermanager.User;
 import org.drftpd.master.usermanager.UserFileException;
+import org.drftpd.master.util.CalendarUtils;
 import org.drftpd.master.vfs.DirectoryHandle;
 import org.drftpd.statistics.master.metadata.StatsUserData;
 
+import java.time.DayOfWeek;
+import java.time.LocalDate;
+import java.time.ZonedDateTime;
+import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
-import java.util.Calendar;
 import java.util.Date;
 import java.util.List;
 
@@ -74,33 +78,26 @@ public class StatsManager implements PluginInterface {
      * removed from that period when it was reset, so deleting them must not subtract from it.
      *
      * @param uploadTime when the file was uploaded (its last-modified time)
-     * @param now        the current time, with the first day of the week set as the site uses it
-     *                   (Monday when european.cal=true)
+     * @param now        the current time, in the time zone of the site
+     * @param firstDayOfWeek the first day of the week as the site uses it (Monday when european.cal=true)
      */
-    public static List<Integer> getPeriodsCountingUpload(long uploadTime, Calendar now) {
-        Calendar dayStart = (Calendar) now.clone();
-        dayStart.set(Calendar.HOUR_OF_DAY, 0);
-        dayStart.set(Calendar.MINUTE, 0);
-        dayStart.set(Calendar.SECOND, 0);
-        dayStart.set(Calendar.MILLISECOND, 0);
-
-        Calendar weekStart = (Calendar) dayStart.clone();
-        while (weekStart.get(Calendar.DAY_OF_WEEK) != weekStart.getFirstDayOfWeek()) {
-            weekStart.add(Calendar.DAY_OF_MONTH, -1);
-        }
-
-        Calendar monthStart = (Calendar) dayStart.clone();
-        monthStart.set(Calendar.DAY_OF_MONTH, 1);
+    public static List<Integer> getPeriodsCountingUpload(long uploadTime, ZonedDateTime now,
+                                                         DayOfWeek firstDayOfWeek) {
+        LocalDate today = now.toLocalDate();
+        ZonedDateTime dayStart = CalendarUtils.startOfDay(today, now);
+        ZonedDateTime weekStart = CalendarUtils.startOfDay(
+                today.with(TemporalAdjusters.previousOrSame(firstDayOfWeek)), now);
+        ZonedDateTime monthStart = CalendarUtils.startOfDay(today.withDayOfMonth(1), now);
 
         List<Integer> periods = new ArrayList<>();
         periods.add(ExtendedTimedStats.P_ALL);
-        if (uploadTime >= monthStart.getTimeInMillis()) {
+        if (uploadTime >= monthStart.toInstant().toEpochMilli()) {
             periods.add(ExtendedTimedStats.P_MONTH);
         }
-        if (uploadTime >= weekStart.getTimeInMillis()) {
+        if (uploadTime >= weekStart.toInstant().toEpochMilli()) {
             periods.add(ExtendedTimedStats.P_WEEK);
         }
-        if (uploadTime >= dayStart.getTimeInMillis()) {
+        if (uploadTime >= dayStart.toInstant().toEpochMilli()) {
             periods.add(ExtendedTimedStats.P_DAY);
         }
         return periods;
@@ -176,12 +173,10 @@ public class StatsManager implements PluginInterface {
         // updating stats
         if (!GlobalContext.getConfig().checkPathPermission("nostatsup", user, dir)) {
             // Only remove the upload from the periods it was counted in, and never below zero
-            Calendar now = Calendar.getInstance();
-            if (GlobalContext.getConfig().getMainProperties().getProperty("european.cal", "false")
-                    .equalsIgnoreCase("true")) {
-                now.setFirstDayOfWeek(Calendar.MONDAY);
-            }
-            for (int period : getPeriodsCountingUpload(uploadTime, now)) {
+            DayOfWeek firstDayOfWeek = GlobalContext.getConfig().getMainProperties()
+                    .getProperty("european.cal", "false").equalsIgnoreCase("true")
+                    ? DayOfWeek.MONDAY : CalendarUtils.defaultFirstDayOfWeek();
+            for (int period : getPeriodsCountingUpload(uploadTime, ZonedDateTime.now(), firstDayOfWeek)) {
                 user.removeUploadForPeriod(period, fileSize, xferTime);
             }
         }
