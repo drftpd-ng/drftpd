@@ -12,6 +12,9 @@
 * Links: a link whose name is over 255 bytes, for example (no-sample)-... of a release with a very long name,
   is no longer created, with one warning for each directory. It could not be saved and was gone after a
   restart.
+* Traffic: a Ban for a slow download (x.type=ban with x.dn=true) no longer deletes the downloaded file from
+  the site. It did with the shipped delete.upload.on.abort=false. The partial file of a slow upload is still
+  deleted. The Ban type also failed when someone was connected but not logged in yet.
 
 ==== 4.0.15
 * Security (GHSA-vc9w-mfgq-57g9): seven permission and validation fixes. Upgrade as soon as possible: some
