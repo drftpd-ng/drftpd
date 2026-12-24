@@ -126,6 +126,8 @@ When a release is complete, or when its last transfer ends, store a short summar
 
 `SITE RELSTATS <dir>` prints it, and the management API exposes it. It is computed from the events the zipscript and `raceleader` already see, so the race isn't measured twice. Graphs are out of scope: they can be drawn from the API.
 
+**Phase 1 as implemented:** off unless `relstats.enabled=true`. A STOR post hook of the zipscript records each upload (user, group, size, transfer time, slave) as JSON text in the untyped plugin data of the directory, so that older versions still load it, and `SITE RELSTATS` (siteops by default) sums the records up when asked. With an `.sfv` only its files count, without one every upload does. Uploads made before it was switched on are not known, and there is nothing in the management API yet.
+
 ## 6. glftpd migration
 
 - **Phase 1, report only:** `drftpd-glftpd-check <glftpd.conf>`, a standalone tool that changes nothing. It reads the glftpd configuration and the user and group files, and prints for each item whether it maps directly, maps with a change, or has no equivalent:
