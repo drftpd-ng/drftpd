@@ -23,6 +23,7 @@ import org.drftpd.autonuke.master.Config;
 import org.drftpd.autonuke.master.ConfigData;
 import org.drftpd.master.vfs.DirectoryHandle;
 
+import java.io.FileNotFoundException;
 import java.util.Properties;
 
 /**
@@ -37,8 +38,23 @@ public class RulesCheckConfig extends Config {
         super(i, p);
     }
 
+    /** The releases come from {@link RulesCheckManager}. The other types of autonuke.conf have no say in them */
+    @Override
+    public boolean isHandOverOnly() {
+        return true;
+    }
+
     boolean covers(DirectoryHandle dir) {
         return coversSection(dir);
+    }
+
+    /** @return whether dated and maxage of this type still include the release */
+    boolean isInTime(DirectoryHandle dir) {
+        try {
+            return appliesTo(dir) && !isTooOld(dir);
+        } catch (FileNotFoundException e) {
+            return false;
+        }
     }
 
     @Override
@@ -46,20 +62,19 @@ public class RulesCheckConfig extends Config {
         String reason = null;
         try {
             RulesCheckManager manager = RulesCheckManager.getManager();
-            // autonuke does not look at the section when it checks a release again right before the nuke
-            reason = manager == null || !covers(dir) ? null : manager.nukeReason(dir);
+            reason = manager == null ? null : manager.nukeReason(dir);
         } catch (RuntimeException | StackOverflowError e) {
             logger.error("{} is not nuked, the rules check failed", dir.getPath(), e);
         }
         if (reason == null) {
             return true;
         }
-        configData.addReturnData(reason);
+        configData.addReturnData(RulesCheckAnnouncer.escape(reason));
         return false;
     }
 
     @Override
     protected String reasonFor(ConfigData configData, DirectoryHandle dir) {
-        return configData.getReturnData().getLast();
+        return RulesCheckAnnouncer.unescape(configData.getReturnData().getLast());
     }
 }

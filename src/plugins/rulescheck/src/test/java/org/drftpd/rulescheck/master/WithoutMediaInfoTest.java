@@ -93,6 +93,23 @@ class WithoutMediaInfoTest {
         run(dir, "scenario", "org.drftpd.mediainfo.");
     }
 
+    @Test
+    void startsAndChecksWithoutAutonuke(@TempDir Path dir) throws Throwable {
+        run(dir, "scenario", "org.drftpd.mediainfo.", "org.drftpd.autonuke.");
+        run(dir, "nukeScenario", "org.drftpd.autonuke.");
+    }
+
+    @SuppressWarnings("unused")
+    private static void nukeScenario(Path dir) throws Exception {
+        try (TestSite site = new TestSite(dir)) {
+            RulesCheckManager manager = new RulesCheckManager(site.stateFile());
+            site.configure(manager, "name=tv\nversion=1\nbind.1=/TV/*\nrule.1.id=N\nrule.1.check=name.group\n"
+                    + "rule.1.action=nuke\n", "actions.max=nuke");
+            assertEquals("the autonuke plugin is not installed", manager.checkAndStore(TestSite.mkdir("/TV/Bad"), "op")
+                    .getViolations().getFirst().getLimit());
+        }
+    }
+
     @SuppressWarnings("unused")
     private static void scenario(Path dir) throws Exception {
         assertThrows(ClassNotFoundException.class, () -> Class.forName("org.drftpd.mediainfo.common.MediaInfo"));

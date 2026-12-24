@@ -226,6 +226,8 @@ public class RulesCheckManager implements PluginInterface {
         }
         stopTimer();
         _queue.save();
+        // What SITE DELQUEUE removed since the last look must not come back with the next start
+        _nukes.due(Long.MAX_VALUE).forEach(this::forgetIfDone);
         _nukes.save();
         logger.debug("Unloaded the rules check plugin successfully");
     }
@@ -504,9 +506,15 @@ public class RulesCheckManager implements PluginInterface {
         }
         if (result == null) {
             synchronized (_storeLock) {
-                if (stored(dir) != null && mayForget(dir)) {
-                    // Moved out of the reach of the rule sets: the old result says nothing about the new place
-                    dir.removePluginMetaData(RulesCheckResult.RULESCHECK);
+                RulesCheckResult stored = stored(dir);
+                if (stored != null && mayForget(dir)) {
+                    // Moved out of the reach of the rule sets: the old result says nothing about the new place. The
+                    // overrides stay, it can come back
+                    if (stored.getOverrides().isEmpty()) {
+                        dir.removePluginMetaData(RulesCheckResult.RULESCHECK);
+                    } else {
+                        dir.addPluginMetaData(RulesCheckResult.RULESCHECK, stored.withoutStages());
+                    }
                 }
             }
             return null;
@@ -730,7 +738,7 @@ public class RulesCheckManager implements PluginInterface {
             }
             if (result != null || (stored != null && stored.getStage(stage) != null && mayForget(dir))) {
                 dir.addPluginMetaData(RulesCheckResult.RULESCHECK,
-                        (stored == null ? new RulesCheckResult() : stored).withStage(stage, result));
+                        (stored == null ? new RulesCheckResult() : stored).withStage(stage, result, mayForget(dir)));
             }
             return true;
         }
@@ -792,6 +800,9 @@ public class RulesCheckManager implements PluginInterface {
             // Another file could be bound to this directory, or the older version still in use be the wrong one
             return "a rule file was rejected, see SITE RULESET -status";
         }
+        if (Approve.isApproved(dir)) {
+            return "approved with SITE APPROVE";
+        }
         User owner;
         try {
             owner = GlobalContext.getGlobalContext().getUserManager().getUserByNameUnchecked(dir.getUsername());
@@ -828,21 +839,30 @@ public class RulesCheckManager implements PluginInterface {
             return;
         }
         for (PendingCheck entry : _nukes.due(now)) {
-            PendingCheck next = entry;
             if (_handedOver.contains(entry.getToken())) {
-                if (!_nuker.isQueued(entry.getPath())) {
-                    next = null;
-                }
-            } else {
-                next = restore(entry, now);
+                forgetIfDone(entry);
+                continue;
             }
+            PendingCheck next = restore(entry, now);
             if (next == null) {
-                _handedOver.remove(entry.getToken());
-                audit.info("NUKE DONE path={}: no longer in the queue of autonuke", clean(entry.getPath()));
+                done(entry);
+            } else if (next != entry) {
+                _nukes.replace(entry, next);
             }
-            _nukes.replace(entry, next);
         }
         _nukes.save();
+    }
+
+    private void forgetIfDone(PendingCheck entry) {
+        if (_handedOver.contains(entry.getToken()) && !_nuker.isQueued(entry.getPath())) {
+            done(entry);
+        }
+    }
+
+    private void done(PendingCheck entry) {
+        _handedOver.remove(entry.getToken());
+        _nukes.replace(entry, null);
+        audit.info("NUKE DONE path={}: no longer in the queue of autonuke", clean(entry.getPath()));
     }
 
     private PendingCheck restore(PendingCheck entry, long now) {
@@ -859,8 +879,8 @@ public class RulesCheckManager implements PluginInterface {
             if (_nuker.unavailable(dir) != null) {
                 return null;
             }
-            _handedOver.add(entry.getToken());
             _nuker.queue(dir);
+            _handedOver.add(entry.getToken());
             return entry;
         } catch (FileNotFoundException | ClassCastException e) {
             return null;

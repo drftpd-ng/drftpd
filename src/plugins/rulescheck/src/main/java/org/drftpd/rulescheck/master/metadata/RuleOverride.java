@@ -53,6 +53,15 @@ public class RuleOverride implements Serializable {
         return _ruleSet.equals(ruleSet) && _version.equals(version);
     }
 
+    /** @return whether it was made for another version of this rule set. One for another rule set is not */
+    boolean isOutdated(String ruleSet, String version) {
+        return _ruleSet.equals(ruleSet) && !_version.equals(version);
+    }
+
+    boolean isForSameRule(RuleOverride other) {
+        return _ruleSet.equals(other._ruleSet) && _ruleId.equalsIgnoreCase(other._ruleId);
+    }
+
     boolean covers(String ruleId) {
         return _ruleId.equals(ALL) || _ruleId.equalsIgnoreCase(ruleId);
     }

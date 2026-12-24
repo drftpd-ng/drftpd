@@ -23,6 +23,8 @@ import org.drftpd.autonuke.master.DirsToCheck;
 import org.drftpd.autonuke.master.DirsToNuke;
 import org.drftpd.master.vfs.DirectoryHandle;
 
+import java.util.List;
+
 /**
  * The autonuke plugin. It can be missing on a site: nothing outside this class (and {@link RulesCheckConfig}, which only
  * autonuke loads) uses its classes.
@@ -38,9 +40,14 @@ final class AutoNuker implements Nuker {
             } catch (RuntimeException e) {
                 return "the autonuke plugin is not loaded";
             }
-            if (autonuke.getConfigChain() == null || autonuke.getConfigChain().getConfigs().stream()
-                    .noneMatch(c -> c instanceof RulesCheckConfig rules && rules.covers(release))) {
+            List<RulesCheckConfig> types = autonuke.getConfigChain() == null ? List.of()
+                    : autonuke.getConfigChain().getConfigs().stream().filter(c -> c instanceof RulesCheckConfig)
+                    .map(c -> (RulesCheckConfig) c).filter(c -> c.covers(release)).toList();
+            if (types.isEmpty()) {
                 return "autonuke.conf has no RulesCheck type for this section";
+            }
+            if (types.stream().noneMatch(c -> c.isInTime(release))) {
+                return "older than autonuke.conf allows (maxage or dated)";
             }
             return AutoNukeHook.isEligible(release) ? null : "autonuke.conf excludes this directory";
         } catch (LinkageError e) {
@@ -51,14 +58,16 @@ final class AutoNuker implements Nuker {
     @Override
     public void queue(DirectoryHandle release) {
         if (!isQueued(release.getPath())) {
-            DirsToCheck.getDirsToCheck().add(release);
+            DirsToCheck.getDirsToCheck().handOver(release, RulesCheckConfig.class);
         }
     }
 
     @Override
     public boolean isQueued(String path) {
-        return DirsToCheck.getDirsToCheck().get().stream().anyMatch(d -> d.getPath().equalsIgnoreCase(path))
+        // Not the items of the other types: they say nothing about this one
+        return DirsToCheck.getDirsToCheck().getHandedOver().stream().anyMatch(h -> h.type() == RulesCheckConfig.class
+                && h.dir().getPath().equalsIgnoreCase(path))
                 || DirsToNuke.getDirsToNuke().get().stream().anyMatch(n ->
-                (n.isSubdir() ? n.getDir().getParent() : n.getDir()).getPath().equalsIgnoreCase(path));
+                n.getHandOverType() == RulesCheckConfig.class && n.getDir().getPath().equalsIgnoreCase(path));
     }
 }

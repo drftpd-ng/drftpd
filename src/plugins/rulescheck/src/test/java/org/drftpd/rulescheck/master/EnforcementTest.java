@@ -18,9 +18,13 @@
 package org.drftpd.rulescheck.master;
 
 import org.drftpd.autonuke.master.AutoNukeSettings;
+import org.drftpd.autonuke.master.Config;
 import org.drftpd.autonuke.master.ConfigData;
 import org.drftpd.autonuke.master.DirsToCheck;
 import org.drftpd.autonuke.master.DirsToNuke;
+import org.drftpd.autonuke.master.EmptyConfig;
+import org.drftpd.autonuke.master.MissingConfig;
+import org.drftpd.autonuke.master.NukeItem;
 import org.drftpd.autonuke.master.NukeTask;
 import org.drftpd.autonuke.master.ScanTask;
 import org.drftpd.master.commands.CommandRequest;
@@ -28,6 +32,7 @@ import org.drftpd.master.commands.CommandResponse;
 import org.drftpd.master.commands.approve.metadata.Approve;
 import org.drftpd.master.commands.dir.Dir;
 import org.drftpd.master.network.Session;
+import org.drftpd.master.util.ReplacerUtils;
 import org.drftpd.master.vfs.DirectoryHandle;
 import org.drftpd.mediainfo.common.MediaInfo;
 import org.drftpd.rulescheck.master.metadata.RulesCheckResult;
@@ -40,6 +45,7 @@ import org.junit.jupiter.api.io.TempDir;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -94,6 +100,7 @@ class EnforcementTest {
         _manager = newManager(RULES, "actions.max=nuke");
         _site.autonuke("type=RulesCheck");
         DirsToCheck.getDirsToCheck().clear();
+        DirsToCheck.getDirsToCheck().getHandedOver().clear();
         DirsToNuke.getDirsToNuke().clear();
         AutoNukeSettings.getSettings().setDebug(false);
     }
@@ -103,6 +110,7 @@ class EnforcementTest {
         AutoNukeSettings.getSettings().setDebug(true);
         AutoNukeSettings.getSettings().setExcludedDirs("");
         DirsToCheck.getDirsToCheck().clear();
+        DirsToCheck.getDirsToCheck().getHandedOver().clear();
         DirsToNuke.getDirsToNuke().clear();
         _site.close();
     }
@@ -124,6 +132,11 @@ class EnforcementTest {
 
     private static void age(DirectoryHandle dir) throws Exception {
         dir.setLastModified(System.currentTimeMillis() - TimeUnit.HOURS.toMillis(1));
+    }
+
+    private static Collection<DirsToCheck.HandOver> handedOver() {
+        assertTrue(DirsToCheck.getDirsToCheck().empty(), "the queue of the other types is not used");
+        return DirsToCheck.getDirsToCheck().getHandedOver();
     }
 
     private void scan() {
@@ -158,15 +171,15 @@ class EnforcementTest {
     void aBadNameIsNukedWithTheRuleAsReason() throws Exception {
         assertEquals("nuke null", violation(_manager.checkAndStore(release(BAD), "bob")));
         assertEquals(List.of("1x " + BAD + " " + NO_GROUP), scanAndNuke());
-        assertTrue(DirsToCheck.getDirsToCheck().empty() && DirsToNuke.getDirsToNuke().empty());
+        assertTrue(handedOver().isEmpty() && DirsToNuke.getDirsToNuke().empty());
     }
 
     @Test
     void aGoodNameIsNot() throws Exception {
         DirectoryHandle release = release(REL);
         _manager.checkAndStore(release, "bob");
-        assertTrue(DirsToCheck.getDirsToCheck().empty());
-        DirsToCheck.getDirsToCheck().add(release);
+        assertTrue(handedOver().isEmpty());
+        DirsToCheck.getDirsToCheck().handOver(release, RulesCheckConfig.class);
         assertEquals(List.of(), scanAndNuke());
     }
 
@@ -175,8 +188,8 @@ class EnforcementTest {
         _manager = newManager(RULES);
         DirectoryHandle release = release(BAD);
         assertEquals("warn actions.max=warn", violation(_manager.checkAndStore(release, "bob")));
-        assertTrue(DirsToCheck.getDirsToCheck().empty());
-        DirsToCheck.getDirsToCheck().add(release);
+        assertTrue(handedOver().isEmpty());
+        DirsToCheck.getDirsToCheck().handOver(release, RulesCheckConfig.class);
         assertEquals(List.of(), scanAndNuke());
     }
 
@@ -317,7 +330,7 @@ class EnforcementTest {
         DirectoryHandle release = release(BAD);
         assertEquals("warn rulescheckexempt in perms.conf", violation(_manager.checkAndStore(release, "bob")));
         assertEquals(StageResult.FAIL, stage(release, "name").getStatus());
-        assertTrue(DirsToCheck.getDirsToCheck().empty());
+        assertTrue(handedOver().isEmpty());
 
         _site.exempt.clear();
         _manager.checkAndStore(release, "bob");
@@ -346,22 +359,212 @@ class EnforcementTest {
         AutoNukeSettings.getSettings().setExcludedDirs("");
         _site.plugins.removeIf(p -> !(p instanceof RulesCheckManager));
         assertEquals("warn the autonuke plugin is not loaded", violation(_manager.checkAndStore(release, "bob")));
-        assertTrue(DirsToCheck.getDirsToCheck().empty());
+        assertTrue(handedOver().isEmpty());
     }
 
-    /** autonuke asks every type when it checks again before a nuke, without looking at the sections */
     @Test
     void theTypeKeepsToItsSections() throws Exception {
         DirectoryHandle release = release(BAD);
         _manager.checkAndStore(release, "bob");
-        RulesCheckConfig other = TestSite.rulesCheckConfig("type=RulesCheck", "section=X");
-        RulesCheckConfig all = TestSite.rulesCheckConfig("type=RulesCheck");
-        assertTrue(other.process(new ConfigData(), release));
+        scan();
+        assertEquals(1, DirsToNuke.getDirsToNuke().size());
+        // Two entries, and autonuke was reloaded since: only the one of the section counts
+        TestAutoNuke.install(_site, TestAutoNuke.rulesCheck("section=X", "nuke.mult=9"),
+                TestAutoNuke.rulesCheck("section=TV", "nuke.mult=2"));
+        nuke();
+        assertEquals(List.of("2x " + BAD + " " + NO_GROUP), _nuked);
+        _nuked.clear();
+        _manager.checkAndStore(release, "bob");
+        scan();
+        TestAutoNuke.install(_site, TestAutoNuke.rulesCheck("section=X"));
+        nuke();
+        assertEquals(List.of(), _nuked);
+        assertTrue(DirsToNuke.getDirsToNuke().empty());
+
+        RulesCheckConfig all = TestAutoNuke.rulesCheck();
         ConfigData data = new ConfigData();
         assertFalse(all.process(data, release));
         assertEquals(List.of(NO_GROUP), data.getReturnData());
         _site.plugins.clear();
         assertTrue(all.process(new ConfigData(), release), "rules check not loaded");
+    }
+
+    private Config mp3Only() {
+        return new MissingConfig(1, TestAutoNuke.config("missing=.*[.]m3u", "section=X", "nuke.reason=no m3u"));
+    }
+
+    /** The other types neither nuke a release that only the rules check has queued, nor give the reason */
+    @Test
+    void otherTypesHaveNoSayInAHandOver() throws Exception {
+        for (boolean first : List.of(true, false)) {
+            RulesCheckConfig rules = TestAutoNuke.rulesCheck();
+            Config empty = new EmptyConfig(1, TestAutoNuke.config("nuke.reason=empty"));
+            TestAutoNuke.install(_site, first ? new Config[]{rules, mp3Only(), empty}
+                    : new Config[]{empty, mp3Only(), rules});
+            _nuked.clear();
+            DirectoryHandle release = release(BAD);
+            _manager.checkAndStore(release, "bob");
+            assertEquals(List.of("1x " + BAD + " " + NO_GROUP), scanAndNuke());
+
+            _nuked.clear();
+            _manager.checkAndStore(release, "bob");
+            scan();
+            _manager.override(release, "all", "op", "ok");
+            nuke();
+            assertEquals(List.of(), _nuked, "overridden");
+            assertTrue(DirsToNuke.getDirsToNuke().empty());
+            TestSite.delete(BAD);
+        }
+    }
+
+    /** What MKD queued is for the other types, with their own delays */
+    @Test
+    void anItemOfAnotherTypeDoesNotNukeForTheRulesCheck() throws Exception {
+        Config empty = new EmptyConfig(1, TestAutoNuke.config("nuke.reason=empty"));
+        TestAutoNuke.install(_site, empty, TestAutoNuke.rulesCheck("nuke.delay=300"));
+        DirectoryHandle release = release(BAD);
+        DirsToCheck.getDirsToCheck().add(release);
+        _manager.checkAndStore(release, "bob");
+        scan();
+        assertEquals(List.of("empty", NO_GROUP), DirsToNuke.getDirsToNuke().get().stream()
+                .map(NukeItem::getReason).toList(), "each has its own item");
+        _site.file(BAD + "/a.rar", 1);
+        age(release);
+        nuke();
+        assertEquals(List.of(), _nuked, "not empty any more, and the rules check waits for its own delay");
+        assertEquals(1, DirsToNuke.getDirsToNuke().size());
+    }
+
+    @Test
+    void theEntryOfAnotherReleaseWithTheSameName() throws Exception {
+        TestAutoNuke.install(_site, TestAutoNuke.rulesCheck("nuke.delay=30"));
+        DirectoryHandle release = release(BAD);
+        _manager.checkAndStore(release, "bob");
+        scan();
+        release.renameToUnchecked(new DirectoryHandle("/TV/Good-GRP"));
+        DirectoryHandle again = TestSite.mkdir(BAD);
+        _manager.checkAndStore(again, "bob");
+        nuke();
+        assertEquals(List.of(), _nuked, "made a moment ago");
+        NukeItem item = DirsToNuke.getDirsToNuke().get().peek();
+        assertEquals(again.lastModified() + TimeUnit.MINUTES.toMillis(30), item.getTime());
+        age(again);
+        nuke();
+        assertEquals(List.of(), _nuked, "the queue has its time now");
+    }
+
+    @Test
+    void minageAndMaxageCountBeforeTheNukeToo() throws Exception {
+        TestAutoNuke.install(_site, TestAutoNuke.rulesCheck("minage=30", "maxage=120"));
+        DirectoryHandle release = release(BAD);
+        _manager.checkAndStore(release, "bob");
+        scan();
+        release.setLastModified(System.currentTimeMillis());
+        nuke();
+        assertEquals(List.of(), _nuked);
+        assertTrue(DirsToNuke.getDirsToNuke().get().peek().getTime() > System.currentTimeMillis());
+
+        DirsToNuke.getDirsToNuke().clear();
+        age(release);
+        _manager.checkAndStore(release, "bob");
+        scan();
+        assertEquals(1, DirsToNuke.getDirsToNuke().size());
+        release.setLastModified(System.currentTimeMillis() - TimeUnit.HOURS.toMillis(3));
+        nuke();
+        assertEquals(List.of(), _nuked);
+        assertTrue(DirsToNuke.getDirsToNuke().empty());
+    }
+
+    /** Nothing is announced as queued for a nuke that autonuke will not do */
+    @Test
+    void approvedOrTooOldIsNotAnnouncedAsANuke() throws Exception {
+        DirectoryHandle release = release(BAD);
+        release.addPluginMetaData(Approve.APPROVE, true);
+        assertEquals("warn approved with SITE APPROVE", violation(_manager.checkAndStore(release, "bob")));
+        release.removePluginMetaData(Approve.APPROVE);
+        TestAutoNuke.install(_site, TestAutoNuke.rulesCheck("section=X"), TestAutoNuke.rulesCheck("maxage=30"));
+        StageResult result = _manager.checkAndStore(release, "bob");
+        assertEquals("warn older than autonuke.conf allows (maxage or dated)", violation(result));
+        assertEquals(RulesCheckAnnouncer.KEY_WARN, RulesCheckAnnouncer.themeKey(result));
+        assertTrue(DirsToCheck.getDirsToCheck().getHandedOver().isEmpty());
+    }
+
+    @Test
+    void theReasonIsTextInTheAnnounceOfAutonuke() throws Exception {
+        _site.configure(_manager, RULES.replace("No group", "No ${dir} $${x}"), "actions.max=nuke");
+        DirectoryHandle release = release(BAD);
+        _manager.checkAndStore(release, "bob");
+        ConfigData data = new ConfigData();
+        TestAutoNuke.rulesCheck().checkDirectory(data, release);
+        assertEquals("rules tv/1 N: No ${dir} $${x}", data.getNukeItem().getReason());
+        assertEquals("rules tv/1 N: No ${dir} $${x} Bad", ReplacerUtils.jprintf("${var1} ${dir}",
+                Map.of("var1", data.getReturnData().getLast(), "dir", "Bad")));
+    }
+
+    /** The release is moved to a place without rules and back, or its rule file is broken for a moment */
+    @Test
+    void overridesOutliveAMomentWithoutRules() throws Exception {
+        DirectoryHandle release = release(BAD);
+        RulesCheckCommands.override(_manager, release, "N", "op", "why");
+        _manager.checkAndStore(release, "bob");
+        DirectoryHandle away = new DirectoryHandle("/X/Bad");
+        release.renameToUnchecked(away);
+        assertNull(_manager.checkAndStore(away, "bob"));
+        RulesCheckResult stored = RulesCheckManager.stored(away);
+        assertEquals(Map.of(), stored.getStages());
+        assertEquals(1, stored.getOverrides().size());
+        assertNull(RulesCheckList.variables(stored));
+
+        // Another rule set there, with an override of its own for a rule with the same id
+        String other = RULES.replace("name=tv", "name=x").replace("/TV/*", "/X/*");
+        _site.configure(_manager, other, "actions.max=nuke");
+        RulesCheckCommands.override(_manager, away, "N", "op", "there");
+        _manager.checkAndStore(away, "bob");
+        assertEquals(2, RulesCheckManager.stored(away).getOverrides().size());
+
+        away.renameToUnchecked(release);
+        _site.configure(_manager, RULES, "actions.max=nuke");
+        _manager.checkAndStore(release, "bob");
+        assertNull(_manager.nukeReason(release));
+
+        // A newer version ends it, but not while some rule file is rejected
+        _site.configure(_manager, RULES.replace("version=1", "version=2"), "actions.max=nuke", "ruleset.2=bad");
+        _manager.checkAndStore(release, "bob");
+        assertEquals(2, RulesCheckManager.stored(release).getOverrides().size());
+        _site.configure(_manager, RULES.replace("version=1", "version=2"), "actions.max=nuke");
+        _manager.checkAndStore(release, "bob");
+        assertEquals(1, RulesCheckManager.stored(release).getOverrides().size(), "the one of the other set stays");
+    }
+
+    /** SITE DELQUEUE, then a stop before the plugin looks at the queue again */
+    @Test
+    void siteDelqueueJustBeforeAStop() throws Exception {
+        for (boolean delqueue : List.of(true, false)) {
+            _manager.checkAndStore(release(BAD), "bob");
+            scan();
+            if (delqueue) {
+                assertTrue(DirsToNuke.getDirsToNuke().del(BAD));
+            }
+            _manager.stopPlugin("test");
+            DirsToNuke.getDirsToNuke().clear();
+            RulesCheckManager restarted = newManager(RULES, "actions.max=nuke");
+            restarted.getNukes().load();
+            assertEquals(delqueue ? 0 : 1, restarted.getNukes().size());
+            restarted.watchNukes(System.currentTimeMillis());
+            assertEquals(delqueue ? 0 : 1, DirsToCheck.getDirsToCheck().getHandedOver().size());
+            DirsToCheck.getDirsToCheck().del(BAD);
+            TestSite.delete(BAD);
+        }
+    }
+
+    @Test
+    void siteDelqueueIsNotUndoneByAnotherType() throws Exception {
+        TestAutoNuke.install(_site, new EmptyConfig(1, TestAutoNuke.config()), TestAutoNuke.rulesCheck());
+        _manager.checkAndStore(release(BAD), "bob");
+        scan();
+        assertTrue(DirsToNuke.getDirsToNuke().del(BAD));
+        assertEquals(List.of(), scanAndNuke());
+        assertTrue(handedOver().isEmpty());
     }
 
     @Test
@@ -371,7 +574,7 @@ class EnforcementTest {
         _manager.completed(release, "bob");
         assertEquals("warn not final", violation(stage(release, "pack")));
         age(release);
-        DirsToCheck.getDirsToCheck().add(release);
+        DirsToCheck.getDirsToCheck().handOver(release, RulesCheckConfig.class);
         assertEquals(List.of(), scanAndNuke());
 
         _manager.settleDue(System.currentTimeMillis() + TimeUnit.MINUTES.toMillis(11));
@@ -442,7 +645,7 @@ class EnforcementTest {
 
         Map<String, StageResult> again = _manager.checkAllAndStore(release, "op");
         assertEquals(StageResult.FAIL, again.get("pack").getStatus());
-        assertTrue(DirsToCheck.getDirsToCheck().empty(), "kept by a new check");
+        assertTrue(handedOver().isEmpty(), "kept by a new check");
         assertTrue(RulesCheckCommands.report(_manager, REL, again).getComment().contains(
                 "P [nuke] NFO is missing (0 *.nfo, at least 1 expected), overridden by op: no nfo exists"));
 
@@ -458,7 +661,7 @@ class EnforcementTest {
         assertEquals(200, RulesCheckCommands.override(_manager, release, "ALL", "op", "x\u0002y").getCode());
         assertEquals("x?y", RulesCheckManager.stored(release).getOverrides().getFirst().getReason());
         _manager.checkAndStore(release, "bob");
-        assertTrue(DirsToCheck.getDirsToCheck().empty());
+        assertTrue(handedOver().isEmpty());
         assertNull(_manager.nukeReason(release));
         assertEquals("overridden", RulesCheckList.status(RulesCheckManager.stored(release)));
 
@@ -473,22 +676,22 @@ class EnforcementTest {
         _site.file(REL + "/a.rar", 1);
         _manager.checkAllAndStore(release, "op");
         age(release);
-        DirsToCheck.getDirsToCheck().clear();
+        DirsToCheck.getDirsToCheck().getHandedOver().clear();
 
         RulesCheckManager restarted = newManager(RULES, "actions.max=nuke");
         restarted.getNukes().load();
         _site.slave.setAvailable(false);
         long now = System.currentTimeMillis();
         restarted.watchNukes(now);
-        assertTrue(DirsToCheck.getDirsToCheck().empty(), "waits for the slave");
+        assertTrue(handedOver().isEmpty(), "waits for the slave");
         _site.slave.setAvailable(true);
         restarted.watchNukes(now + TimeUnit.MINUTES.toMillis(6));
-        assertEquals(1, DirsToCheck.getDirsToCheck().size());
+        assertEquals(1, handedOver().size());
         assertEquals(List.of("1x " + REL + " " + NO_NFO), scanAndNuke());
 
         restarted.watchNukes(now + TimeUnit.MINUTES.toMillis(7));
         assertEquals(0, restarted.getNukes().size());
-        assertTrue(DirsToCheck.getDirsToCheck().empty());
+        assertTrue(handedOver().isEmpty());
     }
 
     @Test
@@ -500,7 +703,7 @@ class EnforcementTest {
         _manager.watchNukes(System.currentTimeMillis());
         assertEquals(0, _manager.getNukes().size());
         _manager.watchNukes(System.currentTimeMillis());
-        assertTrue(DirsToCheck.getDirsToCheck().empty());
+        assertTrue(handedOver().isEmpty());
     }
 
     @Test

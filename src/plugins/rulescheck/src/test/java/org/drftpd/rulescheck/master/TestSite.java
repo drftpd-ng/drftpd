@@ -17,11 +17,7 @@
  */
 package org.drftpd.rulescheck.master;
 
-import org.drftpd.autonuke.master.AutoNukeManager;
-import org.drftpd.autonuke.master.Config;
-import org.drftpd.autonuke.master.ConfigChain;
 import org.drftpd.common.extensibility.PluginInterface;
-import org.drftpd.common.misc.CaseInsensitiveHashMap;
 import org.drftpd.master.GlobalContext;
 import org.drftpd.master.config.ConfigInterface;
 import org.drftpd.master.io.JsonData;
@@ -48,7 +44,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Properties;
@@ -127,37 +122,9 @@ class TestSite extends GlobalContext implements AutoCloseable {
         return plugins;
     }
 
-    /** Loads autonuke with one entry in its configuration, without delays unless given */
+    /** Loads autonuke with one RulesCheck entry in its configuration, without delays unless given */
     void autonuke(String... config) {
-        RulesCheckConfig type = rulesCheckConfig(config);
-        ConfigChain chain = new ConfigChain(new CaseInsensitiveHashMap<>()) {
-            @Override
-            public void reload() {
-                // no autonuke.conf
-            }
-
-            @Override
-            public Collection<Config> getConfigs() {
-                return List.of(type);
-            }
-        };
-        plugins.removeIf(p -> p instanceof AutoNukeManager);
-        plugins.add(new AutoNukeManager() {
-            @Override
-            public ConfigChain getConfigChain() {
-                return chain;
-            }
-        });
-    }
-
-    static RulesCheckConfig rulesCheckConfig(String... config) {
-        Properties cfg = new Properties();
-        cfg.setProperty("1.minage", "0");
-        cfg.setProperty("1.nuke.delay", "0");
-        for (String line : config) {
-            cfg.setProperty("1." + line.substring(0, line.indexOf('=')), line.substring(line.indexOf('=') + 1));
-        }
-        return new RulesCheckConfig(1, cfg);
+        TestAutoNuke.install(this, TestAutoNuke.rulesCheck(config));
     }
 
     /** As stored by a version that did not have overrides and limits yet */

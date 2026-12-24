@@ -64,7 +64,7 @@ public class RulesCheckResult implements Serializable {
     public RulesCheckResult withOverride(RuleOverride override) {
         RulesCheckResult copy = new RulesCheckResult();
         copy._stages.putAll(_stages);
-        getOverrides().stream().filter(o -> !o.getRuleId().equalsIgnoreCase(override.getRuleId()))
+        getOverrides().stream().filter(o -> !o.isForSameRule(override))
                 .forEach(copy._overrides::add);
         copy._overrides.add(override);
         return copy;
@@ -83,14 +83,15 @@ public class RulesCheckResult implements Serializable {
 
     /**
      * @param result null to remove the stage
+     * @param forget whether overrides for another version of this rule set are removed. Those for other rule sets stay:
+     *               the release can come back
      * @return a copy with the result of this stage replaced
      */
-    public RulesCheckResult withStage(String stage, StageResult result) {
+    public RulesCheckResult withStage(String stage, StageResult result, boolean forget) {
         RulesCheckResult copy = new RulesCheckResult();
         copy._stages.putAll(_stages);
         for (RuleOverride override : getOverrides()) {
-            // An override ends with the version of the rule set it was made for
-            if (result == null || override.isFor(result.getRuleSet(), result.getVersion())) {
+            if (!forget || result == null || !override.isOutdated(result.getRuleSet(), result.getVersion())) {
                 copy._overrides.add(override);
             }
         }
@@ -99,6 +100,18 @@ public class RulesCheckResult implements Serializable {
         } else {
             copy._stages.put(stage, result);
         }
+        return copy;
+    }
+
+    /** As {@link #withStage(String, StageResult, boolean)}, outdated overrides are removed */
+    public RulesCheckResult withStage(String stage, StageResult result) {
+        return withStage(stage, result, true);
+    }
+
+    /** @return a copy with the overrides only */
+    public RulesCheckResult withoutStages() {
+        RulesCheckResult copy = new RulesCheckResult();
+        copy._overrides.addAll(getOverrides());
         return copy;
     }
 }
