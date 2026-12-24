@@ -23,6 +23,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.nio.channels.SeekableByteChannel;
 import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
@@ -64,6 +65,27 @@ public class SampleInputTest {
         in.finish();
         double seconds = clock.get() / 1e9;
         assertTrue(seconds > 3.5 && seconds <= 4, seconds + " s for a file of 4 s");
+    }
+
+    /** A read that takes longer than the rate allows is followed by the same time with the file closed. */
+    @Test
+    public void aSlowDiskHalvesTheSpeedAndKeepsTheReadsShort() throws IOException {
+        int[] largest = new int[1];
+        SampleFile slow = new SampleFile(file) {
+            @Override
+            void read(SeekableByteChannel channel, ByteBuffer buffer) throws IOException {
+                largest[0] = Math.max(largest[0], buffer.remaining());
+                // 2 MiB per second
+                clock.addAndGet((long) (buffer.remaining() * 1e9 / (2 << 20)));
+                super.read(channel, buffer);
+            }
+        };
+        SampleInput in = new SampleInput(slow, 16 << 20, Long.MAX_VALUE, clock::get, clock::addAndGet);
+        in.skip(SIZE, null);
+        in.finish();
+        double seconds = clock.get() / 1e9;
+        assertTrue(seconds > 15.5 && seconds <= 16.1, seconds + " s, 8 of them reading");
+        assertEquals(256 * 1024, largest[0], "125 ms: neither longer nor shorter reads");
     }
 
     @Test

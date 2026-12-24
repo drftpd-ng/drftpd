@@ -32,7 +32,7 @@ import java.nio.file.attribute.FileTime;
  * refuses to rename a directory while a file in it is open: a PRE or a nuke meanwhile would fail. Every read checks
  * that it is still the same file.
  */
-final class SampleFile {
+class SampleFile {
 
     private final Path _path;
     private final long _size;
@@ -54,13 +54,18 @@ final class SampleFile {
         checkUnchanged();
         try (SeekableByteChannel channel = Files.newByteChannel(_path, StandardOpenOption.READ)) {
             channel.position(offset);
-            while (buffer.hasRemaining()) {
-                if (channel.read(buffer) < 0) {
-                    throw changed();
-                }
-            }
+            read(channel, buffer);
         } catch (NoSuchFileException e) {
             throw changed();
+        }
+    }
+
+    /** Everything that happens while the file is open. */
+    void read(SeekableByteChannel channel, ByteBuffer buffer) throws IOException {
+        while (buffer.hasRemaining()) {
+            if (channel.read(buffer) < 0) {
+                throw changed();
+            }
         }
     }
 

@@ -29,7 +29,11 @@ import java.util.zip.CRC32;
 /**
  * Reads a sample once, from start to end, through one small buffer, and computes the CRC32 of the whole file on the
  * way. Reading is slowed down to a fixed rate so that transfers keep the disk, and ends with a
- * {@link SampleException} when it takes too long. The file is closed while waiting, see {@link SampleFile}.
+ * {@link SampleException} when it takes too long.
+ * <p>
+ * The file is closed between two reads, see {@link SampleFile}, also when the disk is so busy that reading is slower than
+ * the fixed rate: then it stays closed as long as it was open, and at least for {@link #MIN_CLOSED_NANOS}. A rename on
+ * the slave, which is tried again every 20 ms for a second, always finds such a moment.
  */
 final class SampleInput {
 
@@ -37,8 +41,16 @@ final class SampleInput {
         void sleep(long nanos) throws InterruptedException;
     }
 
-    /** 16 reads per second at the normal rate: each one opens the file. */
+    /** Largest read. 16 per second at the normal rate, each one opens the file. */
     private static final int BUFFER_SIZE = 1024 * 1024;
+    /** Smallest read. Reads grow and shrink with the speed of the disk so that none has the file open for long. */
+    private static final int MIN_READ_SIZE = 64 * 1024;
+    private static final long FAST_READ_NANOS = TimeUnit.MILLISECONDS.toNanos(50);
+    private static final long SLOW_READ_NANOS = TimeUnit.MILLISECONDS.toNanos(200);
+
+    static final long MIN_CLOSED_NANOS = TimeUnit.MILLISECONDS.toNanos(50);
+    /** Reads that follow each other without a break may have the file open this long in total. */
+    private static final long MAX_OPEN_NANOS = TimeUnit.MILLISECONDS.toNanos(10);
 
     private final SampleFile _file;
     private final long _size;
@@ -51,6 +63,10 @@ final class SampleInput {
     private final CRC32 _crc = new CRC32();
     /** Bytes read from the file into the buffer so far. */
     private long _loaded;
+    private int _readSize = 4 * MIN_READ_SIZE;
+    /** How long the file was open since the last break, and when it was closed. */
+    private long _open;
+    private long _closedAt;
 
     SampleInput(SampleFile file) {
         this(file, SrrProtocol.SAMPLE_BYTES_PER_SECOND, TimeUnit.SECONDS.toNanos(SrrProtocol.SAMPLE_TIMEOUT_SECONDS),
@@ -143,7 +159,8 @@ final class SampleInput {
         }
         checkTime();
         ByteBuffer data = ByteBuffer.allocate(length);
-        _file.read(offset, data);
+        read(offset, data, 0);
+        checkTime();
         return data.array();
     }
 
@@ -170,31 +187,52 @@ final class SampleInput {
         if (_loaded >= _size) {
             throw new SampleException("truncated: unexpected end of file");
         }
-        throttle();
         _buffer.clear();
-        _buffer.limit((int) Math.min(BUFFER_SIZE, _size - _loaded));
+        _buffer.limit((int) Math.min(_readSize, _size - _loaded));
+        long took;
         try {
-            _file.read(_loaded, _buffer);
+            took = read(_loaded, _buffer, (long) (_loaded * 1e9 / _bytesPerSecond));
         } finally {
             _buffer.flip();
+        }
+        if (took > SLOW_READ_NANOS) {
+            _readSize = Math.max(MIN_READ_SIZE, _readSize / 2);
+        } else if (took < FAST_READ_NANOS) {
+            _readSize = Math.min(BUFFER_SIZE, _readSize * 2);
         }
         _crc.update(_buffer.array(), 0, _buffer.limit());
         _loaded += _buffer.limit();
         checkTime();
     }
 
-    private void throttle() throws IOException {
-        long due = (long) (_loaded * 1e9 / _bytesPerSecond);
-        long ahead = due - (_clock.getAsLong() - _start);
-        if (ahead > 0) {
+    /**
+     * Waits as long as the file has to stay closed, then opens it for one read.
+     *
+     * @param due when the fixed rate allows this read, in nanoseconds from the start
+     * @return how long the file was open
+     */
+    private long read(long offset, ByteBuffer buffer, long due) throws IOException {
+        long now = _clock.getAsLong();
+        long closed = now - _closedAt;
+        long pause = Math.max(MIN_CLOSED_NANOS, _open);
+        long wait = Math.max(due - (now - _start), _open > MAX_OPEN_NANOS ? pause - closed : 0);
+        if (wait > 0) {
             try {
-                _sleeper.sleep(ahead);
+                _sleeper.sleep(wait);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 throw new InterruptedIOException("interrupted while reading a sample");
             }
         }
         checkTime();
+        long opened = _clock.getAsLong();
+        if (opened - _closedAt >= pause) {
+            _open = 0;
+        }
+        _file.read(offset, buffer);
+        _closedAt = _clock.getAsLong();
+        _open += _closedAt - opened;
+        return _closedAt - opened;
     }
 
     private void checkTime() throws SampleException {
