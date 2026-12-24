@@ -677,6 +677,11 @@ a slave without the srr jars. Upgrade the slaves together with the master.
   (retry.delay.seconds, retry.max; not after a restart of the master, use SITE SRR then).
   A build with samples can take up to about 3 minutes. SITE SRR answers after 30 seconds that the build is
   still running: the result is then in the master log.
+  A disk that is too busy to read a sample in 45 seconds gives no .srs: about 10 MiB per second are needed for
+  200 MiB, about 27 for 512 MiB, because the slave closes the file half of the time so that renames work.
+  SITE SRR always rebuilds with what can be read at that moment: it can replace an .srr that has samples with
+  one without them, for example when their slave is offline. An automatic build never replaces an .srr that
+  is already there, other than its own.
   A slave of an older build without this feature stays online: its samples are left out with one WARN line.
   Not supported: WMV, VOB, TS and audio samples, fragmented MP4, MP4 files with
   more than one mdat box, AVI files with more than one movi list, MKV clusters of unknown size.

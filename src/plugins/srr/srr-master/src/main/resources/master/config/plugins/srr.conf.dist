@@ -28,5 +28,6 @@ retry.max=12
 # A build with samples can take up to about 3 minutes (4 samples of 45 seconds). SITE SRR answers after 30 seconds
 # that the build is still running: the result is then in the master log.
 samples.enabled=false
-# Samples above this size (MiB, at most 512) are left out
+# Samples above this size (MiB, at most 512) are left out. The slave has 45 seconds for one sample: a busy disk may
+# not manage a large one, which is then left out too
 samples.max_mb=200
