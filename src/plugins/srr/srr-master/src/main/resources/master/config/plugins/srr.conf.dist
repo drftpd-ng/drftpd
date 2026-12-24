@@ -25,6 +25,8 @@ retry.max=12
 # Samples: true to add an .srs file (ReSample) to the SRR for each MKV, MP4 or AVI video in the Sample
 # directory of the release. The slave holding the sample reads all of it once, one sample at a time and at
 # most 16 MiB per second. A broken or unsupported sample is left out, the SRR is still written.
+# A build with samples can take up to about 3 minutes (4 samples of 45 seconds). SITE SRR answers after 30 seconds
+# that the build is still running: the result is then in the master log.
 samples.enabled=false
 # Samples above this size (MiB, at most 512) are left out
 samples.max_mb=200

@@ -672,8 +672,13 @@ a slave without the srr jars. Upgrade the slaves together with the master.
   or AVI video in the Sample directory (at most 4 per release) and stored in the SRR as Sample/<name>.srs.
   The slave that holds the sample reads all of it once: one sample at a time, at most 16 MiB per second and
   45 seconds, up to samples.max_mb (200 by default). A broken or unsupported sample is left out with an
-  INFO line, the SRR is still written. A sample on an offline slave is waited for like a volume, but the
-  last try goes without it. Not supported: WMV, VOB, TS and audio samples, fragmented MP4, MP4 files with
+  INFO line, the SRR is still written. When a sample cannot be read yet (its slave is offline or busy, or it
+  is still being uploaded) the SRR is written without it, and replaced once the sample could be read
+  (retry.delay.seconds, retry.max; not after a restart of the master, use SITE SRR then).
+  A build with samples can take up to about 3 minutes. SITE SRR answers after 30 seconds that the build is
+  still running: the result is then in the master log.
+  A slave of an older build without this feature stays online: its samples are left out with one WARN line.
+  Not supported: WMV, VOB, TS and audio samples, fragmented MP4, MP4 files with
   more than one mdat box, AVI files with more than one movi list, MKV clusters of unknown size.
 - Nothing is uploaded to or looked up on srrdb.com: there is no network code in this plugin.
 - Invalid values in srr.conf disable the plugin (ERROR line in the master log) until the file is fixed
