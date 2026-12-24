@@ -75,7 +75,8 @@ public class PhysicalFile extends File {
 
     public void mkdirs2() throws PermissionDeniedException {
         if (!exists()) {
-            if (!mkdirs()) {
+            // mkdirs() is false when another thread has just created the directory, which is what we wanted
+            if (!mkdirs() && !isDirectory()) {
                 throw new PermissionDeniedException("mkdirs failed on "
                         + getPath());
             }
