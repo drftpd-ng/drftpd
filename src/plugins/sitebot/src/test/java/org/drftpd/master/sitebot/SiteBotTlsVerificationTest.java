@@ -235,7 +235,7 @@ public class SiteBotTlsVerificationTest {
     public void unusableFactoryFailsWithAnIOException() {
         // the SSLContext cannot be created: createSocket throws an IOException (a failed connection for
         // SiteBot.connect(), which tries the next server) instead of a NullPointerException
-        SiteBotSSLSocketFactory f = new SiteBotSSLSocketFactory(null, true, "NoSuchProtocol");
+        SiteBotSSLSocketFactory f = new SiteBotSSLSocketFactory(null, true, null, "NoSuchProtocol");
         IOException e = assertThrows(IOException.class, () -> f.createSocket(HOST, 6697));
         assertInstanceOf(java.security.NoSuchAlgorithmException.class, e.getCause());
         assertThrows(IOException.class, () -> f.createSocket(HOST, 6697, InetAddress.getLoopbackAddress(), 0));
@@ -333,8 +333,12 @@ public class SiteBotTlsVerificationTest {
         };
     }
 
-    /** Self-signed EC key pair with alias srv in a PKCS12 key store (password changeit), made by keytool. */
-    static KeyStore generate(Path dir, String name, String dname, String san) throws Exception {
+    /**
+     * Self-signed EC key pair with alias srv in a PKCS12 key store (password changeit), made by keytool.
+     *
+     * @param options more options for keytool
+     */
+    static KeyStore generate(Path dir, String name, String dname, String san, String... options) throws Exception {
         File file = dir.resolve(name + ".p12").toFile();
         String keytool = System.getProperty("java.home") + File.separator + "bin" + File.separator + "keytool";
         List<String> cmd = new ArrayList<>(List.of(keytool, "-genkeypair", "-alias", "srv",
@@ -342,6 +346,7 @@ public class SiteBotTlsVerificationTest {
                 "-dname", dname, "-ext", san, "-validity", "2",
                 "-storetype", "PKCS12", "-keystore", file.getAbsolutePath(),
                 "-storepass", new String(STOREPASS), "-keypass", new String(STOREPASS), "-noprompt"));
+        cmd.addAll(List.of(options));
         Process p = new ProcessBuilder(cmd).redirectErrorStream(true).start();
         String output = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
         assertTrue(p.waitFor(60, TimeUnit.SECONDS), "keytool timed out");

@@ -24,6 +24,7 @@ import org.bushe.swing.event.annotation.EventSubscriber;
 import org.drftpd.common.extensibility.ServiceTypes;
 import org.drftpd.common.misc.CaseInsensitiveConcurrentHashMap;
 import org.drftpd.common.misc.CaseInsensitiveHashMap;
+import org.drftpd.common.network.TlsConfigException;
 import org.drftpd.common.util.ConfigLoader;
 import org.drftpd.common.util.Version;
 import org.drftpd.master.GlobalContext;
@@ -44,12 +45,14 @@ import org.drftpd.master.vfs.DirectoryHandle;
 import javax.net.SocketFactory;
 import javax.net.ssl.SSLException;
 import javax.net.ssl.SSLSocket;
+import javax.net.ssl.X509ExtendedKeyManager;
 import java.io.*;
 import java.net.InetAddress;
 import java.net.Socket;
 import java.net.SocketTimeoutException;
 import java.nio.charset.Charset;
 import java.nio.charset.UnsupportedCharsetException;
+import java.nio.file.InvalidPathException;
 import java.util.*;
 import java.util.Map.Entry;
 import java.util.concurrent.*;
@@ -379,7 +382,6 @@ public class SiteBot implements ReplyConstants, Runnable {
         _server = serverConfig.getHostName();
         _port = serverConfig.getPort();
         _password = serverConfig.getPassword();
-        SocketFactory factory = serverConfig.getSocketFactory();
         _inputThread = null;
         _outputThread = null;
 
@@ -390,20 +392,28 @@ public class SiteBot implements ReplyConstants, Runnable {
         // Clear everything we may have know about channels.
         this.removeAllChannels();
 
-        // SASL PLAIN sends the password base64 encoded: never over a connection without TLS unless allowed.
+        // Never without TLS unless allowed, and never another mechanism than the configured one.
         boolean useSasl = serverConfig.isSaslEnabled();
-        if (serverConfig.isSaslRefusedWithoutTls()) {
+        SaslMechanism mechanism = serverConfig.getSaslMechanism();
+        String refusal = serverConfig.getSaslRefusal();
+        X509ExtendedKeyManager clientKey = null;
+        if (useSasl && refusal == null && mechanism == SaslMechanism.EXTERNAL) {
+            try {
+                clientKey = serverConfig.loadClientCert();
+            } catch (TlsConfigException | InvalidPathException e) {
+                refusal = "ssl.client_cert cannot be used: " + e.getMessage();
+            }
+        }
+        if (refusal != null) {
             useSasl = false;
             if (serverConfig.isSaslRequired()) {
-                logger.error("SASL is configured for {}:{} but use_ssl=false: refusing to send the SASL password in clear text"
-                        + " (set use_ssl=true, or sasl.allow_plaintext=true to override). sasl.required=true, skipping this server",
-                        _server, _port);
+                logger.error("SASL is configured for {}:{} but {}. sasl.required=true, skipping this server",
+                        _server, _port, refusal);
                 return ConnectOutcome.SASL_FAILED;
             }
-            logger.error("SASL is configured for {}:{} but use_ssl=false: refusing to send the SASL password in clear text"
-                    + " (set use_ssl=true, or sasl.allow_plaintext=true to override). Connecting without SASL",
-                    _server, _port);
+            logger.error("SASL is configured for {}:{} but {}. Connecting without SASL", _server, _port, refusal);
         }
+        SocketFactory factory = serverConfig.getSocketFactory(clientKey);
 
         String bindAddress = _config.getLocalBindHost();
         Socket socket;
@@ -443,7 +453,8 @@ public class SiteBot implements ReplyConstants, Runnable {
                     }
                 } else if (trust == ServerConfig.TlsTrust.UNVERIFIED && useSasl) {
                     logger.warn("sasl.allow_insecure_tls=true for {}: the server certificate is not verified,"
-                            + " a man in the middle could capture the SASL password", serverConfig.describe());
+                            + " a man in the middle could {}", serverConfig.describe(),
+                            mechanism == SaslMechanism.PLAIN ? "capture the SASL password" : "impersonate the server");
                 }
                 try {
                     ((SSLSocket) socket).startHandshake();
@@ -480,11 +491,11 @@ public class SiteBot implements ReplyConstants, Runnable {
         if (_password != null && !_password.equals("")) {
             OutputThread.sendRawLine(this, bwriter, "PASS " + _password);
         }
-        // IRCv3 capability negotiation and SASL PLAIN, only when configured for this server.
+        // IRCv3 capability negotiation and SASL, only when configured for this server.
         // CAP LS goes after PASS and before NICK/USER so the server holds registration until CAP END.
         SaslNegotiator sasl = null;
         if (useSasl) {
-            sasl = new SaslNegotiator(serverConfig.getSaslUsername(), serverConfig.getSaslPassword(),
+            sasl = new SaslNegotiator(mechanism, serverConfig.getSaslUsername(), serverConfig.getSaslPassword(),
                     serverConfig.isSaslRequired(), SaslNegotiator.DEFAULT_TIMEOUT_MILLIS);
             sendRawLines(bwriter, sasl.start(System.currentTimeMillis()));
         }
@@ -525,8 +536,8 @@ public class SiteBot implements ReplyConstants, Runnable {
                 }
                 if (sasl.isAborted()) {
                     // sasl.required=true and SASL did not succeed: drop this server and try the next one
-                    logger.warn("SASL required but failed on {}:{} ({}), retrying or trying next server if one is available",
-                            _server, _port, sasl.getFailureReason());
+                    logger.warn("SASL {} on {}:{} ({}), retrying or trying next server if one is available",
+                            serverConfig.isSaslRequired() ? "required but failed" : "failed", _server, _port, sasl.getFailureReason());
                     OutputThread.sendRawLine(this, bwriter, "QUIT :SASL authentication failed");
                     socket.close();
                     _inputThread = null;
@@ -670,6 +681,12 @@ public class SiteBot implements ReplyConstants, Runnable {
             return breader.readLine();
         } catch (SocketTimeoutException e) {
             sendRawLines(bwriter, sasl.checkTimeout(System.currentTimeMillis()));
+            return "";
+        } catch (IOException e) {
+            // With TLS 1.3 a server that refuses the client certificate only says so after the handshake
+            if (!sasl.abortOnConnectionFailure(e)) {
+                throw e;
+            }
             return "";
         }
     }
@@ -1077,7 +1094,7 @@ public class SiteBot implements ReplyConstants, Runnable {
             return;
         }
         if (logger.isDebugEnabled()) {
-            logger.debug("[RAW INPUT]: {}", maskCommandForLog(line));
+            logger.debug("[RAW INPUT]: {}", maskCommandForLog(SaslNegotiator.maskForLog(line)));
         }
 
         // Check for server pings.

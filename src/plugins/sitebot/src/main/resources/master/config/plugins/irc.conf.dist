@@ -57,11 +57,35 @@ server.1.use_ssl=true
 #server.1.ssl.fingerprint=SHA256:<64 hex digits of your ircd certificate>
 #server.1.ssl.verify=false
 
-# IRCv3 SASL PLAIN authentication (optional, per server).
+# IRCv3 SASL authentication (optional, per server).
 # When both server.N.sasl.username and server.N.sasl.password are set the bot
 #  negotiates capabilities (CAP LS 302 / CAP REQ :sasl) and authenticates to
 #  services with SASL PLAIN before registration completes, so it is identified
-#  before it joins any channel. Leave them empty to disable SASL.
+#  before it joins any channel. Leave them and sasl.mechanism empty to disable SASL.
+# server.N.sasl.mechanism: how the bot logs in. The bot never uses another one than
+#  this: if the server does not offer it, SASL fails (see sasl.required).
+#   PLAIN: sends the password itself, protected by TLS only.
+#   SCRAM-SHA-256, SCRAM-SHA-512: prove that the bot knows the password without
+#    sending it, and check that the server knows it too. The username and password
+#    must be printable ASCII. Libera.Chat has SCRAM-SHA-512 only.
+#   EXTERNAL: logs in with a TLS client certificate instead of a password, see
+#    server.N.ssl.client_cert below. sasl.password is not used, sasl.username can
+#    stay empty (if it is set, it is sent as the account to log in to).
+#  With any other value, or when a setting the mechanism needs is missing, an error
+#  is logged and SASL is refused as described for sasl.allow_plaintext below.
+# Default for server.N.sasl.mechanism: [empty, PLAIN if username and password are set]
+# server.N.ssl.client_cert: the certificate of the bot for sasl.mechanism=EXTERNAL,
+#  one PEM file with the certificate and its private key without a passphrase. Only
+#  this server gets to see it. The file is read at every connect; if it is missing,
+#  not readable or expired an error is logged and SASL is refused. To make one:
+#   openssl req -x509 -newkey rsa:3072 -sha256 -nodes -days 3650 -subj "/CN=drftpd" -keyout config/irc-client.pem -out config/irc-client.pem
+#  Make it readable by the user of the master only (chmod 600), and don't put it in
+#  config/plugins/irc/certs, which is for certificates of servers.
+#  Then add its fingerprint to the account of the bot, once, while you are logged in
+#  to that account with any IRC client. Libera.Chat wants SHA-512, lower case, no colons:
+#   openssl x509 -in config/irc-client.pem -noout -fingerprint -sha512 | tr -d ':' | tr 'A-F' 'a-f'
+#   /msg NickServ CERT ADD <the hex digits after the = sign>
+# Default for server.N.ssl.client_cert: [empty]
 # server.N.sasl.required: if true and SASL fails, times out (30s) or is not
 #  offered by the server, the bot disconnects and tries the next server. If false
 #  a warning is logged and the bot registers without SASL.
@@ -74,6 +98,8 @@ server.1.use_ssl=true
 #  error is logged and no CAP/AUTHENTICATE is sent; with sasl.required=true the
 #  server is skipped (counts as a SASL failure), otherwise the bot connects without
 #  SASL. Set it to true only if you accept sending the password in clear text.
+#  The same goes for SCRAM: who can read the connection can try to guess the password.
+#  EXTERNAL always needs use_ssl=true.
 # Default for server.N.sasl.allow_plaintext: [false]
 # Certificate verification: when SASL is configured for a server with use_ssl=true
 #  the server certificate is always verified (see server.N.ssl.verify above), even
@@ -93,6 +119,10 @@ server.1.use_ssl=true
 #server.1.sasl.username=drftpd
 #server.1.sasl.password=yourNickServPassword
 #server.1.sasl.required=false
+# or, with a certificate instead of the password:
+#server.1.sasl.mechanism=EXTERNAL
+#server.1.ssl.client_cert=config/irc-client.pem
+server.1.sasl.mechanism=
 server.1.sasl.username=
 server.1.sasl.password=
 server.1.sasl.required=false
