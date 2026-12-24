@@ -220,7 +220,8 @@
 * Release statistics (#747): SITE RELSTATS shows users, groups, slaves, speeds and times of a release.
   Off unless relstats.enabled=true in zipscript.conf.
 * Moving from glftpd (#747): drftpd-glftpd-check reports, without changing anything, what of a glftpd
-  installation DrFTPD can take over.
+  installation DrFTPD can take over. SITE GLFTPDIMPORT [apply] (siteops) creates the users and groups,
+  never changing existing ones.
 
 ==== 4.0.13
 * Going back from 5.0: directories whose .dirProperties were saved by 5.0 now load instead of being

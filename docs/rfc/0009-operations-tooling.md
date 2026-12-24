@@ -137,6 +137,8 @@ When a release is complete, or when its last transfer ends, store a short summar
 - **Phase 2, import:** create the DrFTPD users and groups, and write a commented permission file to review.
   - **Passwords:** glftpd stores its own salted hashes. Either DrFTPD learns to verify that format (and re-hashes on the next login), or imported users must set a new password. This is an open question.
 
+**Phase 1 and 2 as implemented:** `drftpd-glftpd-check <glftpd.conf> [glftpd directory]` reports and changes nothing. The import is a command of the master, `SITE GLFTPDIMPORT [apply]` (siteops, dry run without `apply`), and only reads `config/glftpd-import/`, so that it cannot be used to read other files. Passwords (open question 5): DrFTPD already verifies the glftpd hash, so it is stored as it is where `passcrypt` is glftpd, bcrypt or argon2; with any other setting the user gets a random password and needs `SITE CHPASS`. Users and groups which exist are left alone, and only groups created by the import get group admins. The permission file is only written for review. Credits of other stat sections, statistics, time frames and nuke rules are reported, not imported.
+
 ## Deferred: glftpd-rs protocol extensions
 
 glftpd-rs defines two experimental FTP extensions. Both are advertised in `FEAT`, so standard clients ignore them, and both need a client that implements them. Today that means patched cbftp and lftp builds that ship with glftpd-rs.

@@ -490,6 +490,16 @@ at all (NONE), followed by the permission rules it can make from glftpd.conf. Th
 password hashes. The file formats were taken from the public glftpd documentation and from sample
 files, not tested against every glftpd version: read the report before relying on it.
 
+To import, copy glftpd.conf, etc/passwd, etc/group, ftp-data/users and ftp-data/groups into
+config/glftpd-import/ of the master (same layout) and give SITE GLFTPDIMPORT, which only tells what it
+would do, then SITE GLFTPDIMPORT apply. An existing user or group is never changed. Deleted, expired,
+anonymous and home-confined accounts are not imported. Passwords keep working with passcrypt glftpd,
+bcrypt or argon2 in encryptedbeanuser.conf (bcrypt and argon2 replace the hash at the first login);
+otherwise every imported user needs SITE CHPASS. The permission rules are written to
+config/glftpd-import/perms.conf.review, DrFTPD does not read that file. Delete config/glftpd-import
+afterwards, it holds password hashes. If you have your own config/commands/ftp/core.conf, add the SITE
+GLFTPDIMPORT block from core.conf.dist to it.
+
 ### Links: sorted views (5.0)
 
 New link type SORTED in links.conf (issues #67 and #592): links to releases under a directory per
