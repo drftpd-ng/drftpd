@@ -69,12 +69,13 @@ public class RulesCheckConfig extends Config {
         if (reason == null) {
             return true;
         }
-        configData.addReturnData(RulesCheckAnnouncer.escape(reason));
+        // For ${var1} of x.irc, where a variable in the reason is text
+        configData.addReturnData(reason.replace("${", "$${"));
         return false;
     }
 
     @Override
     protected String reasonFor(ConfigData configData, DirectoryHandle dir) {
-        return RulesCheckAnnouncer.unescape(configData.getReturnData().getLast());
+        return configData.getReturnData().getLast().replace("$${", "${");
     }
 }

@@ -17,6 +17,7 @@
  */
 package org.drftpd.rulescheck.master;
 
+import org.drftpd.autonuke.master.ConfigData;
 import org.drftpd.master.GlobalContext;
 import org.drftpd.master.vfs.DirectoryHandle;
 import org.drftpd.rulescheck.master.metadata.StageResult;
@@ -97,6 +98,28 @@ class WithoutMediaInfoTest {
     void startsAndChecksWithoutAutonuke(@TempDir Path dir) throws Throwable {
         run(dir, "scenario", "org.drftpd.mediainfo.", "org.drftpd.autonuke.");
         run(dir, "nukeScenario", "org.drftpd.autonuke.");
+    }
+
+    /** Autonuke calls the RulesCheck type on a site without the bot too */
+    @Test
+    void theRulesCheckTypeWorksWithoutTheSitebot(@TempDir Path dir) throws Throwable {
+        run(dir, "typeScenario", "org.drftpd.master.sitebot.");
+    }
+
+    @SuppressWarnings("unused")
+    private static void typeScenario(Path dir) throws Exception {
+        try (TestSite site = new TestSite(dir)) {
+            RulesCheckManager manager = new RulesCheckManager(site.stateFile());
+            site.plugins.add(manager);
+            site.autonuke();
+            site.configure(manager, "name=tv\nversion=1\nbind.1=/TV/*\nrule.1.id=N\nrule.1.check=name.group\n"
+                    + "rule.1.action=nuke\n", "actions.max=nuke");
+            DirectoryHandle release = TestSite.mkdir("/TV/Bad");
+            manager.checkAndStore(release, "op");
+            ConfigData data = new ConfigData();
+            assertFalse(TestAutoNuke.rulesCheck().process(data, release));
+            assertEquals("rules tv/1 N: name.group", data.getReturnData().getLast());
+        }
     }
 
     @SuppressWarnings("unused")

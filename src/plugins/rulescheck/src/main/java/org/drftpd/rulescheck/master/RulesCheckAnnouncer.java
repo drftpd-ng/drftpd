@@ -119,10 +119,6 @@ public class RulesCheckAnnouncer extends AbstractAnnouncer {
         return value == null ? null : value.replace("${", "$${");
     }
 
-    static String unescape(String value) {
-        return value.replace("$${", "${");
-    }
-
     static void fillPath(Map<String, Object> env, String path, String section, String color) {
         env.put("path", escape(path));
         env.put("section", escape(section));
