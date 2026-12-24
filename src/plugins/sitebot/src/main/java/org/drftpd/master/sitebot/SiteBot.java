@@ -148,6 +148,9 @@ public class SiteBot implements ReplyConstants, Runnable {
     static final long MIN_SASL_RETRY_BASE_MILLIS = 1000L;
     // Consecutive SASL failures with sasl.required=true, reset on a successful SASL login
     private int _saslFailures = 0;
+    // Servers with sasl.required=false that did not accept the client certificate: the next attempt goes without it
+    // and without SASL, the one after that tries it again
+    private final Set<ServerConfig> _withoutClientCert = new HashSet<>();
 
     /** Result of a single connection attempt, see {@link #connectOnce()}. */
     private enum ConnectOutcome { CONNECTED, CONNECTION_FAILED, SASL_FAILED }
@@ -397,6 +400,9 @@ public class SiteBot implements ReplyConstants, Runnable {
         SaslMechanism mechanism = serverConfig.getSaslMechanism();
         String refusal = serverConfig.getSaslRefusal();
         X509ExtendedKeyManager clientKey = null;
+        if (_withoutClientCert.remove(serverConfig)) {
+            useSasl = false;
+        }
         if (useSasl && refusal == null && mechanism == SaslMechanism.EXTERNAL) {
             try {
                 clientKey = serverConfig.loadClientCert();
@@ -416,6 +422,7 @@ public class SiteBot implements ReplyConstants, Runnable {
         SocketFactory factory = serverConfig.getSocketFactory(clientKey);
 
         String bindAddress = _config.getLocalBindHost();
+        boolean clientCertRefused = false;
         Socket socket;
         try {
             // Connect to the server.
@@ -454,13 +461,17 @@ public class SiteBot implements ReplyConstants, Runnable {
                 } else if (trust == ServerConfig.TlsTrust.UNVERIFIED && useSasl) {
                     logger.warn("sasl.allow_insecure_tls=true for {}: the server certificate is not verified,"
                             + " a man in the middle could {}", serverConfig.describe(),
-                            mechanism == SaslMechanism.PLAIN ? "capture the SASL password" : "impersonate the server");
+                            mechanism == SaslMechanism.PLAIN ? "capture the SASL password"
+                                    : mechanism.isScram() ? "impersonate the server and guess the SASL password offline"
+                                    : "impersonate the server");
                 }
                 try {
                     ((SSLSocket) socket).startHandshake();
-                } catch (SSLException e) {
+                } catch (IOException e) {
+                    // With TLS 1.2 the server refuses the client certificate here, with TLS 1.3 usually later
+                    clientCertRefused = clientKey != null && !isServerCertificateFailure(e);
                     String reason = tlsFailureHint(serverConfig, trust);
-                    if (reason != null) {
+                    if (reason != null && !clientCertRefused && e instanceof SSLException) {
                         logger.error("TLS certificate verification of {} failed: {}. {}",
                                 serverConfig.describe(), e.getMessage(), reason);
                     }
@@ -474,6 +485,17 @@ public class SiteBot implements ReplyConstants, Runnable {
             logger.info("*** Connected to server [{}:{}]", _server, _port);
         } catch (IOException e) {
             // Something failed during connecting, connect() retries with another server
+            if (clientCertRefused) {
+                String reason = "the TLS handshake failed, the server may not accept the client certificate: "
+                        + e.getMessage();
+                if (serverConfig.isSaslRequired()) {
+                    logger.error("SASL EXTERNAL failed on {} ({}); sasl.required=true, not connecting without it",
+                            serverConfig.describe(), reason);
+                } else {
+                    skipClientCert(serverConfig, reason);
+                }
+                return ConnectOutcome.CONNECTION_FAILED;
+            }
             logger.warn("Connection to {}:{} failed with error {}, retrying or trying next server if one is available",
                     _server, _port, e.getMessage());
             return ConnectOutcome.CONNECTION_FAILED;
@@ -535,8 +557,15 @@ public class SiteBot implements ReplyConstants, Runnable {
                     }
                     sendRawLines(bwriter, result.getLinesToSend());
                 }
+                if (sasl.isAborted() && clientKey != null && !serverConfig.isSaslRequired()) {
+                    // no login without SASL on this connection, it is gone
+                    skipClientCert(serverConfig, sasl.getFailureReason());
+                    socket.close();
+                    _inputThread = null;
+                    return ConnectOutcome.CONNECTION_FAILED;
+                }
                 if (sasl.isAborted()) {
-                    // sasl.required=true and SASL did not succeed: drop this server and try the next one
+                    // SASL did not succeed and is required, or the connection is lost: try the next server
                     logger.warn("SASL {} on {}:{} ({}), retrying or trying next server if one is available",
                             serverConfig.isSaslRequired() ? "required but failed" : "failed", _server, _port, sasl.getFailureReason());
                     OutputThread.sendRawLine(this, bwriter, "QUIT :SASL authentication failed");
@@ -609,7 +638,7 @@ public class SiteBot implements ReplyConstants, Runnable {
         OutputThread.sendRawLine(this, bwriter, "WHOIS " + nick);
         String hostMask = "";
         boolean whoisDone = false;
-        while ((line = breader.readLine()) != null) {
+        while ((line = readLoginLine(breader)) != null) {
 
             // Quickly process PING requests otherwise we might be kicked offline during our
             // connecting phase
@@ -692,32 +721,71 @@ public class SiteBot implements ReplyConstants, Runnable {
     }
 
     /**
+     * Remembers that a server with sasl.required=false did not accept the client certificate, so that the next
+     * attempt on it registers without SASL instead of failing for ever.
+     */
+    private void skipClientCert(ServerConfig serverConfig, String reason) {
+        logger.warn("SASL EXTERNAL failed on {} ({}). Connecting without SASL and without the client certificate on the"
+                + " next attempt", serverConfig.describe(), reason);
+        _withoutClientCert.add(serverConfig);
+    }
+
+    /**
+     * @return true when a TLS handshake failed because we did not accept the certificate of the server
+     */
+    private static boolean isServerCertificateFailure(Throwable e) {
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            if (t instanceof java.security.cert.CertificateException) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
      * Reads one line during registration. While a SASL negotiation is pending the read is bounded
      * by the negotiation timeout; when it expires the negotiator falls back (CAP END) or aborts
-     * and an empty line is returned so the caller can check the negotiator state.
+     * and an empty line is returned so the caller can check the negotiator state. The same goes for a connection
+     * that ends meanwhile.
      */
     private String readRegistrationLine(Socket socket, BufferedReader breader, BufferedWriter bwriter,
                                         SaslNegotiator sasl) throws IOException {
         if (sasl == null) {
-            return breader.readLine();
+            return readLoginLine(breader);
         }
         if (!sasl.isPending()) {
             socket.setSoTimeout(0);
-            return breader.readLine();
+            return readLoginLine(breader);
         }
         long now = System.currentTimeMillis();
         socket.setSoTimeout((int) Math.max(1L, Math.min(Integer.MAX_VALUE, sasl.millisUntilTimeout(now))));
         try {
-            return breader.readLine();
+            String line = breader.readLine();
+            if (line == null) {
+                sasl.abortOnConnectionLost("closed by the server");
+                return "";
+            }
+            return line;
         } catch (SocketTimeoutException e) {
             sendRawLines(bwriter, sasl.checkTimeout(System.currentTimeMillis()));
             return "";
         } catch (IOException e) {
             // With TLS 1.3 a server that refuses the client certificate only says so after the handshake
-            if (!sasl.abortOnConnectionFailure(e)) {
-                throw e;
-            }
+            sasl.abortOnConnectionLost(e.getMessage());
             return "";
+        }
+    }
+
+    /**
+     * @return the next line, or null when the connection ended, whether it was closed or broken: an exception would
+     * stop the bot instead of trying again
+     */
+    private static String readLoginLine(BufferedReader breader) {
+        try {
+            return breader.readLine();
+        } catch (IOException e) {
+            logger.warn("Connection lost during login: {}", e.getMessage());
+            return null;
         }
     }
 

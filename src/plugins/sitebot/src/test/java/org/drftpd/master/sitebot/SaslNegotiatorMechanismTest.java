@@ -20,7 +20,6 @@ package org.drftpd.master.sitebot;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
-import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Base64;
@@ -252,13 +251,18 @@ public class SaslNegotiatorMechanismTest {
     }
 
     @Test
-    public void lostConnectionIsAFailureOfExternalOnly() {
-        SaslNegotiator n = start(SaslMechanism.EXTERNAL, false);
-        assertTrue(n.abortOnConnectionFailure(new IOException("bad_certificate")));
-        assertTrue(n.isAborted());
-        assertTrue(n.getFailureReason().contains("bad_certificate"), n.getFailureReason());
-        assertFalse(start(SaslMechanism.PLAIN, true).abortOnConnectionFailure(new IOException("reset")));
-        assertFalse(start(SaslMechanism.SCRAM_SHA_256, true).abortOnConnectionFailure(new IOException("reset")));
+    public void lostConnectionIsAFailureRequiredOrNot() {
+        for (SaslMechanism mechanism : SaslMechanism.values()) {
+            for (boolean required : new boolean[]{true, false}) {
+                SaslNegotiator n = start(mechanism, required);
+                n.abortOnConnectionLost("bad_certificate");
+                assertTrue(n.isAborted());
+                assertFalse(n.isPending());
+                assertTrue(n.getFailureReason().contains("bad_certificate"), n.getFailureReason());
+                assertEquals(mechanism == SaslMechanism.EXTERNAL,
+                        n.getFailureReason().contains("may not accept the client certificate"), n.getFailureReason());
+            }
+        }
     }
 
     @Test

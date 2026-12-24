@@ -17,6 +17,12 @@
  */
 package org.drftpd.master.sitebot;
 
+import org.apache.logging.log4j.Level;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.core.LogEvent;
+import org.apache.logging.log4j.core.Logger;
+import org.apache.logging.log4j.core.appender.AbstractAppender;
+import org.apache.logging.log4j.core.config.Property;
 import org.drftpd.common.network.TlsConfigException;
 import org.drftpd.master.GlobalContext;
 import org.drftpd.master.sitebot.config.ServerConfig;
@@ -54,6 +60,7 @@ import java.security.cert.X509Certificate;
 import java.util.Base64;
 import java.util.List;
 import java.util.Properties;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 
@@ -77,7 +84,8 @@ public class SiteBotSaslMechanismConnectTest {
     /** key and certificate of the bot */
     private static Path _pem;
 
-    enum ClientAuth { WANT, NEED, REFUSE }
+    /** REFUSE and CLOSE ask for a certificate and do not accept any, by an alert or by closing the connection. */
+    enum ClientAuth { WANT, NEED, REFUSE, REFUSE_TLS12, CLOSE }
 
     private record Connection(List<String> fingerprints, List<String> lines) {
     }
@@ -86,6 +94,7 @@ public class SiteBotSaslMechanismConnectTest {
     private Thread _thread;
     private final List<Connection> _connections = new CopyOnWriteArrayList<>();
     private Object _savedConfig;
+    private ClientAuth _auth;
 
     @BeforeAll
     public static void createCertificates() throws Exception {
@@ -170,11 +179,100 @@ public class SiteBotSaslMechanismConnectTest {
         startTlsIrcd(ClientAuth.REFUSE, false);
         // not an exception, which would stop the bot. TLS 1.3 usually reports it after the handshake, during SASL,
         // but the connection can also break before that
-        for (boolean required : new boolean[]{true, false}) {
-            String outcome = connectOnce(external(required));
+        SiteBot bot = newBot(new SiteBotConfig(external(true)));
+        for (int i = 0; i < 3; i++) {
+            String outcome = attempt(bot);
             assertTrue(List.of("SASL_FAILED", "CONNECTION_FAILED").contains(outcome), outcome);
         }
+        // required: never without the certificate
         assertEquals(0, _connections.size());
+    }
+
+    @Test
+    public void refusedCertificateIsLeftOutOnceWhenNotRequired() throws Exception {
+        for (ClientAuth auth : new ClientAuth[]{ClientAuth.REFUSE, ClientAuth.REFUSE_TLS12, ClientAuth.CLOSE}) {
+            _connections.clear();
+            startTlsIrcd(auth, false);
+            SiteBot bot = newBot(new SiteBotConfig(external(false)));
+            try {
+                List<String> warnings = new CopyOnWriteArrayList<>();
+                // the session after the one without SASL tries the certificate again
+                for (int round = 1; round <= 2; round++) {
+                    warnings.clear();
+                    assertEquals("CONNECTION_FAILED", logged(warnings, () -> attempt(bot)), auth.toString());
+                    assertEquals(1, warnings.size(), warnings.toString());
+                    assertTrue(warnings.get(0).contains("without SASL and without the client certificate"),
+                            warnings.toString());
+                    assertEquals("CONNECTED", attempt(bot), auth.toString());
+                    assertEquals(round, _connections.size());
+                    assertEquals(List.of(), _connections.get(round - 1).fingerprints);
+                    assertNoSasl(_connections.get(round - 1));
+                    close(bot);
+                }
+            } finally {
+                close(bot);
+                _ircd.close();
+                _thread.join(5000);
+            }
+        }
+    }
+
+    @Test
+    public void serverThatNeedsACertificateDoesNotStopTheBot() throws Exception {
+        // required=false and no certificate on this attempt: the connection breaks, that must not be an exception
+        startTlsIrcd(ClientAuth.NEED, false);
+        Properties p = external(false);
+        p.setProperty("server.1.sasl.mechanism", "");
+        assertEquals("CONNECTION_FAILED", connectOnce(p));
+    }
+
+    @Test
+    public void closeDuringSaslIsASaslFailureWhenRequired() throws Exception {
+        startTlsIrcd(ClientAuth.CLOSE, false);
+        assertEquals("SASL_FAILED", connectOnce(external(true)));
+    }
+
+    @Test
+    public void closeWithoutSaslIsAFailedConnection() throws Exception {
+        _auth = ClientAuth.CLOSE;
+        startIrcd(new ServerSocket());
+        Properties p = plain("", "");
+        p.setProperty("server.1.sasl.username", "");
+        List<String> warnings = new CopyOnWriteArrayList<>();
+        assertEquals("CONNECTION_FAILED", logged(warnings, () -> connectOnce(p)));
+        assertEquals(1, warnings.size(), warnings.toString());
+        assertTrue(warnings.get(0).contains("before registration completed"), warnings.toString());
+    }
+
+    @Test
+    public void forgottenMechanismSkipsTheServer() throws Exception {
+        startTlsIrcd(ClientAuth.WANT, false);
+        Properties p = external(true);
+        p.setProperty("server.1.sasl.mechanism", "");
+        assertEquals("SASL_FAILED", connectOnce(p));
+        assertEquals(0, _connections.size());
+        p.setProperty("server.1.sasl.required", "false");
+        assertEquals("CONNECTED", connectOnce(p));
+        assertNoSasl(_connections.get(0));
+    }
+
+    @Test
+    public void unverifiedTlsWarningNamesTheRisk() throws Exception {
+        startTlsIrcd(ClientAuth.WANT, false);
+        for (String mechanism : new String[]{"SCRAM-SHA-256", "PLAIN", "EXTERNAL"}) {
+            Properties p = external(true);
+            p.setProperty("server.1.ssl.fingerprint", "");
+            p.setProperty("server.1.sasl.allow_insecure_tls", "true");
+            p.setProperty("server.1.sasl.mechanism", mechanism);
+            p.setProperty("server.1.sasl.username", "drftpd");
+            p.setProperty("server.1.sasl.password", "s3cret");
+            List<String> warnings = new CopyOnWriteArrayList<>();
+            assertEquals("CONNECTED", logged(warnings, () -> connectOnce(p)));
+            String all = String.join("\n", warnings);
+            assertTrue(all.contains("man in the middle"), all);
+            assertEquals(mechanism.startsWith("SCRAM"), all.contains("guess the SASL password offline"), all);
+            assertFalse(all.contains("s3cret"), all);
+        }
     }
 
     @Test
@@ -299,36 +397,76 @@ public class SiteBotSaslMechanismConnectTest {
 
     /** One attempt with a new bot, which is closed again. */
     private static String connectOnce(SiteBotConfig config) throws Exception {
+        SiteBot bot = newBot(config);
+        try {
+            return attempt(bot);
+        } finally {
+            close(bot);
+        }
+    }
+
+    private static SiteBot newBot(SiteBotConfig config) throws Exception {
         SiteBot bot = new SiteBot("unused/");
         Field field = SiteBot.class.getDeclaredField("_config");
         field.setAccessible(true);
         field.set(bot, config);
         bot.setEncoding("UTF-8");
+        // never reconnects by itself
+        Field terminated = SiteBot.class.getDeclaredField("_isTerminated");
+        terminated.setAccessible(true);
+        terminated.set(bot, true);
+        bot.setDisconnected(true);
+        return bot;
+    }
+
+    private static String attempt(SiteBot bot) throws Exception {
         Method connectOnce = SiteBot.class.getDeclaredMethod("connectOnce");
         connectOnce.setAccessible(true);
+        return String.valueOf(connectOnce.invoke(bot));
+    }
+
+    private static void close(SiteBot bot) throws Exception {
         try {
-            return String.valueOf(connectOnce.invoke(bot));
-        } finally {
-            Field terminated = SiteBot.class.getDeclaredField("_isTerminated");
-            terminated.setAccessible(true);
-            terminated.set(bot, true);
-            bot.setDisconnected(true);
-            try {
-                bot.dispose();
-            } catch (Exception e) {
-                // was not connected
+            bot.dispose();
+        } catch (NullPointerException e) {
+            // was not connected
+        }
+        // a disposed thread still counts as connected
+        Field input = SiteBot.class.getDeclaredField("_inputThread");
+        input.setAccessible(true);
+        input.set(bot, null);
+    }
+
+    /** Runs the attempt and collects what the bot logs at WARN and above. */
+    private static String logged(List<String> lines, Callable<String> attempt) throws Exception {
+        AbstractAppender appender = new AbstractAppender("SaslConnectTest", null, null, true, Property.EMPTY_ARRAY) {
+            @Override
+            public void append(LogEvent event) {
+                if (event.getLevel().isMoreSpecificThan(Level.WARN)) {
+                    lines.add(event.getMessage().getFormattedMessage());
+                }
             }
+        };
+        appender.start();
+        Logger logger = (Logger) LogManager.getLogger(SiteBot.class);
+        logger.addAppender(appender);
+        try {
+            return attempt.call();
+        } finally {
+            logger.removeAppender(appender);
+            appender.stop();
         }
     }
 
     private void startTlsIrcd(ClientAuth auth, boolean listIssuers) throws Exception {
+        _auth = auth;
         KeyManagerFactory kmf = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
         kmf.init(_server, STOREPASS);
         X509TrustManager trust = new X509TrustManager() {
             @Override
             public void checkClientTrusted(X509Certificate[] chain, String authType)
                     throws java.security.cert.CertificateException {
-                if (auth == ClientAuth.REFUSE) {
+                if (auth == ClientAuth.REFUSE || auth == ClientAuth.REFUSE_TLS12) {
                     throw new java.security.cert.CertificateException("refused");
                 }
             }
@@ -350,10 +488,13 @@ public class SiteBotSaslMechanismConnectTest {
         SSLContext ctx = SSLContext.getInstance("TLS");
         ctx.init(kmf.getKeyManagers(), new TrustManager[]{trust}, null);
         SSLServerSocket socket = (SSLServerSocket) ctx.getServerSocketFactory().createServerSocket();
-        if (auth == ClientAuth.WANT) {
-            socket.setWantClientAuth(true);
-        } else {
+        if (auth == ClientAuth.NEED) {
             socket.setNeedClientAuth(true);
+        } else {
+            socket.setWantClientAuth(true);
+        }
+        if (auth == ClientAuth.REFUSE_TLS12) {
+            socket.setEnabledProtocols(new String[]{"TLSv1.2"});
         }
         startIrcd(socket);
     }
@@ -386,6 +527,14 @@ public class SiteBotSaslMechanismConnectTest {
             } catch (SSLPeerUnverifiedException e) {
                 // no client certificate
             }
+        }
+        if (_auth == ClientAuth.CLOSE && !(s instanceof SSLSocket && c.fingerprints.isEmpty())) {
+            // read the registration first, unread data would reset the connection
+            BufferedReader in = new BufferedReader(new InputStreamReader(s.getInputStream(), StandardCharsets.UTF_8));
+            for (String line = in.readLine(); line != null && !line.startsWith("USER "); line = in.readLine()) {
+                // nothing to answer
+            }
+            return;
         }
         _connections.add(c);
         BufferedReader in = new BufferedReader(new InputStreamReader(s.getInputStream(), StandardCharsets.UTF_8));

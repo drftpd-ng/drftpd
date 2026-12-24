@@ -21,7 +21,6 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
 import javax.security.sasl.SaslException;
-import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Base64;
@@ -77,7 +76,7 @@ public class SaslNegotiator {
         SUCCEEDED,
         /** Finished without authentication, registration continues (CAP END sent if needed). */
         FAILED,
-        /** Finished without authentication and SASL is required: the caller must disconnect. */
+        /** Finished without authentication, and SASL is required or the connection is lost: the caller must disconnect. */
         ABORTED
     }
 
@@ -171,7 +170,7 @@ public class SaslNegotiator {
         return _state == State.SUCCEEDED;
     }
 
-    /** True when SASL is required and failed: the caller must close the connection. */
+    /** True when SASL failed and is required, or the connection is lost: the caller must close the connection. */
     public boolean isAborted() {
         return _state == State.ABORTED;
     }
@@ -207,20 +206,18 @@ public class SaslNegotiator {
     }
 
     /**
-     * Must be called when the connection broke. During EXTERNAL that is most likely the server refusing the client
-     * certificate, so it counts as a SASL failure, required or not.
+     * Must be called when the connection ended while {@link #isPending()}: a SASL failure, required or not. During
+     * EXTERNAL that is most likely the server refusing the client certificate.
      *
-     * @return false when it is not a SASL failure
+     * @param detail what happened to the connection
      */
-    public boolean abortOnConnectionFailure(IOException e) {
-        if (_mechanism != SaslMechanism.EXTERNAL || !isPending()) {
-            return false;
-        }
-        _failureReason = "connection lost during SASL EXTERNAL, the server may not accept the client certificate: "
-                + e.getMessage();
+    public void abortOnConnectionLost(String detail) {
+        _failureReason = "connection lost during SASL " + _mechanism + (_mechanism == SaslMechanism.EXTERNAL
+                ? ", the server may not accept the client certificate: " : ": ") + detail;
         _state = State.ABORTED;
-        logger.error(_failureReason);
-        return true;
+        if (_required) {
+            logger.error("{}; sasl.required=true, disconnecting", _failureReason);
+        }
     }
 
     /**
