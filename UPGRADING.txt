@@ -674,10 +674,10 @@ a slave without the srr jars. Upgrade the slaves together with the master.
 
 ### Release rules check (5.0)
 
-New master plugin src/plugins/rulescheck (jar drftpd-rulescheck-master), phases 1 to 3 of RFC 0011. It
-checks the names, the packaging and the media data of releases against rule sets you write, and only
-reports. It is part of the default build and off: without a change to its configuration no release is
-checked and nothing is stored.
+New master plugin src/plugins/rulescheck (jar drftpd-rulescheck-master), RFC 0011. It checks the names, the
+packaging and the media data of releases against rule sets you write. It only reports, unless you let rules
+nuke (see below). It is part of the default build and off: without a change to its configuration no release
+is checked and nothing is stored.
 
 To use it:
 - Copy config/plugins/rulescheck/example-tv-hd.rules.dist to a name of your own ending in .rules and edit
@@ -726,8 +726,12 @@ The nukes of the rules check are separate from those of the other autonuke types
 both for one release (SITE DELQUEUE removes both), and SITE AUTONUKESCAN does nothing for this type. The
 time of the nuke is set once the release was left unchanged for minage minutes (120 by default), and later
 changes do not postpone it. With minage=0 it is set right away.
-A nuke is dropped for good when autonuke looks at the release while a slave is offline, a rule file is
-rejected or a rule gives no result. After you fixed that, only SITE RULESCHECK <dir> queues it again.
+A nuke is dropped for good when autonuke looks at the release while a rule file is rejected or the rule
+gives no result (a pack.* rule gives none while a slave with a file of the release is offline; name.* and
+media.* rules do not need the slaves). After you fixed that, only SITE RULESCHECK <dir> queues it again.
+Queued nukes are announced where rules.fail goes, also when that is null. To send them elsewhere, or to
+silence only them, give the type rules.nuke lines of its own. The type autonuke is separate: it announces
+the nuke too if you set x.irc in autonuke.conf.
 Overrides end with the version of the rule set. Moving a release out of its section and back keeps them.
 
 ### Each slave should have its own TLS key (5.0)

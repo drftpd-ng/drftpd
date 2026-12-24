@@ -1,5 +1,6 @@
-# Release rules check: compares releases with rules you write: the name when the directory is made and on SITE PRE,
-# the packaging when the race is complete, and what mediainfo found in the sample (needs extensions= in mediainfo.conf).
+# Release rules check: compares releases with rules you write: the name when the directory is made, on SITE PRE and
+# after a rename, the packaging when the race is complete, and what mediainfo found in the sample (needs extensions= in
+# mediainfo.conf).
 # By default it only reports. Nothing is ever refused or deleted, and only rules with action=nuke can nuke, when
 # actions.max is nuke and autonuke.conf has a RulesCheck type.
 

@@ -46,7 +46,7 @@ import java.util.stream.Collectors;
 
 /**
  * Announces releases that fail the rules check, one line per release: announce type rules.nuke when a nuke is
- * queued and that type is configured for the path, otherwise rules.fail.
+ * queued and that type has a line of its own for the path, otherwise rules.fail.
  */
 public class RulesCheckAnnouncer extends AbstractAnnouncer {
 
@@ -88,11 +88,7 @@ public class RulesCheckAnnouncer extends AbstractAnnouncer {
     @EventSubscriber
     public void onRulesCheckEvent(RulesCheckEvent event) {
         DirectoryHandle dir = event.getDirectory();
-        AnnounceWriter writer = strongest(event.getResult()) == RuleAction.NUKE
-                ? _config.getPathWriter(ANNOUNCE_TYPE_NUKE, dir) : null;
-        if (writer == null) {
-            writer = _config.getPathWriter(ANNOUNCE_TYPE, dir);
-        }
+        AnnounceWriter writer = writer(_config, event.getResult(), dir);
         RulesCheckManager manager = RulesCheckManager.getManager();
         if (writer == null || manager == null) {
             return;
@@ -112,6 +108,16 @@ public class RulesCheckAnnouncer extends AbstractAnnouncer {
         env.put("stage", StageResult.PROVISIONAL.equals(event.getResult().getStatus())
                 ? event.getStage() + " (provisional)" : event.getStage());
         sayOutput(ReplacerUtils.jprintf(themeKey(event.getResult()), env, _bundle), writer);
+    }
+
+    /**
+     * @return where the result is announced, null for nowhere. The default type does not count for rules.nuke: a nuke
+     * must not appear in the default channel when rules.fail has another one, or is off
+     */
+    static AnnounceWriter writer(AnnounceConfig config, StageResult result, DirectoryHandle dir) {
+        AnnounceWriter writer = strongest(result) == RuleAction.NUKE
+                ? config.getOwnPathWriter(ANNOUNCE_TYPE_NUKE, dir) : null;
+        return writer != null ? writer : config.getPathWriter(ANNOUNCE_TYPE, dir);
     }
 
     /** Names are chosen by users: a variable in one is text, and is not replaced in the announce */

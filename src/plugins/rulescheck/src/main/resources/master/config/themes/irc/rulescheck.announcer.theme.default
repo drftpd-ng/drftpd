@@ -1,5 +1,5 @@
 ## Announces for releases that fail the rules check. Announce type: rules.fail
-## .nuke is used when a nuke is queued in autonuke. Announce type: rules.nuke if configured, otherwise rules.fail
+## .nuke is used when a nuke is queued in autonuke. Announce type: rules.nuke if it has lines of its own, otherwise rules.fail
 ## Available tags: ruleset, version, ruleid, stage, action, message, path, section, sectioncolor, user, group
 ## ruleid and message hold every rule that failed, up to announce.max.rules in rulescheck.conf
 ## .warn is used when at least one of the rules has the action warn

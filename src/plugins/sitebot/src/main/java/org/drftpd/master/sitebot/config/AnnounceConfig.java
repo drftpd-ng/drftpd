@@ -57,6 +57,14 @@ public class AnnounceConfig {
         loadConfig(cfg);
     }
 
+    /** With these settings in place of irc.announce.conf */
+    protected AnnounceConfig(ArrayList<String> eventTypes, SiteBot bot, Properties cfg) {
+        _confDir = null;
+        _eventTypes = eventTypes;
+        _bot = bot;
+        loadConfig(cfg);
+    }
+
     private synchronized void loadConfig(Properties cfg) {
         ArrayList<String> clonedEvents = new ArrayList<>(_eventTypes);
         HashMap<String, ArrayList<AnnounceWriter>> pathWriters = new HashMap<>();
@@ -163,6 +171,17 @@ public class AnnounceConfig {
     }
 
     public AnnounceWriter getPathWriter(String type, InodeHandle path) {
+        AnnounceWriter own = getOwnPathWriter(type, path);
+        // If nothing matches the default type either, this event should be ignored:
+        // return a null writer
+        return own != null ? own : getOwnPathWriter("default", path);
+    }
+
+    /**
+     * @return the writer of the first line of this type that matches, null if there is none. The default type is not
+     * looked at. A type that is switched off for this path (destination null) has a writer that prints nothing
+     */
+    public AnnounceWriter getOwnPathWriter(String type, InodeHandle path) {
         ArrayList<AnnounceWriter> aWriters;
         // First check path filters for this type
         aWriters = _pathWriters.get(type);
@@ -182,26 +201,6 @@ public class AnnounceConfig {
                 }
             }
         }
-        // Check path filters for default type
-        aWriters = _pathWriters.get("default");
-        if (aWriters != null) {
-            for (AnnounceWriter writer : aWriters) {
-                if (writer.pathMatches(path)) {
-                    return writer;
-                }
-            }
-        }
-        // Check section filters for default type
-        aWriters = _sectionWriters.get("default");
-        if (aWriters != null) {
-            for (AnnounceWriter writer : aWriters) {
-                if (writer.sectionMatches(path.isDirectory() ? (DirectoryHandle) path : path.getParent())) {
-                    return writer;
-                }
-            }
-        }
-        // Still no match, then this event should be ignored
-        // return a null writer
         return null;
     }
 
