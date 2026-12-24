@@ -1,4 +1,6 @@
 ==== 5.0
+* Two uploads started at the same time into a directory a slave does not have yet no longer make one
+  of them fail with "426 Transfer failed" (mkdirs failed).
 * Security (GHSA-vc9w-mfgq-57g9): seven permission and validation fixes. Upgrade as soon as possible: some
   of the bugs could be used by any user with an account on the shipped configuration. Some commands that
   worked before can now be refused, see UPGRADING.txt.
