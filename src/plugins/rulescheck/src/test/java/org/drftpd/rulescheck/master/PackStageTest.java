@@ -371,6 +371,38 @@ class PackStageTest {
         assertTrue(RulesCheckManager.isHidden(new DirectoryHandle("/TV/Gone-GRP")), "when in doubt");
     }
 
+    /** A privpath line that lets everyone in, or everyone but some, hides nothing */
+    @Test
+    void namesOpenToAlmostEveryoneAreShown() throws Exception {
+        _site.privpath("*/staff.exe =siteop !*");
+        _site.privpath("*/all.exe *");
+        _site.privpath("*/most.exe !=leech *");
+        _site.privpath("*/Extras/ !=leech *");
+        _site.privpath("/TV/* !=leech -bob *");
+        _site.configure(_manager, """
+                name=tv
+                version=1
+                bind.1=/TV/*
+                rule.1.id=F
+                rule.1.check=pack.forbidden
+                rule.1.globs=*.exe
+                rule.2.id=S
+                rule.2.check=pack.subdirs
+                rule.2.allowed=Sample
+                """);
+        for (String name : List.of("all", "most", "staff")) {
+            _site.file(REL + "/" + name + ".exe", 1);
+        }
+        TestSite.mkdir(REL + "/Extras");
+        assertFalse(RulesCheckManager.isHidden(_release));
+        assertEquals(List.of("F [info] pack.forbidden (found: all.exe, most.exe, 1 hidden)",
+                        "S [info] pack.subdirs (not allowed: Extras)"),
+                _manager.checkAllAndStore(_release, "op").get("pack").getViolations().stream()
+                        .map(Object::toString).toList());
+        TestSite.delete(REL);
+        assertTrue(RulesCheckManager.isHidden(_release), "when in doubt");
+    }
+
     @Test
     void nothingHappensWhileDisabled() throws Exception {
         _manager.completed(_release, "bob");

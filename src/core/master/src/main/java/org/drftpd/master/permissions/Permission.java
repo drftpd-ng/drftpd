@@ -121,4 +121,17 @@ public class Permission {
         // didn't match..
         return _invert && (!allow);
     }
+
+    /**
+     * @return whether every user is allowed who is not named before, as in "*" and "!=leech *". Nobody is asked about a
+     * user here: check(null) is about users who are not logged in, and "*" does not match them
+     */
+    public boolean isOpenToOthers() {
+        for (String aclUser : _users) {
+            if (aclUser.equals("*") || aclUser.equals("!*")) {
+                return aclUser.equals("*");
+            }
+        }
+        return false;
+    }
 }

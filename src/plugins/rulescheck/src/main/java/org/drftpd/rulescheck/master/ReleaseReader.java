@@ -83,7 +83,8 @@ final class ReleaseReader {
             }
             try {
                 if (inode instanceof FileHandle file) {
-                    files.add(new Entry(file.getName(), file.getSize(), hidden || file.isHidden(null)));
+                    files.add(new Entry(file.getName(), file.getSize(),
+                            hidden || RulesCheckManager.isHiddenByItself(file)));
                     _newest = Math.max(_newest, file.creationTime());
                     if (file.isUploading()) {
                         uncertain("an upload is running");
@@ -95,7 +96,7 @@ final class ReleaseReader {
                         uncertain("directories nested too deep");
                     } else {
                         folders.add(read(sub, (path.isEmpty() ? "" : path + "/") + sub.getName(), depth + 1,
-                                hidden || sub.isHidden(null)));
+                                hidden || RulesCheckManager.isHiddenByItself(sub)));
                     }
                 }
             } catch (FileNotFoundException e) {
