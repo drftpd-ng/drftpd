@@ -695,6 +695,27 @@ Good to know:
   directories still load, and the stored results are no longer used.
 - A name is checked on MKD and SITE PRE only. After a rename, run SITE RULESCHECK <dir> to update it.
 
+### MediaInfo on the slaves (5.0)
+
+MediaInfo is the only program outside of DrFTPD that a slave uses. Until now a slave without it was
+refused by the master. Now the slave connects and works, only the media info of its files is missing:
+one WARN in the log of the slave tells what is missing and how to install it.
+
+- To install it, run ./install-deps.sh (install-deps.bat on Windows) in the directory of the slave, once
+  per slave. It uses the package manager of the system (winget on Windows), shows the command and asks
+  first. --dry-run only shows the command. With Docker there is nothing to do.
+- DrFTPD never installs anything by itself. That needs root rights a slave should not have, and it would
+  run programs nobody has checked. This stays the choice of the admin.
+- The slave looks in its PATH, then in the usual places of the system. For another place set the new
+  mediainfo.path in slave.conf. A wrong mediainfo.path is not replaced by a search: the log tells.
+- A MediaInfo that is installed, updated or removed later is noticed without a restart, at the latest
+  a minute later. A MediaInfo that hangs is stopped.
+- Windows: the MediaInfo with a window (GUI) has the same file name, but can't be used. It is skipped.
+- SITE DOCTOR shows the version on each slave, or a WARN when MediaInfo is missing. A slave of an older
+  version is shown as unknown.
+- Files uploaded while MediaInfo was missing have no media info. With mediabar.enabled=true in
+  mediainfo.conf it is read when their directory is listed, else only when they are uploaded again.
+
 ### Each slave should have its own TLS key (5.0)
 
 Until now the documentation told you to copy the master's drftpd.key to every slave. That file holds
