@@ -178,6 +178,8 @@
         <Logger name="org.drftpd.rulescheck.audit" level="info" additivity="false">
             <AppenderRef ref="rulescheck" />
         </Logger>
+        <!-- One line for each SRR built, and why a sample is missing: goes to the root appender, master.log -->
+        <Logger name="org.drftpd.srr.master" level="info"/>
         <Root level="warn">
             <AppenderRef ref="root" />
         </Root>

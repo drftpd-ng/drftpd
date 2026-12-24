@@ -685,6 +685,8 @@ a slave without the srr jars. Upgrade the slaves together with the master.
   A slave of an older build without this feature stays online: its samples are left out with one WARN line.
   Not supported: WMV, VOB, TS and audio samples, fragmented MP4, MP4 files with
   more than one mdat box, AVI files with more than one movi list, MKV clusters of unknown size.
+- The INFO lines need the logger org.drftpd.srr.master at level info. The shipped log4j2-master.xml has it; add
+  <Logger name="org.drftpd.srr.master" level="info"/> to your own copy of that file.
 - Nothing is uploaded to or looked up on srrdb.com: there is no network code in this plugin.
 - Invalid values in srr.conf disable the plugin (ERROR line in the master log) until the file is fixed
   and the configuration reloaded.
