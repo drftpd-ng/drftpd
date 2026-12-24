@@ -10,39 +10,86 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class StallTrackerTest {
 
+    private static final long SECOND = 1_000_000_000L;
+
+    private final StallTracker _tracker = new StallTracker();
+
+    /* the report of the slave after this many seconds of the transfer, seen by the master at the same time */
+    private boolean report(long second, long bytes, long graceSeconds) {
+        return _tracker.stalled("a", bytes, second * 1000, second * SECOND, 10_000, graceSeconds * 1000);
+    }
+
     @Test
-    void stallsOnceWhenNoByteMoves() {
-        StallTracker t = new StallTracker();
-        assertFalse(t.stalled("a", 100, 0, 10_000, 0));
-        assertFalse(t.stalled("a", 100, 9_999, 10_000, 0));
-        assertTrue(t.stalled("a", 100, 10_000, 10_000, 0));
-        assertFalse(t.stalled("a", 100, 30_000, 10_000, 0), "only once per transfer");
+    void reportsWithoutANewByteAreAStall() {
+        for (int second = 0; second < 10; second++) {
+            assertFalse(report(second, 100, 0), "second " + second);
+        }
+        assertTrue(report(10, 100, 0));
+        _tracker.acted("a");
+        assertFalse(report(11, 100, 0), "only once");
+    }
+
+    @Test
+    void itStaysStalledUntilSomethingIsDone() {
+        for (int second = 0; second <= 10; second++) {
+            report(second, 100, 0);
+        }
+        // the release was not complete enough to act yet
+        assertTrue(report(11, 100, 0));
     }
 
     @Test
     void progressRestartsTheClock() {
-        StallTracker t = new StallTracker();
-        assertFalse(t.stalled("a", 0, 0, 10_000, 0));
-        assertFalse(t.stalled("a", 1, 9_000, 10_000, 0));
-        assertFalse(t.stalled("a", 1, 18_000, 10_000, 0));
-        assertTrue(t.stalled("a", 1, 19_000, 10_000, 0));
+        for (int second = 0; second <= 9; second++) {
+            report(second, 100, 0);
+        }
+        assertFalse(report(10, 101, 0));
+        for (int second = 11; second < 20; second++) {
+            assertFalse(report(second, 101, 0), "second " + second);
+        }
+        assertTrue(report(20, 101, 0));
+    }
+
+    @Test
+    void withoutANewReportNoTimeIsCounted() {
+        report(0, 100, 0);
+        report(1, 100, 0);
+        // a hung link to the slave, a slave busy with a large buffer, or no data connection yet
+        for (int second = 2; second < 100; second++) {
+            assertFalse(_tracker.stalled("a", 100, 1000, second * SECOND, 10_000, 0));
+        }
+        // and the report which ends such a gap says nothing about it
+        assertFalse(report(100, 100, 0));
+        for (int second = 101; second < 106; second++) {
+            assertFalse(report(second, 100, 0), "second " + second);
+        }
+        assertTrue(report(106, 100, 0));
+    }
+
+    @Test
+    void theElapsedTimeOfTheListenerIsNotCounted() {
+        // before the transfer starts a status carries the time since 1970
+        _tracker.stalled("a", 0, 1_700_000_000_000L, 0, 10_000, 0);
+        assertFalse(report(1, 0, 0));
+        for (int second = 2; second < 11; second++) {
+            assertFalse(report(second, 0, 0), "second " + second);
+        }
+        assertTrue(report(11, 0, 0));
     }
 
     @Test
     void graceDoesNotCount() {
-        StallTracker t = new StallTracker();
-        assertFalse(t.stalled("a", 0, 0, 10_000, 30_000));
-        assertFalse(t.stalled("a", 0, 39_999, 10_000, 30_000));
-        assertTrue(t.stalled("a", 0, 40_000, 10_000, 30_000));
+        for (int second = 0; second < 40; second++) {
+            assertFalse(report(second, 0, 30), "second " + second);
+        }
+        assertTrue(report(40, 0, 30));
     }
 
     @Test
     void endedTransfersAreForgotten() {
-        StallTracker t = new StallTracker();
-        t.stalled("a", 0, 0, 10_000, 0);
-        t.stalled("b", 0, 0, 10_000, 0);
-        t.retain(Set.of("b"));
-        assertEquals(1, t.size());
-        assertFalse(t.stalled("a", 0, 20_000, 10_000, 0), "a new transfer under the same key starts over");
+        _tracker.stalled("a", 0, 0, 0, 10_000, 0);
+        _tracker.stalled("b", 0, 0, 0, 10_000, 0);
+        _tracker.retain(Set.of("b"));
+        assertEquals(1, _tracker.size());
     }
 }

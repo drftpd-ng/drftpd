@@ -57,7 +57,7 @@ class ReleaseStatsTest {
         stats.add(upload("a.r01", "bob", "BBB", 1_000_000, 1_000, T + 2_500, "slave2"));
         stats.add(upload("a.r02", "alice", "AAA", 2_000_000, 500, T + 9_000, "slave2"));
         stats.add(upload("a.nfo", "bob", "BBB", 500, 100, T + 9_500, "slave1"));
-        stats.setMembers(Set.of("a.r00", "a.r01", "a.r02"));
+        stats.setSfv(Set.of("A.R00", "a.r01", "a.r02"));
         return stats;
     }
 
@@ -79,7 +79,7 @@ class ReleaseStatsTest {
     @Test
     void withoutSfvEveryUploadCounts() {
         ReleaseStats stats = race();
-        stats.setMembers(null);
+        stats.setSfv(null);
         assertEquals(4, stats.summary().files());
     }
 
@@ -89,9 +89,9 @@ class ReleaseStatsTest {
         stats.add(upload("a.r01", "carol", null, 1_000_000, 1_000, T + 20_000, null));
         assertEquals(3, stats.summary().files());
         assertEquals("carol", stats.summary().users().get(1).name());
-        stats.retain(Set.of("a.r00"));
+        stats.retain(u -> u.file().equals("a.r00"));
         assertEquals(1, stats.summary().files());
-        stats.retain(Set.of());
+        stats.retain(u -> false);
         assertNull(stats.summary());
         assertTrue(stats.isEmpty());
     }
@@ -138,10 +138,84 @@ class ReleaseStatsTest {
         new ReleaseStatsHook().doRelStatsSTORPostHook(null, new CommandResponse(426, "Transfer aborted"));
     }
 
+    @Test
+    void theCaseOfTheSfvDoesNotMatterAlsoAfterStoring() {
+        ReleaseStats stats = ReleaseStats.parse(race().toJson());
+        assertEquals(3, stats.summary().files());
+    }
+
+    @Test
+    void deletedAndRenamedFilesAreNotShown() throws Exception {
+        FakeDir dir = new FakeDir();
+        dir.put("a.r00", 10);
+        ReleaseStatsHook.record(dir, upload("a.r00", "alice", "AAA", 10, 1, T, "s"));
+        dir.put("a.r01", 20);
+        ReleaseStatsHook.record(dir, upload("a.r01", "bob", "BBB", 20, 1, T, "s"));
+        dir.files.remove("a.r01");
+        dir.put("renamed.r01", 20);
+        ReleaseStats loaded = ReleaseStatsHook.load(dir);
+        ReleaseStatsHook.refresh(dir, loaded);
+        assertEquals(1, loaded.summary().files());
+        // another file under the name of a recorded one
+        dir.sizes.put("a.r00", 11L);
+        ReleaseStatsHook.refresh(dir, loaded);
+        assertNull(loaded.summary());
+    }
+
+    @Test
+    void withoutItsSfvEveryUploadCountsAgain() throws Exception {
+        FakeDir dir = new FakeDir();
+        dir.put("a.nfo", 5);
+        dir.put("a.sfv", 1);
+        ReleaseStats stats = new ReleaseStats();
+        stats.add(upload("a.nfo", "bob", "BBB", 5, 1, T, "s"));
+        stats.setSfv(Set.of("a.r00"));
+        assertNull(stats.summary());
+        ReleaseStatsHook.refresh(dir, stats);
+        assertNull(stats.summary(), "an .sfv which is not read yet keeps what is known");
+        dir.files.remove("a.sfv");
+        ReleaseStatsHook.refresh(dir, stats);
+        assertEquals(1, stats.summary().files());
+    }
+
+    @Test
+    void uploadsOverTheLimitAreShown() {
+        ReleaseStats stats = new ReleaseStats();
+        for (int i = 0; i <= ReleaseStats.MAX_UPLOADS; i++) {
+            stats.add(upload("f" + i, "alice", "AAA", 1, 1, T, "s"));
+        }
+        assertEquals(1, stats.getDropped());
+        List<String> lines = ReleaseStatsCommands.report("Release", stats, stats.summary(),
+                new RaceNameMasker(new Properties()), "MP3", ZoneOffset.UTC);
+        assertTrue(lines.get(lines.size() - 1).startsWith("Not counted: 1 uploads"), lines.toString());
+    }
+
+    @Test
+    void theGroupLineDoesNotGiveAwayAHiddenUser() {
+        Properties props = new Properties();
+        props.setProperty("hideuser.enabled", "true");
+        props.setProperty("hideuser.users", "alice");
+        ReleaseStats stats = race();
+        String text = String.join("\n", ReleaseStatsCommands.report("Release", stats, stats.summary(),
+                new RaceNameMasker(props), "MP3", ZoneOffset.UTC));
+        assertTrue(!text.contains("AAA") && text.contains("BBB"), text);
+    }
+
     /** A directory which keeps its plugin data in memory. */
     private static class FakeDir extends DirectoryHandle {
         final Map<String, Object> untyped = new HashMap<>();
         final Set<String> files = new TreeSet<>();
+        final Map<String, Long> sizes = new HashMap<>();
+
+        void put(String name, long size) {
+            files.add(name);
+            sizes.put(name, size);
+        }
+
+        @Override
+        public String getPath() {
+            return "/release";
+        }
         SFVInfo sfv;
 
         FakeDir() {
@@ -151,7 +225,12 @@ class ReleaseStatsTest {
         @Override
         public Set<FileHandle> getFilesUnchecked() {
             Set<FileHandle> handles = new java.util.HashSet<>();
-            files.forEach(name -> handles.add(new FileHandle("/release/" + name)));
+            files.forEach(name -> handles.add(new FileHandle("/release/" + name) {
+                @Override
+                public long getSize() {
+                    return sizes.getOrDefault(name, 0L);
+                }
+            }));
             return handles;
         }
 
@@ -179,9 +258,9 @@ class ReleaseStatsTest {
     void theRecordFollowsTheDirectory() throws Exception {
         FakeDir dir = new FakeDir();
         assertNull(ReleaseStatsHook.load(dir));
-        dir.files.add("a.r00");
+        dir.put("a.r00", 10);
         ReleaseStatsHook.record(dir, upload("a.r00", "alice", "AAA", 10, 1, T, "s"));
-        dir.files.add("a.r01");
+        dir.put("a.r01", 20);
         ReleaseStatsHook.record(dir, upload("a.r01", "bob", "BBB", 20, 1, T, "s"));
         assertEquals(2, ReleaseStatsHook.load(dir).summary().files());
         // a bad file which the zipscript has deleted again

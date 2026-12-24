@@ -23,12 +23,15 @@ import com.google.gson.JsonParseException;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Function;
+import java.util.function.Predicate;
 
 /**
  * The uploads of one release, kept as JSON text in the plugin data of its directory, and what is summed up
@@ -73,8 +76,10 @@ public final class ReleaseStats {
 
     private int v = 1;
     private List<Upload> uploads = new ArrayList<>();
-    /* names listed in the .sfv, null if the release has none */
-    private Set<String> members;
+    /* recorded files the .sfv does not list, null without an .sfv: never longer than the uploads */
+    private Set<String> others;
+    /* uploads which were not recorded because the list was full */
+    private int dropped;
 
     public ReleaseStats() {
     }
@@ -104,19 +109,56 @@ public final class ReleaseStats {
         uploads.removeIf(u -> u.file().equals(upload.file()));
         if (uploads.size() < MAX_UPLOADS) {
             uploads.add(upload);
+        } else {
+            dropped++;
         }
     }
 
-    /** Forgets the uploads of files which are not in the directory (deleted as bad, for example). */
-    public void retain(Set<String> files) {
-        uploads.removeIf(u -> !files.contains(u.file()));
+    /** Forgets the uploads whose file is gone (deleted as bad, wiped or renamed, for example). */
+    public void retain(Predicate<Upload> stillThere) {
+        uploads.removeIf(u -> !stillThere.test(u));
     }
 
     /**
-     * @param sfvNames the files the .sfv lists, null if there is none
+     * Notes which of the recorded files the .sfv does not list. Names are compared without case, as the
+     * zipscript does.
+     *
+     * @param sfvNames the files the .sfv lists, null if there is no .sfv
      */
-    public void setMembers(Set<String> sfvNames) {
-        members = sfvNames == null ? null : new TreeSet<>(sfvNames);
+    public void setSfv(Set<String> sfvNames) {
+        if (sfvNames == null) {
+            others = null;
+            return;
+        }
+        Set<String> listed = new HashSet<>();
+        sfvNames.forEach(name -> listed.add(name.toLowerCase(Locale.ROOT)));
+        others = new TreeSet<>();
+        for (Upload u : uploads) {
+            if (!listed.contains(u.file().toLowerCase(Locale.ROOT))) {
+                others.add(u.file());
+            }
+        }
+    }
+
+    public int getDropped() {
+        return dropped;
+    }
+
+    private List<Upload> counted() {
+        return uploads.stream().filter(u -> others == null || !others.contains(u.file())).toList();
+    }
+
+    /**
+     * @return the users whose counted uploads make up the figures of this group
+     */
+    public Set<String> usersOf(String group) {
+        Set<String> users = new TreeSet<>();
+        for (Upload u : counted()) {
+            if (group.equals(u.group() == null ? "" : u.group())) {
+                users.add(u.user());
+            }
+        }
+        return users;
     }
 
     public boolean isEmpty() {
@@ -136,7 +178,7 @@ public final class ReleaseStats {
      * @return null if nothing counts
      */
     public Summary summary() {
-        List<Upload> counted = uploads.stream().filter(u -> members == null || members.contains(u.file())).toList();
+        List<Upload> counted = counted();
         if (counted.isEmpty()) {
             return null;
         }

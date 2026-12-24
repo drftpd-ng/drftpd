@@ -28,8 +28,13 @@ final class TransferTimes {
 
     private static final Logger logger = LogManager.getLogger(TransferTimes.class);
 
-    /** Slaves report progress once a second, a shorter stall time would act on transfers that are fine */
     static final int MIN_STALL_SECONDS = 5;
+
+    /* a TLS upload reaches the slave in records of 16 KB, a slow client takes this long for one of them */
+    static final long MIN_UPLOAD_STALL_MILLIS = 30_000;
+
+    /* a download moves in the steps in which the send buffer of the slave empties */
+    static final long MIN_DOWNLOAD_STALL_MILLIS = 60_000;
 
     static final int MAX_SECONDS = 3600;
 

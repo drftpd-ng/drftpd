@@ -114,7 +114,7 @@ These are extensions of the existing `traffic` types, all off unless set:
 - **Kick history:** a small JSON file (user, release, speed, action, time), and `SITE SLOWKICKS [user]` to read it. It is also sent to the event feed as `slow_transfer`.
 - **Later, if wanted:** a threshold relative to the race, for example kick a downloader below 10 % of the median speed of the others on the same release. This needs the per-release data of part 5.
 
-**Phase 1 as implemented:** `x.stalltime` is watched by the master (a scan of the running transfers, so it works for uploads and downloads with no protocol change); `x.grace` is passed to the slave, which enforces `x.minspeed`. The kick history is off unless `history.size` is set, and records the name of the type, not whether it acted for speed or for a stall. The event feed is not part of this phase, and neither is the threshold relative to the race.
+**Phase 1 as implemented:** `x.stalltime` is watched by the master (a scan of the running transfers, with no protocol change). It only counts the time between two reports of a slave which show the same byte count, and uses at least 30 seconds for uploads and 60 for downloads; a slave sends reports while a download waits for the client, so older slaves see stalled uploads only; `x.grace` is passed to the slave, which enforces `x.minspeed`. The kick history is off unless `history.size` is set, and records the name of the type, not whether it acted for speed or for a stall. The event feed is not part of this phase, and neither is the threshold relative to the race.
 
 ## 5. Per-release statistics
 

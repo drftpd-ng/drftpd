@@ -35,6 +35,7 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 
 /**
  * SITE RELSTATS [dir]: who raced a release, how fast and on which slaves.
@@ -57,6 +58,10 @@ public class ReleaseStatsCommands extends CommandInterface {
             DirectoryHandle dir = (DirectoryHandle) target;
             ReleaseStats stats = ReleaseStatsHook.load(dir);
             CommandResponse response = StandardCommandManager.genericResponse("RESPONSE_200_COMMAND_OK");
+            if (stats != null) {
+                // files may have been deleted, wiped or renamed since the last upload; nothing is saved here
+                ReleaseStatsHook.refresh(dir, stats);
+            }
             ReleaseStats.Summary summary = stats == null ? null : stats.summary();
             if (summary == null) {
                 response.addComment("No release statistics for " + dir.getPath() + (ReleaseStatsHook.isEnabled()
@@ -89,10 +94,21 @@ public class ReleaseStatsCommands extends CommandInterface {
         lines.add("Groups:");
         position = 1;
         for (ReleaseStats.Position group : s.groups()) {
-            lines.add(line(position++, text(masker.group(group.name(), section)), group));
+            lines.add(line(position++, text(groupName(stats, group.name(), masker, section)), group));
         }
         lines.add("Slaves: " + String.join(", ", s.slaves()));
+        if (stats.getDropped() > 0) {
+            lines.add("Not counted: " + stats.getDropped() + " uploads over the limit of " + ReleaseStats.MAX_UPLOADS);
+        }
         return lines;
+    }
+
+    /* a group whose members are all hidden would tell which group they are in */
+    private static String groupName(ReleaseStats stats, String group, RaceNameMasker masker, String section) {
+        Set<String> users = stats.usersOf(group);
+        String first = users.iterator().next();
+        boolean allHidden = users.stream().allMatch(u -> !u.equals(masker.user(u, group, section)));
+        return allHidden ? masker.groupOf(first, group, section) : masker.group(group, section);
     }
 
     private static String text(String group) {

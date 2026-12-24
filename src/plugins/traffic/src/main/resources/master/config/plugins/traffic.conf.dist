@@ -57,8 +57,11 @@
 # type is checked from then on, against the average speed since the start. Slaves need this        #
 # version too, an older one ignores it.                                                            #
 # x.stalltime = Seconds (5-3600) without a single byte after which this type acts, even if the     #
-# average speed is still above minspeed (or no minspeed is set). Default stops the transfer and    #
-# announces it, Kick and Ban do what they do for a slow transfer. The seconds of x.grace do not    #
+# average speed is still above minspeed (or no minspeed is set). The transfer is aborted and       #
+# announced, Kick and Ban also do what they do for a slow transfer. At least 30 seconds are used   #
+# for uploads and 60 for downloads: a healthy slow transfer can report nothing new for that long.  #
+# Only time between two reports of the slave counts, so a slave which is not heard from stalls     #
+# nothing. Downloads are only watched on slaves of this version. The seconds of x.grace do not     #
 # count. A download of a file which is still being uploaded is never stalled. x.activateat         #
 # applies. The type is chosen as for slow transfers, only the first match counts.                  #
 # Missing or 0 = off. An invalid value is logged as a WARN and the key is ignored.                 #

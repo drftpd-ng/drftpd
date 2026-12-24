@@ -42,11 +42,6 @@ public class TrafficKick extends TrafficType {
     }
 
     @Override
-    public boolean stopsTransfer() {
-        return true;
-    }
-
-    @Override
     public void doAction(User user, FileHandle file, boolean isStor, long minspeed, long speed, long transfered, BaseFtpConnection conn, String slavename) {
         // Kick
         if (conn != null) {

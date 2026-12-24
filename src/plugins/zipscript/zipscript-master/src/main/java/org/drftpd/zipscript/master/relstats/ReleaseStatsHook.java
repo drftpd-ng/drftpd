@@ -31,8 +31,10 @@ import org.drftpd.master.vfs.FileHandle;
 import org.drftpd.zipscript.common.sfv.SFVInfo;
 
 import java.io.FileNotFoundException;
-import java.util.HashSet;
-import java.util.Set;
+import java.util.HashMap;
+import java.util.Locale;
+import java.util.Map;
+import java.util.stream.Stream;
 
 /**
  * Keeps the per-release statistics of SITE RELSTATS up to date, after the zipscript has checked the upload.
@@ -42,7 +44,8 @@ public class ReleaseStatsHook {
 
     private static final Logger logger = LogManager.getLogger(ReleaseStatsHook.class);
 
-    private static final Object LOCK = new Object();
+    /* one of these per directory, so that uploads to different releases do not wait for each other */
+    private static final Object[] LOCKS = Stream.generate(Object::new).limit(64).toArray();
 
     static boolean isEnabled() {
         return ConfigLoader.loadPluginConfig("zipscript.conf").getProperty("relstats.enabled", "false")
@@ -80,7 +83,8 @@ public class ReleaseStatsHook {
      * @param upload what was just uploaded, null if it has already been deleted again
      */
     static void record(DirectoryHandle dir, ReleaseStats.Upload upload) throws FileNotFoundException {
-        synchronized (LOCK) {
+        Object lock = LOCKS[Math.floorMod(dir.getPath().toLowerCase(Locale.ROOT).hashCode(), LOCKS.length)];
+        synchronized (lock) {
             ReleaseStats stats = load(dir);
             if (stats == null) {
                 stats = new ReleaseStats();
@@ -88,18 +92,39 @@ public class ReleaseStatsHook {
             if (upload != null) {
                 stats.add(upload);
             }
-            Set<String> files = new HashSet<>();
-            for (FileHandle f : dir.getFilesUnchecked()) {
-                files.add(f.getName());
-            }
-            stats.retain(files);
-            // what the zipscript read from the .sfv; asking the slaves again is not worth it here
-            try {
-                stats.setMembers(dir.getPluginMetaData(SFVInfo.SFVINFO).getEntries().keySet());
-            } catch (KeyNotFoundException e) {
-                // no .sfv (yet): keep what is known
-            }
+            refresh(dir, stats);
             dir.addUntypedPluginMetaData(ReleaseStats.KEY, stats.toJson());
+        }
+    }
+
+    /**
+     * Brings the statistics in line with what is in the directory now: only files which are still there, with
+     * the size they had, and the .sfv as it is.
+     */
+    static void refresh(DirectoryHandle dir, ReleaseStats stats) throws FileNotFoundException {
+        Map<String, FileHandle> files = new HashMap<>();
+        boolean sfv = false;
+        for (FileHandle f : dir.getFilesUnchecked()) {
+            files.put(f.getName(), f);
+            sfv |= f.getName().toLowerCase(Locale.ROOT).endsWith(".sfv");
+        }
+        stats.retain(u -> {
+            FileHandle file = files.get(u.file());
+            try {
+                return file != null && file.getSize() == u.bytes();
+            } catch (FileNotFoundException e) {
+                return false;
+            }
+        });
+        if (!sfv) {
+            stats.setSfv(null);
+            return;
+        }
+        // what the zipscript read from the .sfv; asking the slaves again is not worth it here
+        try {
+            stats.setSfv(dir.getPluginMetaData(SFVInfo.SFVINFO).getEntries().keySet());
+        } catch (KeyNotFoundException e) {
+            // not read (yet): keep what is known
         }
     }
 
