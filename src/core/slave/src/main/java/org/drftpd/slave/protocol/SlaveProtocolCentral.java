@@ -139,8 +139,9 @@ public class SlaveProtocolCentral {
         Set<Class<? extends AbstractHandler>> aHandlers = ServiceTypes.find(AbstractHandler.class);
         List<Class<? extends AbstractHandler>> handlersProtocols = aHandlers.stream()
                 .filter(aClass -> !Modifier.isAbstract(aClass.getModifiers())).collect(Collectors.toList());
-        try {
-            for (Class<? extends AbstractHandler> handlerClass : handlersProtocols) {
+        for (Class<? extends AbstractHandler> handlerClass : handlersProtocols) {
+            // one try per handler: a handler that fails must not take the other ones with it
+            try {
                 AbstractHandler abstractHandler = handlerClass.getConstructor(this.getClass()).newInstance(this);
                 List<Method> handlerMethods = Arrays.stream(handlerClass.getMethods()).filter(method -> method.getName().startsWith("handle")).collect(Collectors.toList());
                 for (Method handlerMethod : handlerMethods) {
@@ -151,10 +152,10 @@ public class SlaveProtocolCentral {
                     }
                     handlers.put(name, new HandlerWrapper(abstractHandler, handlerMethod));
                 }
+            } catch (Exception | LinkageError e) {
+                logger.error("Failed to load the handler {}, the other handlers are not affected. If the master"
+                        + " uses its protocol, it will refuse this slave", handlerClass.getName(), e);
             }
-        } catch (Exception e) {
-            logger.error("Failed to load plugins for slave extension point 'Handler', possibly the slave"
-                    + " extension point definition has changed in the plugin.xml", e);
         }
 
         _handlersMap = Collections.unmodifiableMap(handlers);

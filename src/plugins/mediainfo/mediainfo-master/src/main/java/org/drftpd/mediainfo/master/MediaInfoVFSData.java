@@ -32,6 +32,7 @@ import org.drftpd.mediainfo.common.MediaInfo;
 
 import java.io.FileNotFoundException;
 import java.io.IOException;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * @author scitz0
@@ -39,6 +40,11 @@ import java.io.IOException;
 public class MediaInfoVFSData {
 
     private static final Logger logger = LogManager.getLogger(MediaInfoVFSData.class);
+
+    static final long WARN_INTERVAL_MILLIS = 3_600_000L;
+
+    /** Slave name to the time of the last "sent no media info" warning. */
+    private static final ConcurrentHashMap<String, Long> LAST_WARNING = new ConcurrentHashMap<>();
 
     private final FileHandle _file;
 
@@ -98,9 +104,15 @@ public class MediaInfoVFSData {
             try {
                 RemoteSlave rslave = _file.getASlaveForFunction();
                 logger.debug("Trying to retrieve MEDIAINFO from slave {} for file {}", rslave, _file);
-                String index = getMediaInfoIssuer().issueMediaFileToSlave(rslave, _file.getPath());
-                mediainfo = fetchMediaInfoFromIndex(rslave, index);
+                mediainfo = requestMediaInfo(rslave);
                 logger.debug("Fetched MediaInfo from slave {} for file {}: {}", rslave, _file, mediainfo);
+                if (mediainfo == null) {
+                    // nothing is stored, so the slave is asked again next time
+                    logNoMediaInfo(rslave.getName());
+                    throw new NoMediaInfoFromSlaveException("Slave " + rslave.getName() + " sent no media info for " + _file.getPath());
+                }
+            } catch (NoMediaInfoFromSlaveException e) {
+                throw e;
             } catch (NoAvailableSlaveException e) {
                 // Not an issue, file was available but slave dropped
                 logger.warn("No available slave for file {}: {}", _file, e.getMessage());
@@ -152,12 +164,38 @@ public class MediaInfoVFSData {
         throw new SlaveUnavailableException("No slave for media file available");
     }
 
+    /**
+     * A slave without MediaInfo sends nothing for every file it is asked about, and a directory listing asks again:
+     * one warning per slave in {@link #WARN_INTERVAL_MILLIS} is enough.
+     */
+    private static void logNoMediaInfo(String slave) {
+        if (warnAgain(slave, System.currentTimeMillis())) {
+            logger.warn("Slave {} sent no media info for a file: MediaInfo is missing there or can't read the file,"
+                    + " the log of the slave tells. Not logged again for this slave for an hour", slave);
+        }
+    }
+
+    static boolean warnAgain(String slave, long now) {
+        Long last = LAST_WARNING.get(slave);
+        if (last != null && now - last < WARN_INTERVAL_MILLIS) {
+            return false;
+        }
+        LAST_WARNING.put(slave, now);
+        return true;
+    }
+
     private MediaInfo getMediaInfoFromInode(FileHandle vfsFileHandle) throws FileNotFoundException, KeyNotFoundException {
         return vfsFileHandle.getPluginMetaData(MediaInfo.MEDIAINFO);
     }
 
     private MediaInfo fetchMediaInfoFromIndex(RemoteSlave rslave, String index) throws RemoteIOException, SlaveUnavailableException {
         return ((AsyncResponseMediaInfo) rslave.fetchResponse(index)).getMediaInfo();
+    }
+
+    /** Seam for tests. */
+    MediaInfo requestMediaInfo(RemoteSlave rslave) throws RemoteIOException, SlaveUnavailableException {
+        String index = getMediaInfoIssuer().issueMediaFileToSlave(rslave, _file.getPath());
+        return fetchMediaInfoFromIndex(rslave, index);
     }
 
     private MediaInfoIssuer getMediaInfoIssuer() {

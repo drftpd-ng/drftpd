@@ -34,9 +34,14 @@ import java.util.regex.Pattern;
  */
 @SuppressWarnings("serial")
 public class MediaInfo implements Serializable {
+    // Sent by the slaves: the value Java computed before it was declared (4.0.15), or slaves and masters of
+    // different versions can no longer read it. Without it every change of a method changes the value.
+    private static final long serialVersionUID = -8980285556458208396L;
     public static final Key<MediaInfo> MEDIAINFO = new Key<>(MediaInfo.class, "mediainfo");
     private static final Logger logger = LogManager.getLogger(MediaInfo.class);
     private static final String MEDIAINFO_COMMAND = "mediainfo";
+    // The result of the last check, null before the first one
+    private static Boolean lastCheckWorked = null;
     private String _fileName = "";
     private long _checksum;
     private boolean _sampleOk = true;
@@ -79,19 +84,33 @@ public class MediaInfo implements Serializable {
     }
 
     public static boolean hasWorkingMediaInfo() {
-        boolean mediainfo_works = false;
+        String problem = null;
         try {
             ProcessBuilder builder = new ProcessBuilder(MEDIAINFO_COMMAND, "--version");
             Process proc = builder.start();
             int status = proc.waitFor();
             if (status != 0) {
-                throw new RuntimeException("Exist code of " + MEDIAINFO_COMMAND + " --version yielded exit code " + status);
+                problem = MEDIAINFO_COMMAND + " --version ended with exit code " + status;
             }
-            mediainfo_works = true;
         } catch(Exception e) {
-            logger.fatal("Something went wrong trying to see if " + MEDIAINFO_COMMAND + " binary exists and works", e);
+            problem = String.valueOf(e.getMessage());
+            logger.debug("Unable to run {}", MEDIAINFO_COMMAND, e);
         }
-        return mediainfo_works;
+        logChange(problem);
+        return problem == null;
+    }
+
+    /** The check runs for every file, so only a change is logged. */
+    private static synchronized void logChange(String problem) {
+        boolean works = problem == null;
+        if (!works && !Boolean.FALSE.equals(lastCheckWorked)) {
+            logger.warn("MediaInfo does not work on this slave ({}). The slave works without it, but there will be no"
+                    + " media info (video, audio, subtitles) for the files on it. To get it, install the command line"
+                    + " version of MediaInfo: https://mediaarea.net/en/MediaInfo", problem);
+        } else if (works && Boolean.FALSE.equals(lastCheckWorked)) {
+            logger.info("MediaInfo works now");
+        }
+        lastCheckWorked = works;
     }
 
     public static MediaInfo getMediaInfoFromFile(File file) throws IOException {

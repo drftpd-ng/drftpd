@@ -41,9 +41,9 @@ public class MediaInfoHandler extends AbstractHandler {
 
     public MediaInfoHandler(SlaveProtocolCentral central) {
         super(central);
-        if (!MediaInfo.hasWorkingMediaInfo()) {
-            throw new RuntimeException("Failed to initialize mediainfo plugin");
-        }
+        // Logs a warning when MediaInfo is missing. The handler is loaded anyway: without it the master would
+        // refuse the slave, because of a program that is only needed for the media info
+        MediaInfo.hasWorkingMediaInfo();
         logger.info("Handler initialized");
     }
 
