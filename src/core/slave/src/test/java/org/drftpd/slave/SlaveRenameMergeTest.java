@@ -22,11 +22,14 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.IOException;
 import java.nio.channels.SeekableByteChannel;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
@@ -76,6 +79,28 @@ class SlaveRenameMergeTest {
         reader.join();
         assertEquals("A", read("dst/sub/a.txt"));
         assertFalse(Files.exists(tmp.resolve("src")));
+    }
+
+    /** A file opened like a download or a checksum does cannot be renamed itself: a sharing violation. */
+    @Test
+    void fileThatIsOpenForAMoment() throws Exception {
+        File file = write("src/a.txt", "A");
+        FileInputStream open = new FileInputStream(file);
+        if (Slave.isWindows) {
+            assertSame(FileSystemException.class, assertThrows(IOException.class, () -> Files.move(file.toPath(),
+                    tmp.resolve("b.txt"), StandardCopyOption.ATOMIC_MOVE)).getClass());
+        }
+        Thread reader = new Thread(() -> {
+            try (open) {
+                Thread.sleep(200);
+            } catch (IOException | InterruptedException e) {
+                throw new AssertionError(e);
+            }
+        });
+        reader.start();
+        assertEquals(0, Slave.mergeInto(file, tmp.resolve("b.txt").toFile()));
+        reader.join();
+        assertEquals("A", read("b.txt"));
     }
 
     @Test

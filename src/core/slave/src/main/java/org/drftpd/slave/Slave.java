@@ -65,6 +65,7 @@ import java.net.SocketTimeoutException;
 import java.nio.file.AccessDeniedException;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.DirectoryNotEmptyException;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -840,7 +841,7 @@ public class Slave {
      * Moves a file or directory, as an atomic rename where the file system allows it (this also replaces an
      * existing file). Otherwise, for example across a mount point inside a root, it falls back to a plain move.
      * <p>
-     * Windows refuses to rename a directory while a file in it is open. Files are often open for a few milliseconds
+     * Windows refuses to rename an open file, or a directory with an open file in it. Files are often open for a few milliseconds
      * only (a sample being read, a virus scanner), so the move is tried again for about one second there.
      */
     private static void move(File from, File to, boolean replace) throws IOException {
@@ -848,14 +849,20 @@ public class Slave {
             try {
                 moveOnce(from, to, replace);
                 return;
-            } catch (AccessDeniedException e) {
-                if (!isWindows || attempt == MOVE_RETRIES || !waitBeforeRetry()) {
+            } catch (IOException e) {
+                if (!isWindows || !isInUse(e) || attempt == MOVE_RETRIES || !waitBeforeRetry()) {
                     throw moveFailed(from, to, e);
                 }
-            } catch (IOException e) {
-                throw moveFailed(from, to, e);
             }
         }
+    }
+
+    /**
+     * What Windows says when something has the file open: access denied for a directory with an open file in it, a
+     * sharing violation, which has no exception class of its own, for the open file itself.
+     */
+    private static boolean isInUse(IOException e) {
+        return e instanceof AccessDeniedException || e.getClass() == FileSystemException.class;
     }
 
     private static boolean waitBeforeRetry() {

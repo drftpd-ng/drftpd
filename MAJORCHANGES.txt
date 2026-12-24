@@ -106,8 +106,8 @@
   run a build that contains the plugin. See UPGRADING.txt.
 * SRR plugin: can add an .srs file (ReSample) for each MKV, MP4 or AVI sample to the SRR. Off by default
   (samples.enabled in srr.conf). See UPGRADING.txt.
-* Windows slaves: a rename that is refused because a file is open is tried again for about one second
-  before it fails and the slave is set offline.
+* Windows slaves: a rename that is refused because the file, or a file in the directory, is open is tried
+  again for about one second before it fails and the slave is set offline.
 * New release rules check plugin (#746, RFC 0011), phase 1: compares release names with rule sets you
   write, on MKD and SITE PRE, and reports what fails (stored result, logs/rulescheck.log, announce type
   rules.fail, FTP reply). Nothing is refused or nuked. Off by default. New commands SITE RULESET (!ruleset)
