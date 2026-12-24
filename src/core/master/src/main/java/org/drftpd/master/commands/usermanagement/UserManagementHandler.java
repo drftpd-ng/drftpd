@@ -31,6 +31,7 @@ import org.drftpd.master.commands.*;
 import org.drftpd.master.commands.login.ClientCertificate;
 import org.drftpd.master.commands.login.HomeDirectory;
 import org.drftpd.master.network.BaseFtpConnection;
+import org.drftpd.master.network.ClientName;
 import org.drftpd.master.network.Session;
 import org.drftpd.master.network.TransferState;
 import org.drftpd.master.permissions.Permission;
@@ -1750,6 +1751,8 @@ public class UserManagementHandler extends CommandInterface {
         }
 
         for (BaseFtpConnection conn : conns) {
+            // ${client} for the who and swho themes, not shown by the default ones
+            env.put("client", conn.isAuthenticated() ? ClientName.get(conn) : "");
             if (!conn.isAuthenticated()) {
                 if (!restrictUser) {
                     env.put("targetuser", "<new>");

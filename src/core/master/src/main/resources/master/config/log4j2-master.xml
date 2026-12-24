@@ -169,6 +169,10 @@
         <Logger name="org.drftpd.master.commands" level="warn" additivity="false">
             <AppenderRef ref="commands" />
         </Logger>
+        <!-- One line per login with the name the FTP client gave with CLNT (what the client claims) -->
+        <Logger name="org.drftpd.master.network.ClientName" level="info" additivity="false">
+            <AppenderRef ref="root" />
+        </Logger>
         <Logger name="org.drftpd.master.vfs" level="warn" additivity="false">
             <AppenderRef ref="vfs" />
         </Logger>

@@ -38,6 +38,18 @@ public class SysopManager implements PluginInterface {
 
     public static HashMap<String, Integer> CONFIG;
 
+    /**
+     * @return true if the client name of a login is announced, off unless sysop.conf says otherwise
+     */
+    static boolean showClient() {
+        Integer value = CONFIG == null ? null : CONFIG.get("CLIENT");
+        return value != null && (value == 0 || value == 2);
+    }
+
+    static int clientSetting(Properties cfg) {
+        return Integer.parseInt(cfg.getProperty("CLIENT", "1"));
+    }
+
     public void startPlugin() {
         loadConf();
         // Subscribe to events
@@ -67,6 +79,7 @@ public class SysopManager implements PluginInterface {
         CONFIG.put("PASS", Integer.parseInt(cfg.getProperty("PASS", "0")));
         CONFIG.put("IDNT", Integer.parseInt(cfg.getProperty("IDNT", "0")));
         CONFIG.put("USER", Integer.parseInt(cfg.getProperty("USER", "0")));
+        CONFIG.put("CLIENT", clientSetting(cfg));
 
         CONFIG.put("ADDIP", Integer.parseInt(cfg.getProperty("ADDIP", "0")));
         CONFIG.put("ADDUSER", Integer.parseInt(cfg.getProperty("ADDUSER", "0")));
