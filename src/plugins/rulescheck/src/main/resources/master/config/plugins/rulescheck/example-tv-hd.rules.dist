@@ -30,6 +30,15 @@
 #   name.length    min= and/or max= length of the name
 #   name.group     pattern=regex    the name ends with -GROUP, and the group matches (optional)
 #   name.regex     pattern=regex    the name matches, or with mode=reject does not
+#   pack.count         glob=*.nfo  min= and/or max=   files in the release directory, not in its subdirectories
+#   pack.subdir.count  subdir=Sample  glob=*.mkv  min= and/or max=   files in a subdirectory
+#   pack.forbidden     globs=*.exe *.url   no such file, in subdirectories neither
+#   pack.subdirs       allowed=Sample Subs CD[1-9]   no other subdirectories
+#   pack.archive       glob=*.rar *.r[0-9][0-9]  sizes=50, 100  max.volumes=99   volumes of each archive: all but the
+#                      last have the same size, one of sizes (in MiB, or in bytes with a B: 50000000B), and there are
+#                      not too many. sizes and max.volumes are optional
+# The pack.* checks run when the race is complete, see pack.settle in rulescheck.conf. Their globs are separated by
+# spaces and ignore case. They give no result while an upload runs, a slave with a file is offline or a file is missing.
 # A regex matches anywhere in the text unless it has ^ and $, and is case sensitive unless it starts with (?i).
 
 name=example-tv-hd
@@ -64,3 +73,17 @@ rule.4.check=name.group
 rule.4.pattern=^[A-Za-z0-9]{2,20}$
 rule.4.action=warn
 rule.4.message=Missing or malformed -GROUP suffix
+
+rule.5.id=P1
+rule.5.check=pack.count
+rule.5.glob=*.nfo
+rule.5.min=1
+rule.5.max=1
+rule.5.message=Exactly one NFO is expected
+
+rule.6.id=P2
+rule.6.check=pack.archive
+rule.6.glob=*.rar *.r[0-9][0-9]
+rule.6.sizes=50, 100
+rule.6.max.volumes=200
+rule.6.message=Archive volumes have an unexpected size or count

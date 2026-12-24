@@ -696,6 +696,12 @@ Good to know:
 - The result is stored with the release directory (.dirProperties). If the plugin is removed later the
   directories still load, and the stored results are no longer used.
 - A name is checked on MKD and SITE PRE only. After a rename, run SITE RULESCHECK <dir> to update it.
+- The pack.* rules (phase 2) run when the last file of the SFV arrives, and their result is final pack.settle
+  minutes later (10 by default). Zip releases need stor.zip.integrity.check.enabled=true in zipscript.conf.
+  A release whose SFV is uploaded last is only checked by SITE RULESCHECK <dir>.
+- The releases waiting for their final result are kept in userdata/rulescheck.json. The file can be deleted
+  while the master is stopped: these releases then keep the provisional result.
+- bar.enabled=true adds an entry like [RULES: tv-hd 2026-1 | 2 warn] to the listing of a checked release.
 
 ### Each slave should have its own TLS key (5.0)
 

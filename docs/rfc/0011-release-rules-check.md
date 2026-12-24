@@ -398,6 +398,16 @@ Differences from the text above, found while writing the code:
 - **Plugin removed later** (listed as not verified under Upgrade): the directory still loads, its result is read as a plain map. `RulesCheckJsonTest` covers it.
 - **Renames** (`RNTO`) are not checked again on their own yet. Phase 4 needs this before a rename can prevent a nuke. The stored result has the name it was made for.
 
+### Phase 2 as implemented
+
+- **No FTP reply:** the packaging runs after the reply of the `STOR` that completes the race was sent, on the thread of the plugin, and the first result is only provisional. `warn` therefore only changes the announce for `pack.*` rules.
+- **Final result:** `pack.settle` minutes after the race, and after the newest file. While an upload runs, a file is on a slave that is offline, or a file of the stored SFV or DIZ total is missing, the check is tried again later (12 times, then the result is `unknown`). In these cases the rules give `unknown`, never a failure.
+- **State:** the releases that wait are saved in `userdata/rulescheck.json` and survive a restart. An entry is tied to the provisional result stored on the directory: a release that was wiped and made again, checked by `SITE RULESCHECK` or nuked meanwhile is dropped, and a renamed one is followed.
+- **What starts it:** only the zipscript events. A zip release needs `stor.zip.integrity.check.enabled=true`, and a release whose SFV comes last has no event: use `SITE RULESCHECK <dir>`.
+- **`pack.count`** counts in the release directory only, `pack.subdir.count` in the named subdirectories, `pack.forbidden` everywhere. `pack.archive` judges each archive (same base name, same directory) on its own.
+- **`sizes`** are MiB as proposed, or bytes with a `B` (`50000000B`), because volumes are often made in round decimal sizes.
+- **Status entry:** `[RULES: tv-hd 2026-1 | 2 warn, 1 info]`, or the state (`pass`, `provisional`, `unknown`, `skipped`). The text is in `themes/ftp/rulescheck.list.theme`.
+
 ## Decisions from review
 
 Answered by the maintainer on 2026-12-18; the proposal above already follows them.
