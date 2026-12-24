@@ -408,6 +408,16 @@ Differences from the text above, found while writing the code:
 - **`sizes`** are MiB as proposed, or bytes with a `B` (`50000000B`), because volumes are often made in round decimal sizes.
 - **Status entry:** `[RULES: tv-hd 2026-1 | 2 warn, 1 info]`, or the state (`pass`, `provisional`, `unknown`, `skipped`). The text is in `themes/ftp/rulescheck.list.theme`.
 
+### Phase 3 as implemented
+
+- **Several media files:** every file with mediainfo data in the release counts. When some pass a rule and others fail it, the rule gives `unknown`. A failure needs at least one file that fails and none that passes.
+- **No tag, nothing to compare:** a name without any of the tags of a rule passes. When the tags cannot be told from the title (no anchor), or two tags of `media.resolution` or `media.codec` are in the name, the rule gives `unknown`.
+- **`media.hdr`** takes `map=<tag>:<format>` with `hdr` (any), `hdr10`, `hdr10plus`, `dolbyvision` and `hlg`. Without `HDR format` only the transfer characteristics are used: `PQ` or `HLG` satisfy `hdr`, `BT.709` fails it, and everything else is `unknown`. HDR without a tag in the name is not reported.
+- **`media.audio`** takes `multi=<tags>` and `map=<tag>:<language>`. A stream without a language gives `unknown` instead of a failure.
+- **`media.framerate`** gives `unknown` for a variable frame rate.
+- **Repeated results:** each file of a release starts the check, but a result that says the same as the stored one is not logged or announced again.
+- **`MediaInfoValues`** is tested with the output of one real version (26.12, synthetic files). The formats of older versions are written by hand in the tests, not recorded.
+
 ## Decisions from review
 
 Answered by the maintainer on 2026-12-18; the proposal above already follows them.

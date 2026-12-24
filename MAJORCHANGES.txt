@@ -111,6 +111,8 @@
   - Phase 2: pack.* rules check the packaging (number of NFOs, volume sizes, forbidden files, subdirectories)
     some minutes after the race is complete (pack.settle). Optional entry with the result in listings
     (bar.enabled).
+  - Phase 3: media.* rules compare the tags of the name (resolution, codec, HDR, languages) and limits (frame
+    rate, bit rate, container) with what the mediainfo plugin found. Missing data is never a failure.
 * TLS keys: genkey.sh and genkey.bat now also write the public certificate to drftpd.pem and print its
   SHA-256 fingerprint. The documentation now says that each slave gets its own drftpd.key (made on the
   slave) and only the master's certificate (drftpd.pem, as master.pem), no longer a copy of the master's
