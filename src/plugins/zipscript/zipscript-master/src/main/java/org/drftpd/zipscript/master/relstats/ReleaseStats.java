@@ -78,8 +78,8 @@ public final class ReleaseStats {
     private List<Upload> uploads = new ArrayList<>();
     /* recorded files the .sfv does not list, null without an .sfv: never longer than the uploads */
     private Set<String> others;
-    /* uploads which were not recorded because the list was full */
-    private int dropped;
+    /* names of files which were not recorded because the list was full, itself not longer than that */
+    private Set<String> dropped = new TreeSet<>();
 
     public ReleaseStats() {
     }
@@ -94,6 +94,9 @@ public final class ReleaseStats {
                 return null;
             }
             stats.uploads.removeIf(u -> u == null || u.file() == null || u.user() == null);
+            if (stats.dropped == null) {
+                stats.dropped = new TreeSet<>();
+            }
             return stats;
         } catch (JsonParseException e) {
             return null;
@@ -109,8 +112,9 @@ public final class ReleaseStats {
         uploads.removeIf(u -> u.file().equals(upload.file()));
         if (uploads.size() < MAX_UPLOADS) {
             uploads.add(upload);
-        } else {
-            dropped++;
+            dropped.remove(upload.file());
+        } else if (dropped.size() < MAX_UPLOADS) {
+            dropped.add(upload.file());
         }
     }
 
@@ -140,8 +144,16 @@ public final class ReleaseStats {
         }
     }
 
+    /** Forgets the uploads over the limit whose file is gone. */
+    public void retainDropped(Predicate<String> stillThere) {
+        dropped.removeIf(file -> !stillThere.test(file));
+    }
+
+    /**
+     * @return how many files were not recorded, at least that many once it reaches {@link #MAX_UPLOADS}
+     */
     public int getDropped() {
-        return dropped;
+        return dropped.size();
     }
 
     private List<Upload> counted() {
