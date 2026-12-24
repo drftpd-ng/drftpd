@@ -20,7 +20,7 @@ package org.drftpd.rulescheck.master.rules;
 /**
  * The check of one rule. Each family of checks runs in its own stage, on its own data.
  */
-public sealed interface Check permits NameCheck, PackCheck {
+public sealed interface Check permits NameCheck, PackCheck, MediaCheck {
 
     enum Status {PASS, FAIL, UNKNOWN}
 

@@ -17,6 +17,7 @@
  */
 package org.drftpd.rulescheck.master.rules;
 
+import org.drftpd.mediainfo.common.MediaInfo;
 import org.drftpd.rulescheck.master.rules.Check.Outcome;
 import org.drftpd.rulescheck.master.rules.ParsedName.Anchor;
 import org.drftpd.rulescheck.master.rules.RegexBudget.NoResultException;
@@ -118,6 +119,16 @@ public final class RuleSet {
     public Findings checkPack(String releaseName, ReleaseFiles files, RegexBudget regex) {
         return check(parse(releaseName), PackCheck.class, check -> files.uncertain() != null
                 ? Outcome.unknown(files.uncertain()) : check.check(files.root(), regex));
+    }
+
+    /**
+     * Runs the media.* rules
+     *
+     * @param files what mediainfo found in the media files of the release
+     */
+    public Findings checkMedia(String releaseName, List<MediaInfo> files, RegexBudget regex) {
+        ParsedName name = parse(releaseName);
+        return check(name, MediaCheck.class, check -> check.checkAll(name, files));
     }
 
     private interface Runner<C extends Check> {

@@ -40,6 +40,19 @@
 # The pack.* checks run when the race is complete, see pack.settle in rulescheck.conf. Their globs are separated by
 # spaces and ignore case. They give no result while an upload runs, a slave with a file is offline or a file is missing.
 # A regex matches anywhere in the text unless it has ^ and $, and is case sensitive unless it starts with (?i).
+#
+#   media.resolution  map=1080p:1920x1080, ...     the width or the height of the video is the one of the tag
+#   media.codec       map=x264:AVC+x264, H264:AVC  the video format mediainfo names, and with + its writing library
+#   media.hdr         map=DV:dolbyvision, HDR:hdr  hdr (any), hdr10, hdr10plus, dolbyvision or hlg
+#   media.audio       multi=MULTi                  tags for at least two audio streams in different languages
+#                     map=FRENCH:French            tags for an audio stream in this language (name or ISO 639 code).
+#                                                  multi and map can be used together or alone
+#   media.framerate   allowed=23.976, 25           frame rate of the video
+#   media.bitrate     min=2000                     bit rate of the video in kb/s. Of a short sample it is only a guess
+#   media.container   allowed=Matroska             container format as mediainfo names it
+# The media.* checks compare the tags of the name with what the mediainfo plugin found in the sample or in an unpacked
+# file. A name without the tag passes. They give no result when there is no media data, when mediainfo did not print the
+# value, or when the media files of a release contradict each other. A tag with a dot (H.264) must be in a vocabulary.
 
 name=example-tv-hd
 version=2026-1
@@ -87,3 +100,14 @@ rule.6.glob=*.rar *.r[0-9][0-9]
 rule.6.sizes=50, 100
 rule.6.max.volumes=200
 rule.6.message=Archive volumes have an unexpected size or count
+
+rule.7.id=M1
+rule.7.check=media.resolution
+rule.7.map=720p:1280x720, 1080p:1920x1080, 2160p:3840x2160
+rule.7.action=warn
+rule.7.message=Resolution tag does not match the video stream
+
+rule.8.id=M2
+rule.8.check=media.codec
+rule.8.map=x264:AVC+x264, x265:HEVC+x265, H264:AVC, H.264:AVC, H265:HEVC, H.265:HEVC
+rule.8.message=Codec tag does not match the video stream

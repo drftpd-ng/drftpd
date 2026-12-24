@@ -1,5 +1,6 @@
 # Release rules check: compares releases with rules you write: the name when the directory is made and on SITE PRE,
-# the packaging when the race is complete. It only reports. Nothing is refused, deleted or nuked.
+# the packaging when the race is complete, and what mediainfo found in the sample (needs extensions= in mediainfo.conf).
+# It only reports. Nothing is refused, deleted or nuked.
 
 # Off until this is true and at least one rule set is listed. SITE RULESCHECK -name and -n work while it is off, to
 # try your rules first.

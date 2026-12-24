@@ -18,6 +18,8 @@
 package org.drftpd.rulescheck.master.rules;
 
 import org.drftpd.common.util.GlobPattern;
+import org.drftpd.mediainfo.master.AudioLanguageRule;
+import org.drftpd.rulescheck.master.rules.MediaCheck.TagMap;
 import org.drftpd.rulescheck.master.rules.NameCheck.Charset.Range;
 import org.drftpd.rulescheck.master.rules.ParsedName.Anchor;
 import org.drftpd.rulescheck.master.rules.RuleFile.Entry;
@@ -70,7 +72,16 @@ public final class RuleSetLoader {
             }, "subdir", "glob", "min", "max"),
             type("pack.forbidden", (l, r) -> new PackCheck.Forbidden(l.globs(r, "globs")), "globs"),
             type("pack.subdirs", (l, r) -> new PackCheck.Subdirs(l.globs(r, "allowed")), "allowed"),
-            type("pack.archive", RuleSetLoader::archive, "glob", "sizes", "max.volumes")));
+            type("pack.archive", RuleSetLoader::archive, "glob", "sizes", "max.volumes"),
+            type("media.resolution", (l, r) -> new MediaCheck.Resolution(l.tagMap(r, "map", RuleSetLoader::size)),
+                    "map"),
+            type("media.codec", (l, r) -> new MediaCheck.Codecs(l.tagMap(r, "map", RuleSetLoader::codec)), "map"),
+            type("media.hdr", (l, r) -> new MediaCheck.HdrFormat(l.tagMap(r, "map", RuleSetLoader::hdrTag)), "map"),
+            type("media.audio", RuleSetLoader::audio, "multi", "map"),
+            type("media.framerate", RuleSetLoader::frameRate, "allowed"),
+            type("media.bitrate", (l, r) -> new MediaCheck.BitRate(l.number("min", r.required("min"))), "min"),
+            type("media.container", (l, r) -> new MediaCheck.Container(l.list("allowed", r.required("allowed"))),
+                    "allowed")));
 
     private static Map.Entry<String, CheckType> type(String name, CheckFactory factory, String... parameters) {
         return Map.entry(name, new CheckType(Set.of(parameters), factory));
@@ -317,6 +328,87 @@ public final class RuleSetLoader {
             reject = option(rule.required("mode"), new String[]{"match", "reject"}, m -> m, "mode").equals("reject");
         }
         return new NameCheck.Regex(regex(rule.required("pattern")), reject);
+    }
+
+    private interface TagValue<T> {
+        /** @return null if the text is not valid */
+        T parse(String text);
+    }
+
+    /** {@code <tag>:<value>, <tag>:<value>} */
+    private <T> TagMap<T> tagMap(RawRule rule, String field, TagValue<T> parser) throws RuleFileException {
+        Entry entry = rule.required(field);
+        Map<String, T> values = new HashMap<>();
+        for (String item : list(field, entry)) {
+            int colon = item.indexOf(':');
+            T value = colon < 0 ? null : parser.parse(item.substring(colon + 1).trim());
+            if (value == null) {
+                throw error(entry, "'" + item + "' is not valid for " + rule.required("check").value());
+            }
+            if (values.put(tagKey(entry, item.substring(0, colon)), value) != null) {
+                throw error(entry, "'" + item.substring(0, colon) + "' is listed twice");
+            }
+        }
+        return new TagMap<>(Map.copyOf(values));
+    }
+
+    private String tagKey(Entry entry, String tag) throws RuleFileException {
+        String[] tokens = NameParser.split(tag.trim());
+        if (tokens.length == 0) {
+            throw error(entry, "a tag is missing");
+        }
+        if (tokens.length > 1 && !_vocabulary.hasWord(List.of(tokens))) {
+            // The name is split at the separators, only a vocabulary keeps the parts together
+            throw error(entry, "'" + tag.trim() + "' contains a separator, it must be in a vocabulary too");
+        }
+        return TagMap.key(tag.trim());
+    }
+
+    /** 1920x1080 */
+    private static MediaCheck.Size size(String text) {
+        Matcher m = Pattern.compile("([1-9]\\d{0,5})x([1-9]\\d{0,5})").matcher(text);
+        return m.matches() ? new MediaCheck.Size(Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2))) : null;
+    }
+
+    /** AVC, or AVC+x264 */
+    private static MediaCheck.Codec codec(String text) {
+        int plus = text.indexOf('+');
+        String format = (plus < 0 ? text : text.substring(0, plus)).trim();
+        String library = plus < 0 ? null : text.substring(plus + 1).trim();
+        return format.isEmpty() || (library != null && library.isEmpty()) ? null
+                : new MediaCheck.Codec(format, library);
+    }
+
+    private static MediaCheck.HdrTag hdrTag(String text) {
+        return Arrays.stream(MediaCheck.HdrTag.values()).filter(t -> t.configName().equals(text)).findFirst()
+                .orElse(null);
+    }
+
+    private MediaCheck audio(RawRule rule) throws RuleFileException {
+        if (!rule.fields.containsKey("multi") && !rule.fields.containsKey("map")) {
+            throw new RuleFileException(_file, rule.line, "media.audio needs multi or map");
+        }
+        Map<String, Boolean> multi = new HashMap<>();
+        if (rule.fields.containsKey("multi")) {
+            Entry entry = rule.required("multi");
+            for (String tag : list("multi", entry)) {
+                multi.put(tagKey(entry, tag), true);
+            }
+        }
+        return new MediaCheck.Audio(new TagMap<>(Map.copyOf(multi)), rule.fields.containsKey("map")
+                ? tagMap(rule, "map", AudioLanguageRule::canonical) : new TagMap<>(Map.of()));
+    }
+
+    private MediaCheck frameRate(RawRule rule) throws RuleFileException {
+        Entry entry = rule.required("allowed");
+        List<Double> allowed = new ArrayList<>();
+        for (String rate : list("allowed", entry)) {
+            if (!rate.matches("\\d{1,3}(\\.\\d{1,3})?")) {
+                throw error(entry, "'" + rate + "' is not a frame rate");
+            }
+            allowed.add(Double.valueOf(rate));
+        }
+        return new MediaCheck.FrameRate(entry.value(), List.copyOf(allowed));
     }
 
     private int number(String key, Entry entry) throws RuleFileException {

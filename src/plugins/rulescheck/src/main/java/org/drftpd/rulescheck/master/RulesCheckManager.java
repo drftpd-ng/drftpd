@@ -32,11 +32,14 @@ import org.drftpd.master.sections.SectionInterface;
 import org.drftpd.master.sections.conf.DatedSection;
 import org.drftpd.master.vfs.DirectoryHandle;
 import org.drftpd.master.vfs.event.VirtualFileSystemRenameEvent;
+import org.drftpd.mediainfo.common.MediaInfo;
+import org.drftpd.mediainfo.master.MediaInfoEvent;
 import org.drftpd.rulescheck.master.event.RulesCheckEvent;
 import org.drftpd.rulescheck.master.metadata.RuleViolation;
 import org.drftpd.rulescheck.master.metadata.RulesCheckResult;
 import org.drftpd.rulescheck.master.metadata.StageResult;
 import org.drftpd.rulescheck.master.rules.Check;
+import org.drftpd.rulescheck.master.rules.MediaCheck;
 import org.drftpd.rulescheck.master.rules.NameCheck;
 import org.drftpd.rulescheck.master.rules.PackCheck;
 import org.drftpd.rulescheck.master.rules.RegexBudget;
@@ -72,6 +75,7 @@ import java.util.concurrent.TimeUnit;
  * <li>The name is checked by {@link RulesCheckHooks}, in the command that makes or moves the directory.</li>
  * <li>The packaging is checked when the race is complete, on a thread of this plugin. That result is provisional,
  * because the NFO and the sample often come last: the final one follows pack.settle minutes later.</li>
+ * <li>The media data is checked when the mediainfo plugin has read a file. This plugin never runs mediainfo.</li>
  * </ul>
  */
 public class RulesCheckManager implements PluginInterface {
@@ -166,6 +170,13 @@ public class RulesCheckManager implements PluginInterface {
     public void onZipTransferEvent(ZipTransferEvent event) {
         if (event.getDizInfo().isValid() && event.getDizStatus().isFinished()) {
             onComplete(event);
+        }
+    }
+
+    @EventSubscriber
+    public void onMediaInfoEvent(MediaInfoEvent event) {
+        if (_settings.enabled()) {
+            submit(event.getDir(), () -> mediaRead(event.getDir()));
         }
     }
 
@@ -296,6 +307,15 @@ public class RulesCheckManager implements PluginInterface {
         return check(path, PackCheck.class, (set, name, regex) -> set.checkPack(name, files, regex));
     }
 
+    /**
+     * Checks the media data without storing or reporting anything.
+     *
+     * @return null if no rule set is bound to the path, or it has no media.* rules
+     */
+    StageResult checkMedia(String path, List<MediaInfo> files) throws NoResultException {
+        return check(path, MediaCheck.class, (set, name, regex) -> set.checkMedia(name, files, regex));
+    }
+
     private StageResult check(String path, Class<? extends Check> kind, Evaluation evaluation)
             throws NoResultException {
         RulesCheckSettings settings = _settings;
@@ -333,6 +353,10 @@ public class RulesCheckManager implements PluginInterface {
             if (pack != null) {
                 results.put(RulesCheckResult.STAGE_PACK, pack);
             }
+            StageResult media = checkMedia(dir.getPath(), ReleaseReader.media(dir));
+            if (media != null) {
+                results.put(RulesCheckResult.STAGE_MEDIA, media);
+            }
         }
         return results;
     }
@@ -356,6 +380,12 @@ public class RulesCheckManager implements PluginInterface {
             if (pack != null) {
                 report(dir, RulesCheckResult.STAGE_PACK, pack, username);
             }
+        }
+        StageResult media = mediaResult(dir);
+        store(dir, RulesCheckResult.STAGE_MEDIA, media, null);
+        if (media != null) {
+            results.put(RulesCheckResult.STAGE_MEDIA, media);
+            report(dir, RulesCheckResult.STAGE_MEDIA, media, username);
         }
         return results;
     }
@@ -393,13 +423,36 @@ public class RulesCheckManager implements PluginInterface {
         submit(dir, () -> {
             RulesCheckResult stored = stored(dir);
             if (stored != null && stored.getStage(RulesCheckResult.STAGE_PACK) != null && !isProvisional(stored)) {
-                StageResult result = packResult(dir, ReleaseReader.read(dir).files());
-                store(dir, RulesCheckResult.STAGE_PACK, result, null);
-                if (result != null && !result.sameAs(stored.getStage(RulesCheckResult.STAGE_PACK))) {
-                    report(dir, RulesCheckResult.STAGE_PACK, result, username);
-                }
+                storeIfNew(dir, RulesCheckResult.STAGE_PACK, packResult(dir, ReleaseReader.read(dir).files()),
+                        username);
+            }
+            if (stored != null && stored.getStage(RulesCheckResult.STAGE_MEDIA) != null) {
+                storeIfNew(dir, RulesCheckResult.STAGE_MEDIA, mediaResult(dir), username);
             }
         });
+    }
+
+    /** Stores the result, and reports it if it says something else than the one before */
+    private void storeIfNew(DirectoryHandle dir, String stage, StageResult result, String username)
+            throws FileNotFoundException {
+        RulesCheckResult stored = stored(dir);
+        StageResult before = stored == null ? null : stored.getStage(stage);
+        store(dir, stage, result, null);
+        if (result != null && !result.sameAs(before)) {
+            report(dir, stage, result, username);
+        }
+    }
+
+    /** The mediainfo plugin has read a file in this directory (the release, or its sample directory) */
+    void mediaRead(DirectoryHandle dir) throws FileNotFoundException {
+        DirectoryHandle release = releaseOf(dir);
+        if (release != null) {
+            StageResult result = mediaResult(release);
+            if (result != null) {
+                // The event does not have the user. Several files of a release often give the same result
+                storeIfNew(release, RulesCheckResult.STAGE_MEDIA, result, release.getUsername());
+            }
+        }
     }
 
     /** The race in this directory (the release, or a CD1 in it) is complete */
@@ -489,6 +542,16 @@ public class RulesCheckManager implements PluginInterface {
     private StageResult packResult(DirectoryHandle dir, ReleaseFiles files) {
         try {
             return checkPack(dir.getPath(), files);
+        } catch (NoResultException e) {
+            logger.warn("Cannot find the rule set of {}, a binding gave no result: {}", dir.getPath(), e.getMessage());
+            return null;
+        }
+    }
+
+    /** @return null if no media.* rules apply, also when a binding gave no result */
+    private StageResult mediaResult(DirectoryHandle dir) throws FileNotFoundException {
+        try {
+            return checkMedia(dir.getPath(), ReleaseReader.media(dir));
         } catch (NoResultException e) {
             logger.warn("Cannot find the rule set of {}, a binding gave no result: {}", dir.getPath(), e.getMessage());
             return null;

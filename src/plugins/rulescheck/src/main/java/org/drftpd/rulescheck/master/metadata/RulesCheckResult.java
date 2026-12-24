@@ -34,6 +34,7 @@ public class RulesCheckResult implements Serializable {
 
     public static final String STAGE_NAME = "name";
     public static final String STAGE_PACK = "pack";
+    public static final String STAGE_MEDIA = "media";
 
     private LinkedHashMap<String, StageResult> _stages = new LinkedHashMap<>();
 
