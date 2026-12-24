@@ -468,7 +468,8 @@ key is set.
 ### Traffic: stalled transfers, grace time and history (5.0)
 
 All off unless set, an existing traffic.conf behaves as before. New keys of the Default, Kick and Ban
-types: x.stalltime=<5-3600> acts on a transfer which has moved no byte for that many seconds, x.grace=
+types: x.stalltime=<5-3600> aborts a transfer which has moved no byte for that many seconds (at least
+30 are used for uploads and 60 for downloads; stalled downloads are only seen on upgraded slaves), x.grace=
 <1-3600> leaves the first seconds of a transfer alone. The global key history.size=<1-10000> keeps what
 was done in userdata/slowkicks.json, shown by SITE SLOWKICKS [user] (siteops; the command definition is
 in config/commands/ftp/traffic.conf, copy it from traffic.conf.dist). x.grace is enforced by the slave:

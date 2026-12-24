@@ -392,6 +392,13 @@ public class TransferState {
         return getTransfer() == null ? null : getTransfer().getTransferIndex();
     }
 
+    /**
+     * @return the last report of the slave on the current transfer, null if there is none
+     */
+    public synchronized TransferStatus getLastStatus() {
+        return getTransfer() == null ? null : getTransfer().getLastStatus();
+    }
+
     public synchronized long getElapsed() {
         return getTransfer().getElapsed();
     }

@@ -9,10 +9,8 @@ import java.util.List;
 import java.util.Properties;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class TransferTimesTest {
 
@@ -32,7 +30,8 @@ class TransferTimesTest {
     @Test
     void anOldConfigHasNoStallAndNoGrace() {
         TrafficType type = new TrafficKick(rule(), 1, "kick");
-        assertEquals(0, type.getStallTime());
+        assertEquals(0, type.getStallTime(true));
+        assertEquals(0, type.getStallTime(false));
         assertEquals(0, type.getGrace());
         assertEquals(20_000, type.getMinSpeed());
     }
@@ -40,26 +39,29 @@ class TransferTimesTest {
     @Test
     void validValuesAreMilliseconds() {
         TrafficType type = new TrafficKick(rule("1.stalltime", " 30 ", "1.grace", "1"), 1, "kick");
-        assertEquals(30_000, type.getStallTime());
+        assertEquals(30_000, type.getStallTime(true));
         assertEquals(1_000, type.getGrace());
+    }
+
+    @Test
+    void aStallTimeWhichAHealthyTransferCouldMeetIsRaised() {
+        TrafficType type = new TrafficKick(rule("1.stalltime", "5", "1.dn", "true"), 1, "kick");
+        assertEquals(30_000, type.getStallTime(true));
+        assertEquals(60_000, type.getStallTime(false));
+        type = new TrafficKick(rule("1.stalltime", "600"), 1, "kick");
+        assertEquals(600_000, type.getStallTime(true));
+        assertEquals(600_000, type.getStallTime(false));
     }
 
     @Test
     void invalidValuesAreIgnoredAndKeepTheRestOfTheType() {
         for (String bad : new String[]{"-1", "4", "3601", "30s", "abc", "99999999999"}) {
             TrafficType type = new TrafficKick(rule("1.stalltime", bad), 1, "kick");
-            assertEquals(0, type.getStallTime(), bad);
+            assertEquals(0, type.getStallTime(true), bad);
             assertEquals(20_000, type.getMinSpeed());
         }
         assertEquals(0, new TrafficKick(rule("1.grace", "-3"), 1, "kick").getGrace());
-        assertEquals(0, new TrafficKick(rule("1.stalltime", "0", "1.grace", "0"), 1, "kick").getStallTime());
-    }
-
-    @Test
-    void onlyKickAndBanEndATransferThemselves() {
-        assertTrue(new TrafficKick(rule(), 1, "kick").stopsTransfer());
-        assertTrue(new TrafficBan(rule(), 1, "ban").stopsTransfer());
-        assertFalse(new TrafficDefault(rule(), 1, "default").stopsTransfer());
+        assertEquals(0, new TrafficKick(rule("1.stalltime", "0", "1.grace", "0"), 1, "kick").getStallTime(true));
     }
 
     @Test

@@ -19,6 +19,9 @@ package org.drftpd.traffic.master;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.drftpd.master.slavemanagement.RemoteSlave;
+import org.drftpd.common.slave.TransferStatus;
+import org.drftpd.common.slave.TransferIndex;
 import org.drftpd.master.event.AnnotationProcessor;
 import org.drftpd.master.event.EventSubscriber;
 import org.drftpd.common.extensibility.PluginInterface;
@@ -45,6 +48,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -73,7 +77,11 @@ public class TrafficManager implements PluginInterface {
     /** Opt-in stall detection (x.stalltime), only running while a type sets it */
     private ScheduledExecutorService _stallScheduler;
 
-    private final StallTracker _stallTracker = new StallTracker();
+    private final ExecutorService _stallActions = Executors.newCachedThreadPool(r -> {
+        Thread t = new Thread(r, "TrafficManager stall action");
+        t.setDaemon(true);
+        return t;
+    });
 
     private static final long STALL_SCAN_INTERVAL_SECONDS = 1;
 
@@ -178,7 +186,7 @@ public class TrafficManager implements PluginInterface {
             startDualScanner();
         }
         stopStallScanner();
-        if (_traffictypes.stream().anyMatch(t -> t.getStallTime() > 0)) {
+        if (_traffictypes.stream().anyMatch(TrafficType::hasStallTime)) {
             startStallScanner();
         }
         _history.setSize(KickHistory.parseSize(props.getProperty("history.size")));
@@ -255,12 +263,14 @@ public class TrafficManager implements PluginInterface {
     }
 
     private synchronized void startStallScanner() {
+        // a scanner of its own state: stopping never has to wait for a running scan
+        StallTracker tracker = new StallTracker();
         _stallScheduler = Executors.newSingleThreadScheduledExecutor(r -> {
             Thread t = new Thread(r, "TrafficManager stall scanner");
             t.setDaemon(true);
             return t;
         });
-        _stallScheduler.scheduleWithFixedDelay(this::scanStalls, STALL_SCAN_INTERVAL_SECONDS,
+        _stallScheduler.scheduleWithFixedDelay(() -> scanStalls(tracker), STALL_SCAN_INTERVAL_SECONDS,
                 STALL_SCAN_INTERVAL_SECONDS, TimeUnit.SECONDS);
         logger.info("Stalled transfer detection enabled");
     }
@@ -270,31 +280,26 @@ public class TrafficManager implements PluginInterface {
             _stallScheduler.shutdownNow();
             _stallScheduler = null;
         }
-        synchronized (_stallTracker) {
-            _stallTracker.clear();
-        }
     }
 
-    private void scanStalls() {
+    private void scanStalls(StallTracker tracker) {
         try {
             Set<String> running = new HashSet<>();
-            synchronized (_stallTracker) {
-                for (BaseFtpConnection conn : GlobalContext.getConnectionManager().getConnections()) {
-                    try {
-                        checkStall(conn, running, System.currentTimeMillis());
-                    } catch (RuntimeException e) {
-                        logger.debug("Skipping connection while looking for stalled transfers", e);
-                    }
+            for (BaseFtpConnection conn : GlobalContext.getConnectionManager().getConnections()) {
+                try {
+                    checkStall(conn, tracker, running);
+                } catch (RuntimeException e) {
+                    logger.debug("Skipping connection while looking for stalled transfers", e);
                 }
-                _stallTracker.retain(running);
             }
+            tracker.retain(running);
         } catch (Throwable t) {
             // never let the scheduled task die
             logger.error("Error while scanning for stalled transfers", t);
         }
     }
 
-    private void checkStall(BaseFtpConnection conn, Set<String> running, long now) {
+    private void checkStall(BaseFtpConnection conn, StallTracker tracker, Set<String> running) {
         if (!conn.isAuthenticated()) {
             return;
         }
@@ -304,51 +309,80 @@ public class TrafficManager implements PluginInterface {
         } catch (NoSuchUserException e) {
             return;
         }
-        TransferState ts;
+        // never the monitor of the connection: it is held while a reply waits for the client to read it
+        TransferState ts = conn.getTransferState();
         boolean isStor;
         FileHandle file;
-        String slaveName;
-        String key;
-        long transfered;
-        long speed;
-        synchronized (conn) {
-            ts = conn.getTransferState();
-            synchronized (ts) {
-                if (!ts.isTransfering()) {
-                    return;
-                }
-                char direction = ts.getDirection();
-                if (direction != Transfer.TRANSFER_RECEIVING_UPLOAD && direction != Transfer.TRANSFER_SENDING_DOWNLOAD) {
-                    return;
-                }
-                isStor = direction == Transfer.TRANSFER_RECEIVING_UPLOAD;
-                file = ts.getTransferFile();
-                slaveName = ts.getTransferSlave().getName();
-                key = slaveName + ":" + ts.getTransferIndex();
-                transfered = ts.getTransfered();
-                speed = ts.getXferSpeed();
+        RemoteSlave slave;
+        TransferIndex index;
+        TransferStatus status;
+        synchronized (ts) {
+            if (!ts.isTransfering()) {
+                return;
             }
+            char direction = ts.getDirection();
+            if (direction != Transfer.TRANSFER_RECEIVING_UPLOAD && direction != Transfer.TRANSFER_SENDING_DOWNLOAD) {
+                return;
+            }
+            isStor = direction == Transfer.TRANSFER_RECEIVING_UPLOAD;
+            file = ts.getTransferFile();
+            slave = ts.getTransferSlave();
+            index = ts.getTransferIndex();
+            status = ts.getLastStatus();
+        }
+        if (status.isFinished()) {
+            return;
         }
         TrafficType type = findType(getTrafficTypes(), user, file.getParent().getPath(), isStor);
-        if (type == null || type.getStallTime() <= 0) {
+        if (type == null || !type.hasStallTime()) {
             return;
         }
         // a download of a file which is still being uploaded waits for the uploader
         if (!isStor && isUploading(file)) {
             return;
         }
+        String key = slave.getName() + ":" + index;
         running.add(key);
-        if (!_stallTracker.stalled(key, transfered, now, type.getStallTime(), type.getGrace())
-                || !type.isActivated(file)) {
+        long stallTime = type.getStallTime(isStor);
+        if (!tracker.stalled(key, status.getTransfered(), status.getElapsed(), System.nanoTime(), stallTime,
+                type.getGrace()) || !type.isActivated(file)) {
             return;
         }
-        logger.info("Stalled transfer: {} of {} by {}, no data for {} seconds", isStor ? "upload" : "download",
-                file.getPath(), user.getName(), type.getStallTime() / 1000);
-        if (!type.stopsTransfer()) {
+        tracker.acted(key);
+        long bytes = status.getTransfered();
+        long speed = status.getXferSpeed();
+        // not on the scanner thread: a kick writes to the client, which may not be reading
+        _stallActions.execute(() -> {
+            try {
+                if (!abortIfStillStalled(ts, index, slave, bytes)) {
+                    return;
+                }
+                logger.info("Stalled transfer: {} of {} by {}, no data for {} seconds",
+                        isStor ? "upload" : "download", file.getPath(), user.getName(), stallTime / 1000);
+                GlobalContext.getEventService().publish(new SlowTransferEvent(user, file, isStor, conn,
+                        type.getMinSpeed(), speed, bytes, slave.getName()));
+            } catch (RuntimeException e) {
+                logger.error("Error while acting on a stalled transfer of {}", user.getName(), e);
+            }
+        });
+    }
+
+    /*
+     * Aborts the transfer, unless it has ended or moved since it was looked at: the connection may be on its
+     * next transfer by now. Whatever the type, a stalled transfer is aborted.
+     */
+    static boolean abortIfStillStalled(TransferState ts, TransferIndex index, RemoteSlave slave, long bytes) {
+        synchronized (ts) {
+            if (!ts.isTransfering() || ts.getTransferSlave() != slave || !index.equals(ts.getTransferIndex())) {
+                return false;
+            }
+            TransferStatus status = ts.getLastStatus();
+            if (status.isFinished() || status.getTransfered() != bytes) {
+                return false;
+            }
             ts.abort("Transfer stalled");
+            return true;
         }
-        GlobalContext.getEventService().publish(new SlowTransferEvent(user, file, isStor, conn, type.getMinSpeed(),
-                speed, transfered, slaveName));
     }
 
     private static boolean isUploading(FileHandle file) {
