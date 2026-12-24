@@ -720,6 +720,12 @@ release: SITE APPROVE, or SITE RULESCHECK -override <dir> <rule id|all> <reason>
 rulescheckexempt in perms.conf names users whose releases are only reported.
 If you have your own config/commands/ftp/rulescheck.conf, add the override.perms line of the shipped one
 (without it only siteops can override).
+The nukes of the rules check are separate from those of the other autonuke types: SITE AUTONUKES can show
+both for one release (SITE DELQUEUE removes both), and SITE AUTONUKESCAN does nothing for this type. When
+the release changes before the nuke, the delay starts again.
+A nuke is dropped for good when autonuke looks at the release while a slave is offline, a rule file is
+rejected or a rule gives no result. After you fixed that, only SITE RULESCHECK <dir> queues it again.
+Overrides end with the version of the rule set. Moving a release out of its section and back keeps them.
 
 ### Each slave should have its own TLS key (5.0)
 
