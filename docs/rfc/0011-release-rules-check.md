@@ -396,7 +396,7 @@ Differences from the text above, found while writing the code:
 - **No anchor in the name:** `name.required` fails and says so. `name.unique`, `name.order` and `name.unknown` give `unknown`, because title and tags cannot be told apart.
 - **Regex time:** `limits.regex.millis` applies to each expression, and ten times that to all expressions of one check, so many slow rules cannot add up. A binding that times out leaves the release unchecked, with a WARN.
 - **Plugin removed later** (listed as not verified under Upgrade): the directory still loads, its result is read as a plain map. `RulesCheckJsonTest` covers it.
-- **Renames** (`RNTO`) are not checked again on their own yet. Phase 4 needs this before a rename can prevent a nuke. The stored result has the name it was made for.
+- **Renames** (`RNTO`) are not checked again on their own yet (done in phase 4, below). The stored result has the name it was made for.
 
 ### Phase 2 as implemented
 
@@ -417,6 +417,18 @@ Differences from the text above, found while writing the code:
 - **`media.framerate`** gives `unknown` for a variable frame rate.
 - **Repeated results:** each file of a release starts the check, but a result that says the same as the stored one is not logged or announced again.
 - **`MediaInfoValues`** is tested with the output of one real version (26.12, synthetic files). The formats of older versions are written by hand in the tests, not recorded.
+
+### Phase 4 as implemented
+
+- **When a release is nuked:** autonuke asks the plugin at each scan and again right before the nuke. It is nuked only if `actions.max=nuke`, the stored result is final and was made for the current name, and a fresh check with the same rule set version still fails the same rule with `action=nuke`. No result (time limit, slave offline, missing media data), any rejected rule file, an exempt user, a user that cannot be looked up, `SITE APPROVE` or an override: no nuke.
+- **Lost by doubt:** if autonuke looks at a release while a slave is offline, it drops the release from its queue and the nuke does not come back on its own. `SITE RULESCHECK <dir>` queues it again.
+- **Downgrade:** when autonuke is missing, has no `RulesCheck` type for the section or excludes the directory, and in the cases above that are known at the check, `nuke` becomes `warn`. The log and `SITE RULESCHECK` say why.
+- **Queue:** the release is put in the queue of autonuke when the violation is stored. These releases are also saved in `userdata/rulescheck-nukes.json`, and given back to autonuke once after a restart. The delay counts from the last change of the directory, as for the other types. `SITE DELQUEUE` removes them for good.
+- **`action=nuke` is refused for `media.bitrate`:** the bit rate of a short sample is only a guess.
+- **Overrides** hold for one version of a rule set. An overridden rule is still checked and shown by `SITE RULESCHECK`, but not announced or acted on. There is no command to take an override back.
+- **Renames:** `RNTO` checks the name again at once, with the warnings in the reply, and the packaging and media results when there are some. The same happens on `SITE PRE`.
+- **Announce:** `rules.nuke` falls back to `rules.fail` where it is not configured.
+- **`rulescheckexempt`** looks at the user who made the release directory.
 
 ## Decisions from review
 

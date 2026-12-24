@@ -113,6 +113,10 @@
     (bar.enabled).
   - Phase 3: media.* rules compare the tags of the name (resolution, codec, HDR, languages) and limits (frame
     rate, bit rate, container) with what the mediainfo plugin found. Missing data is never a failure.
+  - Phase 4: a rule can have action=nuke. It nukes through autonuke (new type RulesCheck), only with
+    actions.max=nuke, and never when a check gave no result. New path permission rulescheckexempt, SITE
+    RULESCHECK -override, announce type rules.nuke, and a new check after a rename. The other autonuke types
+    are unchanged.
 * TLS keys: genkey.sh and genkey.bat now also write the public certificate to drftpd.pem and print its
   SHA-256 fingerprint. The documentation now says that each slave gets its own drftpd.key (made on the
   slave) and only the master's certificate (drftpd.pem, as master.pem), no longer a copy of the master's

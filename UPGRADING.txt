@@ -695,7 +695,7 @@ Good to know:
   Set its destination to null to keep it off IRC.
 - The result is stored with the release directory (.dirProperties). If the plugin is removed later the
   directories still load, and the stored results are no longer used.
-- A name is checked on MKD and SITE PRE only. After a rename, run SITE RULESCHECK <dir> to update it.
+- A name is checked on MKD, on SITE PRE and after a rename (RNTO).
 - The pack.* rules (phase 2) run when the last file of the SFV arrives, and their result is final pack.settle
   minutes later (10 by default). Zip releases need stor.zip.integrity.check.enabled=true in zipscript.conf.
   A release whose SFV is uploaded last is only checked by SITE RULESCHECK <dir>.
@@ -704,6 +704,18 @@ Good to know:
 - The media.* rules (phase 3) need the mediainfo plugin to read the samples: extensions= in mediainfo.conf is
   empty by default. Archives are not opened, so for a packed release only the sample is seen.
 - bar.enabled=true adds an entry like [RULES: tv-hd 2026-1 | 2 warn] to the listing of a checked release.
+
+To let rules nuke (phase 4), all of these are needed:
+- rule.N.action=nuke in the rule file, for each rule that may nuke.
+- actions.max=nuke in rulescheck.conf (the default is warn).
+- An entry x.type=RulesCheck in autonuke.conf. Its section, minage, nuke.delay and nuke.mult apply. While
+  debug=true in autonuke.conf (the default) nukes are only logged.
+The reason of the nuke is the rule, for example "rules tv-hd/2026-1 P2: Archive volumes have an unexpected
+size". Nothing is nuked while a rule file of the site is rejected, or when a check gives no result. To keep a
+release: SITE APPROVE, or SITE RULESCHECK -override <dir> <rule id|all> <reason>. The path permission
+rulescheckexempt in perms.conf names users whose releases are only reported.
+If you have your own config/commands/ftp/rulescheck.conf, add the override.perms line of the shipped one
+(without it only siteops can override).
 
 ### Each slave should have its own TLS key (5.0)
 
