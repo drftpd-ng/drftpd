@@ -225,6 +225,8 @@
 * Dates and times use java.time (#598). Replies, directory names, date patterns (still SimpleDateFormat
   syntax), resets and stored files do not change. A few Java methods that plugins could call changed, see
   "Plugins: date and time methods" in UPGRADING.txt.
+* SITE PRE now stops the queued mirror jobs of the release: the release and section were read the wrong
+  way round. A release does not stop the jobs of another one whose name starts the same.
 
 ==== 4.0.13
 * Going back from 5.0: directories whose .dirProperties were saved by 5.0 now load instead of being
