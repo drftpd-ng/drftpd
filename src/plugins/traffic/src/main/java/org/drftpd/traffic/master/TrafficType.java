@@ -102,6 +102,8 @@ public abstract class TrafficType {
         _activateAt = ActivateAt.parse(p.getProperty(confnum + ".activateat"), confnum + ".activateat", _name);
         _stallTime = TransferTimes.parse(p.getProperty(confnum + ".stalltime"), TransferTimes.MIN_STALL_SECONDS,
                 confnum + ".stalltime", _name);
+        warnIfRaised(confnum, _up, TransferTimes.MIN_UPLOAD_STALL_MILLIS, "uploads");
+        warnIfRaised(confnum, _dn, TransferTimes.MIN_DOWNLOAD_STALL_MILLIS, "downloads");
         _grace = TransferTimes.parse(p.getProperty(confnum + ".grace"), 1, confnum + ".grace", _name);
     }
 
@@ -169,8 +171,27 @@ public abstract class TrafficType {
     /*
      * Milliseconds without a byte after which this type acts, 0 = stalls are left alone
      */
-    protected long getStallTime() {
-        return _stallTime;
+    /**
+     * @return x.stalltime for this direction, raised to what a healthy transfer may need; 0 = off
+     */
+    protected long getStallTime(boolean isStor) {
+        if (_stallTime <= 0) {
+            return 0;
+        }
+        return Math.max(_stallTime,
+                isStor ? TransferTimes.MIN_UPLOAD_STALL_MILLIS : TransferTimes.MIN_DOWNLOAD_STALL_MILLIS);
+    }
+
+    protected boolean hasStallTime() {
+        return _stallTime > 0;
+    }
+
+    private void warnIfRaised(int confnum, boolean used, long min, String what) {
+        if (used && _stallTime > 0 && _stallTime < min) {
+            logger.warn("{}.stalltime={} of traffic type '{}' is too short for {}, a healthy transfer can report "
+                    + "nothing new for that long: using {} seconds for them", confnum, _stallTime / 1000, _name,
+                    what, min / 1000);
+        }
     }
 
     /*
@@ -186,13 +207,6 @@ public abstract class TrafficType {
     protected boolean matches(User user, String path, boolean isStor) {
         return (isStor ? getUpload() : getDownload())
                 && checkInclude(path) && !checkExclude(path) && getPerms().check(user);
-    }
-
-    /*
-     * True if doAction() ends the transfer by itself. A type that only announces does not.
-     */
-    public boolean stopsTransfer() {
-        return false;
     }
 
     protected boolean doDelete(FileHandle file) {

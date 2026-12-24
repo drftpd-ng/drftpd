@@ -217,6 +217,7 @@
 * Traffic (#747): new optional x.stalltime (act on a transfer which moves no byte), x.grace (seconds at
   the start which are not checked) and history.size with SITE SLOWKICKS. Off unless set. The slave
   enforces x.grace, so upgrade the slaves too.
+* Traffic: a Ban type no longer deletes the file of a slow download, only of a slow upload.
 
 ==== 4.0.13
 * Going back from 5.0: directories whose .dirProperties were saved by 5.0 now load instead of being

@@ -50,7 +50,7 @@ public class RemoteTransfer {
 
     private final RemoteSlave _rslave;
 
-    private TransferStatus _status;
+    private volatile TransferStatus _status;
 
     private char _transferDirection = Transfer.TRANSFER_UNKNOWN;
 
@@ -125,6 +125,13 @@ public class RemoteTransfer {
             throw new TransferFailedException((Exception) _status.getThrowable(), _status);
         }
 
+        return _status;
+    }
+
+    /**
+     * @return the last report of the slave, without looking at whether it is a failure
+     */
+    public TransferStatus getLastStatus() {
         return _status;
     }
 

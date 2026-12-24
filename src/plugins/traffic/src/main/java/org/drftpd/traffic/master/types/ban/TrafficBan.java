@@ -65,11 +65,6 @@ public class TrafficBan extends TrafficType {
     }
 
     @Override
-    public boolean stopsTransfer() {
-        return true;
-    }
-
-    @Override
     public void doAction(User user, FileHandle file, boolean isStor, long minspeed, long speed, long transfered, BaseFtpConnection conn, String slavename) {
         user.getKeyedMap().setObject(UserManagement.BANTIME, new Date(System.currentTimeMillis() + _bantime));
         user.getKeyedMap().setObject(UserManagement.BANREASON, _reason);
