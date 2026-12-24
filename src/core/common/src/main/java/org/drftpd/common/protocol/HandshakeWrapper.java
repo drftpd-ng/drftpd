@@ -28,7 +28,7 @@ import java.io.Serializable;
  * <p>
  * It also carries the DrFTPD and Java versions of the slave, so the master knows them as soon
  * as the slave connects. A slave older than these fields sends none of them: the master then
- * reads {@code null} and reports the version as unknown.
+ * reads {@code null} and reports the version as unknown. The addresses of bind.data.ip follow the same rule.
  *
  * @author fr0w
  * @version $Id$
@@ -46,6 +46,7 @@ public class HandshakeWrapper implements Serializable {
     private String _drftpdVersion;
     private String _drftpdCommit;
     private String _javaVersion;
+    private String _dataAddresses;
 
     /**
      * @return true if *all* plugins were found on the slave-side
@@ -116,6 +117,31 @@ public class HandshakeWrapper implements Serializable {
         return _javaVersion;
     }
 
+    /** Most addresses of bind.data.ip a slave sends, and a master accepts. */
+    public static final int MAX_DATA_ADDRESSES = 16;
+
+    /** Longest text of {@link #getDataAddresses()}: each address is 45 characters at most, plus a comma. */
+    public static final int MAX_DATA_ADDRESSES_LENGTH = MAX_DATA_ADDRESSES * 46;
+
+    /**
+     * The addresses of bind.data.ip (docs/rfc/0008-bind-addresses-per-role.md, open question 6).
+     *
+     * @param dataAddresses IP address literals separated by a comma, without spaces, or null when bind.data.ip is
+     *                      unset or means all interfaces
+     */
+    public void setDataAddresses(String dataAddresses) {
+        _dataAddresses = dataAddresses;
+    }
+
+    /**
+     * @return what the slave sent as the addresses of its bind.data.ip, or null when it sent none (they are not set,
+     * or the slave is older than this field). This text is not checked: the master parses it before any use. When it
+     * is longer than {@link #MAX_DATA_ADDRESSES_LENGTH} it was too long, and may have been cut
+     */
+    public String getDataAddresses() {
+        return _dataAddresses;
+    }
+
     /**
      * Longest version text kept when the handshake is read. Real values are a few dozen characters at most;
      * the master cleans and shortens them further for display. The cut is made in {@code readObject}, so
@@ -128,13 +154,18 @@ public class HandshakeWrapper implements Serializable {
     /**
      * Reads the fields as usual, then cuts the version texts to {@link #MAX_VERSION_LENGTH}: the fields are
      * bounded once this returns, the strings read before the cut are not. An older peer sends no version
-     * fields: they stay null. Adding this method does not change the stream format.
+     * fields and no data addresses: they stay null. Adding this method does not change the stream format.
      */
     private void readObject(ObjectInputStream in) throws IOException, ClassNotFoundException {
         in.defaultReadObject();
         _drftpdVersion = limit(_drftpdVersion);
         _drftpdCommit = limit(_drftpdCommit);
         _javaVersion = limit(_javaVersion);
+        // one character over the limit is kept, so that the master sees it was too long: a cut address could be
+        // another valid address
+        if (_dataAddresses != null && _dataAddresses.length() > MAX_DATA_ADDRESSES_LENGTH + 1) {
+            _dataAddresses = _dataAddresses.substring(0, MAX_DATA_ADDRESSES_LENGTH + 1);
+        }
     }
 
     /** @return the value cut to {@link #MAX_VERSION_LENGTH} characters, without splitting a surrogate pair */

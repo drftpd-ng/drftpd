@@ -192,7 +192,7 @@ public class Slave {
         // Whatever interface the slave uses to connect to the master, is the
         // interface that the master will report to clients requesting PASV
         // transfers from this slave, unless pasv_addr is set on the master for this
-        // slave
+        // slave, or bind.data.ip is set here (it is sent to the master in the handshake)
         String slaveName = PropertyHelper.getProperty(p, "slave.name");
 
         _timeout = Integer.parseInt(PropertyHelper.getProperty(p, "slave.timeout", String.valueOf(actualTimeout)));
