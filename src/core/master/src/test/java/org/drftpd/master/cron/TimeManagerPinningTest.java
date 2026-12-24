@@ -17,6 +17,7 @@
  */
 package org.drftpd.master.cron;
 
+import org.drftpd.master.util.CalendarUtils;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Field;
@@ -138,7 +139,7 @@ public class TimeManagerPinningTest {
             TimeManager tm = newTimeManager("2099-01-01T00:00:00Z");
             Field lastHourReset = TimeManager.class.getDeclaredField("_lastHourReset");
             lastHourReset.setAccessible(true);
-            lastHourReset.setLong(tm, Instant.parse(starts[0] + ":00:00Z").toEpochMilli());
+            lastHourReset.setLong(tm, CalendarUtils.startOfHour(time(starts[0] + ":00:00Z")).toInstant().toEpochMilli());
             Recorder recorder = new Recorder();
             tm.addTimeEvent(recorder);
             for (String hour : starts) {
