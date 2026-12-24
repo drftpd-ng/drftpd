@@ -6,7 +6,7 @@
 
 A new plugin builds a ReScene `.srr` file for a release once its race is complete, by asking each slave for the RAR headers and small files it holds and assembling them on the master. Uploading to srrdb.com comes in a second phase.
 
-- **Status:** Phase 1 implemented (`src/plugins/srr`); phase 2 not started. See [Decisions](#decisions).
+- **Status:** Phase 1 implemented (`src/plugins/srr`); phase 2: samples implemented, see [Phase 2 as implemented](#phase-2-as-implemented). See [Decisions](#decisions).
 - **Addresses:** [issue #137](https://github.com/drftpd-ng/drftpd/issues/137), "Plugin : srrDB"
 - **Scope:** phase 1, build `.srr` files locally from RAR volumes and stored files. Phase 2, sample `.srs` files, lookup and optional upload to srrdb.com, is outlined.
 
@@ -152,6 +152,20 @@ Other phase 1 choices:
 - Stored files come from the release directory only (no subdirectories); the SFV is always stored, other files match `stored.include` and must be at most `stored.max_kb` (hard cap 8 MiB on the slave).
 - Limits on the slave: at most 1 MiB of SRR data and 100,000 blocks per volume, 64 KiB of padding after the end of archive block. Encrypted headers, unknown block types and truncated blocks fail the build.
 - Automatic builds are not repeated when the SRR already exists; `SITE SRR <dir>` rebuilds. When a slave holding a needed file is offline, the build is retried (`retry.delay.seconds`, `retry.max`) and then given up with a WARN line.
+
+## Phase 2 as implemented
+
+### Samples
+
+`samples.enabled=true` (off by default) adds an `.srs` file to the SRR for each video in the `Sample` directory, as the stored file `Sample/<name>.srs`.
+
+- **Slave command:** `srrSample` (path, maximum size) returns the content of the SRS file, or "no data" with a reason, or "busy". The slave decides on the format by content: MKV, MP4 or AVI.
+- **Sources:** written, not ported, from RFC 8794 (EBML), RFC 9559 (Matroska), ISO/IEC 14496-12 (MP4), Microsoft's RIFF and AVI descriptions, and section XII of pyReScene's `dev-docs/srr_spec.txt` for the two SRS data blocks. That section refers to pyReSample for the rest (where the blocks go in each container, which elements lose their data, their element IDs); this was read there. pyReScene has the MIT licence, which is compatible with the GPL.
+- **Track signature:** always the first 256 bytes of the track, the default of the format. pyReSample takes more for text subtitle tracks. The match offset is 0 (unknown): the full video is packed in the RAR volumes and is not searched.
+- **Not supported, no SRS file:** WMV, VOB, M2TS, FLAC and MP3 samples; fragmented MP4, `stz2` boxes, version 1 `tkhd` boxes, more than one `mdat` box, or `mdat` data that belongs to no track; more than one `movi` list (OpenDML) in an AVI; more than one segment, elements of unknown size other than the segment, or EBML lacing with a single frame in an MKV. The format description does not settle these, or pyReSample cannot rebuild them.
+- **Hostile files:** the file is read once from start to end through a 64 KiB buffer. Elements are walked one after the other without recursion, every size is checked against the file, at most 4 MiB of container data and 128 tracks are kept, and the file is at most 512 MiB. Anything else ends as "no data".
+- **Transfers first:** one sample at a time per slave, in the thread of that command, at most 16 MiB per second and 45 seconds.
+- **Never at the cost of the SRR:** a sample without data is left out with an INFO line. A sample on an offline slave is retried like a volume, but the last try, and `SITE SRR`, go without it. At most 4 samples per release.
 
 ## Open questions
 

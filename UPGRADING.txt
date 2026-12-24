@@ -668,6 +668,13 @@ a slave without the srr jars. Upgrade the slaves together with the master.
 - Nuked releases are skipped. RAR 5 releases are skipped with one INFO line in the master log.
 - When a slave holding a volume is offline the build is retried (retry.delay.seconds=300,
   retry.max=12), then given up with a WARN line.
+- Samples (off by default): with samples.enabled=true in srr.conf an .srs file is built for each MKV, MP4
+  or AVI video in the Sample directory (at most 4 per release) and stored in the SRR as Sample/<name>.srs.
+  The slave that holds the sample reads all of it once: one sample at a time, at most 16 MiB per second and
+  45 seconds, up to samples.max_mb (200 by default). A broken or unsupported sample is left out with an
+  INFO line, the SRR is still written. A sample on an offline slave is waited for like a volume, but the
+  last try goes without it. Not supported: WMV, VOB, TS and audio samples, fragmented MP4, MP4 files with
+  more than one mdat box, AVI files with more than one movi list, MKV clusters of unknown size.
 - Nothing is uploaded to or looked up on srrdb.com: there is no network code in this plugin.
 - Invalid values in srr.conf disable the plugin (ERROR line in the master log) until the file is fixed
   and the configuration reloaded.
