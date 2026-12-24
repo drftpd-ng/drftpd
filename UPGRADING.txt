@@ -469,11 +469,18 @@ key is set.
 
 All off unless set, an existing traffic.conf behaves as before. New keys of the Default, Kick and Ban
 types: x.stalltime=<5-3600> aborts a transfer which has moved no byte for that many seconds (at least
-30 are used for uploads and 60 for downloads; stalled downloads are only seen on upgraded slaves), x.grace=
-<1-3600> leaves the first seconds of a transfer alone. The global key history.size=<1-10000> keeps what
-was done in userdata/slowkicks.json, shown by SITE SLOWKICKS [user] (siteops; the command definition is
-in config/commands/ftp/traffic.conf, copy it from traffic.conf.dist). x.grace is enforced by the slave:
-upgrade the slaves too, an older slave ignores it and checks minspeed from the start.
+30 are used for uploads and 60 for downloads; stalled downloads are only seen on upgraded slaves),
+x.grace=<1-3600> leaves the first seconds of a transfer alone. The global key history.size=<1-10000>
+keeps what was done in userdata/slowkicks.json, shown by SITE SLOWKICKS [user] (siteops). x.grace is
+enforced by the slave: upgrade the slaves too, an older slave ignores it and checks minspeed from the
+start.
+
+Whatever the settings, an upgraded slave writes a download in pieces of 16 KB, counts the bytes once
+they are written, and reports its progress while it waits for the client.
+
+Plugins from elsewhere: TransferState.sendFile() and receiveFile(), and issueSendToSlave() and
+issueReceiveToSlave() of the issuer, take a new last argument, the grace time in milliseconds (0 for
+none). RemoteTransfer keeps its old methods.
 
 ### Zipscript: release statistics (5.0)
 
