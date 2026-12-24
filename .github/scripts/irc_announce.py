@@ -60,14 +60,16 @@ def push_lines(event):
     if not commits:
         return []
     prefix = "[%s/%s] " % (clean(repo, 40), clean(ref[len("refs/heads/"):], 60))
-    # a merged pull request stands for its own commits
+    # A merged pull request stands for its own commits. The event does not say which ones these are, so the number of
+    # the commits that are not shown goes behind the link: there may be direct ones
     shown = [text for merged, text in commits if merged] or [text for _, text in commits]
     lines = [prefix + text for text in shown[-MAX_LINES:]]
     if len(shown) > MAX_LINES:
         lines.insert(0, prefix + "%d more before these:" % (len(shown) - MAX_LINES))
     if event.get("forced"):
         lines.insert(0, prefix + "history was rewritten (forced push)")
-    lines.append(prefix + clean(event.get("compare")))
+    others = len(commits) - len(shown)
+    lines.append(prefix + clean(event.get("compare")) + (" (+%d other commits)" % others if others else ""))
     return lines
 
 
