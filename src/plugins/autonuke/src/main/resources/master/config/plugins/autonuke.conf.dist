@@ -95,6 +95,12 @@ exclude.subdirs=^(?i)(Approved.by).*$
 # x.missing                                                                                        #
 # Regular expression. If the regex doesn't match any file or directory release will get nuked.     #
 #                                                                                                  #
+# AUTONUKE CONFIGURATION SETTINGS [RulesCheck]                                                     #
+#                                                                                                  #
+# Nukes releases that break a rule with action=nuke (rulescheck plugin, needs actions.max=nuke     #
+#  in rulescheck.conf). x.nuke.reason is not used: the reason names the rule set and the rule.     #
+#  x.subdirs has no effect. ${var1} is the reason.                                                 #
+#                                                                                                  #
 # IRC VARIABLES [GLOBAL]                                                                           #
 #                                                                                                  #
 # ${dir} - directory being scanned                                                                 #
@@ -148,6 +154,10 @@ exclude.subdirs=^(?i)(Approved.by).*$
 # x.section=XViD                                                                                   #
 # x.irc=${color}04${bold}NO SAMPLE${bold}${coloroff} ${color}14->${coloroff} ${bold}${path}${bold} ${color}14[${coloroff} ${bold}AutoNuke:${bold} ${color}10${timeleft}${coloroff} ${color}14]${coloroff}
 # x.nuke.reason=auto.missing.sample                                                                #
+#                                                                                                  #
+# x.type=RulesCheck                                                                                #
+# x.section=TV                                                                                     #
+# x.irc=${color}04${bold}RULES${bold}${coloroff} ${color}14->${coloroff} ${bold}${path}${bold} - ${var1} ${color}14[${coloroff} ${bold}AutoNuke:${bold} ${color}10${timeleft}${coloroff} ${color}14]${coloroff}
 #                                                                                                  #
 ####################################################################################################
 

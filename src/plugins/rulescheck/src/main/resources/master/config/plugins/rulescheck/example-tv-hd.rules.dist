@@ -18,7 +18,8 @@
 #
 # rule.N.id       short name of the rule, unique in the file
 # rule.N.check    one of the checks below
-# rule.N.action   info (default) or warn, see actions.max in rulescheck.conf
+# rule.N.action   info (default), warn or nuke, see actions.max in rulescheck.conf. Try a rule with warn first.
+#                 nuke is not possible for media.bitrate
 # rule.N.message  text for users
 #
 # Checks and their settings (rule.N.<setting>):

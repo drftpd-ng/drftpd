@@ -71,6 +71,11 @@ public class StageResult implements Serializable {
         return new StageResult(_ruleSet, _version, _checkedName, _time, status, _violations, _unknownRules);
     }
 
+    /** @return a copy with these violations */
+    public StageResult withViolations(List<RuleViolation> violations) {
+        return new StageResult(_ruleSet, _version, _checkedName, _time, _status, violations, _unknownRules);
+    }
+
     /** @return whether the other result says the same, whenever it was made */
     public boolean sameAs(StageResult other) {
         return other != null && _ruleSet.equals(other._ruleSet) && _version.equals(other._version)

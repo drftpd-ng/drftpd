@@ -24,16 +24,20 @@ import org.drftpd.common.extensibility.HookType;
 import org.drftpd.master.commands.CommandRequest;
 import org.drftpd.master.commands.CommandResponse;
 import org.drftpd.master.commands.pre.Pre;
+import org.drftpd.master.commands.dir.Dir;
 import org.drftpd.master.vfs.DirectoryHandle;
+import org.drftpd.master.vfs.InodeHandle;
 import org.drftpd.master.vfs.ObjectNotValidException;
 import org.drftpd.rulescheck.master.metadata.RuleViolation;
+import org.drftpd.rulescheck.master.metadata.RulesCheckResult;
 import org.drftpd.rulescheck.master.metadata.StageResult;
 import org.drftpd.rulescheck.master.rules.RuleAction;
 
 import java.io.FileNotFoundException;
 
 /**
- * Checks the name of a release when its directory is made, and again when SITE PRE moves it to another section.
+ * Checks the name of a release when its directory is made, and again when RNTO or SITE PRE gives it another name or
+ * place.
  */
 public class RulesCheckHooks {
 
@@ -71,6 +75,27 @@ public class RulesCheckHooks {
         }
     }
 
+    @CommandHook(commands = "doRNTO", priority = 50, type = HookType.POST)
+    public void doRNTOPostHook(CommandRequest request, CommandResponse response) {
+        if (response.getCode() != 250) {
+            return;
+        }
+        InodeHandle renamed = request.getSession().getObject(Dir.RENAMETO, null);
+        RulesCheckManager manager = RulesCheckManager.getManager();
+        if (renamed == null || manager == null || !manager.getSettings().enabled()) {
+            return;
+        }
+        try {
+            if (renamed.isDirectory()) {
+                DirectoryHandle dir = new DirectoryHandle(renamed.getPath());
+                check(manager, dir, request, response);
+                manager.recheckFiles(dir, request.getUser());
+            }
+        } catch (FileNotFoundException e) {
+            logger.debug("{} is gone, not checked", renamed.getPath(), e);
+        }
+    }
+
     private static void check(RulesCheckManager manager, DirectoryHandle dir, CommandRequest request,
                               CommandResponse response) throws FileNotFoundException {
         if (!RulesCheckManager.isRelease(dir)) {
@@ -78,13 +103,14 @@ public class RulesCheckHooks {
         }
         StageResult result = manager.checkAndStore(dir, request.getUser());
         if (result != null) {
-            addWarnings(result, response);
+            RulesCheckResult stored = RulesCheckManager.stored(dir);
+            addWarnings(stored == null ? result : result.withViolations(stored.getActive(result)), response);
         }
     }
 
     static void addWarnings(StageResult result, CommandResponse response) {
         for (RuleViolation violation : result.getViolations()) {
-            if (RuleAction.WARN.configName().equals(violation.getAction())) {
+            if (!RuleAction.INFO.configName().equals(violation.getAction())) {
                 response.addComment("Rules " + result.getRuleSet() + "/" + result.getVersion() + " " + violation);
             }
         }

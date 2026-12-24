@@ -221,8 +221,9 @@ public final class RuleSetLoader {
         RuleAction action = RuleAction.INFO;
         Entry actionEntry = raw.fields.get("action");
         if (actionEntry != null) {
-            if (actionEntry.value().equals("nuke")) {
-                throw error(actionEntry, "action 'nuke' is not available in this version, use info or warn");
+            if (actionEntry.value().equals("nuke") && check.value().equals("media.bitrate")) {
+                // mediainfo only knows the bit rate of the sample
+                throw error(actionEntry, "action 'nuke' is not possible for media.bitrate, use info or warn");
             }
             action = option(actionEntry, RuleAction.values(), RuleAction::configName, prefix + "action");
         }

@@ -36,6 +36,8 @@ import org.drftpd.rulescheck.master.metadata.StageResult;
 import org.drftpd.rulescheck.master.rules.RuleAction;
 import org.drftpd.zipscript.master.RaceNameMasker;
 
+import java.util.Arrays;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -43,12 +45,16 @@ import java.util.ResourceBundle;
 import java.util.stream.Collectors;
 
 /**
- * Announces releases that fail the rules check, one line per release (announce type rules.fail).
+ * Announces releases that fail the rules check, one line per release: announce type rules.nuke when a nuke is
+ * queued and that type is configured for the path, otherwise rules.fail.
  */
 public class RulesCheckAnnouncer extends AbstractAnnouncer {
 
     public static final String ANNOUNCE_TYPE = "rules.fail";
 
+    public static final String ANNOUNCE_TYPE_NUKE = "rules.nuke";
+
+    static final String KEY_NUKE = "rulescheck.fail.nuke";
     static final String KEY_INFO = "rulescheck.fail.info";
     static final String KEY_WARN = "rulescheck.fail.warn";
 
@@ -71,7 +77,7 @@ public class RulesCheckAnnouncer extends AbstractAnnouncer {
 
     @Override
     public String[] getEventTypes() {
-        return new String[]{ANNOUNCE_TYPE};
+        return new String[]{ANNOUNCE_TYPE, ANNOUNCE_TYPE_NUKE};
     }
 
     @Override
@@ -82,7 +88,11 @@ public class RulesCheckAnnouncer extends AbstractAnnouncer {
     @EventSubscriber
     public void onRulesCheckEvent(RulesCheckEvent event) {
         DirectoryHandle dir = event.getDirectory();
-        AnnounceWriter writer = _config.getPathWriter(ANNOUNCE_TYPE, dir);
+        AnnounceWriter writer = strongest(event.getResult()) == RuleAction.NUKE
+                ? _config.getPathWriter(ANNOUNCE_TYPE_NUKE, dir) : null;
+        if (writer == null) {
+            writer = _config.getPathWriter(ANNOUNCE_TYPE, dir);
+        }
         RulesCheckManager manager = RulesCheckManager.getManager();
         if (writer == null || manager == null) {
             return;
@@ -117,7 +127,7 @@ public class RulesCheckAnnouncer extends AbstractAnnouncer {
         String suffix = more > 0 ? " +" + more + " more" : "";
         env.put("ruleset", result.getRuleSet());
         env.put("version", result.getVersion());
-        env.put("action", isWarning(result) ? RuleAction.WARN.configName() : RuleAction.INFO.configName());
+        env.put("action", strongest(result).configName());
         env.put("ruleid", shown.stream().map(RuleViolation::getRuleId).collect(Collectors.joining(", ")) + suffix);
         env.put("message", shown.stream()
                 .map(v -> v.getMessage() + (v.getDetail().isEmpty() ? "" : " (" + v.getDetail() + ")"))
@@ -125,10 +135,16 @@ public class RulesCheckAnnouncer extends AbstractAnnouncer {
     }
 
     static String themeKey(StageResult result) {
-        return isWarning(result) ? KEY_WARN : KEY_INFO;
+        return switch (strongest(result)) {
+            case NUKE -> KEY_NUKE;
+            case WARN -> KEY_WARN;
+            case INFO -> KEY_INFO;
+        };
     }
 
-    private static boolean isWarning(StageResult result) {
-        return result.getViolations().stream().anyMatch(v -> RuleAction.WARN.configName().equals(v.getAction()));
+    private static RuleAction strongest(StageResult result) {
+        return Arrays.stream(RuleAction.values())
+                .filter(a -> result.getViolations().stream().anyMatch(v -> a.configName().equals(v.getAction())))
+                .max(Comparator.naturalOrder()).orElse(RuleAction.INFO);
     }
 }

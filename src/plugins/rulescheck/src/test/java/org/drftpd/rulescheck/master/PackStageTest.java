@@ -71,7 +71,7 @@ class PackStageTest {
     @BeforeEach
     void setUp() throws Exception {
         _site = new TestSite(dir);
-        _manager = new RulesCheckManager(_site.stateFile());
+        _manager = new RulesCheckManager(_site.stateFile(), new AutoNuker());
         _site.configure(_manager, RULES);
         _release = TestSite.mkdir(REL);
         _rar = _site.file(REL + "/a.rar", 100);
@@ -196,7 +196,7 @@ class PackStageTest {
     @Test
     void survivesARestart() throws Exception {
         _manager.completed(_release, "bob");
-        RulesCheckManager restarted = new RulesCheckManager(_site.stateFile());
+        RulesCheckManager restarted = new RulesCheckManager(_site.stateFile(), new AutoNuker());
         _site.configure(restarted, RULES);
         restarted.getQueue().load();
         assertEquals("bob", restarted.getQueue().get(REL).getUsername());

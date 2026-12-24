@@ -20,8 +20,10 @@ package org.drftpd.rulescheck.master.metadata;
 import org.drftpd.common.dynamicdata.Key;
 
 import java.io.Serializable;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -37,6 +39,8 @@ public class RulesCheckResult implements Serializable {
     public static final String STAGE_MEDIA = "media";
 
     private LinkedHashMap<String, StageResult> _stages = new LinkedHashMap<>();
+    /** Null in results stored before this field existed */
+    private ArrayList<RuleOverride> _overrides = new ArrayList<>();
 
     /** Also used by the json reader */
     public RulesCheckResult() {
@@ -52,6 +56,31 @@ public class RulesCheckResult implements Serializable {
         return Collections.unmodifiableMap(_stages);
     }
 
+    public List<RuleOverride> getOverrides() {
+        return _overrides == null ? List.of() : Collections.unmodifiableList(_overrides);
+    }
+
+    /** @return a copy with this override added, in place of one for the same rule */
+    public RulesCheckResult withOverride(RuleOverride override) {
+        RulesCheckResult copy = new RulesCheckResult();
+        copy._stages.putAll(_stages);
+        getOverrides().stream().filter(o -> !o.getRuleId().equalsIgnoreCase(override.getRuleId()))
+                .forEach(copy._overrides::add);
+        copy._overrides.add(override);
+        return copy;
+    }
+
+    /** @return the override that sets this violation aside, null if there is none */
+    public RuleOverride getOverride(StageResult stage, RuleViolation violation) {
+        return getOverrides().stream().filter(o -> o.isFor(stage.getRuleSet(), stage.getVersion())
+                && o.covers(violation.getRuleId())).findFirst().orElse(null);
+    }
+
+    /** @return the violations of the stage that are not overridden */
+    public List<RuleViolation> getActive(StageResult stage) {
+        return stage.getViolations().stream().filter(v -> getOverride(stage, v) == null).toList();
+    }
+
     /**
      * @param result null to remove the stage
      * @return a copy with the result of this stage replaced
@@ -59,6 +88,12 @@ public class RulesCheckResult implements Serializable {
     public RulesCheckResult withStage(String stage, StageResult result) {
         RulesCheckResult copy = new RulesCheckResult();
         copy._stages.putAll(_stages);
+        for (RuleOverride override : getOverrides()) {
+            // An override ends with the version of the rule set it was made for
+            if (result == null || override.isFor(result.getRuleSet(), result.getVersion())) {
+                copy._overrides.add(override);
+            }
+        }
         if (result == null) {
             copy._stages.remove(stage);
         } else {

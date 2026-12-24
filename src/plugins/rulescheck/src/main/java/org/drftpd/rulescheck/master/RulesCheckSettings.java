@@ -98,7 +98,7 @@ public record RulesCheckSettings(boolean enabled, List<String> files, RuleAction
                 return action;
             }
         }
-        logger.warn("rulescheck.conf: actions.max={} is not available, using warn (possible: info, warn)", value);
+        logger.warn("rulescheck.conf: actions.max={} is unknown, using warn (possible: info, warn, nuke)", value);
         return RuleAction.WARN;
     }
 

@@ -91,7 +91,7 @@ public class RulesCheckList implements AddListElementsInterface {
                 // what fails now may still be uploaded
                 continue;
             }
-            for (RuleViolation violation : stage.getViolations()) {
+            for (RuleViolation violation : result.getActive(stage)) {
                 actions.merge(violation.getAction(), 1, Integer::sum);
             }
         }
@@ -104,6 +104,7 @@ public class RulesCheckList implements AddListElementsInterface {
                 return status;
             }
         }
-        return StageResult.PASS;
+        return result.getStages().values().stream().anyMatch(s -> !s.getViolations().isEmpty()) ? "overridden"
+                : StageResult.PASS;
     }
 }

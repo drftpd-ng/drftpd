@@ -172,13 +172,16 @@ class RulesCheckManagerTest {
         cfg.setProperty("ruleset.3", "../../perms.rules");
         cfg.setProperty("ruleset.4", "two.rules");
         cfg.setProperty("ruleset.5", "notes.txt");
-        cfg.setProperty("actions.max", "nuke");
+        cfg.setProperty("actions.max", "nukes");
         cfg.setProperty("limits.rules", "-1");
         cfg.setProperty("limits.regex.millis", "x");
         settings = RulesCheckSettings.read(cfg);
         assertEquals(List.of("two.rules", "ten.rules"), settings.files());
         assertEquals(RuleAction.WARN, settings.maxAction());
         assertEquals(RuleLimits.DEFAULT, settings.limits());
+
+        cfg.setProperty("actions.max", "Nuke");
+        assertEquals(RuleAction.NUKE, RulesCheckSettings.read(cfg).maxAction());
     }
 
     @Test

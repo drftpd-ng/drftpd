@@ -62,7 +62,7 @@ class MediaStageTest {
     @BeforeEach
     void setUp() throws Exception {
         _site = new TestSite(dir);
-        _manager = new RulesCheckManager(_site.stateFile());
+        _manager = new RulesCheckManager(_site.stateFile(), new AutoNuker());
         _site.configure(_manager, RULES);
         _release = TestSite.mkdir(REL);
         TestSite.mkdir(REL + "/Sample");

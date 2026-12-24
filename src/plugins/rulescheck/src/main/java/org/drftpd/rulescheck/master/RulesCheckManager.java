@@ -26,15 +26,20 @@ import org.drftpd.common.extensibility.PluginInterface;
 import org.drftpd.common.util.ConfigLoader;
 import org.drftpd.master.GlobalContext;
 import org.drftpd.master.commands.nuke.NukeUtils;
+import org.drftpd.master.commands.approve.metadata.Approve;
 import org.drftpd.master.event.ReloadEvent;
 import org.drftpd.master.event.TransferEvent;
 import org.drftpd.master.sections.SectionInterface;
 import org.drftpd.master.sections.conf.DatedSection;
+import org.drftpd.master.usermanager.NoSuchUserException;
+import org.drftpd.master.usermanager.User;
+import org.drftpd.master.usermanager.UserFileException;
 import org.drftpd.master.vfs.DirectoryHandle;
 import org.drftpd.master.vfs.event.VirtualFileSystemRenameEvent;
 import org.drftpd.mediainfo.common.MediaInfo;
 import org.drftpd.mediainfo.master.MediaInfoEvent;
 import org.drftpd.rulescheck.master.event.RulesCheckEvent;
+import org.drftpd.rulescheck.master.metadata.RuleOverride;
 import org.drftpd.rulescheck.master.metadata.RuleViolation;
 import org.drftpd.rulescheck.master.metadata.RulesCheckResult;
 import org.drftpd.rulescheck.master.metadata.StageResult;
@@ -51,6 +56,7 @@ import org.drftpd.rulescheck.master.rules.RuleLimits;
 import org.drftpd.rulescheck.master.rules.RuleSet;
 import org.drftpd.rulescheck.master.rules.RuleSet.Finding;
 import org.drftpd.rulescheck.master.rules.RuleSet.Findings;
+import org.drftpd.rulescheck.master.rules.RuleSet.Rule;
 import org.drftpd.rulescheck.master.rules.RuleSetLoader;
 import org.drftpd.rulescheck.master.rules.RuleSetRegistry;
 import org.drftpd.rulescheck.master.rules.RuleSetRegistry.Slot;
@@ -65,12 +71,15 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Checks releases against the rule sets of the site (RFC 0011), only to report: nothing is refused or nuked.
+ * Checks releases against the rule sets of the site (RFC 0011). Nothing is refused. A release is only nuked when both
+ * the rule and actions.max say so, and by autonuke, which asks {@link #nukeReason} again right before.
  * <ul>
  * <li>The name is checked by {@link RulesCheckHooks}, in the command that makes or moves the directory.</li>
  * <li>The packaging is checked when the race is complete, on a thread of this plugin. That result is provisional,
@@ -102,17 +111,51 @@ public class RulesCheckManager implements PluginInterface {
 
     private final SettleQueue _queue;
 
+    /** Releases handed to autonuke, whose own queue does not survive a restart */
+    private final SettleQueue _nukes;
+
+    private final Nuker _nuker;
+
+    /** The entries of _nukes, by token, autonuke knows about since the start */
+    private final Set<Long> _handedOver = ConcurrentHashMap.newKeySet();
+
     /** Results are read, changed and written back: one at a time */
     private final Object _storeLock = new Object();
 
     private volatile ScheduledThreadPoolExecutor _executor;
 
     public RulesCheckManager() {
-        this(Path.of("userdata", "rulescheck.json"));
+        this(Path.of("userdata", "rulescheck.json"), autoNuker());
     }
 
-    RulesCheckManager(Path stateFile) {
+    /** The jar of autonuke can be missing, then its classes cannot even be linked */
+    private static Nuker autoNuker() {
+        try {
+            return new AutoNuker();
+        } catch (LinkageError e) {
+            return new Nuker() {
+                @Override
+                public String unavailable(DirectoryHandle release) {
+                    return "the autonuke plugin is not installed";
+                }
+
+                @Override
+                public void queue(DirectoryHandle release) {
+                    // never asked to
+                }
+
+                @Override
+                public boolean isQueued(String path) {
+                    return false;
+                }
+            };
+        }
+    }
+
+    RulesCheckManager(Path stateFile, Nuker nuker) {
         _queue = new SettleQueue(stateFile);
+        _nukes = new SettleQueue(stateFile.resolveSibling("rulescheck-nukes.json"));
+        _nuker = nuker;
     }
 
     /** @return the loaded plugin, null if there is none */
@@ -129,12 +172,15 @@ public class RulesCheckManager implements PluginInterface {
     public void startPlugin() {
         loadConf();
         _queue.load();
+        _nukes.load();
         ScheduledThreadPoolExecutor executor = new ScheduledThreadPoolExecutor(1, task -> {
             Thread thread = new Thread(task, "RulesCheck");
             thread.setDaemon(true);
             return thread;
         });
         executor.scheduleWithFixedDelay(guarded(() -> settleDue(System.currentTimeMillis())), TICK_SECONDS,
+                TICK_SECONDS, TimeUnit.SECONDS);
+        executor.scheduleWithFixedDelay(guarded(() -> watchNukes(System.currentTimeMillis())), TICK_SECONDS,
                 TICK_SECONDS, TimeUnit.SECONDS);
         _executor = executor;
         AnnotationProcessor.process(this);
@@ -150,6 +196,7 @@ public class RulesCheckManager implements PluginInterface {
             executor.shutdownNow();
         }
         _queue.save();
+        _nukes.save();
         logger.debug("Unloaded the rules check plugin successfully");
     }
 
@@ -191,6 +238,7 @@ public class RulesCheckManager implements PluginInterface {
     @EventSubscriber
     public void onRenameEvent(VirtualFileSystemRenameEvent event) {
         _queue.moved(event.getSource().getPath(), event.getImmutableInode().getPath());
+        _nukes.moved(event.getSource().getPath(), event.getImmutableInode().getPath());
     }
 
     private interface Task {
@@ -329,8 +377,10 @@ public class RulesCheckManager implements PluginInterface {
         List<RuleViolation> violations = new ArrayList<>();
         for (Finding finding : result.failed()) {
             RuleAction action = finding.rule().action().atMost(settings.maxAction());
-            violations.add(new RuleViolation(finding.rule().id(), action.configName(), finding.rule().message(),
-                    clean(finding.detail())));
+            RuleViolation violation = new RuleViolation(finding.rule().id(), action.configName(),
+                    finding.rule().message(), clean(finding.detail()));
+            violations.add(action == finding.rule().action() ? violation
+                    : violation.limitedTo(action.configName(), "actions.max=" + settings.maxAction().configName()));
         }
         for (Finding finding : result.unknown()) {
             logger.debug("Rule {} of {}/{} gave no result for {}: {}", finding.rule().id(), set.getName(),
@@ -345,6 +395,15 @@ public class RulesCheckManager implements PluginInterface {
 
     /** @return the results of all stages that apply to this directory, by stage. Nothing is stored or reported */
     Map<String, StageResult> checkAll(DirectoryHandle dir) throws NoResultException, FileNotFoundException {
+        Map<String, StageResult> results = evaluate(dir);
+        for (Map.Entry<String, StageResult> stage : results.entrySet()) {
+            stage.setValue(limited(dir, stage.getValue()));
+        }
+        return results;
+    }
+
+    /** What the rules and actions.max say, whether or not this release can be nuked */
+    private Map<String, StageResult> evaluate(DirectoryHandle dir) throws NoResultException, FileNotFoundException {
         Map<String, StageResult> results = new LinkedHashMap<>();
         StageResult name = checkName(dir.getPath());
         if (name != null) {
@@ -413,6 +472,7 @@ public class RulesCheckManager implements PluginInterface {
             }
             return null;
         }
+        result = limited(dir, result);
         store(dir, RulesCheckResult.STAGE_NAME, result, null);
         report(dir, RulesCheckResult.STAGE_NAME, result, username);
         return result;
@@ -420,26 +480,34 @@ public class RulesCheckManager implements PluginInterface {
 
     /** The directory was moved: another rule set can apply to what was checked before */
     void recheckFiles(DirectoryHandle dir, String username) {
-        submit(dir, () -> {
-            RulesCheckResult stored = stored(dir);
-            if (stored != null && stored.getStage(RulesCheckResult.STAGE_PACK) != null && !isProvisional(stored)) {
-                storeIfNew(dir, RulesCheckResult.STAGE_PACK, packResult(dir, ReleaseReader.read(dir).files()),
-                        username);
-            }
-            if (stored != null && stored.getStage(RulesCheckResult.STAGE_MEDIA) != null) {
-                storeIfNew(dir, RulesCheckResult.STAGE_MEDIA, mediaResult(dir), username);
-            }
-        });
+        submit(dir, () -> recheckMoved(dir, username));
     }
 
-    /** Stores the result, and reports it if it says something else than the one before */
-    private void storeIfNew(DirectoryHandle dir, String stage, StageResult result, String username)
+    void recheckMoved(DirectoryHandle dir, String username) throws FileNotFoundException {
+        RulesCheckResult stored = stored(dir);
+        if (stored != null && stored.getStage(RulesCheckResult.STAGE_PACK) != null && !isProvisional(stored)) {
+            storeIfNew(dir, RulesCheckResult.STAGE_PACK, packResult(dir, ReleaseReader.read(dir).files()), username,
+                    true);
+        }
+        if (stored != null && stored.getStage(RulesCheckResult.STAGE_MEDIA) != null) {
+            storeIfNew(dir, RulesCheckResult.STAGE_MEDIA, mediaResult(dir), username, true);
+        }
+    }
+
+    /**
+     * Stores the result, and reports it if it says something else than the one before.
+     *
+     * @param moved whether the directory has another path since: autonuke only knows the old one
+     */
+    private void storeIfNew(DirectoryHandle dir, String stage, StageResult result, String username, boolean moved)
             throws FileNotFoundException {
         RulesCheckResult stored = stored(dir);
         StageResult before = stored == null ? null : stored.getStage(stage);
         store(dir, stage, result, null);
         if (result != null && !result.sameAs(before)) {
             report(dir, stage, result, username);
+        } else if (result != null && moved && stored.getActive(result).stream().anyMatch(RulesCheckManager::isNuke)) {
+            handOver(dir, result, username);
         }
     }
 
@@ -450,7 +518,7 @@ public class RulesCheckManager implements PluginInterface {
             StageResult result = mediaResult(release);
             if (result != null) {
                 // The event does not have the user. Several files of a release often give the same result
-                storeIfNew(release, RulesCheckResult.STAGE_MEDIA, result, release.getUsername());
+                storeIfNew(release, RulesCheckResult.STAGE_MEDIA, result, release.getUsername(), false);
             }
         }
     }
@@ -467,7 +535,8 @@ public class RulesCheckManager implements PluginInterface {
             return;
         }
         RulesCheckSettings settings = _settings;
-        result = result.withStatus(StageResult.PROVISIONAL);
+        result = result.withStatus(StageResult.PROVISIONAL).withViolations(result.getViolations().stream()
+                .map(v -> limited(v, "not final")).toList());
         long due = result.getTime() + TimeUnit.MINUTES.toMillis(settings.packSettle());
         if (!_queue.add(new PendingCheck(release.getPath(), result.getTime(), username, due), settings.queueMax())) {
             logger.warn("The packaging of {} is not checked, queue.max={} reached", release.getPath(),
@@ -477,7 +546,10 @@ public class RulesCheckManager implements PluginInterface {
         store(release, RulesCheckResult.STAGE_PACK, result, null);
         _queue.save();
         if (settings.packProvisional() && !result.getViolations().isEmpty()) {
-            publish(release, RulesCheckResult.STAGE_PACK, result, username);
+            List<RuleViolation> active = stored(release).getActive(result);
+            if (!active.isEmpty()) {
+                publish(release, RulesCheckResult.STAGE_PACK, result.withViolations(active), username);
+            }
         }
     }
 
@@ -538,10 +610,14 @@ public class RulesCheckManager implements PluginInterface {
         return _queue;
     }
 
+    SettleQueue getNukes() {
+        return _nukes;
+    }
+
     /** @return null if no pack.* rules apply, also when a binding gave no result */
-    private StageResult packResult(DirectoryHandle dir, ReleaseFiles files) {
+    private StageResult packResult(DirectoryHandle dir, ReleaseFiles files) throws FileNotFoundException {
         try {
-            return checkPack(dir.getPath(), files);
+            return limited(dir, checkPack(dir.getPath(), files));
         } catch (NoResultException e) {
             logger.warn("Cannot find the rule set of {}, a binding gave no result: {}", dir.getPath(), e.getMessage());
             return null;
@@ -551,7 +627,7 @@ public class RulesCheckManager implements PluginInterface {
     /** @return null if no media.* rules apply, also when a binding gave no result */
     private StageResult mediaResult(DirectoryHandle dir) throws FileNotFoundException {
         try {
-            return checkMedia(dir.getPath(), ReleaseReader.media(dir));
+            return limited(dir, checkMedia(dir.getPath(), ReleaseReader.media(dir)));
         } catch (NoResultException e) {
             logger.warn("Cannot find the rule set of {}, a binding gave no result: {}", dir.getPath(), e.getMessage());
             return null;
@@ -599,20 +675,212 @@ public class RulesCheckManager implements PluginInterface {
     }
 
     /** Writes a result to the audit log, and announces it if a rule failed */
-    private void report(DirectoryHandle dir, String stage, StageResult result, String username) {
+    private void report(DirectoryHandle dir, String stage, StageResult result, String username)
+            throws FileNotFoundException {
+        RulesCheckResult stored = stored(dir);
+        List<RuleViolation> active = stored == null ? result.getViolations() : stored.getActive(result);
         for (RuleViolation violation : result.getViolations()) {
-            audit.info("VIOLATION path={} set={}/{} rule={} stage={} action={} user={}: {}{}", clean(dir.getPath()),
-                    result.getRuleSet(), result.getVersion(), violation.getRuleId(), stage, violation.getAction(),
+            audit.info("VIOLATION path={} set={}/{} rule={} stage={} action={} user={}: {}{}{}", clean(dir.getPath()),
+                    result.getRuleSet(), result.getVersion(), violation.getRuleId(), stage,
+                    active.contains(violation) ? violation.getAction() : "none, overridden",
                     username, violation.getMessage(),
-                    violation.getDetail().isEmpty() ? "" : " (" + violation.getDetail() + ")");
+                    violation.getDetail().isEmpty() ? "" : " (" + violation.getDetail() + ")",
+                    violation.getLimit() == null ? "" : " [weaker than the rule says: " + violation.getLimit() + "]");
         }
         if (!result.getUnknownRules().isEmpty()) {
             audit.info("NO RESULT path={} set={}/{} stage={} rules={}", clean(dir.getPath()), result.getRuleSet(),
                     result.getVersion(), stage, String.join(",", result.getUnknownRules()));
         }
-        if (StageResult.FAIL.equals(result.getStatus())) {
-            publish(dir, stage, result, username);
+        if (StageResult.FAIL.equals(result.getStatus()) && !active.isEmpty()) {
+            if (active.stream().anyMatch(RulesCheckManager::isNuke)) {
+                handOver(dir, result, username);
+            }
+            publish(dir, stage, result.withViolations(active), username);
         }
+    }
+
+    private static boolean isNuke(RuleViolation violation) {
+        return RuleAction.NUKE.configName().equals(violation.getAction());
+    }
+
+    private static RuleViolation limited(RuleViolation violation, String limit) {
+        return isNuke(violation) ? violation.limitedTo(RuleAction.WARN.configName(), limit) : violation;
+    }
+
+    /** @return the result, with warn in place of nuke if this release cannot be nuked */
+    private StageResult limited(DirectoryHandle dir, StageResult result) throws FileNotFoundException {
+        if (result == null || result.getViolations().stream().noneMatch(RulesCheckManager::isNuke)) {
+            return result;
+        }
+        String obstacle = obstacle(dir);
+        if (obstacle == null) {
+            obstacle = _nuker.unavailable(dir);
+        }
+        if (obstacle == null) {
+            return result;
+        }
+        logger.warn("{} is not nuked: {}", dir.getPath(), obstacle);
+        String limit = obstacle;
+        return result.withViolations(result.getViolations().stream().map(v -> limited(v, limit)).toList());
+    }
+
+    /** @return why releases like this one are not nuked, whatever rules they break; null if they are */
+    private String obstacle(DirectoryHandle dir) throws FileNotFoundException {
+        if (getSlots().stream().anyMatch(slot -> slot.error() != null)) {
+            // Another file could be bound to this directory, or the older version still in use be the wrong one
+            return "a rule file was rejected, see SITE RULESET -status";
+        }
+        User owner;
+        try {
+            owner = GlobalContext.getGlobalContext().getUserManager().getUserByNameUnchecked(dir.getUsername());
+        } catch (NoSuchUserException | UserFileException e) {
+            return "the user who made it cannot be looked up";
+        }
+        return GlobalContext.getConfig().checkPathPermission(RulesCheckPermissions.EXEMPT, owner, dir, false)
+                ? RulesCheckPermissions.EXEMPT + " in perms.conf" : null;
+    }
+
+    /** Asks autonuke to nuke the release after the delay of autonuke.conf */
+    private void handOver(DirectoryHandle dir, StageResult result, String username) {
+        PendingCheck entry = new PendingCheck(dir.getPath(), result.getTime(), username, 0);
+        boolean kept = _nukes.add(entry, _settings.queueMax());
+        if (!kept) {
+            logger.warn("The nuke of {} would be lost in a restart, queue.max={} reached", dir.getPath(),
+                    _settings.queueMax());
+        }
+        _nuker.queue(dir);
+        if (kept) {
+            _handedOver.add(entry.getToken());
+            _nukes.save();
+        }
+        audit.info("NUKE QUEUED path={} set={}/{} user={}", clean(dir.getPath()), result.getRuleSet(),
+                result.getVersion(), username);
+    }
+
+    /**
+     * Gives autonuke the releases it had before a restart back, once, and forgets those it is done with: nuked, fixed,
+     * or removed with SITE DELQUEUE.
+     */
+    void watchNukes(long now) {
+        if (!_settings.enabled()) {
+            return;
+        }
+        for (PendingCheck entry : _nukes.due(now)) {
+            PendingCheck next = entry;
+            if (_handedOver.contains(entry.getToken())) {
+                if (!_nuker.isQueued(entry.getPath())) {
+                    next = null;
+                }
+            } else {
+                next = restore(entry, now);
+            }
+            if (next == null) {
+                _handedOver.remove(entry.getToken());
+                audit.info("NUKE DONE path={}: no longer in the queue of autonuke", clean(entry.getPath()));
+            }
+            _nukes.replace(entry, next);
+        }
+        _nukes.save();
+    }
+
+    private PendingCheck restore(PendingCheck entry, long now) {
+        DirectoryHandle dir = new DirectoryHandle(entry.getPath());
+        try {
+            if (stored(dir) == null || !isRelease(dir)) {
+                return null;
+            }
+            if (ReleaseReader.read(dir).files().uncertain() != null) {
+                // The slaves connect one after the other. autonuke forgets a release that gives no result
+                return entry.getRetries() >= MAX_RETRIES ? null
+                        : entry.retried(now + TimeUnit.MINUTES.toMillis(5));
+            }
+            if (_nuker.unavailable(dir) != null) {
+                return null;
+            }
+            _handedOver.add(entry.getToken());
+            _nuker.queue(dir);
+            return entry;
+        } catch (FileNotFoundException | ClassCastException e) {
+            return null;
+        }
+    }
+
+    /**
+     * Decides whether a release is nuked now. Everything is looked at again: the stored result must be for this name and
+     * this version of the rule set, and the same rule must still fail.
+     *
+     * @return the reason for the nuke, null not to nuke. In any doubt the release is not nuked
+     */
+    String nukeReason(DirectoryHandle dir) {
+        if (!_settings.enabled() || _settings.maxAction() != RuleAction.NUKE || !isRelease(dir)
+                || Approve.isApproved(dir)) {
+            return null;
+        }
+        try {
+            RulesCheckResult stored = stored(dir);
+            if (stored == null || stored.getStages().values().stream().noneMatch(s -> nukes(stored, s, dir))) {
+                return null;
+            }
+            String obstacle = obstacle(dir);
+            if (obstacle != null) {
+                logger.info("{} is not nuked: {}", dir.getPath(), obstacle);
+                return null;
+            }
+            Map<String, StageResult> current = evaluate(dir);
+            for (Map.Entry<String, StageResult> stage : stored.getStages().entrySet()) {
+                StageResult before = stage.getValue();
+                StageResult now = current.get(stage.getKey());
+                if (!nukes(stored, before, dir) || now == null || !now.getRuleSet().equals(before.getRuleSet())
+                        || !now.getVersion().equals(before.getVersion())) {
+                    continue;
+                }
+                List<String> failed = stored.getActive(before).stream().filter(RulesCheckManager::isNuke)
+                        .map(RuleViolation::getRuleId).toList();
+                for (RuleViolation violation : stored.getActive(now)) {
+                    if (isNuke(violation) && failed.contains(violation.getRuleId())) {
+                        return clean("rules " + now.getRuleSet() + "/" + now.getVersion() + " "
+                                + violation.getRuleId() + ": " + violation.getMessage());
+                    }
+                }
+            }
+        } catch (NoResultException e) {
+            logger.warn("{} is not nuked, a binding gave no result: {}", dir.getPath(), e.getMessage());
+        } catch (FileNotFoundException e) {
+            logger.debug("{} is gone, not nuked", dir.getPath(), e);
+        }
+        return null;
+    }
+
+    /** @return whether this stored result is final, made for the name the directory has now, and asks for a nuke */
+    private static boolean nukes(RulesCheckResult stored, StageResult stage, DirectoryHandle dir) {
+        return StageResult.FAIL.equals(stage.getStatus()) && dir.getName().equals(stage.getCheckedName())
+                && stored.getActive(stage).stream().anyMatch(RulesCheckManager::isNuke);
+    }
+
+    /**
+     * Sets a rule aside for a release: it is still checked, and no longer announced or acted on.
+     *
+     * @param ruleId the id of a rule of the rule set, or {@link RuleOverride#ALL}
+     * @return the id as written in the rule set, null if no rule set applies or it has no such rule
+     */
+    String override(DirectoryHandle dir, String ruleId, String username, String reason)
+            throws FileNotFoundException, NoResultException {
+        RuleSet set = getRuleSet(dir.getPath());
+        String id = set == null ? null : ruleId.equalsIgnoreCase(RuleOverride.ALL) ? RuleOverride.ALL
+                : set.getRules().stream().map(Rule::id).filter(ruleId::equalsIgnoreCase).findFirst().orElse(null);
+        if (id == null) {
+            return null;
+        }
+        String text = clean(reason);
+        synchronized (_storeLock) {
+            RulesCheckResult stored = stored(dir);
+            dir.addPluginMetaData(RulesCheckResult.RULESCHECK, (stored == null ? new RulesCheckResult() : stored)
+                    .withOverride(new RuleOverride(set.getName(), set.getVersion(), id, username,
+                            System.currentTimeMillis(), text)));
+        }
+        audit.info("OVERRIDE path={} set={}/{} rule={} user={}: {}", clean(dir.getPath()), set.getName(),
+                set.getVersion(), id, username, text);
+        return id;
     }
 
     private static void publish(DirectoryHandle dir, String stage, StageResult result, String username) {
