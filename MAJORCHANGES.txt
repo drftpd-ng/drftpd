@@ -229,6 +229,8 @@
   way round. A release does not stop the jobs of another one whose name starts the same.
 * speedtest: a path in speedtest.conf no longer matches a directory whose name only starts the same, so
   uploads to /SPEEDTEST2 are not deleted because of path.1=/SPEEDTEST. See UPGRADING.txt.
+* SITE FIND -delete takes back the uploader's credits and upload statistics, the same way as DELE. It
+  took back nothing before. See UPGRADING.txt.
 
 ==== 4.0.13
 * Going back from 5.0: directories whose .dirProperties were saved by 5.0 now load instead of being
