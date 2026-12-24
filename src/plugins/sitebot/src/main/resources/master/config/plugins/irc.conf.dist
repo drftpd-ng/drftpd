@@ -77,7 +77,8 @@ server.1.use_ssl=true
 # server.N.ssl.client_cert: the certificate of the bot for sasl.mechanism=EXTERNAL,
 #  one PEM file with the certificate and its private key without a passphrase. Only
 #  this server gets to see it. The file is read at every connect; if it is missing,
-#  not readable or expired an error is logged and SASL is refused. To make one:
+#  not readable or expired, or if its key does not belong to the certificate, an
+#  error is logged and SASL is refused. To make one:
 #   openssl req -x509 -newkey rsa:3072 -sha256 -nodes -days 3650 -subj "/CN=drftpd" -keyout config/irc-client.pem -out config/irc-client.pem
 #  Make it readable by the user of the master only (chmod 600), and don't put it in
 #  config/plugins/irc/certs, which is for certificates of servers.
@@ -89,6 +90,12 @@ server.1.use_ssl=true
 # server.N.sasl.required: if true and SASL fails, times out (30s) or is not
 #  offered by the server, the bot disconnects and tries the next server. If false
 #  a warning is logged and the bot registers without SASL.
+#  A server that does not accept the certificate of EXTERNAL ends the connection.
+#  If false, the next attempt on it goes without SASL and without the certificate,
+#  the one after that tries the certificate again.
+#  If true but SASL is not set up (no username and password, no mechanism) it has no
+#  effect and a warning is logged. With ssl.client_cert set and sasl.mechanism
+#  forgotten the server is skipped.
 #  Consecutive SASL failures with required=true are retried with an exponential
 #  backoff: connect.delay, then twice as long after every further failure, up to
 #  1 hour. It is reset after a successful SASL login.

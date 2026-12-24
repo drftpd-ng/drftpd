@@ -1156,6 +1156,12 @@ Optional, nothing changes without server.N.sasl.mechanism in irc.conf: the bot t
 - The bot never falls back to PLAIN or another mechanism. A value that is not valid, a missing setting or an
   unusable certificate file is logged as an ERROR: the server is skipped with sasl.required=true, otherwise
   the bot connects without SASL.
+- A server that does not accept the client certificate ends the connection. With sasl.required=false the
+  next attempt goes without SASL and without the certificate, and a WARN says so. The one after that tries
+  the certificate again.
+- sasl.required=true without a username and password still has no effect, but a WARN at startup now says so.
+- A connection that ends before the login is complete now counts as a failed attempt (as a SASL failure while
+  SASL is running). Before, the log said "Logged onto server", or the bot stopped after a reset connection.
 
 ### Plugins: what plugin authors must change (5.0)
 
