@@ -166,8 +166,8 @@ class GlftpdImporterTest {
         AbstractUserManager um = encrypted(EncryptedBeanUserManager.PASSCRYPT_ARGON2);
         Path config = Files.createDirectories(dir.resolve("config/commands/ftp"));
         Files.writeString(config.resolve("x.conf"), "perms =siteop -alice\nhelp.specific -bob\n");
-        // a rule which shuts out gives nothing, and a name is compared as DrFTPD does, with its case
-        Files.writeString(dir.resolve("config/perms.conf"), "upload /x/* !-bob -Carol *\n# -carol\n");
+        // "!-bob" exempts bob from a rule which denies; a name is compared as DrFTPD does, with its case
+        Files.writeString(dir.resolve("config/perms.conf"), "denydownload /private/* !-bob -Carol *\n# -carol\n");
         PermissionGroups.Rights rights = PermissionGroups.read(dir.resolve("config"));
 
         for (boolean apply : new boolean[]{false, true}) {
@@ -175,12 +175,39 @@ class GlftpdImporterTest {
                     .run(GlftpdConverterTest.plan());
             assertTrue(report.stream().anyMatch(l -> l.startsWith("user alice: not created")
                     && l.contains("commands/ftp/x.conf")), report.toString());
-            assertTrue(report.stream().anyMatch(l -> l.startsWith(apply ? "Created 2 users" : "Would create 2 users")),
+            assertTrue(report.stream().anyMatch(l -> l.startsWith("user bob: not created")
+                    && l.contains("perms.conf")), report.toString());
+            assertTrue(report.stream().anyMatch(l -> l.startsWith(apply ? "Created 1 users" : "Would create 1 users")),
                     report.toString());
         }
         assertFalse(dir.resolve("users/alice.json").toFile().exists());
-        assertTrue(dir.resolve("users/bob.json").toFile().exists());
+        assertFalse(dir.resolve("users/bob.json").toFile().exists());
         assertTrue(dir.resolve("users/carol.json").toFile().exists());
+    }
+
+    /* the files of plugins are read with Properties, which knows more ways to write the same */
+    @Test
+    void everySpellingOfAPropertiesFileIsRead() throws Exception {
+        Files.writeString(Files.createDirectories(dir.resolve("config/commands/ftp")).resolve("x.conf"), "perms *\n");
+        Files.writeString(dir.resolve("config/perms.conf"), "upload * *\n");
+        Files.writeString(Files.createDirectories(dir.resolve("config/plugins")).resolve("p.conf"), String.join("\n",
+                "1.perms:-bob",
+                "2.perms:=colon",
+                "3.perms=\\=escaped",
+                "4.perms=* =con\\",
+                "    tinued",
+                "5.perms=\\u003dunicode",
+                "6.perms=\\u002dcarol",
+                "7.perms:!\\-dave",
+                "8.perms \\!=spaced",
+                "# 9.perms:-erin",
+                ""));
+        PermissionGroups.Rights rights = PermissionGroups.read(dir.resolve("config"));
+
+        assertTrue(rights.groups().keySet().containsAll(Set.of("colon", "escaped", "continued", "unicode", "spaced")),
+                rights.groups().toString());
+        assertTrue(rights.users().keySet().containsAll(Set.of("bob", "carol", "dave")), rights.users().toString());
+        assertFalse(rights.users().containsKey("erin"), rights.users().toString());
     }
 
     /* Windows only lets some accounts make symbolic links */

@@ -505,7 +505,8 @@ config/glftpd-import/ of the master (same layout) and give SITE GLFTPDIMPORT, wh
 would do, then SITE GLFTPDIMPORT apply. An existing user or group is never changed. Deleted, anonymous
 and home-confined accounts are not imported, nor are accounts with an expiry date, allowed login hours
 or a time limit. A group whose name DrFTPD's configuration gives rights to ("=name" in a permission) is
-neither created nor filled, and a user whose name it gives rights to ("-name") is not created. The
+neither created nor filled, and a user whose name a permission uses ("-name" or "!-name", the latter
+exempts from a rule like denydownload) is not created. The
 import is refused if no perms.conf or no command file can be read. Group admins need the glftpd flag 2.
 "No simultaneous uploads (downloads)" is imported as max_sim -1, as 0 means unlimited in DrFTPD.
 Passwords keep working with passcrypt glftpd, bcrypt or argon2 in encryptedbeanuser.conf (bcrypt and

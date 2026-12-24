@@ -17,7 +17,11 @@
  */
 package org.drftpd.master.glftpd;
 
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystemLoopException;
 import java.nio.file.FileVisitOption;
@@ -32,6 +36,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Properties;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -39,13 +44,17 @@ import java.util.regex.Pattern;
  * The group and user names which the configuration of DrFTPD gives rights to ("=group" and "-user" in a
  * permission), read from the files which are loaded: X.conf, or X.conf.dist where there is no X.conf. A group
  * or a user of another site which got one of these names would get those rights.
+ * <p>
+ * "!=group" and "!-user" count too: in a rule where a match denies or requires something (denydownload,
+ * userrejectinsecure, ...) they are an exemption.
  */
 public final class PermissionGroups {
 
+    private static final Logger logger = LogManager.getLogger(PermissionGroups.class);
+
     private static final Pattern GROUP = Pattern.compile("(?:^|[\\s=])!?=([A-Za-z0-9_.\\-]+)");
 
-    /* "!-user" only shuts somebody out, so it is not one of these */
-    private static final Pattern USER = Pattern.compile("(?:^|[\\s=])-([^\\s,;]+)");
+    private static final Pattern USER = Pattern.compile("(?:^|[\\s=])!?-([^\\s,;]+)");
 
     /**
      * @param groups group name in lower case to the file which names it
@@ -74,12 +83,7 @@ public final class PermissionGroups {
         Map<String, String> groups = new HashMap<>();
         Map<String, String> users = new HashMap<>();
         for (Path file : files) {
-            // not UTF-8: only ASCII matters here, and every byte can be read
-            for (String line : Files.readAllLines(file, StandardCharsets.ISO_8859_1)) {
-                String text = line.trim();
-                if (text.startsWith("#") || text.startsWith("help")) {
-                    continue;
-                }
+            for (String text : texts(file)) {
                 Matcher matcher = GROUP.matcher(text);
                 while (matcher.find()) {
                     groups.putIfAbsent(matcher.group(1).toLowerCase(Locale.ROOT), name(config, file));
@@ -91,6 +95,35 @@ public final class PermissionGroups {
             }
         }
         return new Rights(groups, users);
+    }
+
+    /*
+     * What may hold a permission: the lines of the file, and the values which Properties reads from it, as the
+     * files of plugins and several others are loaded that way ("key:-user", "key=\=group", a value continued
+     * on the next line, unicode escapes). Which file is read how does not matter: too much is left out at worst.
+     */
+    private static List<String> texts(Path file) throws IOException {
+        List<String> texts = new ArrayList<>();
+        // not UTF-8: only ASCII matters here, and every byte can be read
+        for (String line : Files.readAllLines(file, StandardCharsets.ISO_8859_1)) {
+            String text = line.trim();
+            if (!text.startsWith("#") && !text.startsWith("help")) {
+                texts.add(text);
+            }
+        }
+        Properties properties = new Properties();
+        try (InputStream in = Files.newInputStream(file)) {
+            properties.load(in);
+        } catch (IllegalArgumentException e) {
+            // a broken unicode escape: whoever loads this file with Properties can't either
+            logger.debug("{} is not a properties file", file, e);
+        }
+        for (String key : properties.stringPropertyNames()) {
+            if (!key.startsWith("help")) {
+                texts.add(properties.getProperty(key));
+            }
+        }
+        return texts;
     }
 
     private static String name(Path config, Path file) {
