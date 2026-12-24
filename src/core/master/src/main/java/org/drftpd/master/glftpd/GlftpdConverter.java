@@ -216,9 +216,18 @@ public final class GlftpdConverter {
                 if (expires == null) {
                     return "its expiry date can't be read";
                 }
-                if (expires > 0 && expires * 1000 < _now) {
-                    return "it has expired";
+                if (expires > 0) {
+                    return expires * 1000 < _now ? "it has expired"
+                            : "it expires later, DrFTPD would not enforce that";
                 }
+            }
+            if (key.equals("TIMEFRAME")
+                    && !(words.length == 3 && words[1].equals("0") && words[2].equals("0"))) {
+                return "it may only log in at certain hours, which DrFTPD can't express: " + line.text();
+            }
+            // TIME: logins, last login, time limit, time used today
+            if (key.equals("TIME") && words.length > 3 && !words[3].equals("0")) {
+                return "it has a daily time limit, which DrFTPD can't express: " + line.text();
             }
         }
         return null;
@@ -261,18 +270,12 @@ public final class GlftpdConverter {
                     }
                     yield added != null;
                 }
-                // expired accounts are refused above
-                case "EXPIRES" -> {
-                    if (!rest.equals("0")) {
-                        item(Level.NONE, source, n, "expiry is not converted, the account will not expire");
-                    }
-                    yield true;
-                }
+                // accounts with a time restriction are refused above
+                case "EXPIRES", "TIMEFRAME" -> true;
                 case "DIR" -> rest.equals("/");
                 case "HOMEDIR" -> rest.replaceAll("/+$", "").equals(SITE_PATH);
                 case "GENERAL" -> general(user, words, source, n);
                 case "LOGINS" -> logins(user, words, source, n);
-                case "TIMEFRAME" -> words.length == 3 && words[1].equals("0") && words[2].equals("0");
                 case "CREDITS" -> credits(user, words, source, n);
                 case "RATIO" -> ratio(user, words, source, n);
                 case "IP" -> mask(user, rest, source, n);
@@ -293,19 +296,13 @@ public final class GlftpdConverter {
                 default -> (STATISTICS.contains(key) || key.equals("TIME")) && rest.matches("[0 ]*");
             };
             if (!converted) {
-                // TIME: logins, last login, time limit, time used today
-                boolean timeLimit = key.equals("TIMEFRAME")
-                        || (key.equals("TIME") && (words.length != 5 || !words[3].equals("0")));
-                String why = STATISTICS.contains(key) || (key.equals("TIME") && !timeLimit)
-                        ? "statistics are not imported: "
-                        : timeLimit
-                        ? "time restriction is not converted, the account can be used at any time: "
-                        : "not converted: ";
+                String why = STATISTICS.contains(key) || key.equals("TIME")
+                        ? "statistics are not imported: " : "not converted: ";
                 item(Level.NONE, source, n, why + line.text());
             }
         }
         flags(user, flags, source);
-        memberships(user, passwd, member, source);
+        memberships(user, passwd, member, flags.indexOf('2') >= 0, source);
         password(user, passwd);
         user.comment = "Imported from glftpd" + (addedBy == null ? "" : ", added by " + addedBy);
         if (user.masks.isEmpty()) {
@@ -357,10 +354,14 @@ public final class GlftpdConverter {
             }
             // 0 is unlimited in DrFTPD, -1 is how glftpd writes unlimited
             value[i] = number < 0 ? 0 : number.intValue();
+            // no simultaneous download or upload at all: DrFTPD refuses every transfer with -1
+            if (i >= 2 && number == 0) {
+                value[i] = -1;
+            }
         }
         if (words[3].equals("0") || words[4].equals("0")) {
-            item(Level.CHANGE, source, line, "0 simultaneous transfers means unlimited in DrFTPD: " + words[3]
-                    + " down, " + words[4] + " up");
+            item(Level.CHANGE, source, line, "no simultaneous transfers at all is max_sim -1 in DrFTPD: "
+                    + words[3] + " down, " + words[4] + " up");
         }
         user.maxLogins = value[0];
         user.maxLoginsIp = value[1];
@@ -435,7 +436,7 @@ public final class GlftpdConverter {
     }
 
     private void memberships(UserPlan user, GlftpdSite.PasswdEntry passwd, Map<String, Boolean> member,
-                             String source) {
+                             boolean gadmin, String source) {
         String primary = null;
         String first = null;
         for (Map.Entry<String, Boolean> membership : member.entrySet()) {
@@ -457,8 +458,13 @@ public final class GlftpdConverter {
             if (!user.groups.contains(group)) {
                 user.groups.add(group);
             }
+            // glftpd only lets a user with flag 2 act as the admin of its groups
             if (membership.getValue()) {
-                user.adminOf.add(group);
+                if (gadmin) {
+                    user.adminOf.add(group);
+                } else {
+                    item(Level.NONE, source, 0, "not made group admin of " + group + ", flag 2 is missing");
+                }
             }
             if (first == null) {
                 first = group;

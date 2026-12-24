@@ -23,10 +23,18 @@ rem See "Moving from glftpd" in UPGRADING.txt.
 setlocal EnableExtensions
 rem relative paths are meant from the current directory, java runs in the directory of this script
 set "ARGS="
-if not "%~1"=="" set ARGS="%~f1"
-if not "%~2"=="" set ARGS=%ARGS% "%~f2"
+if not "%~1"=="" call :add "%~f1"
+if not "%~2"=="" call :add "%~f2"
 cd /d "%~dp0"
 
 set "JAVA=java"
 if exist "%JAVA_HOME%\bin\java.exe" set "JAVA=%JAVA_HOME%\bin\java.exe"
 "%JAVA%" -classpath "lib/*;build/*" org.drftpd.master.glftpd.GlftpdCheck %ARGS%
+exit /b %ERRORLEVEL%
+
+rem Subroutine: append the path %1 to ARGS. A backslash before the closing quote would take the quote away.
+:add
+set "ARG=%~1"
+if "%ARG:~-1%"=="\" set "ARG=%ARG%."
+set ARGS=%ARGS% "%ARG%"
+exit /b 0

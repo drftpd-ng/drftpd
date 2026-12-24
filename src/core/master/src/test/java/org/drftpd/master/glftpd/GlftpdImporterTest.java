@@ -24,16 +24,22 @@ import org.drftpd.master.usermanager.Group;
 import org.drftpd.master.usermanager.User;
 import org.drftpd.master.usermanager.encryptedjavabeans.EncryptedBeanUser;
 import org.drftpd.master.usermanager.encryptedjavabeans.EncryptedBeanUserManager;
+import org.drftpd.master.usermanager.javabeans.BeanUser;
 import org.drftpd.master.usermanager.javabeans.BeanUserManager;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.File;
+import java.io.IOException;
+import java.lang.ref.SoftReference;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Properties;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -71,7 +77,95 @@ class GlftpdImporterTest {
     }
 
     private static List<String> importSample(AbstractUserManager um, boolean apply) throws Exception {
-        return new GlftpdImporter(um, new Properties(), apply).run(GlftpdConverterTest.plan());
+        return new GlftpdImporter(um, new Properties(), Map.of(), apply).run(GlftpdConverterTest.plan());
+    }
+
+    private static GlftpdPlan planOf(String masks, Path dir) throws Exception {
+        Files.createDirectories(dir.resolve("etc"));
+        Files.createDirectories(dir.resolve("ftp-data/users"));
+        Files.writeString(dir.resolve("glftpd.conf"), "");
+        Files.writeString(dir.resolve("etc/passwd"), "carl:*:1:100:01-01-01:/site:x\n");
+        Files.writeString(dir.resolve("ftp-data/users/carl"), "FLAGS 3\nGROUP STAFF 0\n" + masks);
+        return GlftpdConverter.convert(GlftpdSite.load(dir.resolve("glftpd.conf"), dir));
+    }
+
+    @Test
+    void theSameMaskWrittenTwiceIsOneMask() throws Exception {
+        AbstractUserManager um = encrypted(EncryptedBeanUserManager.PASSCRYPT_ARGON2);
+        List<String> report = new GlftpdImporter(um, new Properties(), Map.of(), true)
+                .run(planOf("IP 1.2.3.4\nIP *@1.2.3.4\n", dir.resolve("glftpd")));
+        assertTrue(report.contains("Created 1 users and 1 groups"), report.toString());
+        assertEquals(1, um.getUserByName("carl").getHostMaskCollection().size());
+        assertFalse(um.getUserByName("carl").checkPassword(""));
+    }
+
+    @Test
+    void aFailedUserLeavesNothingOnDisk() throws Exception {
+        List<String> saved = new ArrayList<>();
+        AbstractUserManager um = new BeanUserManager(sub("users"), sub("groups")) {
+            {
+                _users = new HashMap<>();
+                _groups = new HashMap<>();
+            }
+
+            @Override
+            protected User createUserImpl(String username) {
+                BeanUser user = new BeanUser(this, username) {
+                    @Override
+                    public void writeToDisk() throws IOException {
+                        saved.add(getPassword());
+                        super.writeToDisk();
+                    }
+
+                    @Override
+                    public void addIPMask(String mask) {
+                        throw new IllegalStateException("a step which fails");
+                    }
+                };
+                _users.put(username, new SoftReference<>(user));
+                return user;
+            }
+        };
+        new DummyGlobalContext().setUserManager(um);
+        List<String> report = new GlftpdImporter(um, new Properties(), Map.of(), true)
+                .run(planOf("IP *@1.2.3.4\n", dir.resolve("glftpd")));
+        assertTrue(report.stream().anyMatch(l -> l.startsWith("user carl: FAILED")), report.toString());
+        assertEquals(List.of(), saved);
+        assertFalse(dir.resolve("users/carl.json").toFile().exists());
+        assertFalse(um.getAllUsers().stream().anyMatch(u -> u.getName().equals("carl")));
+    }
+
+    @Test
+    void aGroupWithRightsIsNeitherCreatedNorFilled() throws Exception {
+        AbstractUserManager um = encrypted(EncryptedBeanUserManager.PASSCRYPT_ARGON2);
+        um.createGroup("VIP");
+        Path config = Files.createDirectories(dir.resolve("config/commands"));
+        Files.writeString(config.resolve("x.conf"), "perms =siteop =staff\nhelp.specific [=iND]\n");
+        Files.writeString(config.resolve("y.conf.dist"), "1.perms=!=vip *\n");
+        Files.writeString(config.resolve("z.conf"), "# perms =exempt\n");
+        Files.writeString(config.resolve("z.conf.dist"), "perms =nogroup\n");
+        Map<String, String> rights = PermissionGroups.read(dir.resolve("config"));
+        assertEquals(Set.of("siteop", "staff", "vip"), rights.keySet());
+
+        List<String> report = new GlftpdImporter(um, new Properties(), rights, true).run(GlftpdConverterTest.plan());
+        assertTrue(report.stream().anyMatch(l -> l.startsWith("group STAFF: not created") && l.contains("commands/x.conf")),
+                report.toString());
+        User alice = um.getUserByName("alice");
+        assertEquals("NoGroup", alice.getGroup().getName());
+        assertFalse(alice.isMemberOf("STAFF"));
+        assertFalse(alice.isMemberOf("VIP"));
+        assertTrue(alice.isAdmin(), "siteop comes from the flag");
+        assertFalse(dir.resolve("groups/STAFF.json").toFile().exists());
+    }
+
+    @Test
+    void aSecondRunTellsAboutAMissingGroupAdmin() throws Exception {
+        AbstractUserManager um = encrypted(EncryptedBeanUserManager.PASSCRYPT_ARGON2);
+        importSample(um, true);
+        um.getGroupByName("STAFF").removeAdmin(um.getUserByName("alice"));
+        List<String> report = importSample(um, true);
+        assertTrue(report.stream().anyMatch(l -> l.contains("SITE CHANGEGROUPADMIN STAFF alice")), report.toString());
+        assertFalse(um.getGroupByName("STAFF").isAdmin(um.getUserByName("alice")));
     }
 
     @Test
@@ -118,7 +212,7 @@ class GlftpdImporterTest {
             Files.createDirectories(each);
             AbstractUserManager um = new Encrypted(each.toFile(), each.toFile(), scheme);
             new DummyGlobalContext().setUserManager(um);
-            List<String> report = new GlftpdImporter(um, new Properties(), false).run(GlftpdConverterTest.plan());
+            List<String> report = new GlftpdImporter(um, new Properties(), Map.of(), false).run(GlftpdConverterTest.plan());
             assertTrue(report.stream().anyMatch(l -> l.startsWith("user alice") && l.contains("needs a new password")),
                     report.toString());
         }

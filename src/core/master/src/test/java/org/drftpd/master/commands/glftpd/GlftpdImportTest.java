@@ -29,6 +29,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Properties;
 import java.util.stream.Stream;
 
@@ -71,7 +72,7 @@ class GlftpdImportTest {
     }
 
     private CommandResponse run(boolean apply) {
-        return GlftpdImport.run(_files, _users, new Properties(), apply);
+        return GlftpdImport.run(_files, _users, new Properties(), Map.of(), apply);
     }
 
     private static String text(CommandResponse response) {
@@ -106,7 +107,7 @@ class GlftpdImportTest {
 
     @Test
     void withoutTheFilesItSaysWhatToCopy() {
-        CommandResponse response = GlftpdImport.run(dir.resolve("none"), _users, new Properties(), true);
+        CommandResponse response = GlftpdImport.run(dir.resolve("none"), _users, new Properties(), Map.of(), true);
         assertEquals(550, response.getCode());
         assertTrue(response.getMessage().contains("glftpd-import/glftpd.conf"), response.getMessage());
     }

@@ -27,6 +27,7 @@ import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -171,18 +172,54 @@ class GlftpdConverterTest {
     }
 
     @Test
-    void anExpiredAccountIsNotImported() throws Exception {
+    void anAccountWithATimeRestrictionIsNotImported() throws Exception {
+        write("old", "EXPIRES 1000\n");
+        write("later", "EXPIRES 3000\n");
+        write("hours", "TIMEFRAME 8 17\n");
+        write("limited", "TIME 1 2 60 0\n");
+        write("free", "EXPIRES 0\nTIMEFRAME 0 0\nTIME 1 2 0 0\n");
+        GlftpdPlan plan = convert();
+        assertEquals(List.of("free"), plan.getUsers().stream().map(UserPlan::getName).toList());
+        String none = report(plan, Level.NONE);
+        assertLine(none, "old", "expired");
+        assertLine(none, "later", "expires later");
+        assertLine(none, "hours", "certain hours", "TIMEFRAME 8 17");
+        assertLine(none, "limited", "daily time limit");
+    }
+
+    @Test
+    void noSimultaneousTransferDoesNotBecomeUnlimited() throws Exception {
+        write("none", "LOGINS 2 0 0 0\n");
+        write("any", "LOGINS 2 0 -1 -1\n");
+        GlftpdPlan plan = convert();
+        assertEquals(-1, user(plan, "none").getMaxSimDown());
+        assertEquals(-1, user(plan, "none").getMaxSimUp());
+        assertEquals(0, user(plan, "any").getMaxSimDown());
+        assertEquals(0, user(plan, "any").getMaxSimUp());
+    }
+
+    @Test
+    void groupAdminNeedsFlagTwo() throws Exception {
+        write("plain", "FLAGS 3\nGROUP iND 1\n");
+        write("gadmin", "FLAGS 23\nGROUP iND 1\n");
+        GlftpdPlan plan = convert();
+        assertEquals(List.of(), user(plan, "plain").getAdminOf());
+        assertEquals(List.of("iND"), user(plan, "gadmin").getAdminOf());
+        assertLine(report(plan, Level.NONE), "plain", "flag 2 is missing");
+    }
+
+    /* a user of its own in the temporary directory, expired means before 2,000,000 ms */
+    private void write(String name, String userfile) throws Exception {
         Files.createDirectories(dir.resolve("etc"));
         Files.createDirectories(dir.resolve("ftp-data/users"));
         Files.writeString(dir.resolve("glftpd.conf"), "");
-        Files.writeString(dir.resolve("etc/passwd"), "old:*:1:100:01-01-01:/site:x\nnew:*:2:100:01-01-01:/site:x\n");
-        Files.writeString(dir.resolve("ftp-data/users/old"), "EXPIRES 1000\n");
-        Files.writeString(dir.resolve("ftp-data/users/new"), "EXPIRES 3000\nTIMEFRAME 8 17\n");
-        GlftpdPlan plan = GlftpdConverter.convert(GlftpdSite.load(dir.resolve("glftpd.conf"), dir), 2_000_000L);
-        assertEquals(List.of("new"), plan.getUsers().stream().map(UserPlan::getName).toList());
-        String none = report(plan, Level.NONE);
-        assertLine(none, "old", "expired");
-        assertLine(none, "users/new", "expiry is not converted");
-        assertLine(none, "users/new", "TIMEFRAME 8 17");
+        Files.writeString(dir.resolve("etc/passwd"), name + ":*:1:100:01-01-01:/site:x\n",
+                StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+        Files.writeString(dir.resolve("ftp-data/users").resolve(name), userfile);
     }
+
+    private GlftpdPlan convert() throws Exception {
+        return GlftpdConverter.convert(GlftpdSite.load(dir.resolve("glftpd.conf"), dir), 2_000_000L);
+    }
+
 }

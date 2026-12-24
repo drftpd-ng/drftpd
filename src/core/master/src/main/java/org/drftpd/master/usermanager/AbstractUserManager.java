@@ -30,6 +30,7 @@ import org.drftpd.slave.exceptions.FileExistsException;
 
 import java.io.File;
 import java.lang.ref.SoftReference;
+import java.util.function.Consumer;
 import java.util.*;
 
 /**
@@ -106,6 +107,17 @@ public abstract class AbstractUserManager implements UserManager {
     }
 
     public synchronized User createUser(String username) throws UserFileException, FileExistsException {
+        return createUser(username, user -> {
+        });
+    }
+
+    /**
+     * Creates a user which is complete before it is saved for the first time.
+     *
+     * @param setup fills in the new user; if it throws, nothing is saved and the user does not exist
+     */
+    public synchronized User createUser(String username, Consumer<User> setup)
+            throws UserFileException, FileExistsException {
         try {
             checkNewUserName(username, null);
         } catch (UserExistsException e) {
@@ -113,6 +125,15 @@ public abstract class AbstractUserManager implements UserManager {
         }
 
         User user = createUserImpl(username);
+        boolean complete = false;
+        try {
+            setup.accept(user);
+            complete = true;
+        } finally {
+            if (!complete) {
+                _users.remove(username);
+            }
+        }
         user.commit();
         // The commit logs and swallows a write error: don't keep an account that only exists in memory
         if (!isSaved(getUserFile(username))) {

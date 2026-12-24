@@ -30,7 +30,8 @@ import org.drftpd.master.glftpd.GlftpdConverter;
 import org.drftpd.master.glftpd.GlftpdImporter;
 import org.drftpd.master.glftpd.GlftpdPlan;
 import org.drftpd.master.glftpd.GlftpdSite;
-import org.drftpd.master.usermanager.UserManager;
+import org.drftpd.master.glftpd.PermissionGroups;
+import org.drftpd.master.usermanager.AbstractUserManager;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -38,6 +39,7 @@ import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.util.Map;
 import java.util.Properties;
 
 /**
@@ -65,11 +67,20 @@ public class GlftpdImport extends CommandInterface {
         if (apply) {
             logger.info("'{}' runs the glftpd import", request.getUser());
         }
-        return run(Path.of(ConfigLoader.configPath(DIRECTORY)), GlobalContext.getGlobalContext().getUserManager(),
-                ConfigLoader.loadConfig("defaultuser.conf"), apply);
+        Map<String, String> rights;
+        try {
+            rights = PermissionGroups.read(Path.of(ConfigLoader.configPath("config")));
+        } catch (IOException e) {
+            // without them a group of glftpd could be given rights by its name
+            logger.error("Unable to read the configuration to find the groups with rights", e);
+            return new CommandResponse(550, "Unable to read the configuration, nothing was done");
+        }
+        return run(Path.of(ConfigLoader.configPath(DIRECTORY)), (AbstractUserManager) GlobalContext.getGlobalContext().getUserManager(),
+                ConfigLoader.loadConfig("defaultuser.conf"), rights, apply);
     }
 
-    static synchronized CommandResponse run(Path dir, UserManager users, Properties defaults, boolean apply) {
+    static synchronized CommandResponse run(Path dir, AbstractUserManager users, Properties defaults,
+                                            Map<String, String> rights, boolean apply) {
         Path conf = dir.resolve("glftpd.conf");
         if (!Files.isRegularFile(conf)) {
             return new CommandResponse(550, "No " + DIRECTORY + "/glftpd.conf. Copy glftpd.conf, etc/passwd, "
@@ -85,7 +96,7 @@ public class GlftpdImport extends CommandInterface {
         }
         CommandResponse response = StandardCommandManager.genericResponse("RESPONSE_200_COMMAND_OK");
         plan.getItems().forEach(item -> response.addComment(item.toLine()));
-        new GlftpdImporter(users, defaults, apply).run(plan).forEach(response::addComment);
+        new GlftpdImporter(users, defaults, rights, apply).run(plan).forEach(response::addComment);
         if (apply) {
             response.addComment(writePermissions(dir.resolve(PERMISSION_FILE), plan));
         } else {

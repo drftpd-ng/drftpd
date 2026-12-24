@@ -20,10 +20,12 @@ package org.drftpd.master.glftpd;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.drftpd.common.dynamicdata.Key;
+import org.drftpd.common.exceptions.DuplicateElementException;
+import org.drftpd.common.util.HostMask;
 import org.drftpd.master.commands.usermanagement.UserManagement;
+import org.drftpd.master.usermanager.AbstractUserManager;
 import org.drftpd.master.usermanager.Group;
 import org.drftpd.master.usermanager.User;
-import org.drftpd.master.usermanager.UserManager;
 import org.drftpd.master.usermanager.encryptedjavabeans.EncryptedBeanUser;
 import org.drftpd.master.usermanager.encryptedjavabeans.EncryptedBeanUserManager;
 
@@ -32,9 +34,13 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
+import java.util.Set;
 
 /**
  * Creates the groups and users of a {@link GlftpdPlan}. An existing user or group is never changed.
@@ -43,12 +49,15 @@ public final class GlftpdImporter {
 
     private static final Logger logger = LogManager.getLogger(GlftpdImporter.class);
 
-    private final UserManager _users;
+    private final AbstractUserManager _users;
     private final Properties _defaults;
+    private final Map<String, String> _rights;
     private final boolean _apply;
     private final List<String> _report = new ArrayList<>();
     /* glftpd name to the group in DrFTPD, created by this run or there before. Absent: not usable */
     private final Map<String, Group> _groups = new HashMap<>();
+    /* groups the permissions name: nobody is put into them */
+    private final Set<String> _refused = new HashSet<>();
     private final List<String> _newGroups = new ArrayList<>();
     private final SecureRandom _random = new SecureRandom();
     private int _createdUsers;
@@ -56,11 +65,13 @@ public final class GlftpdImporter {
 
     /**
      * @param defaults defaultuser.conf, for what glftpd does not say
+     * @param rights   the group names which the permissions of DrFTPD use, see {@link PermissionGroups}
      * @param apply    false only tells what would happen
      */
-    public GlftpdImporter(UserManager users, Properties defaults, boolean apply) {
+    public GlftpdImporter(AbstractUserManager users, Properties defaults, Map<String, String> rights, boolean apply) {
         _users = users;
         _defaults = defaults;
+        _rights = rights;
         _apply = apply;
     }
 
@@ -93,6 +104,15 @@ public final class GlftpdImporter {
 
     private void group(GlftpdPlan.GroupPlan plan) {
         String name = plan.getName();
+        String file = _rights.get(name.toLowerCase(Locale.ROOT));
+        // siteop and exempt are only ever filled by the flags of glftpd, which mean the same
+        if (file != null && !name.equals("siteop") && !name.equals("exempt")) {
+            if (_refused.add(name)) {
+                _report.add("group " + name + ": not created and nobody added to it: the permissions of DrFTPD "
+                        + "name it (" + file + "), its members would get those rights");
+            }
+            return;
+        }
         try {
             _users.checkNewGroupName(name, null);
         } catch (Exception e) {
@@ -110,8 +130,9 @@ public final class GlftpdImporter {
             _report.add("group " + name + ": would be created");
             return;
         }
+        Group group = null;
         try {
-            Group group = _users.createGroup(name);
+            group = _users.createGroup(name);
             group.setGroupSlots(plan.getSlots() == null ? 0 : plan.getSlots());
             group.setLeechSlots(plan.getLeechSlots() == null ? 0 : plan.getLeechSlots());
             group.setCreated(new Date());
@@ -122,6 +143,9 @@ public final class GlftpdImporter {
             logger.info("glftpd import: created group {}", name);
         } catch (Exception e) {
             _failures++;
+            if (group != null) {
+                _users.deleteGroup(name);
+            }
             logger.error("glftpd import: unable to create group {}", name, e);
             _report.add("group " + name + ": FAILED: " + e.getMessage());
         }
@@ -133,6 +157,7 @@ public final class GlftpdImporter {
             _users.checkNewUserName(name, null);
         } catch (Exception e) {
             _report.add("user " + name + ": left untouched: " + e.getMessage());
+            missingAdmin(plan);
             return;
         }
         boolean keepsPassword = canKeepPassword(plan);
@@ -178,6 +203,26 @@ public final class GlftpdImporter {
         user.getKeyedMap().setObject(key, value);
     }
 
+    /*
+     * Whether an earlier, interrupted run should have made the user an admin can't be told from the group, so
+     * this is only reported.
+     */
+    private void missingAdmin(GlftpdPlan.UserPlan plan) {
+        User user;
+        try {
+            user = _users.getUserByName(plan.getName());
+        } catch (Exception e) {
+            return;
+        }
+        for (String name : plan.getAdminOf()) {
+            Group group = _groups.get(name);
+            if (group != null && !group.isAdmin(user)) {
+                _report.add("user " + plan.getName() + ": is group admin of " + name + " in glftpd but not here, "
+                        + "if that is wanted: SITE CHANGEGROUPADMIN " + name + " " + plan.getName());
+            }
+        }
+    }
+
     private void create(GlftpdPlan.UserPlan plan, boolean keepsPassword) throws Exception {
         // everything which can fail on a bad defaultuser.conf before the account exists
         float ratio = plan.getRatio() != null ? plan.getRatio()
@@ -190,55 +235,78 @@ public final class GlftpdImporter {
         String tagline = plan.getTagline() != null ? plan.getTagline()
                 : _defaults.getProperty("tagline", "No tagline set.");
 
-        User user = _users.createUser(plan.getName());
-        // first of all: a new account must never be left with an empty password
-        user.setPassword(randomPassword());
-        if (keepsPassword) {
-            ((EncryptedBeanUser) user).setGlftpdPasswordHash(plan.getPasswordHash());
+        // no user without a group
+        if (!_groups.containsKey(plan.getPrimaryGroup()) && !_groups.containsKey(GlftpdConverter.NO_GROUP)) {
+            group(new GlftpdPlan.GroupPlan(GlftpdConverter.NO_GROUP));
         }
-        set(user, UserManagement.CREATED, plan.getCreated() != null ? plan.getCreated() : new Date());
-        set(user, UserManagement.LASTSEEN, new Date());
-        set(user, UserManagement.BANTIME, new Date());
-        set(user, UserManagement.COMMENT, plan.getComment());
-        set(user, UserManagement.IRCIDENT, "");
-        set(user, UserManagement.TAGLINE, tagline);
-        set(user, UserManagement.RATIO, ratio);
-        set(user, UserManagement.MAXLOGINS, maxLogins);
-        set(user, UserManagement.MAXLOGINSIP, maxLoginsIp);
-        set(user, UserManagement.MAXSIMUP, maxSimUp);
-        set(user, UserManagement.MAXSIMDN, maxSimDown);
-        set(user, UserManagement.WKLYALLOTMENT, 0L);
-        set(user, UserManagement.MONTHLYALLOTMENT, 0L);
-        user.setIdleTime(idleTime);
-        user.setCredits(plan.getCredits());
-
         Group primary = _groups.get(plan.getPrimaryGroup());
         if (primary == null) {
-            // no user without a group
-            if (!_groups.containsKey(GlftpdConverter.NO_GROUP)) {
-                group(new GlftpdPlan.GroupPlan(GlftpdConverter.NO_GROUP));
-            }
             primary = _groups.get(GlftpdConverter.NO_GROUP);
-            _report.add("user " + plan.getName() + ": group " + plan.getPrimaryGroup() + " is not there");
+            _report.add("user " + plan.getName() + ": group " + plan.getPrimaryGroup() + " is not used");
         }
-        if (primary != null) {
-            user.setGroup(primary);
+        if (primary == null) {
+            throw new IllegalStateException("there is no group for the user, neither its own nor NoGroup");
         }
+        Group main = primary;
+        List<Group> groups = new ArrayList<>();
         for (String name : plan.getGroups()) {
             if (name.equals(plan.getPrimaryGroup())) {
                 continue;
             }
             Group group = _groups.get(name);
             if (group == null) {
-                _report.add("user " + plan.getName() + ": not added to " + name + ", the group is not there");
-            } else {
-                user.addSecondaryGroup(group);
+                _report.add("user " + plan.getName() + ": not added to " + name);
+            } else if (group != main) {
+                groups.add(group);
             }
         }
+        // ident and host, so that "1.2.3.4" and "*@1.2.3.4" are one mask
+        Map<HostMask, String> masks = new LinkedHashMap<>();
         for (String mask : plan.getMasks()) {
-            user.addIPMask(mask);
+            HostMask parsed = new HostMask(mask);
+            if (!masks.keySet().stream().anyMatch(parsed::equals)) {
+                masks.put(parsed, mask);
+            }
         }
-        user.commit();
+        String password = randomPassword();
+
+        // saved once, when complete: an account is never on disk without its password
+        User user = _users.createUser(plan.getName(), created -> {
+            created.setPassword(password);
+            if (keepsPassword) {
+                ((EncryptedBeanUser) created).setGlftpdPasswordHash(plan.getPasswordHash());
+            }
+            set(created, UserManagement.CREATED, plan.getCreated() != null ? plan.getCreated() : new Date());
+            set(created, UserManagement.LASTSEEN, new Date());
+            set(created, UserManagement.BANTIME, new Date());
+            set(created, UserManagement.COMMENT, plan.getComment());
+            set(created, UserManagement.IRCIDENT, "");
+            set(created, UserManagement.TAGLINE, tagline);
+            set(created, UserManagement.RATIO, ratio);
+            set(created, UserManagement.MAXLOGINS, maxLogins);
+            set(created, UserManagement.MAXLOGINSIP, maxLoginsIp);
+            set(created, UserManagement.MAXSIMUP, maxSimUp);
+            set(created, UserManagement.MAXSIMDN, maxSimDown);
+            set(created, UserManagement.WKLYALLOTMENT, 0L);
+            set(created, UserManagement.MONTHLYALLOTMENT, 0L);
+            created.setIdleTime(idleTime);
+            created.setCredits(plan.getCredits());
+            created.setGroup(main);
+            for (Group group : groups) {
+                try {
+                    created.addSecondaryGroup(group);
+                } catch (DuplicateElementException e) {
+                    throw new IllegalStateException("group " + group.getName() + " twice", e);
+                }
+            }
+            for (String mask : masks.values()) {
+                try {
+                    created.addIPMask(mask);
+                } catch (DuplicateElementException e) {
+                    throw new IllegalStateException("IP mask " + mask + " twice", e);
+                }
+            }
+        });
 
         for (String name : plan.getAdminOf()) {
             Group group = _groups.get(name);
