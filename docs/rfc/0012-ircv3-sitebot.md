@@ -6,7 +6,7 @@
 
 Decide which IRCv3 extensions the sitebot should support after SASL. There is no "full IRCv3" to reach, so this RFC lists every extension, keeps the few that help a bot that announces and runs commands, and proposes them in three small phases.
 
-- **Status:** Draft, for discussion. The scope is for the maintainers to decide.
+- **Status:** Draft, scope agreed on 2026-12-24: phases A, B and C for 5.1, with B after A has been in a release. Not implemented yet.
 - **Addresses:** no open issue. The original request, [#57](https://github.com/drftpd-ng/drftpd/issues/57), is closed; its SASL part exists, and SASL EXTERNAL and SCRAM are being done separately for 5.0.
 - **Scope:** the `sitebot` plugin, its `irc.conf` and one new command. Master only. Target 5.1.
 
@@ -212,11 +212,11 @@ On JDK 25, unit tests and test bed for each phase.
 
 ## Open questions
 
-1. Do phase A (negotiation and tags)? **Recommendation: yes**, if 2 or 3 is a yes. Alone it brings little.
-2. Do phase B (accounts)? **Recommendation: yes**, after A has been in a release.
-3. Do phase C (bot mode, SASL login after an outage)? **Recommendation: yes.**
-4. Which values should `account.link` offer besides `off`: `either`, `both` or all? **Recommendation: all**, with `both` as the documented choice.
-5. Should an account link expire when it is not used for 90 days? **Recommendation: yes.**
-6. Link with a one-time code, or by typing the account name on FTP: code or name? **Recommendation: code.**
-7. Should `both` refuse everyone on a server without `account-tag`? **Recommendation: yes.**
-8. Should `UNIDENT` also remove account links? **Recommendation: yes.**
+1. Do phase A (negotiation and tags)? **Recommendation: yes**, if 2 or 3 is a yes. Alone it brings little. **Answered by the maintainer (2026-12-24):** yes.
+2. Do phase B (accounts)? **Recommendation: yes**, after A has been in a release. **Answered by the maintainer (2026-12-24):** yes, after A has been in a release.
+3. Do phase C (bot mode, SASL login after an outage)? **Recommendation: yes.** **Answered by the maintainer (2026-12-24):** yes.
+4. Which values should `account.link` offer besides `off`: `either`, `both` or all? **Recommendation: all**, with `both` as the documented choice. **Answered by the maintainer (2026-12-24):** all.
+5. Should an account link expire when it is not used for 90 days? **Recommendation: yes.** **Answered by the maintainer (2026-12-24):** yes.
+6. Link with a one-time code, or by typing the account name on FTP: code or name? **Recommendation: code.** **Answered by the maintainer (2026-12-24):** code.
+7. Should `both` refuse everyone on a server without `account-tag`? **Recommendation: yes.** **Answered by the maintainer (2026-12-24):** yes.
+8. Should `UNIDENT` also remove account links? **Recommendation: yes.** **Answered by the maintainer (2026-12-24):** yes.
