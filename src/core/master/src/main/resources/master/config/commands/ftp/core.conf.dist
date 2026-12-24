@@ -31,11 +31,12 @@ perms *
 
 # The client gives its name and version. It is kept for the session, logged at login (logs/master.log)
 # and can be announced to the sysops (CLIENT in config/plugins/sysop.conf).
+# % is for clients that send it before they log in
 CLNT {
 plugin org.drftpd.master.commands.dummy
 class Dummy
 method doDUMMY
-perms *
+perms % *
 }
 
 CPSV {

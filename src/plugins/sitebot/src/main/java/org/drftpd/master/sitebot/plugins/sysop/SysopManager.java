@@ -36,7 +36,15 @@ import java.util.Properties;
 public class SysopManager implements PluginInterface {
     private static final Logger logger = LogManager.getLogger(SysopManager.class);
 
-    public static HashMap<String, Integer> CONFIG;
+    /** Replaced as a whole on load, so a reload never leaves it half filled */
+    public static volatile HashMap<String, Integer> CONFIG;
+
+    private static final String[] LOGIN_KEYS = {"PASS", "IDNT", "USER"};
+    private static final String[] SITE_KEYS = {"ADDIP", "ADDUSER", "BAN", "CHANGE", "CHGRP", "CHPASS", "DELIP",
+            "DELUSER", "GADDUSER", "GIVE", "GRPREN", "KICK", "PASSWD", "PURGE", "READD", "RENUSER", "TAGLINE",
+            "TAKE", "UNBAN"};
+    /** 1 = don't show anything */
+    private static final int HIDE = 1;
 
     /**
      * @return true if the client name of a login is announced, off unless sysop.conf says otherwise
@@ -46,8 +54,26 @@ public class SysopManager implements PluginInterface {
         return value != null && (value == 0 || value == 2);
     }
 
-    static int clientSetting(Properties cfg) {
-        return Integer.parseInt(cfg.getProperty("CLIENT", "1"));
+    /**
+     * @return the value of the key, {@code missing} if it is not set. A value that is not 0, 1, 2 or 3 is
+     * logged and counts as 1: better not show a message than one the admin may have wanted to hide.
+     */
+    static int setting(Properties cfg, String key, int missing) {
+        String value = cfg.getProperty(key);
+        if (value == null) {
+            return missing;
+        }
+        return switch (value.trim()) {
+            case "0" -> 0;
+            case "1" -> HIDE;
+            case "2" -> 2;
+            case "3" -> 3;
+            default -> {
+                logger.warn("sysop.conf: invalid value '{}' for {}, expected 0, 1, 2 or 3: using 1 (don't show)",
+                        value, key);
+                yield HIDE;
+            }
+        };
     }
 
     public void startPlugin() {
@@ -68,37 +94,20 @@ public class SysopManager implements PluginInterface {
         loadConf();
     }
 
+    Properties readConf() {
+        return ConfigLoader.loadPluginConfig("sysop.conf");
+    }
+
     private void loadConf() {
-        Properties cfg = ConfigLoader.loadPluginConfig("sysop.conf");
-        if (CONFIG == null) {
-            CONFIG = new HashMap<>();
-        } else {
-            CONFIG.clear();
+        Properties cfg = readConf();
+        HashMap<String, Integer> config = new HashMap<>();
+        for (String key : LOGIN_KEYS) {
+            config.put(key, setting(cfg, key, 0));
         }
-
-        CONFIG.put("PASS", Integer.parseInt(cfg.getProperty("PASS", "0")));
-        CONFIG.put("IDNT", Integer.parseInt(cfg.getProperty("IDNT", "0")));
-        CONFIG.put("USER", Integer.parseInt(cfg.getProperty("USER", "0")));
-        CONFIG.put("CLIENT", clientSetting(cfg));
-
-        CONFIG.put("ADDIP", Integer.parseInt(cfg.getProperty("ADDIP", "0")));
-        CONFIG.put("ADDUSER", Integer.parseInt(cfg.getProperty("ADDUSER", "0")));
-        CONFIG.put("BAN", Integer.parseInt(cfg.getProperty("BAN", "0")));
-        CONFIG.put("CHANGE", Integer.parseInt(cfg.getProperty("CHANGE", "0")));
-        CONFIG.put("CHGRP", Integer.parseInt(cfg.getProperty("CHGRP", "0")));
-        CONFIG.put("CHPASS", Integer.parseInt(cfg.getProperty("CHPASS", "0")));
-        CONFIG.put("DELIP", Integer.parseInt(cfg.getProperty("DELIP", "0")));
-        CONFIG.put("DELUSER", Integer.parseInt(cfg.getProperty("DELUSER", "0")));
-        CONFIG.put("GADDUSER", Integer.parseInt(cfg.getProperty("GADDUSER", "0")));
-        CONFIG.put("GIVE", Integer.parseInt(cfg.getProperty("GIVE", "0")));
-        CONFIG.put("GRPREN", Integer.parseInt(cfg.getProperty("GRPREN", "0")));
-        CONFIG.put("KICK", Integer.parseInt(cfg.getProperty("KICK", "0")));
-        CONFIG.put("PASSWD", Integer.parseInt(cfg.getProperty("PASSWD", "0")));
-        CONFIG.put("PURGE", Integer.parseInt(cfg.getProperty("PURGE", "0")));
-        CONFIG.put("READD", Integer.parseInt(cfg.getProperty("READD", "0")));
-        CONFIG.put("RENUSER", Integer.parseInt(cfg.getProperty("RENUSER", "0")));
-        CONFIG.put("TAGLINE", Integer.parseInt(cfg.getProperty("TAGLINE", "0")));
-        CONFIG.put("TAKE", Integer.parseInt(cfg.getProperty("TAKE", "0")));
-        CONFIG.put("UNBAN", Integer.parseInt(cfg.getProperty("UNBAN", "0")));
+        for (String key : SITE_KEYS) {
+            config.put(key, setting(cfg, key, 0));
+        }
+        config.put("CLIENT", setting(cfg, "CLIENT", HIDE));
+        CONFIG = config;
     }
 }

@@ -26,6 +26,7 @@ import org.apache.logging.log4j.core.config.Property;
 import org.drftpd.master.GlobalContext;
 import org.drftpd.master.commands.CommandRequest;
 import org.drftpd.master.commands.CommandResponse;
+import org.drftpd.master.commands.CommandResponseInterface;
 import org.drftpd.master.commands.StandardCommandManager;
 import org.drftpd.master.commands.dummy.Dummy;
 import org.drftpd.master.vfs.DirectoryHandle;
@@ -36,6 +37,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -186,6 +188,34 @@ public class ClientNameTest {
         send("CLNT", "x\r\nERROR forged\u0007 ${user} {}");
         _conn.login("alice");
         assertEquals(List.of("INFO 'alice' uses FTP client 'xERROR forged {user} {}'"), _lines);
+    }
+
+    /** CLNT from the shipped configuration, run by the command manager with its permission check, without a user */
+    @Test
+    void shippedConfigurationAllowsClntBeforeLogin(@TempDir Path conf, @TempDir Path themes) throws IOException {
+        Assumptions.assumeTrue(System.getenv("DRFTPD_CONFIG_PATH") == null);
+        try (InputStream dist = getClass().getResourceAsStream("/master/config/commands/ftp/core.conf.dist")) {
+            Files.copy(dist, conf.resolve("core.conf.dist"));
+        }
+        Properties clnt = GlobalContext.loadCommandConfig(conf.toAbsolutePath().toString()).get("clnt");
+
+        assertEquals(200, execute(clnt, themes, "FlashFXP 5.4").getCode());
+        assertEquals("FlashFXP 5.4", ClientName.get(_conn));
+        assertTrue(_lines.isEmpty(), "nothing is logged without a login: " + _lines);
+
+        // the line of earlier versions, kept by an installation with its own core.conf
+        clnt.setProperty("perms", "*");
+        assertEquals(500, execute(clnt, themes, "refused").getCode());
+        assertEquals("FlashFXP 5.4", ClientName.get(_conn));
+    }
+
+    private CommandResponseInterface execute(Properties clnt, Path themes, String argument) {
+        HashMap<String, Properties> commands = new HashMap<>();
+        commands.put("clnt", clnt);
+        StandardCommandManager manager = new StandardCommandManager();
+        manager.initialize(commands, themes.toAbsolutePath().toString());
+        _conn.setCommands(commands);
+        return manager.execute(new CommandRequest("CLNT", argument, new DirectoryHandle("/"), null, _conn, clnt));
     }
 
     /**

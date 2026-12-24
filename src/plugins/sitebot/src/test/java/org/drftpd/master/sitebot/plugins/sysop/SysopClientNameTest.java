@@ -97,7 +97,7 @@ public class SysopClientNameTest {
 
     @Test
     void offByDefault() throws Exception {
-        assertEquals(1, SysopManager.clientSetting(new Properties()));
+        assertEquals(1, SysopManager.setting(new Properties(), "CLIENT", 1));
         for (Integer value : new Integer[]{null, 1, 3}) {
             SysopManager.CONFIG.put("CLIENT", value);
             clnt("before");
@@ -139,6 +139,61 @@ public class SysopClientNameTest {
         login();
         new SysopPostHook().doCLNTPostHook(request("NOOP", "x"), new CommandResponse(200, "Command okay"));
         assertNull(next());
+    }
+
+    /** A plugin whose sysop.conf is the given text */
+    private static SysopManager manager(Properties conf) {
+        return new SysopManager() {
+            @Override
+            Properties readConf() {
+                return conf;
+            }
+        };
+    }
+
+    private static Properties conf(String... pairs) {
+        Properties p = new Properties();
+        for (int i = 0; i < pairs.length; i += 2) {
+            p.setProperty(pairs[i], pairs[i + 1]);
+        }
+        return p;
+    }
+
+    @Test
+    void invalidValuesAtStartHideTheMessageAndKeepTheOthers() {
+        SysopManager manager = manager(conf("CLIENT", "on", "PASS", "", "USER", "7", "BAN", "3 ", "KICK", "2"));
+        manager.startPlugin();
+        try {
+            assertEquals(1, SysopManager.CONFIG.get("CLIENT"));
+            assertEquals(1, SysopManager.CONFIG.get("PASS"));
+            assertEquals(1, SysopManager.CONFIG.get("USER"));
+            assertEquals(3, SysopManager.CONFIG.get("BAN"));
+            assertEquals(2, SysopManager.CONFIG.get("KICK"));
+            assertEquals(0, SysopManager.CONFIG.get("UNBAN"), "not set");
+            assertFalse(SysopManager.showClient());
+        } finally {
+            manager.stopPlugin("test");
+        }
+    }
+
+    @Test
+    void reloadTrimsAndKeepsMutedMessagesMuted() {
+        Properties conf = conf("CLIENT", "0 ", "DELUSER", "1", "TAKE", "1");
+        SysopManager manager = manager(conf);
+        manager.startPlugin();
+        try {
+            assertTrue(SysopManager.showClient(), "trailing space");
+            conf.setProperty("CLIENT", "yes");
+            conf.setProperty("DELUSER", "off");
+            manager.onReloadEvent(null);
+            assertFalse(SysopManager.showClient());
+            assertEquals(1, SysopManager.CONFIG.get("DELUSER"));
+            // the keys after the bad one are still read
+            assertEquals(1, SysopManager.CONFIG.get("TAKE"));
+            assertEquals(22 + 1, SysopManager.CONFIG.size());
+        } finally {
+            manager.stopPlugin("test");
+        }
     }
 
     @Test
