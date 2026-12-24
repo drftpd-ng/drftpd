@@ -115,7 +115,12 @@ final class MkvSample implements SampleContainer {
         }
         SampleTrack track = out.track(number);
         track.addDataLength(data);
-        in.skip(data, track);
+        if (track.missingSignature() > 0) {
+            byte[] head = in.take((int) Math.min(data, SampleTrack.MAX_BLOCK_SIGNATURE));
+            track.addBlockSignature(head, data);
+            data -= head.length;
+        }
+        in.skip(data, null);
     }
 
     private static int readId(SampleInput in, SrsOutput out) throws IOException {

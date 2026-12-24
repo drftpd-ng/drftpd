@@ -21,7 +21,6 @@ import org.drftpd.srr.common.SrrProtocol;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
-import java.nio.channels.SeekableByteChannel;
 import java.nio.charset.StandardCharsets;
 
 /**
@@ -44,13 +43,13 @@ final class SrsBuilder {
     private SrsBuilder() {
     }
 
-    static byte[] build(SeekableByteChannel channel, String fileName, long maxBytes) throws IOException {
-        long size = channel.size();
+    static byte[] build(SampleFile file, String fileName, long maxBytes) throws IOException {
+        long size = file.size();
         if (size > Math.min(maxBytes, SrrProtocol.MAX_SAMPLE_BYTES)) {
             throw new SampleException("too large, " + size + " bytes");
         }
-        SampleContainer container = detect(channel, size);
-        return build(container, new SampleInput(channel), fileName, SrrProtocol.MAX_SRS_BYTES);
+        SampleContainer container = detect(file);
+        return build(container, new SampleInput(file), fileName, SrrProtocol.MAX_SRS_BYTES);
     }
 
     static byte[] build(SampleContainer container, SampleInput in, String fileName, int maxSrsBytes)
@@ -70,17 +69,12 @@ final class SrsBuilder {
     }
 
     /** The format follows from the content, not from the file name. */
-    static SampleContainer detect(SeekableByteChannel channel, long size) throws IOException {
-        if (size < MIN_SIZE) {
-            throw new SampleException("too small, " + size + " bytes");
+    static SampleContainer detect(SampleFile file) throws IOException {
+        if (file.size() < MIN_SIZE) {
+            throw new SampleException("too small, " + file.size() + " bytes");
         }
         ByteBuffer start = ByteBuffer.allocate(8);
-        channel.position(0);
-        while (start.hasRemaining()) {
-            if (channel.read(start) < 0) {
-                throw new SampleException("the file changed while reading");
-            }
-        }
+        file.read(0, start);
         if (start.getInt(0) == MkvSample.ID_EBML) {
             return new MkvSample();
         }

@@ -22,7 +22,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
-import java.nio.channels.SeekableByteChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -46,9 +45,7 @@ public class SrsBuilderTest {
     private byte[] build(byte[] sample, long maxBytes) throws IOException {
         Path file = tmp.resolve("sample.bin");
         Files.write(file, sample);
-        try (SeekableByteChannel ch = Files.newByteChannel(file)) {
-            return SrsBuilder.build(ch, "rel-sample.mkv", maxBytes);
-        }
+        return SrsBuilder.build(new SampleFile(file), "rel-sample.mkv", maxBytes);
     }
 
     private String refused(byte[] sample) {
@@ -85,6 +82,42 @@ public class SrsBuilderTest {
         checkTrack(r, 2, 0, cat(data(2, 300), data(4, 400), data(5, 64), data(6, 240)));
         // track data (1304) and the attachment (500) are gone
         assertTrue(srs.length < sample.length - 1804 + 700, "SRS has " + srs.length + " bytes");
+    }
+
+    /** Text with one byte that is not ASCII at each of the given positions. */
+    private static byte[] text(int length, int... binary) {
+        byte[] b = new byte[length];
+        Arrays.fill(b, (byte) 'a');
+        for (int i : binary) {
+            b[i] = (byte) 200;
+        }
+        return b;
+    }
+
+    /** Lengths computed with the rule of pyReSample. */
+    @Test
+    public void mkvSignatureGoesOnWhileItEndsInText() throws IOException {
+        assertEquals(256, SampleTrack.blockSignatureLength(text(600, 255), 600, 0));
+        assertEquals(256, SampleTrack.blockSignatureLength(text(600, 192), 600, 0));
+        assertEquals(512, SampleTrack.blockSignatureLength(text(600, 191, 511), 600, 0));
+        assertEquals(768, SampleTrack.blockSignatureLength(text(1000, 710), 1000, 0));
+        assertEquals(412, SampleTrack.blockSignatureLength(text(1000, 400), 1000, 100));
+        // the last step that counts, then the first that does not
+        assertEquals(9984, SampleTrack.blockSignatureLength(text(9984, 9983), 9984, 0));
+        assertEquals(256, SampleTrack.blockSignatureLength(text(9984), 20000, 0));
+        assertEquals(246, SampleTrack.blockSignatureLength(text(5), 5, 10));
+        assertEquals(56, SampleTrack.blockSignatureLength(text(60, 58), 60, 200));
+
+        // track 1 starts with encoder options, track 2 has text lines
+        byte[] options = text(3000, 710);
+        byte[] sample = cat(element("1a45dfa3", element("4282", "matroska".getBytes())),
+                element("18538067", element("1f43b675", block("a3", 1, 0, options), block("a3", 2, 0, text(100)),
+                        block("a3", 1, 0, data(1, 500)), block("a3", 2, 0, text(100)), block("a3", 2, 0, text(100)))));
+        SrsReplay r = SrsReplay.mkv(build(sample), sample);
+        checkFile(r, sample);
+        assertArrayEquals(Arrays.copyOf(options, 768), r.tracks.get(1L).signature());
+        assertArrayEquals(text(256), r.tracks.get(2L).signature());
+        assertEquals(3500, r.tracks.get(1L).length());
     }
 
     @Test

@@ -31,7 +31,7 @@ public final class SampleResult implements Serializable {
         OK,
         /** Not a container we support, or a broken, crafted or too large one: asking again gives the same answer. */
         NO_DATA,
-        /** The slave is still reading another sample: ask again later. */
+        /** The slave is still reading another sample, or this one changed while it was read: ask again later. */
         BUSY
     }
 
@@ -53,8 +53,8 @@ public final class SampleResult implements Serializable {
         return new SampleResult(Status.NO_DATA, reason, null);
     }
 
-    public static SampleResult busy() {
-        return new SampleResult(Status.BUSY, "the slave is reading another sample", null);
+    public static SampleResult busy(String reason) {
+        return new SampleResult(Status.BUSY, reason, null);
     }
 
     public Status getStatus() {

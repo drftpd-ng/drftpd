@@ -203,7 +203,7 @@ public class SrrBuilderTest {
         assertArrayEquals(srr(s, Map.of()), b.build(s, false).getSrr());
 
         s.offline = Set.of();
-        sample(s, "Sample/a.mkv", SampleResult.busy());
+        sample(s, "Sample/a.mkv", SampleResult.busy("busy"));
         assertEquals(BuildResult.Status.RETRY, b.build(s, true).getStatus());
         assertArrayEquals(srr(s, Map.of()), b.build(s, false).getSrr());
     }

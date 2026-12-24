@@ -28,6 +28,16 @@ final class SampleTrack {
     /** "256 bytes by default", srr_spec.txt section XII, SIG_SIZE. */
     static final int SIGNATURE_SIZE = 256;
 
+    /**
+     * pyReSample makes the signature of a Matroska track longer, in steps of SIGNATURE_SIZE, while it ends in text:
+     * the encoder options at the start of a video are the same in many files. When this many steps are still text it
+     * is a subtitle track, which gets SIGNATURE_SIZE.
+     */
+    private static final int TEXT_STEPS = 40;
+    private static final int TEXT_LENGTH = 64;
+    /** The most data of one block that {@link #addBlockSignature} looks at. */
+    static final int MAX_BLOCK_SIGNATURE = (TEXT_STEPS - 1) * SIGNATURE_SIZE;
+
     private final long _number;
     private long _dataLength;
     private final ByteArrayOutputStream _signature = new ByteArrayOutputStream(SIGNATURE_SIZE);
@@ -49,7 +59,44 @@ final class SampleTrack {
     }
 
     int missingSignature() {
-        return SIGNATURE_SIZE - _signature.size();
+        return Math.max(0, SIGNATURE_SIZE - _signature.size());
+    }
+
+    /**
+     * Adds the start of a Matroska block, of a length chosen like pyReSample does.
+     *
+     * @param head       the first bytes of the data of the block, up to {@link #MAX_BLOCK_SIGNATURE}
+     * @param dataLength length of all the data of the block
+     */
+    void addBlockSignature(byte[] head, long dataLength) {
+        if (missingSignature() > 0) {
+            _signature.write(head, 0, Math.min(head.length, blockSignatureLength(head, dataLength, _signature.size())));
+        }
+    }
+
+    static int blockSignatureLength(byte[] head, long dataLength, int already) {
+        for (int step = 1; step < TEXT_STEPS; step++) {
+            int end = SIGNATURE_SIZE * step - already;
+            long from = end - TEXT_LENGTH;
+            if (from < 0) {
+                // as pyReSample: a negative start counts from the end of the block
+                from = Math.max(0, dataLength + from);
+            }
+            if (!isText(head, from, end)) {
+                return end;
+            }
+        }
+        return SIGNATURE_SIZE - already;
+    }
+
+    /** Nothing at all counts as text: a short block does not end the search. */
+    private static boolean isText(byte[] data, long from, int to) {
+        for (long i = from; i < Math.min(to, data.length); i++) {
+            if (data[(int) i] < 0) {
+                return false;
+            }
+        }
+        return true;
     }
 
     void addSignature(byte[] data, int offset, int length) {

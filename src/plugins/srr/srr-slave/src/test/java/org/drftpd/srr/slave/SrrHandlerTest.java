@@ -28,11 +28,16 @@ import java.io.ByteArrayOutputStream;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.RandomAccessFile;
+import java.io.UncheckedIOException;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
@@ -166,6 +171,42 @@ public class SrrHandlerTest {
         assertEquals(SampleResult.Status.BUSY,
                 SrrHandler.readSample(roots, "/MOVIES/Rel-GRP/s.mkv", 1 << 20, lock).getStatus());
         assertEquals(0, lock.availablePermits());
+    }
+
+    /** A retry can still give an answer: the master must not take it as final. */
+    @Test
+    public void aSampleThatIsMovedWhileItIsReadIsBusy() throws Exception {
+        Path sample = Files.createDirectories(root.resolve("MOVIES/Rel-GRP/Sample")).resolve("s.avi");
+        try (RandomAccessFile f = new RandomAccessFile(sample.toFile(), "rw")) {
+            // one frame that fills the file: read in about 4 seconds
+            int size = 60 << 20;
+            f.write(SampleBytes.cat("RIFF".getBytes(), SampleBytes.le(size - 8), "AVI LIST".getBytes(),
+                    SampleBytes.le(size - 20), "movi00dc".getBytes(), SampleBytes.le(size - 32)));
+            f.setLength(size);
+        }
+        Semaphore lock = new Semaphore(1);
+        CompletableFuture<SampleResult> reading = CompletableFuture.supplyAsync(() -> {
+            try {
+                return SrrHandler.readSample(roots, "/MOVIES/Rel-GRP/Sample/s.avi", 100 << 20, lock);
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        });
+        Thread.sleep(500);
+        assertFalse(reading.isDone(), "still reading");
+        // the way the slave does it, see SlaveRenameMergeTest for the retries
+        for (int attempt = 0; ; attempt++) {
+            try {
+                Files.move(root.resolve("MOVIES/Rel-GRP"), root.resolve("MOVIES/Pre-GRP"),
+                        StandardCopyOption.ATOMIC_MOVE);
+                break;
+            } catch (AccessDeniedException e) {
+                assertTrue(attempt < 50, "the rename was refused for a second");
+                Thread.sleep(20);
+            }
+        }
+        assertEquals(SampleResult.Status.BUSY, reading.get(10, TimeUnit.SECONDS).getStatus());
+        assertEquals(1, lock.availablePermits());
     }
 
     @Test

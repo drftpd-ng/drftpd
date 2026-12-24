@@ -22,7 +22,6 @@ import org.drftpd.srr.common.SrrProtocol;
 import java.io.IOException;
 import java.io.InterruptedIOException;
 import java.nio.ByteBuffer;
-import java.nio.channels.SeekableByteChannel;
 import java.util.concurrent.TimeUnit;
 import java.util.function.LongSupplier;
 import java.util.zip.CRC32;
@@ -30,7 +29,7 @@ import java.util.zip.CRC32;
 /**
  * Reads a sample once, from start to end, through one small buffer, and computes the CRC32 of the whole file on the
  * way. Reading is slowed down to a fixed rate so that transfers keep the disk, and ends with a
- * {@link SampleException} when it takes too long.
+ * {@link SampleException} when it takes too long. The file is closed while waiting, see {@link SampleFile}.
  */
 final class SampleInput {
 
@@ -38,35 +37,35 @@ final class SampleInput {
         void sleep(long nanos) throws InterruptedException;
     }
 
-    private static final int BUFFER_SIZE = 64 * 1024;
+    /** 16 reads per second at the normal rate: each one opens the file. */
+    private static final int BUFFER_SIZE = 1024 * 1024;
 
-    private final SeekableByteChannel _channel;
+    private final SampleFile _file;
     private final long _size;
     private final long _bytesPerSecond;
     private final LongSupplier _clock;
     private final Sleeper _sleeper;
     private final long _start;
     private final long _timeoutNanos;
-    private final ByteBuffer _buffer = ByteBuffer.allocate(BUFFER_SIZE).flip();
+    private final ByteBuffer _buffer;
     private final CRC32 _crc = new CRC32();
-    /** Bytes read from the channel into the buffer so far. */
+    /** Bytes read from the file into the buffer so far. */
     private long _loaded;
 
-    SampleInput(SeekableByteChannel channel) throws IOException {
-        this(channel, SrrProtocol.SAMPLE_BYTES_PER_SECOND, TimeUnit.SECONDS.toNanos(SrrProtocol.SAMPLE_TIMEOUT_SECONDS),
+    SampleInput(SampleFile file) {
+        this(file, SrrProtocol.SAMPLE_BYTES_PER_SECOND, TimeUnit.SECONDS.toNanos(SrrProtocol.SAMPLE_TIMEOUT_SECONDS),
                 System::nanoTime, TimeUnit.NANOSECONDS::sleep);
     }
 
-    SampleInput(SeekableByteChannel channel, long bytesPerSecond, long timeoutNanos, LongSupplier clock,
-                Sleeper sleeper) throws IOException {
-        _channel = channel;
-        _size = channel.size();
+    SampleInput(SampleFile file, long bytesPerSecond, long timeoutNanos, LongSupplier clock, Sleeper sleeper) {
+        _file = file;
+        _size = file.size();
+        _buffer = ByteBuffer.allocate((int) Math.min(BUFFER_SIZE, _size)).flip();
         _bytesPerSecond = bytesPerSecond;
         _timeoutNanos = timeoutNanos;
         _clock = clock;
         _sleeper = sleeper;
         _start = clock.getAsLong();
-        channel.position(0);
     }
 
     long size() {
@@ -121,6 +120,22 @@ final class SampleInput {
         }
     }
 
+    /** Reads some track data into memory. The caller bounds the length. */
+    byte[] take(int length) throws IOException {
+        checkLength(length);
+        byte[] data = new byte[length];
+        int done = 0;
+        while (done < length) {
+            if (!_buffer.hasRemaining()) {
+                fill();
+            }
+            int n = Math.min(length - done, _buffer.remaining());
+            _buffer.get(data, done, n);
+            done += n;
+        }
+        return data;
+    }
+
     /** Reads a few bytes anywhere in the file. Only valid after {@link #finish()}. */
     byte[] readAt(long offset, int length) throws IOException {
         if (offset < 0 || length < 0 || length > BUFFER_SIZE || offset > _size - length) {
@@ -128,17 +143,12 @@ final class SampleInput {
         }
         checkTime();
         ByteBuffer data = ByteBuffer.allocate(length);
-        _channel.position(offset);
-        while (data.hasRemaining()) {
-            if (_channel.read(data) < 0) {
-                throw new SampleException("the file changed while reading");
-            }
-        }
+        _file.read(offset, data);
         return data.array();
     }
 
     /**
-     * Checks that the whole file was read and did not change size meanwhile.
+     * Checks that the whole file was read and did not change meanwhile.
      *
      * @return the CRC32 of the file
      */
@@ -146,9 +156,7 @@ final class SampleInput {
         if (remaining() != 0) {
             throw new SampleException(remaining() + " bytes left after the last element");
         }
-        if (_channel.size() != _size) {
-            throw new SampleException("the file changed while reading");
-        }
+        _file.checkUnchanged();
         return _crc.getValue();
     }
 
@@ -165,18 +173,14 @@ final class SampleInput {
         throttle();
         _buffer.clear();
         _buffer.limit((int) Math.min(BUFFER_SIZE, _size - _loaded));
-        int n;
-        do {
-            n = _channel.read(_buffer);
-            checkTime();
-        } while (n == 0);
-        if (n < 0) {
-            _buffer.limit(0);
-            throw new SampleException("the file changed while reading");
+        try {
+            _file.read(_loaded, _buffer);
+        } finally {
+            _buffer.flip();
         }
-        _buffer.flip();
-        _crc.update(_buffer.array(), 0, n);
-        _loaded += n;
+        _crc.update(_buffer.array(), 0, _buffer.limit());
+        _loaded += _buffer.limit();
+        checkTime();
     }
 
     private void throttle() throws IOException {

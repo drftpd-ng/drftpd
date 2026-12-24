@@ -167,10 +167,12 @@ public class SrrHandler extends AbstractHandler {
             throws IOException {
         Path file = SlavePathResolver.resolve(roots, vfsPath);
         if (!lock.tryAcquire()) {
-            return SampleResult.busy();
+            return SampleResult.busy("the slave is reading another sample");
         }
-        try (SeekableByteChannel ch = Files.newByteChannel(file, StandardOpenOption.READ)) {
-            return SampleResult.ok(SrsBuilder.build(ch, file.getFileName().toString(), maxBytes));
+        try {
+            return SampleResult.ok(SrsBuilder.build(new SampleFile(file), file.getFileName().toString(), maxBytes));
+        } catch (SampleChangedException e) {
+            return SampleResult.busy(e.getMessage());
         } catch (SampleException e) {
             return SampleResult.noData(e.getMessage());
         } finally {

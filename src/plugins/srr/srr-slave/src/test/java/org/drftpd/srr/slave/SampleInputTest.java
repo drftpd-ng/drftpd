@@ -17,16 +17,19 @@
  */
 package org.drftpd.srr.slave;
 
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.File;
 import java.io.IOException;
 import java.nio.channels.SeekableByteChannel;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.FileTime;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -35,29 +38,22 @@ import static org.junit.jupiter.api.Assertions.*;
 /** The read rate and the time limit, with a clock that only moves when the reader sleeps. */
 public class SampleInputTest {
 
-    private static final int SIZE = 1024 * 1024;
+    private static final int SIZE = 16 * 1024 * 1024;
 
     @TempDir
     Path tmp;
 
     private Path file;
-    private SeekableByteChannel channel;
     private final AtomicLong clock = new AtomicLong();
 
     @BeforeEach
     public void setUp() throws IOException {
         file = tmp.resolve("x");
         Files.write(file, new byte[SIZE]);
-        channel = Files.newByteChannel(file, StandardOpenOption.READ);
-    }
-
-    @AfterEach
-    public void tearDown() throws IOException {
-        channel.close();
     }
 
     private SampleInput input(long bytesPerSecond, long timeoutSeconds) throws IOException {
-        return new SampleInput(channel, bytesPerSecond, TimeUnit.SECONDS.toNanos(timeoutSeconds), clock::get,
+        return new SampleInput(new SampleFile(file), bytesPerSecond, TimeUnit.SECONDS.toNanos(timeoutSeconds), clock::get,
                 clock::addAndGet);
     }
 
@@ -82,12 +78,51 @@ public class SampleInputTest {
         SampleInput in = input(SIZE, 60);
         in.skip(SIZE, null);
         Files.write(file, new byte[1], StandardOpenOption.APPEND);
-        assertThrows(SampleException.class, in::finish);
+        assertThrows(SampleChangedException.class, in::finish);
+    }
+
+    @Test
+    public void aFileThatIsWrittenToWhileReadingEndsTheRead() throws IOException {
+        SampleInput in = new SampleInput(new SampleFile(file), SIZE, Long.MAX_VALUE, clock::get, n -> {
+            try {
+                // same size, other content
+                Files.write(file, new byte[]{1}, StandardOpenOption.WRITE);
+                Files.setLastModifiedTime(file, FileTime.fromMillis(1_000_000));
+            } catch (IOException e) {
+                throw new AssertionError(e);
+            }
+        });
+        assertThrows(SampleChangedException.class, () -> in.skip(SIZE, null));
+    }
+
+    /** What a PRE or a nuke does on the slave. With the file open, Windows refuses it. */
+    @Test
+    public void theReleaseCanBeRenamedWhileASampleIsRead() throws IOException {
+        Path release = Files.createDirectories(tmp.resolve("Rel-GRP"));
+        Files.createDirectories(release.resolve("Sample"));
+        Path sample = Files.move(file, release.resolve("Sample/s.mkv"));
+        if (File.separatorChar == '\\') {
+            try (SeekableByteChannel open = Files.newByteChannel(sample, StandardOpenOption.READ)) {
+                assertTrue(open.isOpen());
+                assertThrows(AccessDeniedException.class, () -> Files.move(release, tmp.resolve("PRE-GRP"),
+                        StandardCopyOption.ATOMIC_MOVE));
+            }
+        }
+        SampleInput in = new SampleInput(new SampleFile(sample), SIZE, Long.MAX_VALUE, clock::get, n -> {
+            clock.addAndGet(n);
+            try {
+                Files.move(release, tmp.resolve("PRE-GRP"), StandardCopyOption.ATOMIC_MOVE);
+            } catch (IOException e) {
+                throw new AssertionError("the rename was refused", e);
+            }
+        });
+        assertThrows(SampleChangedException.class, () -> in.skip(SIZE, null));
+        assertTrue(Files.exists(tmp.resolve("PRE-GRP/Sample/s.mkv")));
     }
 
     @Test
     public void interruptEndsTheRead() throws IOException {
-        SampleInput in = new SampleInput(channel, 1, Long.MAX_VALUE, clock::get, n -> {
+        SampleInput in = new SampleInput(new SampleFile(file), 1, Long.MAX_VALUE, clock::get, n -> {
             throw new InterruptedException();
         });
         assertThrows(IOException.class, () -> in.skip(SIZE, null));
