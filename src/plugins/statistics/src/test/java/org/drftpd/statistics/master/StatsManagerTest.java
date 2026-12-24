@@ -20,6 +20,8 @@ package org.drftpd.statistics.master;
 import org.drftpd.master.stats.ExtendedTimedStats;
 import org.junit.jupiter.api.Test;
 
+import java.time.ZoneId;
+import java.time.DayOfWeek;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Calendar;
@@ -60,33 +62,39 @@ public class StatsManagerTest {
         return at(year, month, day, hour, Calendar.SUNDAY).getTimeInMillis();
     }
 
+    /** The periods for "now" as a calendar, which carries the first day of the week. */
+    private static List<Integer> periods(long upload, Calendar now) {
+        DayOfWeek first = now.getFirstDayOfWeek() == Calendar.MONDAY ? DayOfWeek.MONDAY : DayOfWeek.SUNDAY;
+        return StatsManager.getPeriodsCountingUpload(upload, now.toInstant().atZone(ZoneId.systemDefault()), first);
+    }
+
     @Test
     public void testUploadTodayCountsInAllPeriods() {
         Calendar now = at(2026, Calendar.NOVEMBER, 19, 15, Calendar.SUNDAY); // Thursday
         assertEquals(List.of(ExtendedTimedStats.P_ALL, ExtendedTimedStats.P_MONTH,
                         ExtendedTimedStats.P_WEEK, ExtendedTimedStats.P_DAY),
-                StatsManager.getPeriodsCountingUpload(time(2026, Calendar.NOVEMBER, 19, 1), now));
+                periods(time(2026, Calendar.NOVEMBER, 19, 1), now));
     }
 
     @Test
     public void testUploadEarlierThisWeek() {
         Calendar now = at(2026, Calendar.NOVEMBER, 19, 15, Calendar.SUNDAY);
         assertEquals(List.of(ExtendedTimedStats.P_ALL, ExtendedTimedStats.P_MONTH, ExtendedTimedStats.P_WEEK),
-                StatsManager.getPeriodsCountingUpload(time(2026, Calendar.NOVEMBER, 16, 12), now));
+                periods(time(2026, Calendar.NOVEMBER, 16, 12), now));
     }
 
     @Test
     public void testUploadEarlierThisMonth() {
         Calendar now = at(2026, Calendar.NOVEMBER, 19, 15, Calendar.SUNDAY);
         assertEquals(List.of(ExtendedTimedStats.P_ALL, ExtendedTimedStats.P_MONTH),
-                StatsManager.getPeriodsCountingUpload(time(2026, Calendar.NOVEMBER, 3, 12), now));
+                periods(time(2026, Calendar.NOVEMBER, 3, 12), now));
     }
 
     @Test
     public void testUploadLastMonthOnlyCountsInAll() {
         Calendar now = at(2026, Calendar.NOVEMBER, 19, 15, Calendar.SUNDAY);
         assertEquals(List.of(ExtendedTimedStats.P_ALL),
-                StatsManager.getPeriodsCountingUpload(time(2026, Calendar.OCTOBER, 30, 12), now));
+                periods(time(2026, Calendar.OCTOBER, 30, 12), now));
     }
 
     @Test
@@ -95,20 +103,18 @@ public class StatsManagerTest {
         long sunday = time(2026, Calendar.NOVEMBER, 15, 12);
         // US weeks start on Sunday: the upload is in this week
         assertEquals(List.of(ExtendedTimedStats.P_ALL, ExtendedTimedStats.P_MONTH, ExtendedTimedStats.P_WEEK),
-                StatsManager.getPeriodsCountingUpload(sunday, at(2026, Calendar.NOVEMBER, 16, 9, Calendar.SUNDAY)));
+                periods(sunday, at(2026, Calendar.NOVEMBER, 16, 9, Calendar.SUNDAY)));
         // european.cal: the week started on Monday, so the upload was in last week
         assertEquals(List.of(ExtendedTimedStats.P_ALL, ExtendedTimedStats.P_MONTH),
-                StatsManager.getPeriodsCountingUpload(sunday, at(2026, Calendar.NOVEMBER, 16, 9, Calendar.MONDAY)));
+                periods(sunday, at(2026, Calendar.NOVEMBER, 16, 9, Calendar.MONDAY)));
     }
 
-    private static String periods(String zone, int firstDayOfWeek, String upload, String now) {
+    private static String periods(String zone, DayOfWeek firstDayOfWeek, String upload, String now) {
         TimeZone saved = TimeZone.getDefault();
         try {
             TimeZone.setDefault(TimeZone.getTimeZone(zone));
-            Calendar cal = Calendar.getInstance(Locale.US);
-            cal.setFirstDayOfWeek(firstDayOfWeek);
-            cal.setTimeInMillis(Instant.parse(now).toEpochMilli());
-            return StatsManager.getPeriodsCountingUpload(Instant.parse(upload).toEpochMilli(), cal).toString();
+            return StatsManager.getPeriodsCountingUpload(Instant.parse(upload).toEpochMilli(),
+                    Instant.parse(now).atZone(ZoneId.systemDefault()), firstDayOfWeek).toString();
         } finally {
             TimeZone.setDefault(saved);
         }
@@ -120,12 +126,12 @@ public class StatsManagerTest {
         // Havana 2026-11-01 has two midnights (04:00Z and 05:00Z): the day starts at the second one
         for (String upload : new String[]{"2026-11-01T03:59:59Z", "2026-11-01T04:00:00Z", "2026-11-01T04:59:59Z",
                 "2026-11-01T05:00:00Z"}) {
-            out.add(upload + " " + periods("America/Havana", Calendar.SUNDAY, upload, "2026-11-01T12:00:00Z"));
+            out.add(upload + " " + periods("America/Havana", DayOfWeek.SUNDAY, upload, "2026-11-01T12:00:00Z"));
         }
         // 2026-03-08 has no midnight, the day starts at 05:00Z
         for (String upload : new String[]{"2026-03-08T04:59:59Z", "2026-03-08T05:00:00Z"}) {
-            out.add(upload + " " + periods("America/Havana", Calendar.SUNDAY, upload, "2026-03-08T12:00:00Z"));
-            out.add(upload + " " + periods("America/Havana", Calendar.MONDAY, upload, "2026-03-12T12:00:00Z"));
+            out.add(upload + " " + periods("America/Havana", DayOfWeek.SUNDAY, upload, "2026-03-08T12:00:00Z"));
+            out.add(upload + " " + periods("America/Havana", DayOfWeek.MONDAY, upload, "2026-03-12T12:00:00Z"));
         }
         assertEquals("""
                 2026-11-01T03:59:59Z [0]

@@ -22,6 +22,8 @@ import org.drftpd.master.cron.TimeManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.time.ZonedDateTime;
+import java.time.ZoneId;
 import java.text.ParseException;
 import java.text.SimpleDateFormat;
 import java.util.Calendar;
@@ -47,7 +49,7 @@ public class TimeManagerTest {
     @BeforeEach
     void setUp() {
         _lastReset = Calendar.ERA;
-        _tm = new TimeManager(Calendar.getInstance());
+        _tm = new TimeManager(ZonedDateTime.now());
         _tm.addTimeEvent(new TimeTester());
         _tm.addTimeEvent(new TimeTesterAdder());
     }
@@ -65,7 +67,7 @@ public class TimeManagerTest {
         date = df.parse("1/1/08 00:00"); // tuesday, so never gonna be the First the of Week
         System.out.println("Testing date - " + date);
         cal.setTime(date);
-        _tm.doReset(cal);
+        _tm.doReset(zoned(cal));
         assertEquals(Calendar.YEAR, _lastReset);
         assertFalse(_resetWeek);
 
@@ -75,7 +77,7 @@ public class TimeManagerTest {
         date = df.parse("2/1/07 00:00");
         System.out.println("Testing date - " + date);
         cal.setTime(date);
-        _tm.doReset(cal);
+        _tm.doReset(zoned(cal));
         assertEquals(Calendar.MONTH, _lastReset);
         assertFalse(_resetWeek);
 
@@ -85,7 +87,7 @@ public class TimeManagerTest {
         date = df.parse("2/3/07 00:00");
         System.out.println("Testing date - " + date);
         cal.setTime(date);
-        _tm.doReset(cal);
+        _tm.doReset(zoned(cal));
         assertEquals(Calendar.DAY_OF_MONTH, _lastReset);
         assertFalse(_resetWeek);
 
@@ -95,7 +97,7 @@ public class TimeManagerTest {
         date = df.parse("1/1/07 2:00");
         System.out.println("Testing date - " + date);
         cal.setTime(date);
-        _tm.doReset(cal);
+        _tm.doReset(zoned(cal));
         assertEquals(Calendar.HOUR, _lastReset);
         assertFalse(_resetWeek);
 
@@ -106,12 +108,16 @@ public class TimeManagerTest {
         SimpleDateFormat df = new SimpleDateFormat("MM/dd/yy HH:mm");
         Date oldDate = df.parse("12/25/06 3:00");
         Date newDate = df.parse("2/17/07 19:00");
-        _tm.processTimeEventsBetweenDates(oldDate, newDate);
+        _tm.processTimeEventsBetweenDates(oldDate.toInstant(), newDate.toInstant());
         assertEquals(1, _yearsReset);
         assertEquals(2, _monthsReset);
         assertEquals(7, _weeksReset);
         assertEquals(54, _daysReset);
         assertEquals(1313, _hoursReset);
+    }
+
+    private static ZonedDateTime zoned(Calendar cal) {
+        return cal.toInstant().atZone(ZoneId.systemDefault());
     }
 
     private static Calendar nextMidnightPlus(int minutes) {
@@ -128,8 +134,8 @@ public class TimeManagerTest {
     private TimeManager newTmBeforeMidnight() {
         Calendar cal = nextMidnightPlus(0);
         cal.add(Calendar.HOUR, -1);
-        TimeManager tm = new TimeManager((Calendar) cal.clone());
-        // the constructor rolled forward the clone only, last processed hour is cal's hour
+        TimeManager tm = new TimeManager(zoned(cal));
+        // the last processed hour is cal's hour
         tm.addTimeEvent(new TimeTester());
         tm.addTimeEvent(new TimeTesterAdder());
         return tm;
@@ -138,7 +144,7 @@ public class TimeManagerTest {
     @Test
     public void testLateRunStillResets() {
         _lastReset = Calendar.ERA;
-        newTmBeforeMidnight().processHour(nextMidnightPlus(3));
+        newTmBeforeMidnight().processHour(zoned(nextMidnightPlus(3)));
         // midnight is a day (or month/year) reset, never only an hour reset
         assertNotEquals(Calendar.HOUR, _lastReset);
         assertNotEquals(Calendar.ERA, _lastReset);
@@ -148,7 +154,7 @@ public class TimeManagerTest {
     @Test
     public void testRunAtEndOfFirstHourStillResets() {
         _lastReset = Calendar.ERA;
-        newTmBeforeMidnight().processHour(nextMidnightPlus(59));
+        newTmBeforeMidnight().processHour(zoned(nextMidnightPlus(59)));
         assertNotEquals(Calendar.HOUR, _lastReset);
         assertNotEquals(Calendar.ERA, _lastReset);
         assertEquals(1, _hoursReset);
@@ -157,7 +163,7 @@ public class TimeManagerTest {
     @Test
     public void testRunAtMinuteZeroResets() {
         _lastReset = Calendar.ERA;
-        newTmBeforeMidnight().processHour(nextMidnightPlus(0));
+        newTmBeforeMidnight().processHour(zoned(nextMidnightPlus(0)));
         assertNotEquals(Calendar.HOUR, _lastReset);
         assertNotEquals(Calendar.ERA, _lastReset);
         assertEquals(1, _hoursReset);
@@ -166,9 +172,9 @@ public class TimeManagerTest {
     @Test
     public void testSameHourIsNotResetTwice() {
         TimeManager tm = newTmBeforeMidnight();
-        tm.processHour(nextMidnightPlus(0));
-        tm.processHour(nextMidnightPlus(3));
-        tm.processHour(nextMidnightPlus(40));
+        tm.processHour(zoned(nextMidnightPlus(0)));
+        tm.processHour(zoned(nextMidnightPlus(3)));
+        tm.processHour(zoned(nextMidnightPlus(40)));
         assertEquals(1, _hoursReset);
     }
 
@@ -176,9 +182,9 @@ public class TimeManagerTest {
     public void testMissedHoursAreCaughtUp() {
         Calendar cal = Calendar.getInstance();
         cal.add(Calendar.HOUR, 3);
-        TimeManager tm = new TimeManager(Calendar.getInstance());
+        TimeManager tm = new TimeManager(ZonedDateTime.now());
         tm.addTimeEvent(new TimeTesterAdder());
-        tm.processHour(cal);
+        tm.processHour(zoned(cal));
         assertEquals(3, _hoursReset);
     }
 
@@ -194,7 +200,7 @@ public class TimeManagerTest {
         });
         tm.addTimeEvent(new TimeTesterAdder());
         Calendar cal = nextMidnightPlus(3);
-        assertDoesNotThrow(() -> tm.processHour(cal));
+        assertDoesNotThrow(() -> tm.processHour(zoned(cal)));
         // both adders (one registered before and one after the failing listener) ran
         assertEquals(2, _hoursReset);
         assertNotEquals(Calendar.ERA, _lastReset);

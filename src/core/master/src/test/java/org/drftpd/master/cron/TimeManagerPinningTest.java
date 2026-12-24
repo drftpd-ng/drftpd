@@ -19,9 +19,10 @@ package org.drftpd.master.cron;
 
 import org.junit.jupiter.api.Test;
 
+import java.time.ZonedDateTime;
+import java.time.ZoneId;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.Calendar;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
@@ -74,22 +75,20 @@ public class TimeManagerPinningTest {
         }
     }
 
-    private static Calendar calendar(String instant) {
-        Calendar cal = Calendar.getInstance();
-        cal.setTimeInMillis(Instant.parse(instant).toEpochMilli());
-        return cal;
+    private static ZonedDateTime time(String instant) {
+        return Instant.parse(instant).atZone(ZoneId.systemDefault());
     }
 
     private static TimeManager newTimeManager(String instant) {
-        return new TimeManager(calendar(instant));
+        return new TimeManager(time(instant));
     }
 
     private static void between(TimeManager tm, String from, String to) {
-        tm.processTimeEventsBetweenDates(Date.from(Instant.parse(from)), Date.from(Instant.parse(to)));
+        tm.processTimeEventsBetweenDates(Instant.parse(from), Instant.parse(to));
     }
 
     private static void processHour(TimeManager tm, String instant) {
-        tm.processHour(calendar(instant));
+        tm.processHour(time(instant));
     }
 
     @Test
