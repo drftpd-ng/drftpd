@@ -20,6 +20,7 @@ package org.drftpd.master.vfs.perms;
 import org.drftpd.common.io.PermissionDeniedException;
 import org.drftpd.master.commands.CommandResponse;
 import org.drftpd.master.commands.StandardCommandManager;
+import org.drftpd.master.permissions.Permission;
 import org.drftpd.master.usermanager.User;
 import org.drftpd.master.vfs.DirectoryHandle;
 import org.drftpd.master.vfs.FileHandle;
@@ -60,6 +61,16 @@ public class VFSPermissionsDenyReasonTest {
 
     private PermissionDecision makedir(User user, String path) {
         return _perms.checkPathPermissionDecision("makedir", user, new DirectoryHandle(path));
+    }
+
+    @Test
+    public void testIsOpenToOthers() {
+        for (String open : List.of("*", "=siteop *", "!=leech *", "!-joe !=leech *", "!% *", "* !*")) {
+            assertTrue(new Permission(open).isOpenToOthers(), open);
+        }
+        for (String closed : List.of("", "=siteop", "-joe =siteop !*", "!*", "!* *", "!=leech", "%")) {
+            assertFalse(new Permission(closed).isOpenToOthers(), closed);
+        }
     }
 
     @Test

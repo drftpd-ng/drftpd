@@ -702,7 +702,8 @@ Good to know:
 - The releases waiting for their final result are kept in userdata/rulescheck.json. The file can be deleted
   while the master is stopped: these releases then keep the provisional result.
 - Files and directories hidden by a privpath line count for the pack.* rules, but their names are not shown.
-  A release that is hidden itself is not announced.
+  A release that is hidden itself is not announced, logs/rulescheck.log has a NOT ANNOUNCED line.
+  A privpath line with a * at the end (*, or !=leech *) hides nothing here.
 - bar.enabled=true adds an entry like [RULES: tv-hd 2026-1 | 2 warn] to the listing of a checked release.
 
 ### Each slave should have its own TLS key (5.0)

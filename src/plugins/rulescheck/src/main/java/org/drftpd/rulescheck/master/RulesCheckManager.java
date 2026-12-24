@@ -28,9 +28,11 @@ import org.drftpd.master.GlobalContext;
 import org.drftpd.master.commands.nuke.NukeUtils;
 import org.drftpd.master.event.ReloadEvent;
 import org.drftpd.master.event.TransferEvent;
+import org.drftpd.master.permissions.PathPermission;
 import org.drftpd.master.sections.SectionInterface;
 import org.drftpd.master.sections.conf.DatedSection;
 import org.drftpd.master.vfs.DirectoryHandle;
+import org.drftpd.master.vfs.InodeHandle;
 import org.drftpd.master.vfs.event.VirtualFileSystemRenameEvent;
 import org.drftpd.rulescheck.master.event.RulesCheckEvent;
 import org.drftpd.rulescheck.master.metadata.RuleViolation;
@@ -595,17 +597,17 @@ public class RulesCheckManager implements PluginInterface {
 
     private static void publish(DirectoryHandle dir, String stage, StageResult result, String username) {
         if (isHidden(dir)) {
-            logger.debug("{} is hidden by a privpath rule, not announced", dir.getPath());
+            audit.info("NOT ANNOUNCED path={}: hidden by a privpath line of perms.conf", clean(dir.getPath()));
             return;
         }
         GlobalContext.getEventService().publishAsync(new RulesCheckEvent(username, dir, stage, result));
     }
 
-    /** @return whether a privpath rule hides the directory, or one above it, from anyone. Also when it is gone */
+    /** @return whether a privpath rule hides the directory, or one above it. Also when it is gone */
     static boolean isHidden(DirectoryHandle dir) {
         try {
             for (DirectoryHandle d = dir; !d.isRoot(); d = d.getParent()) {
-                if (d.isHidden(null)) {
+                if (isHiddenByItself(d)) {
                     return true;
                 }
             }
@@ -613,6 +615,19 @@ public class RulesCheckManager implements PluginInterface {
         } catch (FileNotFoundException e) {
             return true;
         }
+    }
+
+    /**
+     * @return whether a privpath rule hides this file or directory; the directories above it are not looked at. A rule
+     * that lets in everyone, or everyone but some ("!=leech *"), hides nothing here
+     */
+    static boolean isHiddenByItself(InodeHandle inode) throws FileNotFoundException {
+        if (!inode.isHidden(null)) {
+            return false;
+        }
+        PathPermission rule = GlobalContext.getConfig().getVFSPermissions()
+                .checkPathPermissionDecision("privpath", null, inode).matchedRule();
+        return rule != null && !rule.isOpenToOthers();
     }
 
     /** @return the release this directory is, or is in; null if there is none */
