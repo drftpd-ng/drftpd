@@ -59,9 +59,14 @@ public non-sealed interface PackCheck extends Check {
         return count;
     }
 
-    private static String names(List<String> names) {
-        return names.stream().limit(MAX_NAMES).collect(Collectors.joining(", "))
+    /** @param hidden how many more there are whose names are not shown */
+    private static Outcome found(String what, List<String> names, int hidden) {
+        if (names.isEmpty() && hidden == 0) {
+            return Outcome.PASS;
+        }
+        String text = names.stream().limit(MAX_NAMES).collect(Collectors.joining(", "))
                 + (names.size() > MAX_NAMES ? " +" + (names.size() - MAX_NAMES) + " more" : "");
+        return Outcome.fail(what + text + (hidden == 0 ? "" : (text.isEmpty() ? "" : ", ") + hidden + " hidden"));
     }
 
     /** pack.count: number of files in the release directory itself, without its subdirectories */
@@ -91,19 +96,27 @@ public non-sealed interface PackCheck extends Check {
         @Override
         public Outcome check(Folder release, RegexBudget regex) throws NoResultException {
             List<String> found = new ArrayList<>();
-            collect(release, regex, found);
-            return found.isEmpty() ? Outcome.PASS : Outcome.fail("found: " + names(found));
+            int hidden = collect(release, regex, found);
+            return found("found: ", found, hidden);
         }
 
-        private void collect(Folder folder, RegexBudget regex, List<String> found) throws NoResultException {
+        /** @return the number of hidden files */
+        private int collect(Folder folder, RegexBudget regex, List<String> found) throws NoResultException {
+            int hidden = 0;
             for (Entry file : folder.files()) {
-                if (globs.match(file.name(), regex)) {
+                if (!globs.match(file.name(), regex)) {
+                    continue;
+                }
+                if (file.hidden()) {
+                    hidden++;
+                } else {
                     found.add(folder.path().isEmpty() ? file.name() : folder.path() + "/" + file.name());
                 }
             }
             for (Folder sub : folder.folders()) {
-                collect(sub, regex, found);
+                hidden += collect(sub, regex, found);
             }
+            return hidden;
         }
     }
 
@@ -112,12 +125,18 @@ public non-sealed interface PackCheck extends Check {
         @Override
         public Outcome check(Folder release, RegexBudget regex) throws NoResultException {
             List<String> others = new ArrayList<>();
+            int hidden = 0;
             for (Folder folder : release.folders()) {
-                if (!allowed.match(folder.name(), regex)) {
+                if (allowed.match(folder.name(), regex)) {
+                    continue;
+                }
+                if (folder.hidden()) {
+                    hidden++;
+                } else {
                     others.add(folder.name());
                 }
             }
-            return others.isEmpty() ? Outcome.PASS : Outcome.fail("not allowed: " + names(others));
+            return found("not allowed: ", others, hidden);
         }
     }
 
@@ -194,25 +213,25 @@ public non-sealed interface PackCheck extends Check {
             Entry first = volumes.getFirst();
             Entry last = volumes.getLast();
             if (volumes.size() > maxVolumes) {
-                return Outcome.fail(first.name() + " has " + volumes.size() + " volumes, at most " + maxVolumes
+                return Outcome.fail(first.shownName() + " has " + volumes.size() + " volumes, at most " + maxVolumes
                         + " allowed");
             }
             if (volumes.size() == 1) {
                 return !sizes.isEmpty() && sizes.stream().noneMatch(size -> first.size() <= size)
-                        ? Outcome.fail(first.name() + " has " + first.size() + " bytes, larger than allowed")
+                        ? Outcome.fail(first.shownName() + " has " + first.size() + " bytes, larger than allowed")
                         : Outcome.PASS;
             }
             for (Entry volume : volumes.subList(0, volumes.size() - 1)) {
                 if (volume.size() != first.size()) {
-                    return Outcome.fail("sizes differ: " + first.name() + " has " + first.size() + " bytes, "
-                            + volume.name() + " has " + volume.size());
+                    return Outcome.fail("sizes differ: " + first.shownName() + " has " + first.size() + " bytes, "
+                            + volume.shownName() + " has " + volume.size());
                 }
             }
             if (!sizes.isEmpty() && !sizes.contains(first.size())) {
-                return Outcome.fail("volumes of " + first.size() + " bytes are not allowed (" + first.name() + ")");
+                return Outcome.fail("volumes of " + first.size() + " bytes are not allowed (" + first.shownName() + ")");
             }
             return last.size() <= first.size() ? Outcome.PASS
-                    : Outcome.fail("the last volume " + last.name() + " is larger than the others");
+                    : Outcome.fail("the last volume " + last.shownName() + " is larger than the others");
         }
     }
 }

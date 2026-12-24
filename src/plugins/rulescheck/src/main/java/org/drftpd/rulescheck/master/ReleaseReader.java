@@ -50,7 +50,7 @@ final class ReleaseReader {
     private final ReleaseFiles _files;
 
     private ReleaseReader(DirectoryHandle release) throws FileNotFoundException {
-        Folder root = read(release, "", 0);
+        Folder root = read(release, "", 0, RulesCheckManager.isHidden(release));
         _files = new ReleaseFiles(root, _uncertain);
     }
 
@@ -73,7 +73,7 @@ final class ReleaseReader {
         }
     }
 
-    private Folder read(DirectoryHandle dir, String path, int depth) throws FileNotFoundException {
+    private Folder read(DirectoryHandle dir, String path, int depth, boolean hidden) throws FileNotFoundException {
         List<Entry> files = new ArrayList<>();
         List<Folder> folders = new ArrayList<>();
         for (InodeHandle inode : dir.getInodeHandlesUnchecked()) {
@@ -83,7 +83,7 @@ final class ReleaseReader {
             }
             try {
                 if (inode instanceof FileHandle file) {
-                    files.add(new Entry(file.getName(), file.getSize()));
+                    files.add(new Entry(file.getName(), file.getSize(), hidden || file.isHidden(null)));
                     _newest = Math.max(_newest, file.creationTime());
                     if (file.isUploading()) {
                         uncertain("an upload is running");
@@ -94,7 +94,8 @@ final class ReleaseReader {
                     if (depth == MAX_DEPTH) {
                         uncertain("directories nested too deep");
                     } else {
-                        folders.add(read(sub, (path.isEmpty() ? "" : path + "/") + sub.getName(), depth + 1));
+                        folders.add(read(sub, (path.isEmpty() ? "" : path + "/") + sub.getName(), depth + 1,
+                                hidden || sub.isHidden(null)));
                     }
                 }
             } catch (FileNotFoundException e) {
@@ -105,7 +106,7 @@ final class ReleaseReader {
         files.sort(Comparator.comparing(Entry::name));
         folders.sort(Comparator.comparing(Folder::name));
         checkComplete(dir, files);
-        return new Folder(path, dir.getName(), files, folders);
+        return new Folder(path, dir.getName(), files, folders, hidden);
     }
 
     /** Uses what zipscript stored on the directory. Without it nothing is known, which is no reason to doubt */

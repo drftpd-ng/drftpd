@@ -30,10 +30,13 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -224,6 +227,148 @@ class PackStageTest {
         assertNull(pack("/TV/Two-GRP"));
         _manager.completed(_release, "carol");
         assertEquals("carol", _manager.getQueue().get(REL).getUsername());
+    }
+
+    @Test
+    void theTimerIsNotPartOfTheQueue() throws Exception {
+        _site.configure(_manager, RULES, "queue.max=1");
+        _manager.checkAllAndStore(_release, "op");
+        assertEquals(StageResult.FAIL, pack(REL).getStatus());
+        _site.file(REL + "/a.nfo", 1);
+        _manager.startTimer();
+        try {
+            _manager.recheckFiles(_release, "bob");
+            for (int i = 0; i < 500 && !StageResult.PASS.equals(pack(REL).getStatus()); i++) {
+                Thread.sleep(10);
+            }
+            assertEquals(StageResult.PASS, pack(REL).getStatus());
+        } finally {
+            _manager.stopTimer();
+        }
+    }
+
+    @Test
+    void aRenameDoesNotWaitForTheStateFile() throws Exception {
+        CountDownLatch writing = new CountDownLatch(1);
+        CountDownLatch written = new CountDownLatch(1);
+        List<List<String>> files = new ArrayList<>();
+        SettleQueue queue = new SettleQueue(_site.stateFile()) {
+            @Override
+            void write(List<PendingCheck> checks) {
+                files.add(checks.stream().map(PendingCheck::getPath).toList());
+                writing.countDown();
+                try {
+                    assertTrue(written.await(20, TimeUnit.SECONDS));
+                } catch (InterruptedException e) {
+                    throw new IllegalStateException(e);
+                }
+            }
+        };
+        queue.add(new PendingCheck(REL, 1, "bob", 1), 10);
+        Thread saver = new Thread(queue::save);
+        saver.start();
+        assertTrue(writing.await(20, TimeUnit.SECONDS));
+        Thread event = new Thread(() -> queue.moved(REL, "/TV/New-GRP"));
+        event.start();
+        event.join(5000);
+        boolean done = !event.isAlive();
+        written.countDown();
+        saver.join();
+        event.join();
+        assertTrue(done, "the event thread waits for the disk");
+        queue.save();
+        queue.save();
+        assertEquals(List.of(List.of(REL), List.of("/TV/New-GRP")), files, "a change during the write is saved too");
+    }
+
+    @Test
+    void aStateFileThatCannotBeWrittenIsTriedAgain() {
+        int[] writes = new int[1];
+        SettleQueue queue = new SettleQueue(_site.stateFile()) {
+            @Override
+            void write(List<PendingCheck> checks) throws IOException {
+                if (writes[0]++ == 0) {
+                    throw new IOException("test");
+                }
+            }
+        };
+        queue.add(new PendingCheck(REL, 1, "bob", 1), 10);
+        queue.save();
+        queue.save();
+        queue.save();
+        assertEquals(2, writes[0]);
+    }
+
+    /** At a start with a broken rule file nothing is known about the release, which is no reason to forget it */
+    @Test
+    void aBrokenRuleFileDoesNotRemoveResults() throws Exception {
+        _manager.checkAllAndStore(_release, "op");
+        RulesCheckManager restarted = new RulesCheckManager(_site.stateFile());
+        _site.configure(restarted, "name=tv\nversion 1\n");
+        assertNotNull(restarted.getSlots().getFirst().error());
+        assertNull(restarted.checkAndStore(_release, "op"));
+        assertEquals(List.of("name", "pack"),
+                List.copyOf(RulesCheckManager.stored(_release).getStages().keySet()));
+
+        restarted = new RulesCheckManager(_site.stateFile());
+        _site.configure(restarted, RULES, "ruleset.1=tv,rules");
+        assertNull(restarted.checkAndStore(_release, "op"));
+        assertNotNull(RulesCheckManager.stored(_release));
+
+        // One that is loaded and not bound to the release says something about it
+        _site.configure(restarted, RULES.replace("/TV/*", "/MP3/*"));
+        assertNull(restarted.checkAndStore(_release, "op"));
+        assertNull(RulesCheckManager.stored(_release));
+    }
+
+    @Test
+    void aBrokenRuleFileDoesNotEndTheWait() throws Exception {
+        _manager.completed(_release, "bob");
+        RulesCheckManager restarted = new RulesCheckManager(_site.stateFile());
+        restarted.getQueue().load();
+        _site.configure(restarted, "name=tv\nversion 1\n");
+        restarted.settleDue(System.currentTimeMillis() + 11 * MINUTE);
+        assertEquals(StageResult.PROVISIONAL, pack(REL).getStatus());
+        assertEquals(1, restarted.getQueue().size());
+        _site.configure(restarted, RULES);
+        restarted.settleDue(System.currentTimeMillis() + 30 * MINUTE);
+        assertEquals(StageResult.FAIL, pack(REL).getStatus());
+    }
+
+    @Test
+    void namesHiddenByPrivpathAreNotShown() throws Exception {
+        _site.privpath("*/secret.exe =siteop");
+        _site.privpath("*/Hidden/ =siteop");
+        _site.configure(_manager, """
+                name=tv
+                version=1
+                bind.1=/TV/*
+                rule.1.id=F
+                rule.1.check=pack.forbidden
+                rule.1.globs=*.exe
+                rule.2.id=S
+                rule.2.check=pack.subdirs
+                rule.2.allowed=Sample
+                rule.3.id=A
+                rule.3.check=pack.archive
+                rule.3.glob=*.zip
+                rule.3.sizes=5B
+                """);
+        _site.file(REL + "/open.exe", 1);
+        _site.file(REL + "/secret.exe", 1);
+        TestSite.mkdir(REL + "/Hidden");
+        TestSite.mkdir(REL + "/Hidden/Deeper");
+        _site.file(REL + "/Hidden/Deeper/x.exe", 1);
+        _site.file(REL + "/Hidden/y.zip", 9);
+        StageResult result = _manager.checkAllAndStore(_release, "op").get("pack");
+        assertEquals(List.of("F [info] pack.forbidden (found: open.exe, 2 hidden)",
+                        "S [info] pack.subdirs (not allowed: 1 hidden)",
+                        "A [info] pack.archive (a hidden file has 9 bytes, larger than allowed)"),
+                result.getViolations().stream().map(Object::toString).toList());
+        assertFalse(RulesCheckManager.isHidden(_release));
+        _site.privpath("/TV/* =siteop");
+        assertTrue(RulesCheckManager.isHidden(_release));
+        assertTrue(RulesCheckManager.isHidden(new DirectoryHandle("/TV/Gone-GRP")), "when in doubt");
     }
 
     @Test
