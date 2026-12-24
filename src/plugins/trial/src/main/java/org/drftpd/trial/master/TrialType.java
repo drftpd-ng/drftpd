@@ -124,10 +124,13 @@ public abstract class TrialType {
     }
 
     protected String getRemainingTime() {
-        Calendar cal = Calendar.getInstance();
+        return remainingTime(Calendar.getInstance(), _euroTime, _period);
+    }
+
+    static String remainingTime(Calendar cal, boolean euroTime, int period) {
         Calendar cal2 = (Calendar) cal.clone();
 
-        if (_euroTime) {
+        if (euroTime) {
             cal.setFirstDayOfWeek(Calendar.MONDAY);
             cal2.setFirstDayOfWeek(Calendar.MONDAY);
         }
@@ -137,7 +140,7 @@ public abstract class TrialType {
         cal.set(Calendar.SECOND, 0);
         // 3 = daily | 2 = weekly | 1 = monthly
 
-        switch (_period) {
+        switch (period) {
             case 1 -> {
                 cal.set(Calendar.DAY_OF_MONTH, 1);
                 cal.add(Calendar.MONTH, 1);

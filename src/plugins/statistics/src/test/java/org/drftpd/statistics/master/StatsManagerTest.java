@@ -20,8 +20,12 @@ package org.drftpd.statistics.master;
 import org.drftpd.master.stats.ExtendedTimedStats;
 import org.junit.jupiter.api.Test;
 
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.List;
+import java.util.Locale;
+import java.util.TimeZone;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -95,5 +99,42 @@ public class StatsManagerTest {
         // european.cal: the week started on Monday, so the upload was in last week
         assertEquals(List.of(ExtendedTimedStats.P_ALL, ExtendedTimedStats.P_MONTH),
                 StatsManager.getPeriodsCountingUpload(sunday, at(2026, Calendar.NOVEMBER, 16, 9, Calendar.MONDAY)));
+    }
+
+    private static String periods(String zone, int firstDayOfWeek, String upload, String now) {
+        TimeZone saved = TimeZone.getDefault();
+        try {
+            TimeZone.setDefault(TimeZone.getTimeZone(zone));
+            Calendar cal = Calendar.getInstance(Locale.US);
+            cal.setFirstDayOfWeek(firstDayOfWeek);
+            cal.setTimeInMillis(Instant.parse(now).toEpochMilli());
+            return StatsManager.getPeriodsCountingUpload(Instant.parse(upload).toEpochMilli(), cal).toString();
+        } finally {
+            TimeZone.setDefault(saved);
+        }
+    }
+
+    @Test
+    public void testPeriodStartsWhenMidnightChanges() {
+        List<String> out = new ArrayList<>();
+        // Havana 2026-11-01 has two midnights (04:00Z and 05:00Z): the day starts at the second one
+        for (String upload : new String[]{"2026-11-01T03:59:59Z", "2026-11-01T04:00:00Z", "2026-11-01T04:59:59Z",
+                "2026-11-01T05:00:00Z"}) {
+            out.add(upload + " " + periods("America/Havana", Calendar.SUNDAY, upload, "2026-11-01T12:00:00Z"));
+        }
+        // 2026-03-08 has no midnight, the day starts at 05:00Z
+        for (String upload : new String[]{"2026-03-08T04:59:59Z", "2026-03-08T05:00:00Z"}) {
+            out.add(upload + " " + periods("America/Havana", Calendar.SUNDAY, upload, "2026-03-08T12:00:00Z"));
+            out.add(upload + " " + periods("America/Havana", Calendar.MONDAY, upload, "2026-03-12T12:00:00Z"));
+        }
+        assertEquals("""
+                2026-11-01T03:59:59Z [0]
+                2026-11-01T04:00:00Z [0]
+                2026-11-01T04:59:59Z [0]
+                2026-11-01T05:00:00Z [0, 1, 2, 3]
+                2026-03-08T04:59:59Z [0, 1]
+                2026-03-08T04:59:59Z [0, 1]
+                2026-03-08T05:00:00Z [0, 1, 2, 3]
+                2026-03-08T05:00:00Z [0, 1]""", String.join("\n", out));
     }
 }
