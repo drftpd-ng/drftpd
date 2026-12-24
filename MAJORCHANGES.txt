@@ -218,6 +218,8 @@
   the start which are not checked) and history.size with SITE SLOWKICKS. Off unless set. The slave
   enforces x.grace, so upgrade the slaves too.
 * Traffic: a Ban type no longer deletes the file of a slow download, only of a slow upload.
+* Slaves: aborting a download over TLS no longer hangs when the client had stopped reading. The abort
+  never returned, and the master did not hear of the end of the transfer. Upgrade the slaves to get this.
 
 ==== 4.0.13
 * Going back from 5.0: directories whose .dirProperties were saved by 5.0 now load instead of being
