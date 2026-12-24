@@ -32,6 +32,7 @@ import org.drftpd.master.commands.nuke.NukeUtils;
 import org.drftpd.master.commands.nuke.metadata.NukeData;
 import org.drftpd.master.sections.SectionInterface;
 import org.drftpd.master.slavemanagement.RemoteSlave;
+import org.drftpd.master.util.SimpleDatePattern;
 import org.drftpd.master.vfs.DirectoryHandle;
 import org.drftpd.master.vfs.FileHandle;
 import org.drftpd.master.vfs.ObjectNotValidException;
@@ -40,7 +41,7 @@ import org.drftpd.slave.exceptions.FileExistsException;
 import org.drftpd.slave.exceptions.ObjectNotFoundException;
 
 import java.io.FileNotFoundException;
-import java.text.SimpleDateFormat;
+import java.time.Instant;
 import java.util.*;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -1057,8 +1058,7 @@ public abstract class ArchiveType {
         } else if (type.toLowerCase().startsWith("dated:")) {
             String splittype = type.substring(6);
             if (splittype.length() > 1) {
-                SimpleDateFormat _dateFormat = new SimpleDateFormat(splittype);
-                return _dateFormat.format(new Date());
+                return SimpleDatePattern.of(splittype).format(Instant.now());
             }
             logger.warn("Date format invalid for: _archiveDirType");
         } else if (type.toLowerCase().startsWith("rls:")) {

@@ -224,6 +224,8 @@ and may not overwrite an edited one), merge these changes into it:
 - The org.drftpd.master.commands.usermanagement logger is now at level info, so user and group
   changes are written to sysop.log. This also covers its sub-packages, so messages from
   IpSecurityManager and ExpiredUserManager now go to sysop.log too.
+- 5.0: the logger org.bushe.swing.event is now org.drftpd.master.event.EventService. With the old name,
+  errors of event subscribers go to the main log instead of events.log.
 
 ### SiteBot DH1080 key exchange
 
@@ -354,7 +356,8 @@ A link-local address (fe80::/10) is accepted, but a remote client can't use it w
 which the reply can't carry: only a client on the same link could. Then PASV and CPSV use the IPv4
 address as before, and EPSV with the extension uses the address of the family the client asks for
 ("EPSV 1" or "EPSV 2"), or of its control connection when it asks for none, else the other one. The
-slave must listen on both families: leave its bind.ip unset.
+slave must listen on both families: leave its bind.ip unset, or list an address of each family in
+bind.data.ip (see "Family of a slave's passive listener" below).
 Compatibility: without pasv_addr6 nothing changes. pasv_addr keeps its meaning, and a host name in
 it still gives its first address only, for every client: an IPv6 client is not sent to the AAAA
 record of a dual-stack name unless that address is set in pasv_addr6. Transfer logs and events
@@ -1050,10 +1053,9 @@ addresses in every bind address setting. A site that sets none of the new keys a
   - With pasv_addr set in perms.conf, PASV answers with it, as before: the listener uses that address
     when it is in the list, else (behind a NAT) the first one of its family. EPSV is not refused behind
     a NAT: forward the pasv_ports range to the address the client logs in on, or to master.data.ip.
-  - A slave's passive listener uses the first address of bind.data.ip, whatever the client's family
-    (the slave isn't told the family yet). So for now list one family only in bind.data.ip (or in
-    bind.ip when bind.data.ip is unset): with both, passive transfers of the clients of the other
-    family fail. The slave logs a WARN at startup when the list has both families.
+  - A slave's passive listener uses the first address of bind.data.ip (or of a list in bind.ip) in the
+    family of the address that the master gives the client, see "Family of a slave's passive listener"
+    below. The list can hold both families.
   - A list is checked strictly: an empty entry (a,,b), '*' mixed with addresses, an IPv6 zone id
     (fe80::1%eth0), an entry that can't be resolved, or two entries giving the same address stop the
     master or the slave at startup, with an error naming the key, the entry and the file.
@@ -1078,6 +1080,27 @@ addresses in every bind address setting. A site that sets none of the new keys a
 - What clients are told to connect to doesn't change: the slave's pasv_addr (or pasv_addr6), else the
   address it connected from. bind.data.ip is not sent to the master yet, so a slave whose link moves to
   a VPN still needs pasv_addr (see the WARN described in the previous section).
+
+### Family of a slave's passive listener (5.0)
+
+RFC 0008 phase 3. When the master asks a slave to listen (PASV, CPSV, EPSV with the EPSV ADDRESS
+extension, and transfers between slaves), it now says if the address it announces, the slave's
+pasv_addr or pasv_addr6, is IPv4 or IPv6. The family is the one of that address, not of the client:
+a bouncer or an IPv6 client sent to an IPv4 address gets an IPv4 listener.
+
+- Nothing changes on a slave with bind.data.ip unset and one address, or none, in bind.ip.
+- With bind.data.ip set, or a list in bind.ip, the listener uses the first address of that family. If
+  pasv_addr or pasv_addr6 is itself in the list, put it before the others of its family: the slave
+  is told the family, not the address.
+- When there is no address of that family, the slave refuses before it takes a port, and logs a WARN
+  naming the key. It stays online, and the master tries another slave; without another one, PASV
+  answers 450 and EPSV 425. Before, the slave listened on an address the client was not told, and the
+  transfer failed at the connection. So set pasv_addr6 only on slaves whose bind.data.ip has an IPv6
+  address (or is unset or '*').
+- Update the master and the slaves in any order. An older slave ignores the family, and a slave with an
+  older master uses the first address as before; it logs one WARN if its list has both families.
+- Plugins that call issueListenToSlave() must pass the announced address as a new last argument (null
+  when it is unknown).
 
 ### Slave without a free passive port stays online (5.0)
 
@@ -1201,3 +1224,32 @@ no entry: config/commands names their class, as before. The classes may now be i
 org.drftpd was searched.
 
 The reflections and javassist libraries are no longer in lib. A plugin that uses them has to bring them.
+
+Events: the org.bushe EventBus library (eventbus-1.4.jar) is no longer shipped, DrFTPD has its own event
+bus. Only the imports change:
+
+  org.bushe.swing.event.annotation.EventSubscriber     -> org.drftpd.master.event.EventSubscriber
+  org.bushe.swing.event.annotation.AnnotationProcessor -> org.drftpd.master.event.AnnotationProcessor
+
+- @EventSubscriber has no parameters any more (eventClass, referenceStrength and the others). A public
+  method with it gets every event that fits the type of its only parameter, as before without parameters.
+- GlobalContext.getEventService() has publish, publishAsync, subscribe, unsubscribe and getQueueSize. The
+  other methods of the library, such as subscribeStrongly or topics given as text, are gone.
+- As before, the bus does not keep a subscriber alive: keep a reference to the object in your plugin.
+- Replace every use of org.bushe. With a plugin that still calls its AnnotationProcessor in startPlugin, the
+  master does not start: it logs NoClassDefFoundError: org/bushe/... and stops. A class that only has the
+  old @EventSubscriber, for example a command class (CommandInterface subscribes it), loads without any
+  error but never gets an event.
+- Don't put eventbus-1.4.jar back in lib: old plugins would then load, but never get an event.
+
+### Plugins: date and time methods (5.0)
+
+Nothing to do for a site: dated directory names, date patterns in the configuration, replies and stored
+user files stay the same. TimeEventInterface still takes a java.util.Date. A third party plugin that
+calls one of these has to adapt:
+
+- TimeManager: the constructor, processHour and doReset take a ZonedDateTime instead of a Calendar,
+  processTimeEventsSinceDate and processTimeEventsBetweenDates take Instant instead of Date.
+- StatsManager.getPeriodsCountingUpload takes a ZonedDateTime and the first day of the week.
+- DatedSection.getDateFormat returns a copy: changing it no longer changes the section.
+- The old Calendar methods of org.drftpd.master.util.CalendarUtils are gone.

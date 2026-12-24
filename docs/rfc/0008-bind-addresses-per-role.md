@@ -6,7 +6,7 @@
 
 Let admins choose a different local address for each kind of socket: FTP clients, the slave link and data connections. Today one key per process sets them all.
 
-- **Status:** Draft. Open questions 1–5 and 7 are answered; question 6 (phase 2) is open. Phase 1 is merged into 5.0 ([PR #760](https://github.com/drftpd-ng/drftpd/pull/760)). Phase 2 is in review ([PR #773](https://github.com/drftpd-ng/drftpd/pull/773)), without the default advertised address, which waits for question 6.
+- **Status:** Draft. Open questions 1–5 and 7 are answered; question 6 (phase 2) is open. Phase 1 is merged into 5.0 ([PR #760](https://github.com/drftpd-ng/drftpd/pull/760)). Phase 2 is merged ([PR #773](https://github.com/drftpd-ng/drftpd/pull/773)), without the default advertised address, which waits for question 6. Phase 3 is implemented, see "Phase 3 as implemented".
 - **Addresses:** [#752](https://github.com/drftpd-ng/drftpd/issues/752). It builds on [PR #725](https://github.com/drftpd-ng/drftpd/pull/725) (fail closed on an invalid `master.ip` / `bind.ip`).
 - **Scope:** local (bind) addresses of the master and the slaves. Advertised addresses (`pasv_addr`) stay as they are, apart from a new default and a warning described below. The IPv6 advertising side is [RFC 0007](https://github.com/drftpd-ng/drftpd/pull/689) (EPSV ADDRESS).
 
@@ -93,11 +93,11 @@ A socket that serves **one connection** binds one address, chosen by the peer's 
 | Master passive listener | The client of this session | The control connection's own address when it is in the list (`EPSV` requires it), else the first address in its family: `PASV` then names that address and `EPSV` is refused. With `pasv_addr` in perms.conf, `PASV` uses that address when it is in the list, else (behind a NAT) the first one of its family, and `EPSV` is not refused behind a NAT |
 | Slave link to the master | `master.host` | The first address of `bind.master.ip` in the family of the master's address |
 | Slave active connection | The client's address, from the master's `connect` | The first address of `bind.data.ip` in the same family |
-| Slave passive listener | Unknown to the slave today | The first address of `bind.data.ip` (see below) |
+| Slave passive listener | The address the master announces to the client (phase 3) | The first address of `bind.data.ip` in the same family (see below) |
 
 When no address of the right family is in the list, the connection is refused with a clear error. That's what happens today, as a bind/connect family mismatch, but with a worse message. It never falls back to an unbound socket.
 
-The slave's `listen` command carries only flags, so a slave doesn't know which family the client will use. Until it does, a slave passive listener uses the first address of `bind.data.ip`. Phase 3 adds the family to `listen`, to be done with RFC 0007, where the master knows which `pasv_addr` it will advertise.
+Before phase 3, the slave's `listen` command carried only flags, so a slave didn't know which family the client would use, and a slave passive listener uses the first address of `bind.data.ip`. Phase 3 adds the family to `listen`, as the master knows which `pasv_addr` it will advertise (RFC 0007).
 
 ### Fail closed and startup only
 
@@ -190,6 +190,16 @@ The default theme gets one more line for the slave listener. Values are the addr
 2. **`master.data.ip`, `bind.master.ip`, `bind.data.ip`, lists in every key, and the new `pasv_addr` default.** Needs the optional field on the slave link.
 3. **Family-aware slave passive listeners.** `listen` gets the family the master will advertise, together with RFC 0007 and the `pasv_addr` per family decision.
 
+### Phase 3 as implemented
+
+- **Field.** `listen` was `<encrypted>:<client mode>`. The master adds an optional third field with the RFC 2428 number of the family, `1` (IPv4) or `2` (IPv6): `false:false:2`. An older slave reads the first two fields only. With an older master the field is missing and the slave uses its first address, as in phase 2; it logs one WARN if the list has both families. Phase 2 has no optional field on the link yet (question 6), so there was none to follow.
+- **Which family.** The one of the address the master announces, not of the client: `pasv_addr` or `pasv_addr6`, chosen by RFC 0007's rules for `PASV`, `CPSV`, a bare `EPSV`, `EPSV 1`, `EPSV 2` and `epsv_prefer_ipv6`. Bouncers and IPv6 clients sent to an IPv4 address need no special case, and an IPv4-mapped address counts as IPv4. An address that doesn't resolve sends no field. RFC 0007's decision stands: two settings per slave, and a slave selection that doesn't look at the family.
+- **Transfers between slaves** (jobs) send the family of the destination's `pasv_addr`, the address the source connects to.
+- **Refusal.** Without an address of the family, the slave answers with an `IOException` before it takes a port. The master keeps it online and tries another slave, as for a slave without a free port; without another one `PASV` gives `450` and `EPSV` `425`, and `EPSV` keeps the `PRET`. An unknown value in the field is refused the same way.
+- **One address in `bind.ip`, `bind.data.ip` unset:** the listener uses it whatever the family, as before the role keys. A relay in front of such a slave may translate IPv6 to IPv4, and a site that sets none of the new keys must not change. The check applies to `bind.data.ip` and to a list in `bind.ip`.
+- **Limit.** The slave gets the family, not the address. With several addresses of one family, the one in `pasv_addr` must come first.
+- The startup warning of phase 2 for a list with both families is removed.
+
 ## Alternatives considered
 
 | Alternative | Why not |
@@ -212,6 +222,7 @@ Each phase is tested on the test bed before its PR, on JDK 25 (5.0).
 - Family choice: IPv4 peer, IPv6 peer, IPv4-mapped IPv6 peer, no address of the right family (refused, not unbound).
 - Reload: a change of each master key logs the restart warning and keeps the startup addresses.
 - `pasv_addr` warning: logged for private, loopback, link-local and `100.64.0.0/10` connect-from addresses without `pasv_addr`; not logged when `pasv_addr` is set or the address is public.
+- Phase 3: the family sent for `PASV`, `CPSV`, `EPSV`, `EPSV 1`/`2`, IPv4 and IPv6 clients and an IPv4-mapped `pasv_addr`; the address the slave picks; no field; no address of the family (another slave is used, no port is taken, the slave stays online); one address in `bind.ip` as before.
 - Phase 2: default order (`pasv_addr`, then `bind.data.ip`, then connect-from), and an old slave without the field.
 - `SITE STATUS` variables on FTP and not on IRC.
 
