@@ -36,8 +36,6 @@ import org.drftpd.master.usermanager.User;
 import org.drftpd.master.usermanager.UserFileException;
 import org.drftpd.master.vfs.DirectoryHandle;
 import org.drftpd.master.vfs.event.VirtualFileSystemRenameEvent;
-import org.drftpd.mediainfo.common.MediaInfo;
-import org.drftpd.mediainfo.master.MediaInfoEvent;
 import org.drftpd.rulescheck.master.event.RulesCheckEvent;
 import org.drftpd.rulescheck.master.metadata.RuleOverride;
 import org.drftpd.rulescheck.master.metadata.RuleViolation;
@@ -45,6 +43,8 @@ import org.drftpd.rulescheck.master.metadata.RulesCheckResult;
 import org.drftpd.rulescheck.master.metadata.StageResult;
 import org.drftpd.rulescheck.master.rules.Check;
 import org.drftpd.rulescheck.master.rules.MediaCheck;
+import org.drftpd.rulescheck.master.rules.MediaFiles;
+import org.drftpd.rulescheck.master.rules.MediaInfoPlugin;
 import org.drftpd.rulescheck.master.rules.NameCheck;
 import org.drftpd.rulescheck.master.rules.PackCheck;
 import org.drftpd.rulescheck.master.rules.RegexBudget;
@@ -76,6 +76,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Checks releases against the rule sets of the site (RFC 0011). Nothing is refused. A release is only nuked when both
@@ -124,8 +125,18 @@ public class RulesCheckManager implements PluginInterface {
 
     private volatile ScheduledThreadPoolExecutor _executor;
 
+    /** Null without the mediainfo plugin. Its class cannot be loaded then, so it is not named here */
+    private Object _mediaListener;
+
+    /** Checks submitted and not started. The queue of the executor also has the timer */
+    private final AtomicInteger _waiting = new AtomicInteger();
+
     public RulesCheckManager() {
-        this(Path.of("userdata", "rulescheck.json"), autoNuker());
+        this(Path.of("userdata", "rulescheck.json"));
+    }
+
+    RulesCheckManager(Path stateFile) {
+        this(stateFile, autoNuker());
     }
 
     /** The jar of autonuke can be missing, then its classes cannot even be linked */
@@ -173,6 +184,19 @@ public class RulesCheckManager implements PluginInterface {
         loadConf();
         _queue.load();
         _nukes.load();
+        startTimer();
+        AnnotationProcessor.process(this);
+        if (MediaInfoPlugin.isPresent()) {
+            _mediaListener = new MediaInfoListener(this);
+            AnnotationProcessor.process(_mediaListener);
+        } else {
+            logger.info("The mediainfo plugin is not there: rule files with media.* rules are rejected");
+        }
+        logger.debug("Loaded the rules check plugin successfully");
+    }
+
+    void startTimer() {
+        _waiting.set(0);
         ScheduledThreadPoolExecutor executor = new ScheduledThreadPoolExecutor(1, task -> {
             Thread thread = new Thread(task, "RulesCheck");
             thread.setDaemon(true);
@@ -183,18 +207,24 @@ public class RulesCheckManager implements PluginInterface {
         executor.scheduleWithFixedDelay(guarded(() -> watchNukes(System.currentTimeMillis())), TICK_SECONDS,
                 TICK_SECONDS, TimeUnit.SECONDS);
         _executor = executor;
-        AnnotationProcessor.process(this);
-        logger.debug("Loaded the rules check plugin successfully");
     }
 
-    @Override
-    public void stopPlugin(String reason) {
-        AnnotationProcessor.unprocess(this);
+    void stopTimer() {
         ScheduledThreadPoolExecutor executor = _executor;
         _executor = null;
         if (executor != null) {
             executor.shutdownNow();
         }
+    }
+
+    @Override
+    public void stopPlugin(String reason) {
+        AnnotationProcessor.unprocess(this);
+        if (_mediaListener != null) {
+            AnnotationProcessor.unprocess(_mediaListener);
+            _mediaListener = null;
+        }
+        stopTimer();
         _queue.save();
         _nukes.save();
         logger.debug("Unloaded the rules check plugin successfully");
@@ -220,10 +250,10 @@ public class RulesCheckManager implements PluginInterface {
         }
     }
 
-    @EventSubscriber
-    public void onMediaInfoEvent(MediaInfoEvent event) {
+    /** The mediainfo plugin has read a file in this directory */
+    void onMediaRead(DirectoryHandle dir) {
         if (_settings.enabled()) {
-            submit(event.getDir(), () -> mediaRead(event.getDir()));
+            submit(dir, () -> mediaRead(dir));
         }
     }
 
@@ -251,12 +281,14 @@ public class RulesCheckManager implements PluginInterface {
         if (executor == null) {
             return;
         }
-        if (executor.getQueue().size() >= _settings.queueMax()) {
+        if (_waiting.incrementAndGet() > _settings.queueMax()) {
+            _waiting.decrementAndGet();
             logger.warn("{} is not checked, queue.max={} reached", dir.getPath(), _settings.queueMax());
             return;
         }
         try {
             executor.execute(guarded(() -> {
+                _waiting.decrementAndGet();
                 try {
                     task.run();
                 } catch (FileNotFoundException e) {
@@ -264,6 +296,7 @@ public class RulesCheckManager implements PluginInterface {
                 }
             }));
         } catch (RejectedExecutionException e) {
+            _waiting.decrementAndGet();
             logger.debug("{} is not checked, the plugin is stopping", dir.getPath());
         }
     }
@@ -302,7 +335,13 @@ public class RulesCheckManager implements PluginInterface {
     }
 
     synchronized void load(RulesCheckSettings settings, RuleSetRegistry.Source source) {
-        RuleSetRegistry registry = _registry.reload(settings.files(), source);
+        RuleSetRegistry registry = _registry.reload(settings.files(), file -> {
+            String problem = settings.invalid().get(file);
+            if (problem != null) {
+                throw new RuleFileException(file, 0, problem);
+            }
+            return source.load(file);
+        });
         for (Slot slot : registry.getSlots()) {
             RuleSet set = slot.ruleSet();
             if (slot.error() == null) {
@@ -360,7 +399,7 @@ public class RulesCheckManager implements PluginInterface {
      *
      * @return null if no rule set is bound to the path, or it has no media.* rules
      */
-    StageResult checkMedia(String path, List<MediaInfo> files) throws NoResultException {
+    StageResult checkMedia(String path, MediaFiles files) throws NoResultException {
         return check(path, MediaCheck.class, (set, name, regex) -> set.checkMedia(name, files, regex));
     }
 
@@ -412,7 +451,7 @@ public class RulesCheckManager implements PluginInterface {
             if (pack != null) {
                 results.put(RulesCheckResult.STAGE_PACK, pack);
             }
-            StageResult media = checkMedia(dir.getPath(), ReleaseReader.media(dir));
+            StageResult media = checkMedia(dir.getPath(), mediaFiles(dir));
             if (media != null) {
                 results.put(RulesCheckResult.STAGE_MEDIA, media);
             }
@@ -465,7 +504,7 @@ public class RulesCheckManager implements PluginInterface {
         }
         if (result == null) {
             synchronized (_storeLock) {
-                if (stored(dir) != null) {
+                if (stored(dir) != null && mayForget(dir)) {
                     // Moved out of the reach of the rule sets: the old result says nothing about the new place
                     dir.removePluginMetaData(RulesCheckResult.RULESCHECK);
                 }
@@ -476,6 +515,22 @@ public class RulesCheckManager implements PluginInterface {
         store(dir, RulesCheckResult.STAGE_NAME, result, null);
         report(dir, RulesCheckResult.STAGE_NAME, result, username);
         return result;
+    }
+
+    /**
+     * @return whether results that no longer apply can be removed. Not while a rule file is rejected, it can be the one
+     * of this directory, and not when a binding gave no result
+     */
+    private boolean mayForget(DirectoryHandle dir) {
+        if (_registry.getSlots().stream().anyMatch(slot -> slot.error() != null)) {
+            return false;
+        }
+        try {
+            getRuleSet(dir.getPath());
+            return true;
+        } catch (NoResultException e) {
+            return false;
+        }
     }
 
     /** The directory was moved: another rule set can apply to what was checked before */
@@ -589,6 +644,9 @@ public class RulesCheckManager implements PluginInterface {
                 return retry(check, now);
             }
             StageResult result = packResult(dir, reader.files());
+            if (result == null && !mayForget(dir)) {
+                return retry(check, now);
+            }
             if (store(dir, RulesCheckResult.STAGE_PACK, result, check.getToken()) && result != null) {
                 report(dir, RulesCheckResult.STAGE_PACK, result, check.getUsername());
             }
@@ -624,10 +682,14 @@ public class RulesCheckManager implements PluginInterface {
         }
     }
 
+    private static MediaFiles mediaFiles(DirectoryHandle dir) throws FileNotFoundException {
+        return MediaInfoPlugin.isPresent() ? MediaReader.read(dir) : MediaFiles.NONE;
+    }
+
     /** @return null if no media.* rules apply, also when a binding gave no result */
     private StageResult mediaResult(DirectoryHandle dir) throws FileNotFoundException {
         try {
-            return limited(dir, checkMedia(dir.getPath(), ReleaseReader.media(dir)));
+            return limited(dir, checkMedia(dir.getPath(), mediaFiles(dir)));
         } catch (NoResultException e) {
             logger.warn("Cannot find the rule set of {}, a binding gave no result: {}", dir.getPath(), e.getMessage());
             return null;
@@ -666,7 +728,7 @@ public class RulesCheckManager implements PluginInterface {
             if (token != null && !isProvisional(stored, token)) {
                 return false;
             }
-            if (result != null || (stored != null && stored.getStage(stage) != null)) {
+            if (result != null || (stored != null && stored.getStage(stage) != null && mayForget(dir))) {
                 dir.addPluginMetaData(RulesCheckResult.RULESCHECK,
                         (stored == null ? new RulesCheckResult() : stored).withStage(stage, result));
             }
@@ -884,7 +946,25 @@ public class RulesCheckManager implements PluginInterface {
     }
 
     private static void publish(DirectoryHandle dir, String stage, StageResult result, String username) {
+        if (isHidden(dir)) {
+            logger.debug("{} is hidden by a privpath rule, not announced", dir.getPath());
+            return;
+        }
         GlobalContext.getEventService().publishAsync(new RulesCheckEvent(username, dir, stage, result));
+    }
+
+    /** @return whether a privpath rule hides the directory, or one above it, from anyone. Also when it is gone */
+    static boolean isHidden(DirectoryHandle dir) {
+        try {
+            for (DirectoryHandle d = dir; !d.isRoot(); d = d.getParent()) {
+                if (d.isHidden(null)) {
+                    return true;
+                }
+            }
+            return false;
+        } catch (FileNotFoundException e) {
+            return true;
+        }
     }
 
     /** @return the release this directory is, or is in; null if there is none */

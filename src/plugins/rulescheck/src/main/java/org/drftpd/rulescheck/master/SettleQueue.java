@@ -37,13 +37,16 @@ import java.util.TreeMap;
  * The releases waiting for their final packaging result, by path (without case, like the VFS). Kept in a file, so a
  * restart of the master does not lose them.
  */
-final class SettleQueue {
+class SettleQueue {
 
     private static final Logger logger = LogManager.getLogger(SettleQueue.class);
 
     private final Path _file;
     private final Map<String, PendingCheck> _byPath = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
     private boolean _changed;
+
+    /** One write at a time. Not the monitor of the queue: the event thread must not wait for the disk */
+    private final Object _writeLock = new Object();
 
     SettleQueue(Path file) {
         _file = file;
@@ -122,15 +125,30 @@ final class SettleQueue {
     }
 
     /** Writes the file if something changed */
-    synchronized void save() {
-        if (!_changed) {
-            return;
+    void save() {
+        synchronized (_writeLock) {
+            List<PendingCheck> checks;
+            synchronized (this) {
+                if (!_changed) {
+                    return;
+                }
+                _changed = false;
+                checks = new ArrayList<>(_byPath.values());
+            }
+            try {
+                write(checks);
+            } catch (IOException | RuntimeException e) {
+                logger.error("{} cannot be written", _file, e);
+                synchronized (this) {
+                    _changed = true;
+                }
+            }
         }
+    }
+
+    void write(List<PendingCheck> checks) throws IOException {
         try (OutputStream out = new SafeFileOutputStream(_file.toFile())) {
-            JsonData.write(out, new ArrayList<>(_byPath.values()));
-            _changed = false;
-        } catch (IOException | RuntimeException e) {
-            logger.error("{} cannot be written", _file, e);
+            JsonData.write(out, new ArrayList<>(checks));
         }
     }
 }

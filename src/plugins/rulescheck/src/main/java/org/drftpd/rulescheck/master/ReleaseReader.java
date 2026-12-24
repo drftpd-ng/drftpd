@@ -21,7 +21,6 @@ import org.drftpd.common.dynamicdata.KeyNotFoundException;
 import org.drftpd.master.vfs.DirectoryHandle;
 import org.drftpd.master.vfs.FileHandle;
 import org.drftpd.master.vfs.InodeHandle;
-import org.drftpd.mediainfo.common.MediaInfo;
 import org.drftpd.rulescheck.master.rules.ReleaseFiles;
 import org.drftpd.rulescheck.master.rules.ReleaseFiles.Entry;
 import org.drftpd.rulescheck.master.rules.ReleaseFiles.Folder;
@@ -51,40 +50,12 @@ final class ReleaseReader {
     private final ReleaseFiles _files;
 
     private ReleaseReader(DirectoryHandle release) throws FileNotFoundException {
-        Folder root = read(release, "", 0);
+        Folder root = read(release, "", 0, RulesCheckManager.isHidden(release));
         _files = new ReleaseFiles(root, _uncertain);
     }
 
     static ReleaseReader read(DirectoryHandle release) throws FileNotFoundException {
         return new ReleaseReader(release);
-    }
-
-    /**
-     * @return what mediainfo found in the media files of the release, as stored on the files. Without files still being
-     * uploaded, damaged ones, and data of a file that was replaced since
-     */
-    static List<MediaInfo> media(DirectoryHandle release) throws FileNotFoundException {
-        List<MediaInfo> found = new ArrayList<>();
-        media(release, 0, found);
-        return found;
-    }
-
-    private static void media(DirectoryHandle dir, int depth, List<MediaInfo> found) throws FileNotFoundException {
-        for (InodeHandle inode : dir.getInodeHandlesUnchecked()) {
-            try {
-                if (inode instanceof FileHandle file) {
-                    MediaInfo info = file.getPluginMetaData(MediaInfo.MEDIAINFO);
-                    if (info != null && info.getSampleOk() && !file.isUploading()
-                            && info.getChecksum() == file.getCheckSumCached()) {
-                        found.add(info);
-                    }
-                } else if (inode instanceof DirectoryHandle sub && depth < MAX_DEPTH) {
-                    media(sub, depth + 1, found);
-                }
-            } catch (KeyNotFoundException | FileNotFoundException e) {
-                // no media file, or deleted meanwhile
-            }
-        }
     }
 
     ReleaseFiles files() {
@@ -102,7 +73,7 @@ final class ReleaseReader {
         }
     }
 
-    private Folder read(DirectoryHandle dir, String path, int depth) throws FileNotFoundException {
+    private Folder read(DirectoryHandle dir, String path, int depth, boolean hidden) throws FileNotFoundException {
         List<Entry> files = new ArrayList<>();
         List<Folder> folders = new ArrayList<>();
         for (InodeHandle inode : dir.getInodeHandlesUnchecked()) {
@@ -112,7 +83,7 @@ final class ReleaseReader {
             }
             try {
                 if (inode instanceof FileHandle file) {
-                    files.add(new Entry(file.getName(), file.getSize()));
+                    files.add(new Entry(file.getName(), file.getSize(), hidden || file.isHidden(null)));
                     _newest = Math.max(_newest, file.creationTime());
                     if (file.isUploading()) {
                         uncertain("an upload is running");
@@ -123,7 +94,8 @@ final class ReleaseReader {
                     if (depth == MAX_DEPTH) {
                         uncertain("directories nested too deep");
                     } else {
-                        folders.add(read(sub, (path.isEmpty() ? "" : path + "/") + sub.getName(), depth + 1));
+                        folders.add(read(sub, (path.isEmpty() ? "" : path + "/") + sub.getName(), depth + 1,
+                                hidden || sub.isHidden(null)));
                     }
                 }
             } catch (FileNotFoundException e) {
@@ -134,22 +106,33 @@ final class ReleaseReader {
         files.sort(Comparator.comparing(Entry::name));
         folders.sort(Comparator.comparing(Folder::name));
         checkComplete(dir, files);
-        return new Folder(path, dir.getName(), files, folders);
+        return new Folder(path, dir.getName(), files, folders, hidden);
+    }
+
+    /**
+     * @param names the files of the directory, in lower case
+     * @return the files of the stored SFV that are not there, empty without an SFV
+     */
+    static List<String> missingInSfv(DirectoryHandle dir, Set<String> names) throws FileNotFoundException {
+        try {
+            SFVInfo sfv = dir.getPluginMetaData(SFVInfo.SFVINFO);
+            if (sfv.getEntries() != null && sfv.getSFVFileName() != null
+                    && names.contains(sfv.getSFVFileName().toLowerCase(Locale.ROOT))) {
+                return sfv.getEntries().keySet().stream().filter(n -> !names.contains(n.toLowerCase(Locale.ROOT)))
+                        .toList();
+            }
+        } catch (KeyNotFoundException e) {
+            // no sfv
+        }
+        return List.of();
     }
 
     /** Uses what zipscript stored on the directory. Without it nothing is known, which is no reason to doubt */
     private void checkComplete(DirectoryHandle dir, List<Entry> files) throws FileNotFoundException {
         Set<String> names = new HashSet<>();
         files.forEach(file -> names.add(file.name().toLowerCase(Locale.ROOT)));
-        try {
-            SFVInfo sfv = dir.getPluginMetaData(SFVInfo.SFVINFO);
-            if (sfv.getEntries() != null && sfv.getSFVFileName() != null
-                    && names.contains(sfv.getSFVFileName().toLowerCase(Locale.ROOT))
-                    && sfv.getEntries().keySet().stream().anyMatch(n -> !names.contains(n.toLowerCase(Locale.ROOT)))) {
-                uncertain("the release is not complete");
-            }
-        } catch (KeyNotFoundException e) {
-            // no sfv
+        if (!missingInSfv(dir, names).isEmpty()) {
+            uncertain("the release is not complete");
         }
         try {
             DizInfo diz = dir.getPluginMetaData(DizInfo.DIZINFO);

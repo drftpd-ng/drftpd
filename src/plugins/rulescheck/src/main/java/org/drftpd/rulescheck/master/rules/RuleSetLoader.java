@@ -208,6 +208,9 @@ public final class RuleSetLoader {
         String prefix = "rule." + raw.number + ".";
         String id = identifier(prefix + "id", raw.fields.get("id"), RULE_ID, raw.line);
         Entry check = raw.required("check");
+        if (check.value().startsWith("media.") && !MediaInfoPlugin.isPresent()) {
+            throw error(check, "'" + check.value() + "' needs the mediainfo plugin, which is not installed");
+        }
         CheckType type = CHECK_TYPES.get(check.value());
         if (type == null) {
             throw error(check, "unknown check '" + check.value() + "', this version has "

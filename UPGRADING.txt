@@ -701,8 +701,12 @@ Good to know:
   A release whose SFV is uploaded last is only checked by SITE RULESCHECK <dir>.
 - The releases waiting for their final result are kept in userdata/rulescheck.json. The file can be deleted
   while the master is stopped: these releases then keep the provisional result.
+- Files and directories hidden by a privpath line count for the pack.* rules, but their names are not shown.
+  A release that is hidden itself is not announced.
 - The media.* rules (phase 3) need the mediainfo plugin to read the samples: extensions= in mediainfo.conf is
-  empty by default. Archives are not opened, so for a packed release only the sample is seen.
+  empty by default. Archives are not opened, so for a packed release only the sample is seen. List every
+  video extension you use: a release with a video file that was not read never fails a media.* rule.
+- Without the mediainfo plugin a rule file with media.* rules is rejected, everything else works.
 - bar.enabled=true adds an entry like [RULES: tv-hd 2026-1 | 2 warn] to the listing of a checked release.
 
 To let rules nuke (phase 4), all of these are needed:

@@ -17,7 +17,7 @@
  */
 package org.drftpd.rulescheck.master.rules;
 
-import org.drftpd.mediainfo.common.MediaInfo;
+import org.drftpd.rulescheck.master.rules.MediaFiles.MediaFile;
 import org.drftpd.rulescheck.master.rules.RuleSet.Finding;
 import org.drftpd.rulescheck.master.rules.RuleSet.Findings;
 import org.junit.jupiter.api.DynamicTest;
@@ -34,8 +34,10 @@ import static org.junit.jupiter.api.Assertions.*;
 class MediaCheckTest {
 
     /** {@code V Format=AVC, Width=1 920 pixels; A Language=English; G Format=Matroska} */
-    static MediaInfo media(String streams) {
-        MediaInfo media = new MediaInfo();
+    static MediaFile media(String streams) {
+        List<HashMap<String, String>> videos = new ArrayList<>();
+        List<HashMap<String, String>> audios = new ArrayList<>();
+        HashMap<String, String> general = null;
         for (String stream : streams.split(";")) {
             HashMap<String, String> values = new HashMap<>();
             String text = stream.trim();
@@ -46,23 +48,28 @@ class MediaCheckTest {
                 }
             }
             switch (text.isEmpty() ? ' ' : text.charAt(0)) {
-                case 'V' -> media.addVideoInfo(values);
-                case 'A' -> media.addAudioInfo(values);
-                case 'G' -> media.setGeneralInfo(values);
+                case 'V' -> videos.add(values);
+                case 'A' -> audios.add(values);
+                case 'G' -> general = values;
                 default -> assertEquals("", text);
             }
         }
-        return media;
+        return new MediaFile(general, videos, audios);
     }
 
     private static Findings check(String rule, String name, String... files) throws RuleFileException {
+        return checkUncertain(null, rule, name, files);
+    }
+
+    private static Findings checkUncertain(String uncertain, String rule, String name, String... files)
+            throws RuleFileException {
         RuleSet set = RuleSetLoaderTest.parse("name=t\nversion=1\nbind.1=/T/*\nanchor=episode\nvocab.codec=H.264\n"
                 + "rule.1.id=M\nrule.1.check=" + rule.replace(";", "\nrule.1."));
-        List<MediaInfo> media = new ArrayList<>();
+        List<MediaFile> media = new ArrayList<>();
         for (String file : files) {
             media.add(media(file));
         }
-        return set.checkMedia(name, media, new RegexBudget(1000));
+        return set.checkMedia(name, new MediaFiles(media, uncertain), new RegexBudget(1000));
     }
 
     /** Cells: tags of the name, streams of the file, expected: pass, unknown or the detail of the failure */
@@ -115,6 +122,10 @@ class MediaCheckTest {
             "HDR       | V Format=HEVC                             | unknown",
             "HLG       | V Transfer characteristics=HLG            | pass",
             "HDR10     | V HDR format=HDR10 compatible             | pass",
+            "HDR10     | V HDR format=HDR10+ Profile B compatible  | pass",
+            "HDR10     | V HDR format=SMPTE ST 2094 App 4          | pass",
+            "HDR10     | V HDR format=Dolby Vision                 | HDR10, but the HDR format is Dolby Vision",
+            "HDR10Plus | V HDR format=HDR10 compatible             | HDR10Plus, but the HDR format is HDR10 compatible",
             "HDR10     | V Transfer characteristics=PQ             | unknown",
             "HDR10     | V HDR format=SMPTE ST 2086                | unknown",
             "DV        | V HDR format=HDR10 compatible             | DV, but the HDR format is HDR10 compatible",
@@ -174,7 +185,14 @@ class MediaCheckTest {
         String bad = "V Format=HEVC";
         String none = "V Width=1 pixels";
         assertEquals("no media data", check(rule, name).unknown().getFirst().detail());
-        assertEquals(1, check(rule, name, bad, none, bad).failed().size());
+        assertEquals(1, check(rule, name, bad, bad).failed().size());
+        for (Findings doubt : List.of(check(rule, name, bad, none, bad), check(rule, name, none, bad),
+                checkUncertain("a media file has no data", rule, name, bad))) {
+            assertEquals(List.of(), doubt.failed());
+            assertEquals(1, doubt.unknown().size());
+        }
+        Findings passed = checkUncertain("a media file has no data", rule, name, good);
+        assertTrue(passed.failed().isEmpty() && passed.unknown().isEmpty());
         assertTrue(check(rule, name, bad, good).failed().isEmpty());
         assertEquals("not the same in every media file (H264, but the video is HEVC)",
                 check(rule, name, bad, good).unknown().getFirst().detail());

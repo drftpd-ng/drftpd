@@ -107,31 +107,41 @@ public class RulesCheckAnnouncer extends AbstractAnnouncer {
         Map<String, Object> env = new HashMap<>(SiteBot.GLOBAL_ENV);
         fillResult(env, event.getResult(), manager.getSettings().announceMaxRules());
         fillUser(env, event.getUsername(), group, RaceNameMasker.load(), RaceNameMasker.sectionOf(dir));
+        fillPath(env, writer.getPath(dir), writer.getSectionName(dir),
+                GlobalContext.getGlobalContext().getSectionManager().lookup(dir).getColor());
         env.put("stage", StageResult.PROVISIONAL.equals(event.getResult().getStatus())
                 ? event.getStage() + " (provisional)" : event.getStage());
-        env.put("path", writer.getPath(dir));
-        env.put("section", writer.getSectionName(dir));
-        env.put("sectioncolor", GlobalContext.getGlobalContext().getSectionManager().lookup(dir).getColor());
         sayOutput(ReplacerUtils.jprintf(themeKey(event.getResult()), env, _bundle), writer);
+    }
+
+    /** Names are chosen by users: a variable in one is text, and is not replaced in the announce */
+    static String escape(String value) {
+        return value == null ? null : value.replace("${", "$${");
+    }
+
+    static void fillPath(Map<String, Object> env, String path, String section, String color) {
+        env.put("path", escape(path));
+        env.put("section", escape(section));
+        env.put("sectioncolor", color);
     }
 
     /** The user and group are masked as configured by hideuser.* in zipscript.conf */
     static void fillUser(Map<String, Object> env, String user, String group, RaceNameMasker masker, String section) {
-        env.put("user", masker.user(user, group, section));
-        env.put("group", masker.groupOf(user, group, section));
+        env.put("user", escape(masker.user(user, group, section)));
+        env.put("group", escape(masker.groupOf(user, group, section)));
     }
 
     static void fillResult(Map<String, Object> env, StageResult result, int maxRules) {
         List<RuleViolation> shown = result.getViolations().stream().limit(maxRules).toList();
         int more = result.getViolations().size() - shown.size();
         String suffix = more > 0 ? " +" + more + " more" : "";
-        env.put("ruleset", result.getRuleSet());
-        env.put("version", result.getVersion());
+        env.put("ruleset", escape(result.getRuleSet()));
+        env.put("version", escape(result.getVersion()));
         env.put("action", strongest(result).configName());
         env.put("ruleid", shown.stream().map(RuleViolation::getRuleId).collect(Collectors.joining(", ")) + suffix);
-        env.put("message", shown.stream()
+        env.put("message", escape(shown.stream()
                 .map(v -> v.getMessage() + (v.getDetail().isEmpty() ? "" : " (" + v.getDetail() + ")"))
-                .collect(Collectors.joining("; ")) + suffix);
+                .collect(Collectors.joining("; ")) + suffix));
     }
 
     static String themeKey(StageResult result) {

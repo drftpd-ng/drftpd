@@ -35,6 +35,7 @@ import org.drftpd.master.vfs.DirectoryHandle;
 import org.drftpd.master.vfs.FileHandle;
 import org.drftpd.master.vfs.InodeHandle;
 import org.drftpd.rulescheck.master.metadata.RulesCheckResult;
+import org.drftpd.master.vfs.perms.VFSPermissions;
 import org.drftpd.rulescheck.master.rules.RuleLimits;
 import org.drftpd.rulescheck.master.rules.RuleSetLoader;
 
@@ -52,6 +53,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Properties;
 import java.util.Set;
+import java.util.StringTokenizer;
 
 /**
  * A site with a virtual file system, two sections (/TV and /X) and one slave that is not connected to anything.
@@ -68,6 +70,8 @@ class TestSite extends GlobalContext implements AutoCloseable {
     boolean usersKnown = true;
 
     final List<PluginInterface> plugins = new ArrayList<>();
+
+    private final VFSPermissions _permissions = new VFSPermissions();
 
     private final List<String> _sections = new ArrayList<>();
     private final Path _dir;
@@ -87,6 +91,7 @@ class TestSite extends GlobalContext implements AutoCloseable {
         config.set(this, proxy(ConfigInterface.class, (method, args) -> switch (method) {
             case "checkPathPermission" -> RulesCheckPermissions.EXEMPT.equals(args[0])
                     && exempt.contains(((DirectoryHandle) args[2]).getUsername());
+            case "getVFSPermissions" -> _permissions;
             case "getMainProperties" -> new Properties();
             default -> throw new UnsupportedOperationException(method);
         }));
@@ -166,6 +171,11 @@ class TestSite extends GlobalContext implements AutoCloseable {
             throw new AssertionError(json);
         }
         return JsonData.read(new ByteArrayInputStream(old.getBytes(StandardCharsets.UTF_8)), RulesCheckResult.class);
+    }
+
+    /** A privpath line of perms.conf */
+    void privpath(String line) {
+        _permissions.handleLine("privpath", new StringTokenizer(line));
     }
 
     @Override

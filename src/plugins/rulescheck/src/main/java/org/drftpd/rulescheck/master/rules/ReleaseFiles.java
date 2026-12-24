@@ -29,9 +29,22 @@ import java.util.List;
 public record ReleaseFiles(Folder root, String uncertain) {
 
     /** @param path relative to the release, empty for the release directory itself */
-    public record Folder(String path, String name, List<Entry> files, List<Folder> folders) {
+    public record Folder(String path, String name, List<Entry> files, List<Folder> folders, boolean hidden) {
+
+        public Folder(String path, String name, List<Entry> files, List<Folder> folders) {
+            this(path, name, files, folders, false);
+        }
     }
 
-    public record Entry(String name, long size) {
+    /** @param hidden the name must not be repeated anywhere, a privpath rule hides the file or a directory above it */
+    public record Entry(String name, long size, boolean hidden) {
+
+        public Entry(String name, long size) {
+            this(name, size, false);
+        }
+
+        String shownName() {
+            return hidden ? "a hidden file" : name;
+        }
     }
 }
