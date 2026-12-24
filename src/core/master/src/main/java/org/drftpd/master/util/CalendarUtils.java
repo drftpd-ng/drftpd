@@ -17,89 +17,40 @@
  */
 package org.drftpd.master.util;
 
-import org.apache.logging.log4j.LogManager;
-import org.apache.logging.log4j.Logger;
-
-import java.util.Calendar;
+import java.time.DayOfWeek;
+import java.time.LocalDate;
+import java.time.ZonedDateTime;
+import java.time.temporal.ChronoUnit;
+import java.time.temporal.WeekFields;
+import java.util.Locale;
 
 /**
- * @author mog
- * @version $Id$
+ * Start of the current hour, day... with the choice the hourly resets always made when a local time exists twice
+ * (end of DST): the later one. A local time skipped by DST moves forward by the length of the gap.
  */
-public class CalendarUtils {
-    private static final Logger logger = LogManager.getLogger(CalendarUtils.class);
+public final class CalendarUtils {
 
     private CalendarUtils() {
     }
 
-    public static void floorAllLessThanDay(Calendar cal) {
-        cal.set(Calendar.MILLISECOND, 0);
-        cal.set(Calendar.SECOND, 0);
-        cal.set(Calendar.MINUTE, 0);
-        cal.set(Calendar.HOUR_OF_DAY, 0);
-    }
-
-    public static void ceilAllLessThanDay(Calendar cal) {
-        cal.set(Calendar.MILLISECOND, cal
-                .getActualMaximum(Calendar.MILLISECOND));
-        cal.set(Calendar.SECOND, cal.getActualMaximum(Calendar.SECOND));
-        cal.set(Calendar.MINUTE, cal.getActualMaximum(Calendar.MINUTE));
-        cal.set(Calendar.HOUR_OF_DAY, cal
-                .getActualMaximum(Calendar.HOUR_OF_DAY));
-    }
-
-    public static void floorDayOfWeek(Calendar cal) {
-        // workaround for bug in Calendar
-        // see http://bugs.sun.com/bugdatabase/view_bug.do?bug_id=4967383
-        cal.get(Calendar.WEEK_OF_MONTH);
-
-        cal.set(Calendar.DAY_OF_WEEK, cal.getFirstDayOfWeek());
-
-        if (cal.get(Calendar.DAY_OF_WEEK) != cal.getFirstDayOfWeek()) {
-            logger.error("cal.set(DAY_OF_WEEK) didn't work! {}", cal.getTime());
-        }
-    }
-
-    public static void floorDayOfMonth(Calendar cal) {
-        cal.set(Calendar.DAY_OF_MONTH, cal
-                .getActualMinimum(Calendar.DAY_OF_MONTH));
+    /**
+     * @return the start of the hour of <tt>time</tt>
+     */
+    public static ZonedDateTime startOfHour(ZonedDateTime time) {
+        return time.truncatedTo(ChronoUnit.HOURS).withLaterOffsetAtOverlap();
     }
 
     /**
-     * Increments month of Calendar by one month.
-     * <p>
-     * If the following month does not have enough days, the first day in the
-     * month after the following month is used.
+     * @return the start of the day, in the zone of <tt>time</tt>
      */
-    public static void incrementMonth(Calendar cal) {
-        Calendar cal2 = (Calendar) cal.clone();
-        floorDayOfMonth(cal2);
-        cal2.add(Calendar.MONTH, 1);
-
-        if (cal.get(Calendar.DAY_OF_MONTH) > cal2
-                .getActualMaximum(Calendar.DAY_OF_MONTH)) {
-            floorDayOfMonth(cal);
-            cal.add(Calendar.MONTH, 2);
-        }
-
-        cal.add(Calendar.MONTH, 1);
+    public static ZonedDateTime startOfDay(LocalDate day, ZonedDateTime time) {
+        return day.atStartOfDay().atZone(time.getZone()).withLaterOffsetAtOverlap();
     }
 
-    public static void incrementWeek(Calendar cal) {
-        cal.add(Calendar.WEEK_OF_YEAR, 1);
-    }
-
-    public static void incrementDay(Calendar cal) {
-        cal.add(Calendar.DAY_OF_MONTH, 1);
-    }
-
-    public static int getLastDayOfWeek(Calendar cal) {
-        int dow = cal.getFirstDayOfWeek() - 1;
-
-        if (dow == 0) {
-            dow = Calendar.SATURDAY;
-        }
-
-        return dow;
+    /**
+     * @return the first day of the week of the default format locale, what the resets use without european.cal
+     */
+    public static DayOfWeek defaultFirstDayOfWeek() {
+        return WeekFields.of(Locale.getDefault(Locale.Category.FORMAT)).getFirstDayOfWeek();
     }
 }

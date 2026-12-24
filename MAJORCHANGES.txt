@@ -222,6 +222,9 @@
 * Events (#601): DrFTPD has its own small event bus, the unmaintained org.bushe EventBus library is no
   longer shipped. Nothing changes for the plugins of DrFTPD. Plugins from elsewhere have to change their
   imports and be rebuilt, see "Plugins: what plugin authors must change" in UPGRADING.txt.
+* Dates and times use java.time (#598). Replies, directory names, date patterns (still SimpleDateFormat
+  syntax), resets and stored files do not change. A few Java methods that plugins could call changed, see
+  "Plugins: date and time methods" in UPGRADING.txt.
 
 ==== 4.0.13
 * Going back from 5.0: directories whose .dirProperties were saved by 5.0 now load instead of being

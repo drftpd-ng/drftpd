@@ -1241,3 +1241,15 @@ bus. Only the imports change:
   old @EventSubscriber, for example a command class (CommandInterface subscribes it), loads without any
   error but never gets an event.
 - Don't put eventbus-1.4.jar back in lib: old plugins would then load, but never get an event.
+
+### Plugins: date and time methods (5.0)
+
+Nothing to do for a site: dated directory names, date patterns in the configuration, replies and stored
+user files stay the same. TimeEventInterface still takes a java.util.Date. A third party plugin that
+calls one of these has to adapt:
+
+- TimeManager: the constructor, processHour and doReset take a ZonedDateTime instead of a Calendar,
+  processTimeEventsSinceDate and processTimeEventsBetweenDates take Instant instead of Date.
+- StatsManager.getPeriodsCountingUpload takes a ZonedDateTime and the first day of the week.
+- DatedSection.getDateFormat returns a copy: changing it no longer changes the section.
+- The old Calendar methods of org.drftpd.master.util.CalendarUtils are gone.
