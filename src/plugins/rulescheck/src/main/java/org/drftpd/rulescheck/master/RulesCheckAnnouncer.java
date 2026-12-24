@@ -97,7 +97,8 @@ public class RulesCheckAnnouncer extends AbstractAnnouncer {
         Map<String, Object> env = new HashMap<>(SiteBot.GLOBAL_ENV);
         fillResult(env, event.getResult(), manager.getSettings().announceMaxRules());
         fillUser(env, event.getUsername(), group, RaceNameMasker.load(), RaceNameMasker.sectionOf(dir));
-        env.put("stage", event.getStage());
+        env.put("stage", StageResult.PROVISIONAL.equals(event.getResult().getStatus())
+                ? event.getStage() + " (provisional)" : event.getStage());
         env.put("path", writer.getPath(dir));
         env.put("section", writer.getSectionName(dir));
         env.put("sectioncolor", GlobalContext.getGlobalContext().getSectionManager().lookup(dir).getColor());

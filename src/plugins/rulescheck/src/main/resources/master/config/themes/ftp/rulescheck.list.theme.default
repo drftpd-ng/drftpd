@@ -1,0 +1,3 @@
+## Status entry in the listing of a checked release, see bar.enabled in rulescheck.conf
+## Available tags: ruleset, version, status. It is a file name: do not use / or \
+rulescheck.bar=[RULES: ${ruleset} ${version} | ${status}]

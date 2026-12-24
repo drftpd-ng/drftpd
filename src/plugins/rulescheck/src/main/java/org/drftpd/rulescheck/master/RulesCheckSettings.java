@@ -35,11 +35,17 @@ import java.util.regex.Pattern;
  * @param enabled          whether releases are checked on MKD and SITE PRE
  * @param files            the ruleset.N files, in order of N
  * @param maxAction        the strongest action taken
+ * @param packSettle       minutes from the end of the race to the final packaging result
+ * @param packProvisional  whether the packaging result at the end of the race is announced too
+ * @param barEnabled       whether listings of checked releases have a status entry
+ * @param barDirectory     whether that entry is a directory, or a file
  * @param announceMaxRules most rules named in one announce
+ * @param queueMax         most releases waiting for a check
  * @param limits           limits on the rule files
  */
-public record RulesCheckSettings(boolean enabled, List<String> files, RuleAction maxAction, int announceMaxRules,
-                                 RuleLimits limits) {
+public record RulesCheckSettings(boolean enabled, List<String> files, RuleAction maxAction, int packSettle,
+                                 boolean packProvisional, boolean barEnabled, boolean barDirectory,
+                                 int announceMaxRules, int queueMax, RuleLimits limits) {
 
     private static final Logger logger = LogManager.getLogger(RulesCheckSettings.class);
 
@@ -47,7 +53,8 @@ public record RulesCheckSettings(boolean enabled, List<String> files, RuleAction
     private static final Pattern FILE_NAME = Pattern.compile("[A-Za-z0-9_-][A-Za-z0-9._-]*\\.rules");
 
     static final RulesCheckSettings DISABLED =
-            new RulesCheckSettings(false, List.of(), RuleAction.WARN, 3, RuleLimits.DEFAULT);
+            new RulesCheckSettings(false, List.of(), RuleAction.WARN, 10, false, false, true, 3, 1000,
+                    RuleLimits.DEFAULT);
 
     static RulesCheckSettings read(Properties cfg) {
         TreeMap<Integer, String> files = new TreeMap<>();
@@ -69,10 +76,15 @@ public record RulesCheckSettings(boolean enabled, List<String> files, RuleAction
         }
         RuleLimits d = RuleLimits.DEFAULT;
         return new RulesCheckSettings(
-                cfg.getProperty("enabled", "false").trim().equalsIgnoreCase("true"),
+                flag(cfg, "enabled", false),
                 new ArrayList<>(files.values()),
                 maxAction(cfg.getProperty("actions.max", "warn").trim()),
+                number(cfg, "pack.settle", 10, 0, 1440),
+                flag(cfg, "pack.announce.provisional", false),
+                flag(cfg, "bar.enabled", false),
+                flag(cfg, "bar.directory", true),
                 number(cfg, "announce.max.rules", 3, 1, 50),
+                number(cfg, "queue.max", 1000, 1, 100000),
                 new RuleLimits(
                         number(cfg, "limits.file.kb", d.fileKb(), 1, 10240),
                         number(cfg, "limits.rules", d.rules(), 1, 10000),
@@ -88,6 +100,17 @@ public record RulesCheckSettings(boolean enabled, List<String> files, RuleAction
         }
         logger.warn("rulescheck.conf: actions.max={} is not available, using warn (possible: info, warn)", value);
         return RuleAction.WARN;
+    }
+
+    private static boolean flag(Properties cfg, String key, boolean def) {
+        String value = cfg.getProperty(key, "").trim();
+        if (value.equalsIgnoreCase("true") || value.equalsIgnoreCase("false")) {
+            return value.equalsIgnoreCase("true");
+        }
+        if (!value.isEmpty()) {
+            logger.warn("rulescheck.conf: {}={} is not true or false, using {}", key, value, def);
+        }
+        return def;
     }
 
     private static int number(Properties cfg, String key, int def, int min, int max) {

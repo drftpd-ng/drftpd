@@ -27,15 +27,21 @@ import org.drftpd.common.util.ConfigLoader;
 import org.drftpd.master.GlobalContext;
 import org.drftpd.master.commands.nuke.NukeUtils;
 import org.drftpd.master.event.ReloadEvent;
+import org.drftpd.master.event.TransferEvent;
 import org.drftpd.master.sections.SectionInterface;
 import org.drftpd.master.sections.conf.DatedSection;
 import org.drftpd.master.vfs.DirectoryHandle;
+import org.drftpd.master.vfs.event.VirtualFileSystemRenameEvent;
 import org.drftpd.rulescheck.master.event.RulesCheckEvent;
 import org.drftpd.rulescheck.master.metadata.RuleViolation;
 import org.drftpd.rulescheck.master.metadata.RulesCheckResult;
 import org.drftpd.rulescheck.master.metadata.StageResult;
+import org.drftpd.rulescheck.master.rules.Check;
+import org.drftpd.rulescheck.master.rules.NameCheck;
+import org.drftpd.rulescheck.master.rules.PackCheck;
 import org.drftpd.rulescheck.master.rules.RegexBudget;
 import org.drftpd.rulescheck.master.rules.RegexBudget.NoResultException;
+import org.drftpd.rulescheck.master.rules.ReleaseFiles;
 import org.drftpd.rulescheck.master.rules.RuleAction;
 import org.drftpd.rulescheck.master.rules.RuleFileException;
 import org.drftpd.rulescheck.master.rules.RuleLimits;
@@ -45,16 +51,28 @@ import org.drftpd.rulescheck.master.rules.RuleSet.Findings;
 import org.drftpd.rulescheck.master.rules.RuleSetLoader;
 import org.drftpd.rulescheck.master.rules.RuleSetRegistry;
 import org.drftpd.rulescheck.master.rules.RuleSetRegistry.Slot;
+import org.drftpd.zipscript.master.sfv.event.SFVMemberTransferEvent;
+import org.drftpd.zipscript.master.zip.event.ZipTransferEvent;
 
 import java.io.File;
 import java.io.FileNotFoundException;
+import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Properties;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 
 /**
- * Checks releases against the rule sets of the site (RFC 0011). So far only their names, and only to report: nothing
- * is refused or nuked.
+ * Checks releases against the rule sets of the site (RFC 0011), only to report: nothing is refused or nuked.
+ * <ul>
+ * <li>The name is checked by {@link RulesCheckHooks}, in the command that makes or moves the directory.</li>
+ * <li>The packaging is checked when the race is complete, on a thread of this plugin. That result is provisional,
+ * because the NFO and the sample often come last: the final one follows pack.settle minutes later.</li>
+ * </ul>
  */
 public class RulesCheckManager implements PluginInterface {
 
@@ -70,6 +88,29 @@ public class RulesCheckManager implements PluginInterface {
     private volatile RulesCheckSettings _settings = RulesCheckSettings.DISABLED;
     private volatile RuleSetRegistry _registry = RuleSetRegistry.EMPTY;
 
+    /** How often a release whose files cannot be judged (slave offline...) is tried again */
+    static final int MAX_RETRIES = 12;
+
+    private static final int TICK_SECONDS = 30;
+
+    /** Directories looked at to find the release a file belongs to */
+    private static final int MAX_LEVELS = 4;
+
+    private final SettleQueue _queue;
+
+    /** Results are read, changed and written back: one at a time */
+    private final Object _storeLock = new Object();
+
+    private volatile ScheduledThreadPoolExecutor _executor;
+
+    public RulesCheckManager() {
+        this(Path.of("userdata", "rulescheck.json"));
+    }
+
+    RulesCheckManager(Path stateFile) {
+        _queue = new SettleQueue(stateFile);
+    }
+
     /** @return the loaded plugin, null if there is none */
     public static RulesCheckManager getManager() {
         for (PluginInterface plugin : GlobalContext.getGlobalContext().getPlugins()) {
@@ -83,6 +124,15 @@ public class RulesCheckManager implements PluginInterface {
     @Override
     public void startPlugin() {
         loadConf();
+        _queue.load();
+        ScheduledThreadPoolExecutor executor = new ScheduledThreadPoolExecutor(1, task -> {
+            Thread thread = new Thread(task, "RulesCheck");
+            thread.setDaemon(true);
+            return thread;
+        });
+        executor.scheduleWithFixedDelay(guarded(() -> settleDue(System.currentTimeMillis())), TICK_SECONDS,
+                TICK_SECONDS, TimeUnit.SECONDS);
+        _executor = executor;
         AnnotationProcessor.process(this);
         logger.debug("Loaded the rules check plugin successfully");
     }
@@ -90,6 +140,12 @@ public class RulesCheckManager implements PluginInterface {
     @Override
     public void stopPlugin(String reason) {
         AnnotationProcessor.unprocess(this);
+        ScheduledThreadPoolExecutor executor = _executor;
+        _executor = null;
+        if (executor != null) {
+            executor.shutdownNow();
+        }
+        _queue.save();
         logger.debug("Unloaded the rules check plugin successfully");
     }
 
@@ -97,6 +153,71 @@ public class RulesCheckManager implements PluginInterface {
     public void onReloadEvent(ReloadEvent event) {
         logger.info("Received reload event, reloading");
         loadConf();
+    }
+
+    @EventSubscriber
+    public void onSFVMemberTransferEvent(SFVMemberTransferEvent event) {
+        if (event.getSFVStatus().isFinished()) {
+            onComplete(event);
+        }
+    }
+
+    @EventSubscriber
+    public void onZipTransferEvent(ZipTransferEvent event) {
+        if (event.getDizInfo().isValid() && event.getDizStatus().isFinished()) {
+            onComplete(event);
+        }
+    }
+
+    private void onComplete(TransferEvent event) {
+        if (_settings.enabled()) {
+            DirectoryHandle dir = event.getTransferFile().getParent();
+            String username = event.getUser() == null ? "" : event.getUser().getName();
+            submit(dir, () -> completed(dir, username));
+        }
+    }
+
+    @EventSubscriber
+    public void onRenameEvent(VirtualFileSystemRenameEvent event) {
+        _queue.moved(event.getSource().getPath(), event.getImmutableInode().getPath());
+    }
+
+    private interface Task {
+        void run() throws FileNotFoundException;
+    }
+
+    /** Runs the task on the thread of the plugin, never in a transfer */
+    private void submit(DirectoryHandle dir, Task task) {
+        ScheduledThreadPoolExecutor executor = _executor;
+        if (executor == null) {
+            return;
+        }
+        if (executor.getQueue().size() >= _settings.queueMax()) {
+            logger.warn("{} is not checked, queue.max={} reached", dir.getPath(), _settings.queueMax());
+            return;
+        }
+        try {
+            executor.execute(guarded(() -> {
+                try {
+                    task.run();
+                } catch (FileNotFoundException e) {
+                    logger.debug("{} is gone, not checked", dir.getPath(), e);
+                }
+            }));
+        } catch (RejectedExecutionException e) {
+            logger.debug("{} is not checked, the plugin is stopping", dir.getPath());
+        }
+    }
+
+    /** An exception would end the timer */
+    private static Runnable guarded(Runnable task) {
+        return () -> {
+            try {
+                task.run();
+            } catch (RuntimeException | StackOverflowError e) {
+                logger.error("Error in the rules check", e);
+            }
+        };
     }
 
     private void loadConf() {
@@ -152,6 +273,10 @@ public class RulesCheckManager implements PluginInterface {
         return _registry.find(directory, new RegexBudget(_settings.limits().regexMillis()));
     }
 
+    private interface Evaluation {
+        Findings run(RuleSet set, String name, RegexBudget regex);
+    }
+
     /**
      * Checks a name without storing or reporting anything.
      *
@@ -159,13 +284,27 @@ public class RulesCheckManager implements PluginInterface {
      * @return null if no rule set is bound to the path
      */
     public StageResult checkName(String path) throws NoResultException {
+        return check(path, NameCheck.class, (set, name, regex) -> set.checkName(name, regex));
+    }
+
+    /**
+     * Checks the packaging without storing or reporting anything.
+     *
+     * @return null if no rule set is bound to the path, or it has no pack.* rules
+     */
+    StageResult checkPack(String path, ReleaseFiles files) throws NoResultException {
+        return check(path, PackCheck.class, (set, name, regex) -> set.checkPack(name, files, regex));
+    }
+
+    private StageResult check(String path, Class<? extends Check> kind, Evaluation evaluation)
+            throws NoResultException {
         RulesCheckSettings settings = _settings;
         RuleSet set = getRuleSet(path);
-        if (set == null) {
+        if (set == null || (kind != NameCheck.class && !set.has(kind))) {
             return null;
         }
         String name = path.substring(path.lastIndexOf('/') + 1);
-        Findings result = set.checkName(name, new RegexBudget(settings.limits().regexMillis()));
+        Findings result = evaluation.run(set, name, new RegexBudget(settings.limits().regexMillis()));
 
         List<RuleViolation> violations = new ArrayList<>();
         for (Finding finding : result.failed()) {
@@ -184,6 +323,43 @@ public class RulesCheckManager implements PluginInterface {
                 result.unknown().stream().map(f -> f.rule().id()).toList());
     }
 
+    /** @return the results of all stages that apply to this directory, by stage. Nothing is stored or reported */
+    Map<String, StageResult> checkAll(DirectoryHandle dir) throws NoResultException, FileNotFoundException {
+        Map<String, StageResult> results = new LinkedHashMap<>();
+        StageResult name = checkName(dir.getPath());
+        if (name != null) {
+            results.put(RulesCheckResult.STAGE_NAME, name);
+            StageResult pack = checkPack(dir.getPath(), ReleaseReader.read(dir).files());
+            if (pack != null) {
+                results.put(RulesCheckResult.STAGE_PACK, pack);
+            }
+        }
+        return results;
+    }
+
+    /** As {@link #checkAll}, and stores, logs and announces the results */
+    Map<String, StageResult> checkAllAndStore(DirectoryHandle dir, String username) throws FileNotFoundException {
+        Map<String, StageResult> results = new LinkedHashMap<>();
+        StageResult name = checkAndStore(dir, username);
+        if (name == null) {
+            return results;
+        }
+        results.put(RulesCheckResult.STAGE_NAME, name);
+        ReleaseFiles files = ReleaseReader.read(dir).files();
+        StageResult pack = packResult(dir, files);
+        if (pack != null) {
+            results.put(RulesCheckResult.STAGE_PACK, pack);
+        }
+        if (files.uncertain() == null || !isProvisional(stored(dir))) {
+            // otherwise the check that is still to come would be lost for a result that says nothing
+            store(dir, RulesCheckResult.STAGE_PACK, pack, null);
+            if (pack != null) {
+                report(dir, RulesCheckResult.STAGE_PACK, pack, username);
+            }
+        }
+        return results;
+    }
+
     /**
      * Checks the name of a release directory, stores the result on it, and logs and announces what failed.
      *
@@ -198,37 +374,197 @@ public class RulesCheckManager implements PluginInterface {
             logger.warn("Cannot find the rule set of {}, a binding gave no result: {}", dir.getPath(), e.getMessage());
             return null;
         }
-        RulesCheckResult stored;
-        try {
-            stored = dir.getPluginMetaData(RulesCheckResult.RULESCHECK);
-        } catch (KeyNotFoundException e) {
-            stored = null;
-        }
         if (result == null) {
-            if (stored != null) {
-                // Moved out of the reach of the rule sets: the old result says nothing about the new place
-                dir.removePluginMetaData(RulesCheckResult.RULESCHECK);
+            synchronized (_storeLock) {
+                if (stored(dir) != null) {
+                    // Moved out of the reach of the rule sets: the old result says nothing about the new place
+                    dir.removePluginMetaData(RulesCheckResult.RULESCHECK);
+                }
             }
             return null;
         }
-        dir.addPluginMetaData(RulesCheckResult.RULESCHECK, (stored == null ? new RulesCheckResult() : stored)
-                .withStage(RulesCheckResult.STAGE_NAME, result));
+        store(dir, RulesCheckResult.STAGE_NAME, result, null);
+        report(dir, RulesCheckResult.STAGE_NAME, result, username);
+        return result;
+    }
 
+    /** The directory was moved: another rule set can apply to what was checked before */
+    void recheckFiles(DirectoryHandle dir, String username) {
+        submit(dir, () -> {
+            RulesCheckResult stored = stored(dir);
+            if (stored != null && stored.getStage(RulesCheckResult.STAGE_PACK) != null && !isProvisional(stored)) {
+                StageResult result = packResult(dir, ReleaseReader.read(dir).files());
+                store(dir, RulesCheckResult.STAGE_PACK, result, null);
+                if (result != null && !result.sameAs(stored.getStage(RulesCheckResult.STAGE_PACK))) {
+                    report(dir, RulesCheckResult.STAGE_PACK, result, username);
+                }
+            }
+        });
+    }
+
+    /** The race in this directory (the release, or a CD1 in it) is complete */
+    void completed(DirectoryHandle dir, String username) throws FileNotFoundException {
+        DirectoryHandle release = releaseOf(dir);
+        if (release == null) {
+            return;
+        }
+        StageResult result = packResult(release, ReleaseReader.read(release).files());
+        if (result == null || StageResult.SKIPPED.equals(result.getStatus())) {
+            store(release, RulesCheckResult.STAGE_PACK, result, null);
+            return;
+        }
+        RulesCheckSettings settings = _settings;
+        result = result.withStatus(StageResult.PROVISIONAL);
+        long due = result.getTime() + TimeUnit.MINUTES.toMillis(settings.packSettle());
+        if (!_queue.add(new PendingCheck(release.getPath(), result.getTime(), username, due), settings.queueMax())) {
+            logger.warn("The packaging of {} is not checked, queue.max={} reached", release.getPath(),
+                    settings.queueMax());
+            return;
+        }
+        store(release, RulesCheckResult.STAGE_PACK, result, null);
+        _queue.save();
+        if (settings.packProvisional() && !result.getViolations().isEmpty()) {
+            publish(release, RulesCheckResult.STAGE_PACK, result, username);
+        }
+    }
+
+    /** Makes the packaging results final whose time has come */
+    void settleDue(long now) {
+        if (!_settings.enabled()) {
+            return;
+        }
+        for (PendingCheck check : _queue.due(now)) {
+            PendingCheck next;
+            try {
+                next = settle(check, now);
+            } catch (RuntimeException e) {
+                logger.error("Error while checking the packaging of {}", check.getPath(), e);
+                next = retry(check, now);
+            }
+            _queue.replace(check, next);
+        }
+        _queue.save();
+    }
+
+    /** @return the entry to try again later, null when this release is done */
+    private PendingCheck settle(PendingCheck check, long now) {
+        DirectoryHandle dir = new DirectoryHandle(check.getPath());
+        try {
+            if (!isProvisional(stored(dir), check.getToken()) || !isRelease(dir)) {
+                // Another directory with the same name, checked by SITE RULESCHECK meanwhile, or nuked
+                return null;
+            }
+            ReleaseReader reader = ReleaseReader.read(dir);
+            long quiet = reader.newest() + TimeUnit.MINUTES.toMillis(_settings.packSettle());
+            if (quiet > now && reader.newest() <= now) {
+                return check.postponed(quiet);
+            }
+            if (reader.files().uncertain() != null && check.getRetries() < MAX_RETRIES) {
+                logger.debug("The packaging of {} is checked later: {}", dir.getPath(), reader.files().uncertain());
+                return retry(check, now);
+            }
+            StageResult result = packResult(dir, reader.files());
+            if (store(dir, RulesCheckResult.STAGE_PACK, result, check.getToken()) && result != null) {
+                report(dir, RulesCheckResult.STAGE_PACK, result, check.getUsername());
+            }
+            return null;
+        } catch (FileNotFoundException e) {
+            return check.isMissing() ? null : check.missed(now + TimeUnit.SECONDS.toMillis(TICK_SECONDS));
+        } catch (ClassCastException e) {
+            // a file with the name of the release
+            return null;
+        }
+    }
+
+    private PendingCheck retry(PendingCheck check, long now) {
+        return check.getRetries() >= MAX_RETRIES ? null
+                : check.retried(now + TimeUnit.MINUTES.toMillis(Math.max(1, _settings.packSettle())));
+    }
+
+    SettleQueue getQueue() {
+        return _queue;
+    }
+
+    /** @return null if no pack.* rules apply, also when a binding gave no result */
+    private StageResult packResult(DirectoryHandle dir, ReleaseFiles files) {
+        try {
+            return checkPack(dir.getPath(), files);
+        } catch (NoResultException e) {
+            logger.warn("Cannot find the rule set of {}, a binding gave no result: {}", dir.getPath(), e.getMessage());
+            return null;
+        }
+    }
+
+    /** @return the stored results, null if there are none */
+    static RulesCheckResult stored(DirectoryHandle dir) throws FileNotFoundException {
+        try {
+            return dir.getPluginMetaData(RulesCheckResult.RULESCHECK);
+        } catch (KeyNotFoundException e) {
+            return null;
+        }
+    }
+
+    private static boolean isProvisional(RulesCheckResult stored) {
+        StageResult pack = stored == null ? null : stored.getStage(RulesCheckResult.STAGE_PACK);
+        return pack != null && StageResult.PROVISIONAL.equals(pack.getStatus());
+    }
+
+    private static boolean isProvisional(RulesCheckResult stored, long token) {
+        return isProvisional(stored) && stored.getStage(RulesCheckResult.STAGE_PACK).getTime() == token;
+    }
+
+    /**
+     * Replaces the result of one stage.
+     *
+     * @param result null to remove it
+     * @param token  only if the stored packaging result is the provisional one with this time, null for always
+     * @return whether it was stored
+     */
+    private boolean store(DirectoryHandle dir, String stage, StageResult result, Long token)
+            throws FileNotFoundException {
+        synchronized (_storeLock) {
+            RulesCheckResult stored = stored(dir);
+            if (token != null && !isProvisional(stored, token)) {
+                return false;
+            }
+            if (result != null || (stored != null && stored.getStage(stage) != null)) {
+                dir.addPluginMetaData(RulesCheckResult.RULESCHECK,
+                        (stored == null ? new RulesCheckResult() : stored).withStage(stage, result));
+            }
+            return true;
+        }
+    }
+
+    /** Writes a result to the audit log, and announces it if a rule failed */
+    private void report(DirectoryHandle dir, String stage, StageResult result, String username) {
         for (RuleViolation violation : result.getViolations()) {
             audit.info("VIOLATION path={} set={}/{} rule={} stage={} action={} user={}: {}{}", clean(dir.getPath()),
-                    result.getRuleSet(), result.getVersion(), violation.getRuleId(), RulesCheckResult.STAGE_NAME,
-                    violation.getAction(), username, violation.getMessage(),
+                    result.getRuleSet(), result.getVersion(), violation.getRuleId(), stage, violation.getAction(),
+                    username, violation.getMessage(),
                     violation.getDetail().isEmpty() ? "" : " (" + violation.getDetail() + ")");
         }
         if (!result.getUnknownRules().isEmpty()) {
             audit.info("NO RESULT path={} set={}/{} stage={} rules={}", clean(dir.getPath()), result.getRuleSet(),
-                    result.getVersion(), RulesCheckResult.STAGE_NAME, String.join(",", result.getUnknownRules()));
+                    result.getVersion(), stage, String.join(",", result.getUnknownRules()));
         }
         if (StageResult.FAIL.equals(result.getStatus())) {
-            GlobalContext.getEventService().publishAsync(
-                    new RulesCheckEvent(username, dir, RulesCheckResult.STAGE_NAME, result));
+            publish(dir, stage, result, username);
         }
-        return result;
+    }
+
+    private static void publish(DirectoryHandle dir, String stage, StageResult result, String username) {
+        GlobalContext.getEventService().publishAsync(new RulesCheckEvent(username, dir, stage, result));
+    }
+
+    /** @return the release this directory is, or is in; null if there is none */
+    private static DirectoryHandle releaseOf(DirectoryHandle dir) {
+        for (int i = 0; i < MAX_LEVELS && !dir.isRoot(); i++) {
+            if (isRelease(dir)) {
+                return dir;
+            }
+            dir = dir.getParent();
+        }
+        return null;
     }
 
     /**

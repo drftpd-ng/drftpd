@@ -20,10 +20,12 @@ package org.drftpd.rulescheck.master.metadata;
 import org.drftpd.common.dynamicdata.Key;
 
 import java.io.Serializable;
+import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.Map;
 
 /**
- * The results of the rules check of a release, stored on its directory. Only the name stage exists so far.
+ * The results of the rules check of a release, stored on its directory.
  */
 @SuppressWarnings("serial")
 public class RulesCheckResult implements Serializable {
@@ -31,6 +33,7 @@ public class RulesCheckResult implements Serializable {
     public static final Key<RulesCheckResult> RULESCHECK = new Key<>(RulesCheckResult.class, "rulescheck");
 
     public static final String STAGE_NAME = "name";
+    public static final String STAGE_PACK = "pack";
 
     private LinkedHashMap<String, StageResult> _stages = new LinkedHashMap<>();
 
@@ -43,11 +46,23 @@ public class RulesCheckResult implements Serializable {
         return _stages.get(stage);
     }
 
-    /** @return a copy with the result of this stage replaced */
+    /** @return the results by stage */
+    public Map<String, StageResult> getStages() {
+        return Collections.unmodifiableMap(_stages);
+    }
+
+    /**
+     * @param result null to remove the stage
+     * @return a copy with the result of this stage replaced
+     */
     public RulesCheckResult withStage(String stage, StageResult result) {
         RulesCheckResult copy = new RulesCheckResult();
         copy._stages.putAll(_stages);
-        copy._stages.put(stage, result);
+        if (result == null) {
+            copy._stages.remove(stage);
+        } else {
+            copy._stages.put(stage, result);
+        }
         return copy;
     }
 }

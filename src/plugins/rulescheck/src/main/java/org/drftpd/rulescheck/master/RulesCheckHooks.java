@@ -65,6 +65,7 @@ public class RulesCheckHooks {
         }
         try {
             check(manager, dir, request, response);
+            manager.recheckFiles(dir, request.getUser());
         } catch (FileNotFoundException e) {
             logger.debug("{} is gone, not checked", dir.getPath(), e);
         }

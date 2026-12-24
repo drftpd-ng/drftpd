@@ -27,6 +27,7 @@ import org.drftpd.master.usermanager.UserFileException;
 import org.drftpd.master.vfs.DirectoryHandle;
 import org.drftpd.master.vfs.ObjectNotValidException;
 import org.drftpd.rulescheck.master.metadata.RuleViolation;
+import org.drftpd.rulescheck.master.metadata.RulesCheckResult;
 import org.drftpd.rulescheck.master.metadata.StageResult;
 import org.drftpd.rulescheck.master.rules.RegexBudget.NoResultException;
 import org.drftpd.rulescheck.master.rules.RuleSet;
@@ -36,6 +37,7 @@ import org.drftpd.rulescheck.master.rules.RuleSetRegistry.Slot;
 import java.io.FileNotFoundException;
 import java.util.ArrayDeque;
 import java.util.Deque;
+import java.util.Map;
 
 /**
  * SITE RULESET shows the rules of a directory, SITE RULESCHECK checks a release or a name.
@@ -63,7 +65,7 @@ public class RulesCheckCommands extends CommandInterface {
         try {
             set = manager.getRuleSet(path);
         } catch (NoResultException e) {
-            return new CommandResponse(550, "Cannot find the rule set of this directory: " + e.getMessage());
+            return noRuleSetFound(e);
         }
         if (set == null) {
             return new CommandResponse(200, "No rule set applies to " + RulesCheckManager.clean(path));
@@ -137,11 +139,11 @@ public class RulesCheckCommands extends CommandInterface {
         if (!RulesCheckManager.isRelease(dir)) {
             return new CommandResponse(550, RulesCheckManager.clean(dir.getPath()) + " is not a release directory");
         }
-        if (dryRun || !manager.getSettings().enabled()) {
-            return checkOnly(manager, dir.getPath());
-        }
         try {
-            return report(manager, dir.getPath(), manager.checkAndStore(dir, request.getUser()));
+            return report(manager, dir.getPath(), dryRun || !manager.getSettings().enabled() ? manager.checkAll(dir)
+                    : manager.checkAllAndStore(dir, request.getUser()));
+        } catch (NoResultException e) {
+            return noRuleSetFound(e);
         } catch (FileNotFoundException e) {
             return new CommandResponse(550, "No such directory: " + RulesCheckManager.clean(argument));
         }
@@ -149,26 +151,33 @@ public class RulesCheckCommands extends CommandInterface {
 
     static CommandResponse checkOnly(RulesCheckManager manager, String path) {
         try {
-            return report(manager, path, manager.checkName(path));
+            StageResult result = manager.checkName(path);
+            return report(manager, path, result == null ? Map.of() : Map.of(RulesCheckResult.STAGE_NAME, result));
         } catch (NoResultException e) {
-            return new CommandResponse(550, "Cannot find the rule set of this directory: " + e.getMessage());
+            return noRuleSetFound(e);
         }
     }
 
-    private static CommandResponse report(RulesCheckManager manager, String path, StageResult result) {
-        if (result == null) {
+    private static CommandResponse noRuleSetFound(NoResultException e) {
+        return new CommandResponse(550, "Cannot find the rule set of this directory: " + e.getMessage());
+    }
+
+    static CommandResponse report(RulesCheckManager manager, String path, Map<String, StageResult> results) {
+        if (results.isEmpty()) {
             return new CommandResponse(200, "No rule set applies to " + RulesCheckManager.clean(path));
         }
         CommandResponse response = StandardCommandManager.genericResponse("RESPONSE_200_COMMAND_OK");
         response.addComment(RulesCheckManager.clean(path));
-        response.addComment("Rule set " + result.getRuleSet() + ", version " + result.getVersion() + ": name "
-                + result.getStatus());
-        for (RuleViolation violation : result.getViolations()) {
-            response.addComment(violation);
-        }
-        if (!result.getUnknownRules().isEmpty()) {
-            response.addComment("No result: " + String.join(", ", result.getUnknownRules()));
-        }
+        results.forEach((stage, result) -> {
+            response.addComment("Rule set " + result.getRuleSet() + ", version " + result.getVersion() + ": " + stage
+                    + " " + result.getStatus());
+            for (RuleViolation violation : result.getViolations()) {
+                response.addComment(violation);
+            }
+            if (!result.getUnknownRules().isEmpty()) {
+                response.addComment("No result: " + String.join(", ", result.getUnknownRules()));
+            }
+        });
         addDisabledNote(manager, response);
         return response;
     }

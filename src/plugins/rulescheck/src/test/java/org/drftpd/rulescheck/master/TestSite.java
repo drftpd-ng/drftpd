@@ -1,0 +1,109 @@
+/*
+ * This file is part of DrFTPD, Distributed FTP Daemon.
+ *
+ * DrFTPD is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU General Public License
+ * as published by the Free Software Foundation; either version 2
+ * of the License, or (at your option) any later version.
+ *
+ * DrFTPD is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with DrFTPD; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
+ */
+package org.drftpd.rulescheck.master;
+
+import org.drftpd.master.GlobalContext;
+import org.drftpd.master.sections.def.SectionManager;
+import org.drftpd.master.slavemanagement.DummyRemoteSlave;
+import org.drftpd.master.slavemanagement.RemoteSlave;
+import org.drftpd.master.slavemanagement.SlaveManager;
+import org.drftpd.master.vfs.DirectoryHandle;
+import org.drftpd.master.vfs.FileHandle;
+import org.drftpd.master.vfs.InodeHandle;
+import org.drftpd.rulescheck.master.rules.RuleLimits;
+import org.drftpd.rulescheck.master.rules.RuleSetLoader;
+
+import java.io.FileNotFoundException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Properties;
+
+/**
+ * A site with a virtual file system, two sections (/TV and /X) and one slave that is not connected to anything.
+ */
+class TestSite extends GlobalContext implements AutoCloseable {
+
+    static final String USER = "alice";
+
+    final RemoteSlave slave = new DummyRemoteSlave("slave1");
+
+    private final List<String> _sections = new ArrayList<>();
+    private final Path _dir;
+
+    TestSite(Path dir) throws Exception {
+        _dir = dir;
+        _gctx = this;
+        _sectionManager = new SectionManager();
+        _slaveManager = new SlaveManager("test") {
+            @Override
+            public RemoteSlave getRemoteSlave(String name) {
+                return slave;
+            }
+        };
+        slave.setAvailable(true);
+        for (String section : List.of("/TV", "/X")) {
+            delete(section);
+            mkdir(section);
+            _sections.add(section);
+        }
+    }
+
+    @Override
+    public void close() {
+        _sections.forEach(TestSite::delete);
+        _gctx = null;
+    }
+
+    static void delete(String path) {
+        try {
+            new DirectoryHandle(path).deleteUnchecked();
+        } catch (FileNotFoundException e) {
+            // was not there
+        }
+    }
+
+    static DirectoryHandle mkdir(String path) throws Exception {
+        InodeHandle dir = new DirectoryHandle(path);
+        return dir.getParent().createDirectoryUnchecked(dir.getName(), USER, "group");
+    }
+
+    FileHandle file(String path, long size) throws Exception {
+        InodeHandle file = new FileHandle(path);
+        FileHandle created = file.getParent().createFileUnchecked(file.getName(), USER, "group", slave);
+        created.setSize(size);
+        return created;
+    }
+
+    Path stateFile() {
+        return _dir.resolve("rulescheck.json");
+    }
+
+    /** @param config more lines for rulescheck.conf, as key=value */
+    void configure(RulesCheckManager manager, String rules, String... config) throws Exception {
+        Path file = Files.writeString(_dir.resolve("tv.rules"), rules);
+        Properties cfg = new Properties();
+        cfg.setProperty("enabled", "true");
+        cfg.setProperty("ruleset.1", "tv.rules");
+        for (String line : config) {
+            cfg.setProperty(line.substring(0, line.indexOf('=')), line.substring(line.indexOf('=') + 1));
+        }
+        manager.load(RulesCheckSettings.read(cfg), name -> RuleSetLoader.load(file, name, RuleLimits.DEFAULT));
+    }
+}
