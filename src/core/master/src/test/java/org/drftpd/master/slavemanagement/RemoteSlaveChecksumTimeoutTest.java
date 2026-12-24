@@ -18,7 +18,6 @@
 package org.drftpd.master.slavemanagement;
 
 import org.drftpd.common.exceptions.AsyncResponseException;
-import org.drftpd.common.exceptions.AsyncResponseException;
 import org.drftpd.common.exceptions.RemoteIOException;
 import org.drftpd.common.network.AsyncCommandArgument;
 import org.drftpd.common.network.AsyncResponse;
