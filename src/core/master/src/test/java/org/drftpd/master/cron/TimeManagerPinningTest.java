@@ -19,6 +19,7 @@ package org.drftpd.master.cron;
 
 import org.junit.jupiter.api.Test;
 
+import java.lang.reflect.Field;
 import java.time.ZonedDateTime;
 import java.time.ZoneId;
 import java.time.Instant;
@@ -98,9 +99,10 @@ public class TimeManagerPinningTest {
         out.add(record("Europe/Paris", Locale.US, tm -> between(tm, "2026-03-28T22:15:00Z", "2026-03-29T03:15:00Z")));
         out.add(record("Europe/Paris", Locale.US, tm -> between(tm, "2026-10-24T22:15:00Z", "2026-10-25T03:15:00Z")));
         out.add(record("America/New_York", Locale.US, tm -> between(tm, "2026-11-01T03:15:00Z", "2026-11-01T08:15:00Z")));
-        // Havana changes at midnight: once without a 00:00, once with two
+        // Havana changes at midnight: once without a 00:00, once with two. 2020, because JDK releases
+        // have different rules for the autumn of 2026
         out.add(record("America/Havana", Locale.US, tm -> between(tm, "2026-03-08T03:15:00Z", "2026-03-08T07:15:00Z")));
-        out.add(record("America/Havana", Locale.US, tm -> between(tm, "2026-11-01T02:15:00Z", "2026-11-01T07:15:00Z")));
+        out.add(record("America/Havana", Locale.US, tm -> between(tm, "2020-11-01T02:15:00Z", "2020-11-01T07:15:00Z")));
         // half hour DST shift
         out.add(record("Australia/Lord_Howe", Locale.US, tm -> between(tm, "2026-10-03T13:45:00Z", "2026-10-03T17:45:00Z")));
         // week, month and year start, weeks starting on Sunday (US) and Monday (France)
@@ -117,19 +119,26 @@ public class TimeManagerPinningTest {
                 Europe/Paris en_US: W 2026-10-24T22:00:00Z, D 2026-10-24T22:00:00Z, H 2026-10-24T23:00:00Z, H 2026-10-25T01:00:00Z, H 2026-10-25T01:00:00Z, H 2026-10-25T02:00:00Z, H 2026-10-25T03:00:00Z
                 America/New_York en_US: H 2026-11-01T03:00:00Z, W 2026-11-01T04:00:00Z, M 2026-11-01T04:00:00Z, H 2026-11-01T06:00:00Z, H 2026-11-01T06:00:00Z, H 2026-11-01T07:00:00Z, H 2026-11-01T08:00:00Z
                 America/Havana en_US: H 2026-03-08T03:00:00Z, H 2026-03-08T04:00:00Z, H 2026-03-08T05:00:00Z, H 2026-03-08T06:00:00Z, H 2026-03-08T07:00:00Z
-                America/Havana en_US: H 2026-11-01T02:00:00Z, H 2026-11-01T03:00:00Z, W 2026-11-01T05:00:00Z, M 2026-11-01T05:00:00Z, W 2026-11-01T05:00:00Z, M 2026-11-01T05:00:00Z, H 2026-11-01T06:00:00Z, H 2026-11-01T07:00:00Z
+                America/Havana en_US: H 2020-11-01T02:00:00Z, H 2020-11-01T03:00:00Z, W 2020-11-01T05:00:00Z, M 2020-11-01T05:00:00Z, W 2020-11-01T05:00:00Z, M 2020-11-01T05:00:00Z, H 2020-11-01T06:00:00Z, H 2020-11-01T07:00:00Z
                 Australia/Lord_Howe en_US: W 2026-10-03T13:30:00Z, D 2026-10-03T13:30:00Z, H 2026-10-03T14:30:00Z, H 2026-10-03T15:30:00Z, H 2026-10-03T16:00:00Z, H 2026-10-03T17:00:00Z
                 UTC en_US: H 2027-01-02T23:00:00Z, W 2027-01-03T00:00:00Z, D 2027-01-03T00:00:00Z, H 2027-01-03T23:00:00Z, D 2027-01-04T00:00:00Z, H 2026-12-31T23:00:00Z, Y 2027-01-01T00:00:00Z, H 2027-01-31T23:00:00Z, M 2027-02-01T00:00:00Z
                 UTC fr_FR: H 2027-01-02T23:00:00Z, D 2027-01-03T00:00:00Z, H 2027-01-03T23:00:00Z, W 2027-01-04T00:00:00Z, D 2027-01-04T00:00:00Z, H 2026-12-31T23:00:00Z, Y 2027-01-01T00:00:00Z, H 2027-01-31T23:00:00Z, W 2027-02-01T00:00:00Z, M 2027-02-01T00:00:00Z""", String.join("\n", out));
     }
 
     /** The hours given to processHour by a timer that last ran at <tt>starts[0]</tt>. */
-    private static String hourly(String zone, String... starts) {
+    private static String hourly(String zone, String... starts) throws ReflectiveOperationException {
         TimeZone savedZone = TimeZone.getDefault();
+        Locale savedLocale = Locale.getDefault(Locale.Category.FORMAT);
         try {
             TimeZone.setDefault(TimeZone.getTimeZone(zone));
-            // Dates in the future, so the real timer of the TimeManager does not run during the test
-            TimeManager tm = newTimeManager(starts[0] + ":00:00Z");
+            // Weeks start on Monday
+            Locale.setDefault(Locale.Category.FORMAT, Locale.FRANCE);
+            // Made for a day far ahead, so its real timer does not run during the test, then moved to a past
+            // year: the DST rules of coming years can change with the JDK
+            TimeManager tm = newTimeManager("2099-01-01T00:00:00Z");
+            Field lastHourReset = TimeManager.class.getDeclaredField("_lastHourReset");
+            lastHourReset.setAccessible(true);
+            lastHourReset.setLong(tm, Instant.parse(starts[0] + ":00:00Z").toEpochMilli());
             Recorder recorder = new Recorder();
             tm.addTimeEvent(recorder);
             for (String hour : starts) {
@@ -139,21 +148,22 @@ public class TimeManagerPinningTest {
             return zone + " " + String.join(", ", recorder.events);
         } finally {
             TimeZone.setDefault(savedZone);
+            Locale.setDefault(Locale.Category.FORMAT, savedLocale);
         }
     }
 
     @Test
-    public void hourlyTimerAroundDst() {
+    public void hourlyTimerAroundDst() throws ReflectiveOperationException {
         List<String> out = new ArrayList<>();
-        out.add(hourly("Europe/Paris", "2030-10-26T22", "2030-10-26T23", "2030-10-27T00", "2030-10-27T01",
-                "2030-10-27T02", "2030-10-27T03"));
-        out.add(hourly("America/Havana", "2030-11-03T02", "2030-11-03T03", "2030-11-03T04", "2030-11-03T05",
-                "2030-11-03T06"));
-        out.add(hourly("Australia/Lord_Howe", "2030-10-05T13", "2030-10-05T14", "2030-10-05T15",
-                "2030-10-05T16"));
+        out.add(hourly("Europe/Paris", "2019-10-26T22", "2019-10-26T23", "2019-10-27T00", "2019-10-27T01",
+                "2019-10-27T02", "2019-10-27T03"));
+        out.add(hourly("America/Havana", "2019-11-03T02", "2019-11-03T03", "2019-11-03T04", "2019-11-03T05",
+                "2019-11-03T06"));
+        out.add(hourly("Australia/Lord_Howe", "2019-10-05T13", "2019-10-05T14", "2019-10-05T15",
+                "2019-10-05T16"));
         assertEquals("""
-                Europe/Paris |, H 2030-10-26T23:00:00Z, |, H 2030-10-27T01:00:00Z, H 2030-10-27T01:00:00Z, |, |, H 2030-10-27T02:00:00Z, |, H 2030-10-27T03:00:00Z, |
-                America/Havana |, H 2030-11-03T03:00:00Z, |, D 2030-11-03T05:00:00Z, D 2030-11-03T05:00:00Z, |, |, H 2030-11-03T06:00:00Z, |
-                Australia/Lord_Howe |, D 2030-10-05T13:30:00Z, |, H 2030-10-05T14:30:00Z, |, H 2030-10-05T15:30:00Z, |""", String.join("\n", out));
+                Europe/Paris |, H 2019-10-26T23:00:00Z, |, H 2019-10-27T01:00:00Z, H 2019-10-27T01:00:00Z, |, |, H 2019-10-27T02:00:00Z, |, H 2019-10-27T03:00:00Z, |
+                America/Havana |, H 2019-11-03T03:00:00Z, |, D 2019-11-03T05:00:00Z, D 2019-11-03T05:00:00Z, |, |, H 2019-11-03T06:00:00Z, |
+                Australia/Lord_Howe |, D 2019-10-05T13:30:00Z, |, H 2019-10-05T14:30:00Z, |, H 2019-10-05T15:30:00Z, |""", String.join("\n", out));
     }
 }

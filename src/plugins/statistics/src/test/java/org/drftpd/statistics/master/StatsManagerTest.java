@@ -123,10 +123,10 @@ public class StatsManagerTest {
     @Test
     public void testPeriodStartsWhenMidnightChanges() {
         List<String> out = new ArrayList<>();
-        // Havana 2026-11-01 has two midnights (04:00Z and 05:00Z): the day starts at the second one
-        for (String upload : new String[]{"2026-11-01T03:59:59Z", "2026-11-01T04:00:00Z", "2026-11-01T04:59:59Z",
-                "2026-11-01T05:00:00Z"}) {
-            out.add(upload + " " + periods("America/Havana", DayOfWeek.SUNDAY, upload, "2026-11-01T12:00:00Z"));
+        // Havana 2020-11-01 has two midnights (04:00Z and 05:00Z): the day starts at the second one
+        for (String upload : new String[]{"2020-11-01T03:59:59Z", "2020-11-01T04:00:00Z", "2020-11-01T04:59:59Z",
+                "2020-11-01T05:00:00Z"}) {
+            out.add(upload + " " + periods("America/Havana", DayOfWeek.SUNDAY, upload, "2020-11-01T12:00:00Z"));
         }
         // 2026-03-08 has no midnight, the day starts at 05:00Z
         for (String upload : new String[]{"2026-03-08T04:59:59Z", "2026-03-08T05:00:00Z"}) {
@@ -134,10 +134,10 @@ public class StatsManagerTest {
             out.add(upload + " " + periods("America/Havana", DayOfWeek.MONDAY, upload, "2026-03-12T12:00:00Z"));
         }
         assertEquals("""
-                2026-11-01T03:59:59Z [0]
-                2026-11-01T04:00:00Z [0]
-                2026-11-01T04:59:59Z [0]
-                2026-11-01T05:00:00Z [0, 1, 2, 3]
+                2020-11-01T03:59:59Z [0]
+                2020-11-01T04:00:00Z [0]
+                2020-11-01T04:59:59Z [0]
+                2020-11-01T05:00:00Z [0, 1, 2, 3]
                 2026-03-08T04:59:59Z [0, 1]
                 2026-03-08T04:59:59Z [0, 1]
                 2026-03-08T05:00:00Z [0, 1, 2, 3]

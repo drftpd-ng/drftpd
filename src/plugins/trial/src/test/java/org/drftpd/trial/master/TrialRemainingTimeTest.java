@@ -49,8 +49,8 @@ public class TrialRemainingTimeTest {
         String[][] cases = {
                 {"UTC", "2026-11-19T15:30:00.500Z"}, {"UTC", "2026-12-31T23:59:30Z"},
                 {"Europe/Paris", "2026-03-28T10:00:00Z"}, {"Europe/Paris", "2026-10-24T22:30:00Z"},
-                {"America/Havana", "2026-03-07T12:00:00Z"}, {"America/Havana", "2026-10-31T12:00:00Z"},
-                {"America/Havana", "2026-10-01T12:00:00Z"}, {"America/Asuncion", "2023-10-01T08:00:00Z"}};
+                {"America/Havana", "2026-03-07T12:00:00Z"}, {"America/Havana", "2020-10-31T12:00:00Z"},
+                {"America/Havana", "2020-10-01T12:00:00Z"}, {"America/Asuncion", "2023-10-01T08:00:00Z"}};
         List<String> out = new ArrayList<>();
         for (String[] c : cases) {
             for (boolean euro : new boolean[]{false, true}) {
@@ -72,10 +72,10 @@ public class TrialRemainingTimeTest {
                 Europe/Paris 2026-10-24T22:30:00Z true -1800 Seconds|7 Days|1 Days|1 Days
                 America/Havana 2026-03-07T12:00:00Z false -25200 Seconds|24 Days|17 Hours|17 Hours
                 America/Havana 2026-03-07T12:00:00Z true -25200 Seconds|24 Days|1 Days|17 Hours
-                America/Havana 2026-10-31T12:00:00Z false -28800 Seconds|17 Hours|16 Hours|16 Hours
-                America/Havana 2026-10-31T12:00:00Z true -28800 Seconds|17 Hours|1 Days|16 Hours
-                America/Havana 2026-10-01T12:00:00Z false -28800 Seconds|30 Days|2 Days|16 Hours
-                America/Havana 2026-10-01T12:00:00Z true -28800 Seconds|30 Days|3 Days|16 Hours
+                America/Havana 2020-10-31T12:00:00Z false -28800 Seconds|17 Hours|16 Hours|16 Hours
+                America/Havana 2020-10-31T12:00:00Z true -28800 Seconds|17 Hours|1 Days|16 Hours
+                America/Havana 2020-10-01T12:00:00Z false -28800 Seconds|30 Days|2 Days|16 Hours
+                America/Havana 2020-10-01T12:00:00Z true -28800 Seconds|30 Days|3 Days|16 Hours
                 America/Asuncion 2023-10-01T08:00:00Z false -14400 Seconds|30 Days|6 Days|20 Hours
                 America/Asuncion 2023-10-01T08:00:00Z true -14400 Seconds|30 Days|19 Hours|20 Hours""", String.join("\n", out));
     }
