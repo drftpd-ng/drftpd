@@ -72,12 +72,14 @@ public class TrafficBan extends TrafficType {
 
         if (_kickall) {
             for (BaseFtpConnection connection : GlobalContext.getConnectionManager().getConnections()) {
-                if (connection.getUsername().equals(user.getName())) {
+                // getUsername() is null for a connection which is not logged in
+                if (user.getName().equals(connection.getUsername())) {
                     connection.printOutput(new FtpReply(426, _reason));
                     if (isStor) {
                         connection.abortCommand();
                     }
-                    if (doDelete(file)) {
+                    // only an upload is removed: a slow download is a file of the site
+                    if (isStor && doDelete(file)) {
                         pauseAfterDelete();
                     }
                     connection.stop();
@@ -88,7 +90,7 @@ public class TrafficBan extends TrafficType {
             if (isStor) {
                 conn.abortCommand();
             }
-            if (doDelete(file)) {
+            if (isStor && doDelete(file)) {
                 pauseAfterDelete();
             }
             conn.stop();
