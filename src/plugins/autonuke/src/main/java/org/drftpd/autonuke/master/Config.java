@@ -186,13 +186,27 @@ public abstract class Config {
         if (!process(configData, dir)) {
             NukeItem ni;
             try {
-                ni = new NukeItem(dir.lastModified() + _nuke_delay, dir, _nuke_reason, _nuke_mult, isSubdir, _debug);
+                ni = new NukeItem(dir.lastModified() + _nuke_delay, dir, reasonFor(configData, dir), _nuke_mult, isSubdir, _debug);
             } catch (FileNotFoundException e) {
                 logger.warn("", e);
                 return;
             }
             configData.setNukeItem(ni);
         }
+    }
+
+    /**
+     * The reason of the nuke. Called after {@link #process} returned false, with the same arguments.
+     *
+     * @return x.nuke.reason; a type can name a reason of its own
+     */
+    protected String reasonFor(ConfigData configData, DirectoryHandle dir) {
+        return _nuke_reason;
+    }
+
+    /** @return whether the section of the directory is one of x.section and not excluded */
+    protected boolean coversSection(DirectoryHandle dir) {
+        return _sections.contains(GlobalContext.getGlobalContext().getSectionManager().lookup(dir));
     }
 
     public abstract boolean process(ConfigData configData, DirectoryHandle dir);
