@@ -31,6 +31,9 @@ public final class SrrProtocol {
     /** Slave command returning the content of one small file ({@code handleSrrStoredFile}). */
     public static final String CMD_STORED_FILE = "srrStoredFile";
 
+    /** Slave command building the SRS data of one video sample ({@code handleSrrSample}). */
+    public static final String CMD_SAMPLE = "srrSample";
+
     /** Upper bound of the SRR data kept for one RAR volume (header blocks, comments, padding). */
     public static final int MAX_VOLUME_SRR_BYTES = 1024 * 1024;
 
@@ -42,6 +45,21 @@ public final class SrrProtocol {
 
     /** Hard cap for a stored file on the slave, whatever the master asks for. */
     public static final int MAX_STORED_FILE_BYTES = 8 * 1024 * 1024;
+
+    /** Hard cap for the size of a sample on the slave, whatever the master asks for. */
+    public static final long MAX_SAMPLE_BYTES = 512L * 1024 * 1024;
+
+    /** Upper bound of the SRS file built for one sample (container structure plus track signatures). */
+    public static final int MAX_SRS_BYTES = 4 * 1024 * 1024;
+
+    /** Upper bound of the number of tracks in a sample. */
+    public static final int MAX_SAMPLE_TRACKS = 128;
+
+    /** A slave reads a sample at most this fast, so that transfers keep the disk. */
+    public static final long SAMPLE_BYTES_PER_SECOND = 16L * 1024 * 1024;
+
+    /** A slave gives up on a sample after this time: below the 60 s the master waits for a reply by default. */
+    public static final int SAMPLE_TIMEOUT_SECONDS = 45;
 
     private SrrProtocol() {
     }

@@ -18,6 +18,7 @@
 package org.drftpd.srr.slave;
 
 import org.drftpd.srr.common.RarVolumeHeaders;
+import org.drftpd.srr.common.SampleResult;
 import org.drftpd.srr.common.SrrProtocol;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -31,6 +32,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.Semaphore;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
@@ -136,6 +138,36 @@ public class SrrHandlerTest {
         assertThrows(IOException.class,
                 () -> SrrHandler.readStoredFile(roots, "/MOVIES/Rel-GRP/big.jpg", Integer.MAX_VALUE));
     }
+
+    @Test
+    public void sampleBelowTheRoot() throws IOException {
+        Files.createDirectories(root.resolve("MOVIES/Rel-GRP/Sample"));
+        Files.write(root.resolve("MOVIES/Rel-GRP/Sample/s.mkv"), SampleBytes.mkv());
+        Files.write(root.resolve("MOVIES/Rel-GRP/Sample/bad.mkv"), new byte[100]);
+        Semaphore lock = new Semaphore(1);
+        SampleResult r = SrrHandler.readSample(roots, "/MOVIES/Rel-GRP/Sample/s.mkv", 1 << 20, lock);
+        assertEquals(SampleResult.Status.OK, r.getStatus());
+        assertEquals("s.mkv", SrsReplay.mkv(r.getSrs(), SampleBytes.mkv()).fileName);
+
+        // a file we cannot use is an answer, and gives the lock back
+        r = SrrHandler.readSample(roots, "/MOVIES/Rel-GRP/Sample/bad.mkv", 1 << 20, lock);
+        assertEquals(SampleResult.Status.NO_DATA, r.getStatus());
+        assertNull(r.getSrs());
+        assertEquals(1, lock.availablePermits());
+
+        assertThrows(FileNotFoundException.class,
+                () -> SrrHandler.readSample(roots, "/../outside/secret.nfo", 1 << 20, lock));
+    }
+
+    @Test
+    public void oneSampleAtATime() throws IOException {
+        Files.write(root.resolve("MOVIES/Rel-GRP/s.mkv"), SampleBytes.mkv());
+        Semaphore lock = new Semaphore(0);
+        assertEquals(SampleResult.Status.BUSY,
+                SrrHandler.readSample(roots, "/MOVIES/Rel-GRP/s.mkv", 1 << 20, lock).getStatus());
+        assertEquals(0, lock.availablePermits());
+    }
+
     @Test
     public void invalidCharactersAreACleanRefusal() {
         // '<' and '|' make Path.resolve throw InvalidPathException on Windows; elsewhere the file just does not exist

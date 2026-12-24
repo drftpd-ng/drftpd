@@ -26,9 +26,11 @@ import org.drftpd.slave.protocol.AbstractHandler;
 import org.drftpd.slave.protocol.SlaveProtocolCentral;
 import org.drftpd.slave.vfs.Root;
 import org.drftpd.srr.common.AsyncResponseRarHeaders;
+import org.drftpd.srr.common.AsyncResponseSample;
 import org.drftpd.srr.common.AsyncResponseStoredFile;
 import org.drftpd.srr.common.RarBlockWalker;
 import org.drftpd.srr.common.RarVolumeHeaders;
+import org.drftpd.srr.common.SampleResult;
 import org.drftpd.srr.common.SrrProtocol;
 
 import java.io.IOException;
@@ -39,13 +41,17 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.Semaphore;
 
 /**
- * Slave side of the SRR plugin: reads RAR header blocks and small files for the master. Read-only, never returns
- * packed RAR data.
+ * Slave side of the SRR plugin: reads RAR header blocks, small files and the structure of samples for the master.
+ * Read-only, never returns packed RAR data or video data.
  */
 public class SrrHandler extends AbstractHandler {
     private static final Logger logger = LogManager.getLogger(SrrHandler.class);
+
+    /** One sample at a time on this slave. */
+    private final Semaphore _sampleLock = new Semaphore(1);
 
     public SrrHandler(SlaveProtocolCentral central) {
         super(central);
@@ -91,6 +97,31 @@ public class SrrHandler extends AbstractHandler {
     }
 
     /**
+     * Args: VFS path of the sample, maximum size in bytes. Runs in the thread of this command, so transfers and other
+     * commands go on; one sample at a time, read at a limited rate.
+     */
+    public AsyncResponse handleSrrSample(AsyncCommandArgument ac) {
+        String[] args = ac.getArgsArray();
+        try {
+            if (args.length != 2) {
+                throw new IOException("Expected a path and a maximum size");
+            }
+            long maxBytes;
+            try {
+                maxBytes = Long.parseLong(args[1]);
+            } catch (NumberFormatException e) {
+                throw new IOException("Invalid maximum size: " + args[1]);
+            }
+            return new AsyncResponseSample(ac.getIndex(), readSample(roots(), args[0], maxBytes, _sampleLock));
+        } catch (IOException e) {
+            logger.debug("SRR sample {} failed: {}", args.length > 0 ? args[0] : "", e.getMessage());
+            return new AsyncResponseException(ac.getIndex(), e);
+        } catch (RuntimeException e) {
+            return unexpected(ac, e);
+        }
+    }
+
+    /**
      * A bug or a crafted file must only fail this build: an unchecked exception reaching SlaveProtocolCentral would
      * make the master set the slave offline.
      */
@@ -128,6 +159,22 @@ public class SrrHandler extends AbstractHandler {
                 throw new IOException(vfsPath + " shrank while reading");
             }
             return buf.array();
+        }
+    }
+
+    /** A sample we cannot use is an answer, not an error: only a missing or unreadable file throws. */
+    static SampleResult readSample(List<Path> roots, String vfsPath, long maxBytes, Semaphore lock)
+            throws IOException {
+        Path file = SlavePathResolver.resolve(roots, vfsPath);
+        if (!lock.tryAcquire()) {
+            return SampleResult.busy();
+        }
+        try (SeekableByteChannel ch = Files.newByteChannel(file, StandardOpenOption.READ)) {
+            return SampleResult.ok(SrsBuilder.build(ch, file.getFileName().toString(), maxBytes));
+        } catch (SampleException e) {
+            return SampleResult.noData(e.getMessage());
+        } finally {
+            lock.release();
         }
     }
 
