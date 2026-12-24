@@ -17,6 +17,7 @@
  */
 package org.drftpd.autonuke.master;
 
+import org.drftpd.autonuke.master.DirsToCheck.HandOver;
 import org.drftpd.common.dynamicdata.KeyNotFoundException;
 import org.drftpd.master.commands.approve.metadata.Approve;
 import org.drftpd.master.vfs.DirectoryHandle;
@@ -40,25 +41,28 @@ public class ScanTask extends SafeTimerTask {
         for (Iterator<DirectoryHandle> iter = DirsToCheck.getDirsToCheck().get().iterator(); iter.hasNext(); ) {
             DirectoryHandle dir = iter.next();
 
-            boolean isApproved = false;
-            try {
-                isApproved = dir.getPluginMetaData(Approve.APPROVE);
-            } catch (KeyNotFoundException e) {
-                // This is ok
-            } catch (FileNotFoundException e) {
-                // Dir no longer exist, remove it from queue and continue.
+            if (isGoneOrApproved(dir) || AutoNukeManager.getANC().checkConfigs(dir)) {
                 iter.remove();
-                continue;
             }
+        }
+        for (Iterator<HandOver> iter = DirsToCheck.getDirsToCheck().getHandedOver().iterator(); iter.hasNext(); ) {
+            HandOver handOver = iter.next();
+            if (isGoneOrApproved(handOver.dir()) || AutoNukeManager.getANC().getConfigChain()
+                    .checkHandedOver(handOver.dir(), handOver.type())) {
+                iter.remove();
+            }
+        }
+    }
 
-            if (isApproved) {
-                iter.remove();
-                continue;
-            }
-
-            if (AutoNukeManager.getANC().checkConfigs(dir)) {
-                iter.remove();
-            }
+    private static boolean isGoneOrApproved(DirectoryHandle dir) {
+        try {
+            return dir.getPluginMetaData(Approve.APPROVE);
+        } catch (KeyNotFoundException e) {
+            // This is ok
+            return false;
+        } catch (FileNotFoundException e) {
+            // Dir no longer exist, remove it from queue and continue.
+            return true;
         }
     }
 

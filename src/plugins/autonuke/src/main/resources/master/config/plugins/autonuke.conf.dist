@@ -100,6 +100,9 @@ exclude.subdirs=^(?i)(Approved.by).*$
 # Nukes releases that break a rule with action=nuke (rulescheck plugin, needs actions.max=nuke     #
 #  in rulescheck.conf). x.nuke.reason is not used: the reason names the rule set and the rule.     #
 #  x.subdirs has no effect. ${var1} is the reason.                                                 #
+# Only the rulescheck plugin queues releases for this type: SITE AUTONUKESCAN does not, and the    #
+#  other types do not look at them. x.section, x.dated, x.minage, x.maxage and x.nuke.delay are    #
+#  looked at again right before the nuke.                                                          #
 #                                                                                                  #
 # IRC VARIABLES [GLOBAL]                                                                           #
 #                                                                                                  #

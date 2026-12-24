@@ -48,7 +48,7 @@ public class DirsToNuke {
 
     public boolean add(NukeItem ni) {
         for (NukeItem tmpni : _dirsToNuke) {
-            if (tmpni.getDir().equals(ni.getDir())) {
+            if (tmpni.getDir().equals(ni.getDir()) && tmpni.getHandOverType() == ni.getHandOverType()) {
                 // Dir already exist in nuke queue
                 return false;
             }
@@ -57,23 +57,37 @@ public class DirsToNuke {
         return true;
     }
 
+    /** Puts another item in place of this one, unless it was removed meanwhile */
+    void replace(NukeItem from, NukeItem to) {
+        // In this order, so that the directory is in the queue all the time
+        _dirsToNuke.add(to);
+        if (!_dirsToNuke.remove(from)) {
+            _dirsToNuke.remove(to);
+        }
+    }
+
     public boolean del(DirectoryHandle dir) {
         return del(dir.getPath());
     }
 
+    /** Removes the item of this directory, and those of the types that have an item of their own for it */
     public boolean del(String path) {
+        boolean found = false;
+        boolean foundShared = false;
         for (Iterator<NukeItem> iter = _dirsToNuke.iterator(); iter.hasNext(); ) {
             NukeItem ni = iter.next();
             DirectoryHandle dir = ni.getDir();
             if (ni.isSubdir()) {
                 dir = dir.getParent();
             }
-            if (dir.getPath().equals(path)) {
+            boolean shared = ni.getHandOverType() == null;
+            if (dir.getPath().equals(path) && !(shared && foundShared)) {
                 iter.remove();
-                return true;
+                found = true;
+                foundShared |= shared;
             }
         }
-        return false;
+        return found;
     }
 
     public int clear() {

@@ -27,6 +27,8 @@ import org.drftpd.master.vfs.DirectoryHandle;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.List;
+import java.util.Objects;
 import java.util.Properties;
 
 /**
@@ -53,9 +55,27 @@ public class ConfigChain {
         return new ArrayList<>(_configs);
     }
 
+    /** Checks a directory with the types that look at every new directory */
     public boolean checkConfig(DirectoryHandle dir) {
+        return checkConfig(dir, sharedConfigs());
+    }
+
+    /** Checks a directory a plugin handed over to its type, with the entries of that type only */
+    public boolean checkHandedOver(DirectoryHandle dir, Class<? extends Config> type) {
+        return checkConfig(dir, configsOf(type));
+    }
+
+    private List<Config> sharedConfigs() {
+        return getConfigs().stream().filter(config -> !config.isHandOverOnly()).toList();
+    }
+
+    private List<Config> configsOf(Class<? extends Config> type) {
+        return getConfigs().stream().filter(config -> config.getClass() == type).toList();
+    }
+
+    private static boolean checkConfig(DirectoryHandle dir, List<Config> configs) {
         int configsProcessed = 0;
-        for (Config config : getConfigs()) {
+        for (Config config : configs) {
             ConfigData data = new ConfigData();
             if (config.handleDirectory(data, dir)) {
                 // Dir processed by this config, too old or section invalid
@@ -67,11 +87,24 @@ public class ConfigChain {
             }
         }
         // All configs processed?
-        return configsProcessed == getConfigs().size();
+        return configsProcessed == configs.size();
+    }
+
+    /**
+     * Asks the type that made this item again. After a reload its entry is another object, or gone: then the entries of
+     * the same type are asked.
+     *
+     * @param dir the release directory
+     * @return null if it is not nuked
+     */
+    NukeItem checkAgain(NukeItem item, DirectoryHandle dir) {
+        List<Config> configs = getConfigs().contains(item.getConfig()) ? List.of(item.getConfig())
+                : configsOf(item.getHandOverType());
+        return configs.stream().map(config -> config.checkAgain(dir)).filter(Objects::nonNull).findFirst().orElse(null);
     }
 
     public NukeItem simpleConfigCheck(DirectoryHandle dir) {
-        for (Config config : getConfigs()) {
+        for (Config config : sharedConfigs()) {
             ConfigData data = new ConfigData();
             config.checkDirectory(data, dir);
             if (data.getNukeItem() != null) {

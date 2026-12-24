@@ -31,14 +31,39 @@ public class NukeItem {
     private final int _mult;
     private final boolean _isSubdir;
     private final boolean _debug;
+    private final Config _config;
 
     public NukeItem(long time, DirectoryHandle dir, String reason, int mult, boolean isSubdir, boolean debug) {
+        this(time, dir, reason, mult, isSubdir, debug, null);
+    }
+
+    /** @param config the type that made this item, null if not known */
+    public NukeItem(long time, DirectoryHandle dir, String reason, int mult, boolean isSubdir, boolean debug,
+                    Config config) {
         _time = time;
         _dir = dir;
         _reason = reason;
         _mult = mult;
         _isSubdir = isSubdir;
         _debug = debug;
+        _config = config;
+    }
+
+    public Config getConfig() {
+        return _config;
+    }
+
+    /**
+     * @return the type that alone decides about this item, see {@link Config#isHandOverOnly()}. Null for an item of the
+     * other types, which all share one item for a directory
+     */
+    public Class<? extends Config> getHandOverType() {
+        return _config != null && _config.isHandOverOnly() ? _config.getClass() : null;
+    }
+
+    /** @return this item, due at that time if it is due earlier */
+    NukeItem notBefore(long time) {
+        return _time >= time ? this : new NukeItem(time, _dir, _reason, _mult, _isSubdir, _debug, _config);
     }
 
     public long getTime() {
