@@ -105,7 +105,13 @@ class RuleSetLoaderTest {
     @TestFactory
     Stream<DynamicTest> badRuleIsReportedWithItsLine() {
         return TestTable.of(c -> badRuleIsReportedWithItsLine(c[0], c[1]),
-            "check=pack.count                              | unknown check 'pack.count'",
+            "check=pack.volumes                            | unknown check 'pack.volumes'",
+            "check=pack.count;min=1;glob=CD1/*.nfo         | '/' is not allowed",
+            "check=pack.forbidden;globs=[z-a]              | invalid glob",
+            "check=pack.subdirs;allowed=                   | is empty",
+            "check=pack.archive;glob=*.rar;sizes=50, big   | 'big' is not a size",
+            "check=pack.archive;glob=*.rar;sizes=0         | '0' is not a size",
+            "check=pack.archive;glob=*.rar;max.volumes=x   | max.volumes is not a number",
             "check=name.order;classes=source, codec        | there is no vocab.codec",
             "check=name.order;classes=source, source       | listed twice",
             "check=name.regex;pattern=(                    | invalid regular expression",
@@ -142,6 +148,10 @@ class RuleSetLoaderTest {
         assertTrue(rejected("name=a\nversion=1\nbind.1=/A/*").getMessage().contains("no rules"));
         assertTrue(rejected(valid() + "rule.2.id=L\nrule.2.check=name.length").getMessage()
                 .contains("needs min or max"));
+        assertTrue(rejected(valid() + "rule.2.id=L\nrule.2.check=pack.count\nrule.2.glob=*").getMessage()
+                .contains("pack.count needs min or max"));
+        assertTrue(rejected(valid() + "rule.2.id=L\nrule.2.check=pack.count\nrule.2.min=1").getMessage()
+                .contains("glob is missing"));
     }
 
     @Test

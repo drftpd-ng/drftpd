@@ -34,6 +34,8 @@ public class StageResult implements Serializable {
     public static final String FAIL = "fail";
     /** No rule failed, but at least one gave no result */
     public static final String UNKNOWN = "unknown";
+    /** Files can still be added, the final result follows. Never acted on */
+    public static final String PROVISIONAL = "provisional";
     /** Nothing was checked, the group is exempt */
     public static final String SKIPPED = "skipped";
 
@@ -62,6 +64,19 @@ public class StageResult implements Serializable {
         _status = status;
         _violations = new ArrayList<>(violations);
         _unknownRules = new ArrayList<>(unknownRules);
+    }
+
+    /** @return a copy with this status */
+    public StageResult withStatus(String status) {
+        return new StageResult(_ruleSet, _version, _checkedName, _time, status, _violations, _unknownRules);
+    }
+
+    /** @return whether the other result says the same, whenever it was made */
+    public boolean sameAs(StageResult other) {
+        return other != null && _ruleSet.equals(other._ruleSet) && _version.equals(other._version)
+                && _status.equals(other._status) && _unknownRules.equals(other._unknownRules)
+                && _violations.stream().map(Object::toString).toList()
+                .equals(other._violations.stream().map(Object::toString).toList());
     }
 
     public String getRuleSet() {

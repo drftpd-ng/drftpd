@@ -43,22 +43,41 @@ public final class RuleSetLoader {
     private static final Pattern RULE_ID = Pattern.compile("[A-Za-z0-9._-]{1,32}");
     private static final Pattern WORD_CLASS = Pattern.compile("[A-Za-z0-9_-]{1,32}");
     private static final Pattern NUMBERED = Pattern.compile("(bind|rule)\\.([1-9]\\d{0,5})(?:\\.(.+))?");
+    private static final Pattern VOLUME_SIZE = Pattern.compile("(\\d{1,12})(B?)");
     private static final Set<String> COMMON_FIELDS = Set.of("id", "check", "action", "message");
 
     /** The check types: their parameters and how to make them */
-    private static final Map<String, CheckType> CHECK_TYPES = new TreeMap<>(Map.of(
-            "name.required", new CheckType(Set.of("classes"), (l, r) -> new NameCheck.Required(l.classes(r))),
-            "name.unique", new CheckType(Set.of("classes"), (l, r) -> new NameCheck.Unique(l.classes(r))),
-            "name.order", new CheckType(Set.of("classes"), (l, r) -> new NameCheck.Order(l.classes(r))),
-            "name.unknown", new CheckType(Set.of("allow"), RuleSetLoader::unknown),
-            "name.charset", new CheckType(Set.of("allowed"), RuleSetLoader::charset),
-            "name.length", new CheckType(Set.of("min", "max"), RuleSetLoader::length),
-            "name.group", new CheckType(Set.of("pattern"), (l, r) -> new NameCheck.Group(
-                    r.fields.containsKey("pattern") ? l.regex(r.required("pattern")) : null)),
-            "name.regex", new CheckType(Set.of("pattern", "mode"), RuleSetLoader::regexCheck)));
+    private static final Map<String, CheckType> CHECK_TYPES = new TreeMap<>(Map.ofEntries(
+            type("name.required", (l, r) -> new NameCheck.Required(l.classes(r)), "classes"),
+            type("name.unique", (l, r) -> new NameCheck.Unique(l.classes(r)), "classes"),
+            type("name.order", (l, r) -> new NameCheck.Order(l.classes(r)), "classes"),
+            type("name.unknown", RuleSetLoader::unknown, "allow"),
+            type("name.charset", RuleSetLoader::charset, "allowed"),
+            type("name.length", (l, r) -> {
+                Bounds b = l.bounds(r);
+                return new NameCheck.Length(b.min(), b.max());
+            }, "min", "max"),
+            type("name.group", (l, r) -> new NameCheck.Group(
+                    r.fields.containsKey("pattern") ? l.regex(r.required("pattern")) : null), "pattern"),
+            type("name.regex", RuleSetLoader::regexCheck, "pattern", "mode"),
+            type("pack.count", (l, r) -> {
+                Bounds b = l.bounds(r);
+                return new PackCheck.Count(l.globs(r, "glob"), b.min(), b.max());
+            }, "glob", "min", "max"),
+            type("pack.subdir.count", (l, r) -> {
+                Bounds b = l.bounds(r);
+                return new PackCheck.SubdirCount(l.globs(r, "subdir"), l.globs(r, "glob"), b.min(), b.max());
+            }, "subdir", "glob", "min", "max"),
+            type("pack.forbidden", (l, r) -> new PackCheck.Forbidden(l.globs(r, "globs")), "globs"),
+            type("pack.subdirs", (l, r) -> new PackCheck.Subdirs(l.globs(r, "allowed")), "allowed"),
+            type("pack.archive", RuleSetLoader::archive, "glob", "sizes", "max.volumes")));
+
+    private static Map.Entry<String, CheckType> type(String name, CheckFactory factory, String... parameters) {
+        return Map.entry(name, new CheckType(Set.of(parameters), factory));
+    }
 
     private interface CheckFactory {
-        NameCheck create(RuleSetLoader loader, RawRule rule) throws RuleFileException;
+        Check create(RuleSetLoader loader, RawRule rule) throws RuleFileException;
     }
 
     private record CheckType(Set<String> parameters, CheckFactory factory) {
@@ -246,16 +265,50 @@ public final class RuleSetLoader {
         return new NameCheck.Charset(List.copyOf(ranges));
     }
 
-    private NameCheck length(RawRule rule) throws RuleFileException {
+    private record Bounds(int min, int max) {
+    }
+
+    private Bounds bounds(RawRule rule) throws RuleFileException {
         if (!rule.fields.containsKey("min") && !rule.fields.containsKey("max")) {
-            throw new RuleFileException(_file, rule.line, "name.length needs min or max");
+            throw new RuleFileException(_file, rule.line, rule.required("check").value() + " needs min or max");
         }
         int min = rule.fields.containsKey("min") ? number("min", rule.required("min")) : 0;
         int max = rule.fields.containsKey("max") ? number("max", rule.required("max")) : Integer.MAX_VALUE;
         if (min > max) {
             throw error(rule.required("min"), "min is greater than max");
         }
-        return new NameCheck.Length(min, max);
+        return new Bounds(min, max);
+    }
+
+    /** File name globs separated by spaces */
+    private Globs globs(RawRule rule, String field) throws RuleFileException {
+        Entry entry = rule.required(field);
+        checkLength(entry);
+        if (entry.value().indexOf('/') >= 0) {
+            throw error(entry, field + " is for names, not for paths: '/' is not allowed");
+        }
+        List<Pattern> patterns = new ArrayList<>();
+        for (String glob : entry.value().split("\\s+")) {
+            patterns.add(compileGlob(entry, glob, Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE));
+        }
+        return new Globs(entry.value(), List.copyOf(patterns));
+    }
+
+    private PackCheck archive(RawRule rule) throws RuleFileException {
+        List<Long> sizes = new ArrayList<>();
+        if (rule.fields.containsKey("sizes")) {
+            Entry entry = rule.required("sizes");
+            for (String size : list("sizes", entry)) {
+                Matcher m = VOLUME_SIZE.matcher(size);
+                if (!m.matches() || Long.parseLong(m.group(1)) == 0) {
+                    throw error(entry, "'" + size + "' is not a size in MiB (50), or in bytes (50000000B)");
+                }
+                sizes.add(Long.parseLong(m.group(1)) * (m.group(2).isEmpty() ? 1024 * 1024 : 1));
+            }
+        }
+        int max = rule.fields.containsKey("max.volumes") ? number("max.volumes", rule.required("max.volumes"))
+                : Integer.MAX_VALUE;
+        return new PackCheck.Archive(globs(rule, "glob"), List.copyOf(sizes), max);
     }
 
     private NameCheck regexCheck(RawRule rule) throws RuleFileException {
@@ -288,8 +341,12 @@ public final class RuleSetLoader {
         if (!entry.value().startsWith("/")) {
             throw error(entry, key + " must start with '/'");
         }
+        return compileGlob(entry, entry.value(), 0);
+    }
+
+    private Pattern compileGlob(Entry entry, String glob, int flags) throws RuleFileException {
         try {
-            return GlobPattern.compile(entry.value());
+            return GlobPattern.compile(glob, flags);
         } catch (PatternSyntaxException e) {
             throw error(entry, "invalid glob: " + e.getDescription());
         }

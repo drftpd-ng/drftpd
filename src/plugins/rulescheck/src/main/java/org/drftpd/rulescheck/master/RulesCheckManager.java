@@ -41,7 +41,7 @@ import org.drftpd.rulescheck.master.rules.RuleFileException;
 import org.drftpd.rulescheck.master.rules.RuleLimits;
 import org.drftpd.rulescheck.master.rules.RuleSet;
 import org.drftpd.rulescheck.master.rules.RuleSet.Finding;
-import org.drftpd.rulescheck.master.rules.RuleSet.NameResult;
+import org.drftpd.rulescheck.master.rules.RuleSet.Findings;
 import org.drftpd.rulescheck.master.rules.RuleSetLoader;
 import org.drftpd.rulescheck.master.rules.RuleSetRegistry;
 import org.drftpd.rulescheck.master.rules.RuleSetRegistry.Slot;
@@ -165,7 +165,7 @@ public class RulesCheckManager implements PluginInterface {
             return null;
         }
         String name = path.substring(path.lastIndexOf('/') + 1);
-        NameResult result = set.checkName(name, new RegexBudget(settings.limits().regexMillis()));
+        Findings result = set.checkName(name, new RegexBudget(settings.limits().regexMillis()));
 
         List<RuleViolation> violations = new ArrayList<>();
         for (Finding finding : result.failed()) {

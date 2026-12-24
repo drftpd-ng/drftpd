@@ -17,7 +17,7 @@
  */
 package org.drftpd.rulescheck.master.rules;
 
-import org.drftpd.rulescheck.master.rules.RuleSet.NameResult;
+import org.drftpd.rulescheck.master.rules.RuleSet.Findings;
 import org.drftpd.rulescheck.master.rules.RuleSetRegistry.Slot;
 import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.Test;
@@ -50,7 +50,7 @@ class RuleSetTest {
         return RuleSetLoaderTest.parse(HEAD.formatted(name, version, bind, fields.replace(";", "\nrule.1.")));
     }
 
-    private static NameResult check(String fields, String name) throws RuleFileException {
+    private static Findings check(String fields, String name) throws RuleFileException {
         return set("t", "1", "/TV/*", fields).checkName(name, new RegexBudget(1000));
     }
 
@@ -84,7 +84,7 @@ class RuleSetTest {
     }
 
     private static void checks(String fields, String name, String detail) throws Exception {
-        NameResult result = check(fields, name);
+        Findings result = check(fields, name);
         assertEquals(detail.isEmpty() ? List.of() : List.of(detail),
                 result.failed().stream().map(RuleSet.Finding::detail).toList());
         assertEquals(List.of(), result.unknown());
@@ -99,7 +99,7 @@ class RuleSetTest {
     }
 
     private static void withoutAnchorTagChecksGiveNoResult(String fields) throws Exception {
-        NameResult result = check(fields, "Not.An.Episode-G");
+        Findings result = check(fields, "Not.An.Episode-G");
         assertEquals(List.of(), result.failed());
         assertEquals(1, result.unknown().size());
     }
@@ -116,7 +116,7 @@ class RuleSetTest {
         for (String mode : List.of("match", "reject")) {
             RuleSet set = set("t", "1", "/TV/*", "check=name.regex;pattern=^(a|aa)+\\1!!$;mode=" + mode);
             long start = System.nanoTime();
-            NameResult result = set.checkName("a".repeat(60) + "!", new RegexBudget(50));
+            Findings result = set.checkName("a".repeat(60) + "!", new RegexBudget(50));
             long millis = (System.nanoTime() - start) / 1_000_000;
             assertEquals(List.of(), result.failed());
             assertEquals(1, result.unknown().size());

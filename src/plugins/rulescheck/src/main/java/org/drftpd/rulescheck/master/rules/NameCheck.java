@@ -34,22 +34,7 @@ import java.util.stream.Collectors;
 /**
  * The name.* check types.
  */
-public interface NameCheck {
-
-    enum Status {PASS, FAIL, UNKNOWN}
-
-    /** @param detail what is wrong in this name, or why there is no result; empty for PASS */
-    record Outcome(Status status, String detail) {
-        static final Outcome PASS = new Outcome(Status.PASS, "");
-
-        static Outcome fail(String detail) {
-            return new Outcome(Status.FAIL, detail);
-        }
-
-        static Outcome unknown(String detail) {
-            return new Outcome(Status.UNKNOWN, detail);
-        }
-    }
+public non-sealed interface NameCheck extends Check {
 
     Outcome check(ParsedName name, ParsedName.Anchor anchor, RegexBudget regex);
 
