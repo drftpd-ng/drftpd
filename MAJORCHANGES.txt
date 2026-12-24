@@ -18,6 +18,8 @@
   The same goes for a Dual entry with x.action=ban.
 * SITE PRE now stops the queued mirror jobs of the release: the release and section were read the wrong
   way round. A release does not stop the jobs of another one whose name starts the same.
+* speedtest: a path in speedtest.conf no longer matches a directory whose name only starts the same, so
+  uploads to /SPEEDTEST2 are not deleted because of path.1=/SPEEDTEST. See UPGRADING.txt.
 
 ==== 4.0.15
 * Security (GHSA-vc9w-mfgq-57g9): seven permission and validation fixes. Upgrade as soon as possible: some

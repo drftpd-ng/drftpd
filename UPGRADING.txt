@@ -434,3 +434,9 @@ ended its running transfers. The slave now stays online and the master uses anot
 transfer. When no other slave can serve it, PASV answers 450 and the client can try again. The
 master logs a WARN naming the slave ("could not listen for a connection"): if it comes back often,
 widen the range in slave.conf. Update the slaves too: an older slave is still set offline.
+
+### speedtest.conf: paths match whole directory names (4.0.16 and later)
+
+path.N=/SPEEDTEST also matched /SPEEDTEST2, and files uploaded there were deleted. A path now only
+matches the directory itself and what is below it: give every speedtest directory its own path.N line.
+An empty path.N is now ignored, with a warning. It matched every directory.

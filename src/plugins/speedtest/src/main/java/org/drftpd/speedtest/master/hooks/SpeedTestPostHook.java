@@ -58,8 +58,25 @@ public class SpeedTestPostHook {
         for (int i = 1; ; i++) {
             String path = cfg.getProperty("path." + i);
             if (path == null) break;
+            if (path.isBlank()) {
+                // An empty value would match every directory, and uploads to a speedtest path are deleted
+                logger.warn("speedtest.conf: path.{} is empty, ignoring it", i);
+                continue;
+            }
             _speedTestPaths.add(VirtualFileSystem.fixPath(path));
         }
+    }
+
+    /*
+     * Whether dirPath is the speedtest path itself or below it: /SPEEDTEST does not match /SPEEDTEST2.
+     * A configured "/" matches every directory.
+     */
+    private static boolean isInSpeedTestPath(String dirPath, String stPath) {
+        String base = stPath;
+        while (base.endsWith(VirtualFileSystem.separator)) {
+            base = base.substring(0, base.length() - 1);
+        }
+        return dirPath.equals(base) || dirPath.startsWith(base + VirtualFileSystem.separator);
     }
 
     @CommandHook(commands = "doSTOR", type = HookType.POST)
@@ -68,7 +85,7 @@ public class SpeedTestPostHook {
 
         // Check if STOR was made in a speedtest path
         for (String stPath : _speedTestPaths) {
-            if (dir.getPath().startsWith(stPath)) {
+            if (isInSpeedTestPath(dir.getPath(), stPath)) {
                 FileHandle file = response.getObject(DataConnectionHandler.TRANSFER_FILE, null);
                 TransferStatus status = response.getObject(DataConnectionHandler.XFER_STATUS, null);
                 RemoteSlave rslave = response.getObject(DataConnectionHandler.TRANSFER_SLAVE, null);
