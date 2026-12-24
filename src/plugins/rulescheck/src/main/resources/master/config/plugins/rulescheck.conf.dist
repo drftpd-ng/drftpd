@@ -8,6 +8,7 @@ enabled=false
 
 # Rule set files in config/plugins/rulescheck/. A release is checked against the first one with a binding that matches.
 # example-tv-hd.rules.dist explains the format: copy it to a name of your own.
+# SITE RULESET -status shows files and lines that are not valid.
 #ruleset.1=example-tv-hd.rules
 
 # Strongest action taken, whatever the rules say:

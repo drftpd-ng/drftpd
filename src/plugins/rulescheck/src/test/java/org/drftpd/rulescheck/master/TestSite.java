@@ -18,6 +18,7 @@
 package org.drftpd.rulescheck.master;
 
 import org.drftpd.master.GlobalContext;
+import org.drftpd.master.config.ConfigInterface;
 import org.drftpd.master.sections.def.SectionManager;
 import org.drftpd.master.slavemanagement.DummyRemoteSlave;
 import org.drftpd.master.slavemanagement.RemoteSlave;
@@ -25,15 +26,19 @@ import org.drftpd.master.slavemanagement.SlaveManager;
 import org.drftpd.master.vfs.DirectoryHandle;
 import org.drftpd.master.vfs.FileHandle;
 import org.drftpd.master.vfs.InodeHandle;
+import org.drftpd.master.vfs.perms.VFSPermissions;
 import org.drftpd.rulescheck.master.rules.RuleLimits;
 import org.drftpd.rulescheck.master.rules.RuleSetLoader;
 
 import java.io.FileNotFoundException;
+import java.lang.reflect.Field;
+import java.lang.reflect.Proxy;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Properties;
+import java.util.StringTokenizer;
 
 /**
  * A site with a virtual file system, two sections (/TV and /X) and one slave that is not connected to anything.
@@ -43,6 +48,8 @@ class TestSite extends GlobalContext implements AutoCloseable {
     static final String USER = "alice";
 
     final RemoteSlave slave = new DummyRemoteSlave("slave1");
+
+    private final VFSPermissions _permissions = new VFSPermissions();
 
     private final List<String> _sections = new ArrayList<>();
     private final Path _dir;
@@ -57,12 +64,33 @@ class TestSite extends GlobalContext implements AutoCloseable {
                 return slave;
             }
         };
+        Field config = GlobalContext.class.getDeclaredField("_config");
+        config.setAccessible(true);
+        config.set(this, proxy(ConfigInterface.class, (method, args) -> switch (method) {
+            case "getVFSPermissions" -> _permissions;
+            case "getMainProperties" -> new Properties();
+            default -> throw new UnsupportedOperationException(method);
+        }));
         slave.setAvailable(true);
         for (String section : List.of("/TV", "/X")) {
             delete(section);
             mkdir(section);
             _sections.add(section);
         }
+    }
+
+    private interface Answer {
+        Object answer(String method, Object[] args) throws Exception;
+    }
+
+    private static <T> T proxy(Class<T> type, Answer answer) {
+        return type.cast(Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[]{type},
+                (proxy, method, args) -> answer.answer(method.getName(), args)));
+    }
+
+    /** A privpath line of perms.conf */
+    void privpath(String line) {
+        _permissions.handleLine("privpath", new StringTokenizer(line));
     }
 
     @Override

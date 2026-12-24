@@ -68,6 +68,7 @@ import java.util.Properties;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Checks releases against the rule sets of the site (RFC 0011), only to report: nothing is refused or nuked.
@@ -107,6 +108,9 @@ public class RulesCheckManager implements PluginInterface {
 
     private volatile ScheduledThreadPoolExecutor _executor;
 
+    /** Checks submitted and not started. The queue of the executor also has the timer */
+    private final AtomicInteger _waiting = new AtomicInteger();
+
     public RulesCheckManager() {
         this(Path.of("userdata", "rulescheck.json"));
     }
@@ -129,6 +133,13 @@ public class RulesCheckManager implements PluginInterface {
     public void startPlugin() {
         loadConf();
         _queue.load();
+        startTimer();
+        AnnotationProcessor.process(this);
+        logger.debug("Loaded the rules check plugin successfully");
+    }
+
+    void startTimer() {
+        _waiting.set(0);
         ScheduledThreadPoolExecutor executor = new ScheduledThreadPoolExecutor(1, task -> {
             Thread thread = new Thread(task, "RulesCheck");
             thread.setDaemon(true);
@@ -137,18 +148,20 @@ public class RulesCheckManager implements PluginInterface {
         executor.scheduleWithFixedDelay(guarded(() -> settleDue(System.currentTimeMillis())), TICK_SECONDS,
                 TICK_SECONDS, TimeUnit.SECONDS);
         _executor = executor;
-        AnnotationProcessor.process(this);
-        logger.debug("Loaded the rules check plugin successfully");
     }
 
-    @Override
-    public void stopPlugin(String reason) {
-        AnnotationProcessor.unprocess(this);
+    void stopTimer() {
         ScheduledThreadPoolExecutor executor = _executor;
         _executor = null;
         if (executor != null) {
             executor.shutdownNow();
         }
+    }
+
+    @Override
+    public void stopPlugin(String reason) {
+        AnnotationProcessor.unprocess(this);
+        stopTimer();
         _queue.save();
         logger.debug("Unloaded the rules check plugin successfully");
     }
@@ -203,12 +216,14 @@ public class RulesCheckManager implements PluginInterface {
         if (executor == null) {
             return;
         }
-        if (executor.getQueue().size() >= _settings.queueMax()) {
+        if (_waiting.incrementAndGet() > _settings.queueMax()) {
+            _waiting.decrementAndGet();
             logger.warn("{} is not checked, queue.max={} reached", dir.getPath(), _settings.queueMax());
             return;
         }
         try {
             executor.execute(guarded(() -> {
+                _waiting.decrementAndGet();
                 try {
                     task.run();
                 } catch (FileNotFoundException e) {
@@ -216,6 +231,7 @@ public class RulesCheckManager implements PluginInterface {
                 }
             }));
         } catch (RejectedExecutionException e) {
+            _waiting.decrementAndGet();
             logger.debug("{} is not checked, the plugin is stopping", dir.getPath());
         }
     }
@@ -254,7 +270,13 @@ public class RulesCheckManager implements PluginInterface {
     }
 
     synchronized void load(RulesCheckSettings settings, RuleSetRegistry.Source source) {
-        RuleSetRegistry registry = _registry.reload(settings.files(), source);
+        RuleSetRegistry registry = _registry.reload(settings.files(), file -> {
+            String problem = settings.invalid().get(file);
+            if (problem != null) {
+                throw new RuleFileException(file, 0, problem);
+            }
+            return source.load(file);
+        });
         for (Slot slot : registry.getSlots()) {
             RuleSet set = slot.ruleSet();
             if (slot.error() == null) {
@@ -406,7 +428,7 @@ public class RulesCheckManager implements PluginInterface {
         }
         if (result == null) {
             synchronized (_storeLock) {
-                if (stored(dir) != null) {
+                if (stored(dir) != null && mayForget(dir)) {
                     // Moved out of the reach of the rule sets: the old result says nothing about the new place
                     dir.removePluginMetaData(RulesCheckResult.RULESCHECK);
                 }
@@ -416,6 +438,22 @@ public class RulesCheckManager implements PluginInterface {
         store(dir, RulesCheckResult.STAGE_NAME, result, null);
         report(dir, RulesCheckResult.STAGE_NAME, result, username);
         return result;
+    }
+
+    /**
+     * @return whether results that no longer apply can be removed. Not while a rule file is rejected, it can be the one
+     * of this directory, and not when a binding gave no result
+     */
+    private boolean mayForget(DirectoryHandle dir) {
+        if (_registry.getSlots().stream().anyMatch(slot -> slot.error() != null)) {
+            return false;
+        }
+        try {
+            getRuleSet(dir.getPath());
+            return true;
+        } catch (NoResultException e) {
+            return false;
+        }
     }
 
     /** The directory was moved: another rule set can apply to what was checked before */
@@ -517,6 +555,9 @@ public class RulesCheckManager implements PluginInterface {
                 return retry(check, now);
             }
             StageResult result = packResult(dir, reader.files());
+            if (result == null && !mayForget(dir)) {
+                return retry(check, now);
+            }
             if (store(dir, RulesCheckResult.STAGE_PACK, result, check.getToken()) && result != null) {
                 report(dir, RulesCheckResult.STAGE_PACK, result, check.getUsername());
             }
@@ -590,7 +631,7 @@ public class RulesCheckManager implements PluginInterface {
             if (token != null && !isProvisional(stored, token)) {
                 return false;
             }
-            if (result != null || (stored != null && stored.getStage(stage) != null)) {
+            if (result != null || (stored != null && stored.getStage(stage) != null && mayForget(dir))) {
                 dir.addPluginMetaData(RulesCheckResult.RULESCHECK,
                         (stored == null ? new RulesCheckResult() : stored).withStage(stage, result));
             }
@@ -616,7 +657,25 @@ public class RulesCheckManager implements PluginInterface {
     }
 
     private static void publish(DirectoryHandle dir, String stage, StageResult result, String username) {
+        if (isHidden(dir)) {
+            logger.debug("{} is hidden by a privpath rule, not announced", dir.getPath());
+            return;
+        }
         GlobalContext.getEventService().publishAsync(new RulesCheckEvent(username, dir, stage, result));
+    }
+
+    /** @return whether a privpath rule hides the directory, or one above it, from anyone. Also when it is gone */
+    static boolean isHidden(DirectoryHandle dir) {
+        try {
+            for (DirectoryHandle d = dir; !d.isRoot(); d = d.getParent()) {
+                if (d.isHidden(null)) {
+                    return true;
+                }
+            }
+            return false;
+        } catch (FileNotFoundException e) {
+            return true;
+        }
     }
 
     /** @return the release this directory is, or is in; null if there is none */

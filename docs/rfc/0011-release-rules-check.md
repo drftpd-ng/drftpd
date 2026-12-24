@@ -81,7 +81,7 @@ Plugins store per-directory metadata with `dir.addPluginMetaData(Key, value)` (`
 - `rulescheck.conf` lists the active files in order (`ruleset.1=...`, `ruleset.2=...`). Each rule set binds itself to path globs (`bind.N=/TV-HD/*`) using the same glob syntax as `perms.conf` (`GlobPattern`). A release directory is checked against **the first rule set whose binding matches**, in `rulescheck.conf` order. This is the same "first match wins" rule as path permissions, and the order is visible in one file.
 - Files are read at plugin start and on `ReloadEvent` (`SITE RELOAD`).
 - **A broken file is never loaded.** Any error in a file (unknown key, unknown check type, duplicate key, missing `id`, invalid glob or regex, a value out of range) rejects **that whole file**. The plugin logs a WARN naming `file:line` and the problem. A partial rule set is never loaded, because it would silently pass releases that the admin meant to check. Other rule sets are unaffected.
-- **On reload, the last good version stays.** If the new file is rejected, the version that was loaded before keeps running, and the WARN says so; it is replaced once the file is fixed and reloaded. At startup there is no earlier version, so a broken file leaves its set disabled. `SITE RULES -status` lists for each set the loaded version, whether a newer file was rejected, and its first error.
+- **On reload, the last good version stays.** If the new file is rejected, the version that was loaded before keeps running, and the WARN says so; it is replaced once the file is fixed and reloaded. At startup there is no earlier version, so a broken file leaves its set disabled. `SITE RULESET -status` lists for each set the loaded version, whether a newer file was rejected, and its first error.
 
 ### 2. Rule file format
 
@@ -204,13 +204,13 @@ A dedicated logger, `org.drftpd.rulescheck.audit`, routed to `logs/rulescheck.lo
 
 | Command | Default perms | What it does |
 | --- | --- | --- |
-| `SITE RULES [path]` | `*` | Shows the rule set bound to the path (or the current directory): name, version, rules with id, check, action and message |
-| `SITE RULES -status` | `=siteop` | Loaded and disabled rule sets, with the `file:line` of the first error |
+| `SITE RULESET [path]` | `*` | Shows the rule set bound to the path (or the current directory): name, version, rules with id, check, action and message |
+| `SITE RULESET -status` | `=siteop` | Loaded and disabled rule sets, with the `file:line` of the first error |
 | `SITE RULESCHECK <dir>` | `=siteop` | Runs all stages now on stored data (VFS listing, stored `MediaInfo`), updates the result and prints it. `-n` prints without storing |
 | `SITE RULESCHECK -name <name> [path]` | `=siteop` | Runs stage 1 on a name, without creating anything, so admins can test a rule set |
 | `SITE RULESCHECK -override <dir> <id\|all> <reason>` | `=siteop` | See 6 |
 
-Reloading uses the existing `SITE RELOAD`. The command definitions live in `config/commands/ftp/rulescheck.conf.dist` (and the IRC equivalent for `!rules`), in the same format as `autonuke.conf`.
+Reloading uses the existing `SITE RELOAD`. The command definitions live in `config/commands/ftp/rulescheck.conf.dist` (and the IRC equivalent for `!ruleset`), in the same format as `autonuke.conf`.
 
 ### 9. Announces
 
@@ -342,7 +342,7 @@ Why this format: it is what admins already edit (`autonuke.conf`, `nukefilter.co
 - **Rule files are admin input** in `config/`; no SITE command writes them. Loading is strict and bounded: `limits.file.kb`, `limits.rules`, `limits.regex.length`.
 - **Regex denial of service.** Release names are user-chosen and Java regexes can backtrack catastrophically. Vocabulary and token checks are plain string comparisons; regex is only used by `name.regex`, `name.group` and globs, on input capped at 512 characters, through a `CharSequence` wrapper that aborts after `limits.regex.millis`. A timeout is `unknown` (never `fail`) with a WARN naming the rule, so the MKD hook has a bounded worst case and a bad pattern cannot refuse or nuke.
 - **No network, no processes.** Only the VFS and stored metadata are read.
-- **Refusals reveal rules**, by design: rule sets are not secret. `SITE RULES` perms can be restricted in its command config.
+- **Refusals reveal rules**, by design: rule sets are not secret. `SITE RULESET` perms can be restricted in its command config.
 - **Overrides and nukes** need `=siteop` by default and are audit-logged with the user name.
 
 ## Alternatives considered
@@ -370,7 +370,7 @@ Unit tests (no VFS, no slave, as for `AudioRules` and `ReleaseRules`):
 
 Integration on the test bed (master, Linux and Windows slaves, JDK 25):
 
-1. `MKD` good and bad names in a bound section, a `Sample` subdir and an unbound section (not checked); check replies, announce, stored result, `SITE RULES`, `SITE RULESCHECK -name`.
+1. `MKD` good and bad names in a bound section, a `Sample` subdir and an unbound section (not checked); check replies, announce, stored result, `SITE RULESET`, `SITE RULESCHECK -name`.
 2. Break a loaded rule file and `SITE RELOAD`: the previous version keeps checking, WARN names `file:line`, other sets work; fix it and reload: the new version is used. Restart with the broken file: that set is disabled.
 3. Fake release (SFV, dummy RAR volumes, NFO last): provisional at completion, final after `pack.settle`.
 4. `extensions=mkv` on a slave with mediainfo: matching and mismatching synthetic samples.
@@ -379,7 +379,7 @@ Integration on the test bed (master, Linux and Windows slaves, JDK 25):
 
 ## Phases
 
-1. **Name check, report only:** rule file reader, stage 1, metadata, audit log, announcer, `SITE RULES` and `SITE RULESCHECK` (including `-name`), actions `info` and `warn`. Shared tokenizer if open question 6 is accepted.
+1. **Name check, report only:** rule file reader, stage 1, metadata, audit log, announcer, `SITE RULESET` and `SITE RULESCHECK` (including `-name`), actions `info` and `warn`. Shared tokenizer if open question 6 is accepted.
 2. **Packaging:** stage 2 with the settle timer, listing status entry.
 3. **Media:** `MediaInfoValues` in mediainfo-common, stage 3.
 4. **Enforcement:** `RulesCheckConfig` for autonuke plus the reason hook, `rulescheckexempt`, overrides.
@@ -406,6 +406,9 @@ Differences from the text above, found while writing the code:
 - **What starts it:** only the zipscript events. A zip release needs `stor.zip.integrity.check.enabled=true`, and a release whose SFV comes last has no event: use `SITE RULESCHECK <dir>`.
 - **`pack.count`** counts in the release directory only, `pack.subdir.count` in the named subdirectories, `pack.forbidden` everywhere. `pack.archive` judges each archive (same base name, same directory) on its own.
 - **`sizes`** are MiB as proposed, or bytes with a `B` (`50000000B`), because volumes are often made in round decimal sizes.
+- **Broken lines and files:** a `ruleset.N` line with an invalid key or file name is a rejected rule set in `SITE RULESET -status` and in the log, it is not skipped in silence. As long as a rule set is rejected, no stored result is removed because "no rule set applies": the rejected one can be the one of that directory. A release that waits for its final result keeps waiting (12 tries).
+- **Hidden names:** the packaging rules count files and directories that a `privpath` rule hides, but no detail, announce, log line or reply has their names ("2 hidden", "a hidden file"). Hidden means hidden from anyone, also when the user who asks could see them, because the detail is stored. A release that is hidden itself, or is below a hidden directory, is not announced.
+- **Announces:** a `${...}` in a name is text, it is not replaced.
 - **Status entry:** `[RULES: tv-hd 2026-1 | 2 warn, 1 info]`, or the state (`pass`, `provisional`, `unknown`, `skipped`). The text is in `themes/ftp/rulescheck.list.theme`.
 
 ### Phase 3 as implemented
