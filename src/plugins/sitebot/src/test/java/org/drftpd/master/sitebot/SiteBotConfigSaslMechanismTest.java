@@ -174,6 +174,40 @@ public class SiteBotConfigSaslMechanismTest {
     }
 
     @Test
+    public void forgottenMechanismIsRefusedWhenRequired() {
+        Properties p = tls(null);
+        p.setProperty("server.1.ssl.client_cert", "bot.pem");
+        p.setProperty("server.1.sasl.required", "true");
+        // complete credentials: PLAIN, as before
+        assertNull(server(p).getSaslRefusal());
+        for (String key : new String[]{"username", "password"}) {
+            p.setProperty("server.1.sasl." + key, "");
+            assertRefused(p, "ssl.client_cert is set without sasl.mechanism=EXTERNAL");
+        }
+        p.setProperty("server.1.sasl.required", "false");
+        assertFalse(server(p).isSaslEnabled());
+        assertNull(server(p).getSaslRefusal());
+    }
+
+    @Test
+    public void requiredWithoutCredentialsIsReportedButStaysWithoutEffect() {
+        for (String key : new String[]{"username", "password"}) {
+            Properties p = tls(null);
+            p.setProperty("server.1.sasl.required", "true");
+            assertTrue(new SiteBotConfig(p).getTlsWarnings().isEmpty());
+            p.setProperty("server.1.sasl." + key, "");
+            assertFalse(server(p).isSaslEnabled());
+            assertNull(server(p).getSaslRefusal());
+            List<String> warnings = new SiteBotConfig(p).getTlsWarnings().stream()
+                    .filter(w -> w.contains("server.1.sasl.required=true has no effect")).toList();
+            assertEquals(1, warnings.size(), warnings.toString());
+            assertFalse(warnings.get(0).contains("s3cret"), warnings.get(0));
+            p.setProperty("server.1.sasl.required", "false");
+            assertTrue(new SiteBotConfig(p).getTlsWarnings().stream().noneMatch(w -> w.contains("no effect")));
+        }
+    }
+
+    @Test
     public void distConfigHasSaslOff() throws Exception {
         Properties p = new Properties();
         try (java.io.InputStream in = getClass().getClassLoader()

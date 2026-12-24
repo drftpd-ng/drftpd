@@ -270,11 +270,18 @@ public class ServerConfig {
     }
 
     /**
-     * @return true when both a SASL username and password are configured, or a sasl.mechanism is set. SASL can
-     * still be refused, see {@link #getSaslRefusal()}
+     * @return true when both a SASL username and password are configured, or a sasl.mechanism is set (or only
+     * forgotten). SASL can still be refused, see {@link #getSaslRefusal()}
      */
     public boolean isSaslEnabled() {
-        return hasSaslCredentials() || isSet(_saslMechanism);
+        return hasSaslCredentials() || isSet(_saslMechanism) || isSaslMechanismForgotten();
+    }
+
+    /**
+     * @return true when SASL is required and there is a client certificate, but nothing that says to use it
+     */
+    private boolean isSaslMechanismForgotten() {
+        return _saslRequired && hasClientCert() && !isSet(_saslMechanism) && !hasSaslCredentials();
     }
 
     private boolean hasSaslCredentials() {
@@ -316,6 +323,9 @@ public class ServerConfig {
     public String getSaslRefusal() {
         if (!isSaslEnabled()) {
             return null;
+        }
+        if (isSaslMechanismForgotten()) {
+            return "ssl.client_cert is set without sasl.mechanism=EXTERNAL";
         }
         SaslMechanism mechanism = getSaslMechanism();
         if (mechanism == null) {

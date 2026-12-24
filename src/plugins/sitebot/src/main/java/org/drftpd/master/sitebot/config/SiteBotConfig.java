@@ -264,6 +264,11 @@ public class SiteBotConfig {
                 warnings.add(key + ".ssl.verify=false is ignored for " + server.describe() + ": " + key
                         + ".ssl.fingerprint is set, so only the pinned certificate is accepted");
             }
+            if (server.isSaslRequired() && !server.isSaslEnabled()) {
+                warnings.add(key + ".sasl.required=true has no effect for " + server.describe() + ": SASL is not set up,"
+                        + " it needs " + key + ".sasl.username and " + key + ".sasl.password, or " + key
+                        + ".sasl.mechanism");
+            }
             if (server.hasClientCert() && server.getSaslMechanism() != SaslMechanism.EXTERNAL) {
                 warnings.add(key + ".ssl.client_cert is ignored for " + server.describe() + ": it is only used with "
                         + key + ".sasl.mechanism=EXTERNAL");
