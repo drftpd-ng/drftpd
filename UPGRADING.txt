@@ -224,6 +224,8 @@ and may not overwrite an edited one), merge these changes into it:
 - The org.drftpd.master.commands.usermanagement logger is now at level info, so user and group
   changes are written to sysop.log. This also covers its sub-packages, so messages from
   IpSecurityManager and ExpiredUserManager now go to sysop.log too.
+- 5.0: the logger org.bushe.swing.event is now org.drftpd.master.event.EventService. With the old name,
+  errors of event subscribers go to the main log instead of events.log.
 
 ### SiteBot DH1080 key exchange
 
@@ -1222,3 +1224,20 @@ no entry: config/commands names their class, as before. The classes may now be i
 org.drftpd was searched.
 
 The reflections and javassist libraries are no longer in lib. A plugin that uses them has to bring them.
+
+Events: the org.bushe EventBus library (eventbus-1.4.jar) is no longer shipped, DrFTPD has its own event
+bus. Only the imports change:
+
+  org.bushe.swing.event.annotation.EventSubscriber     -> org.drftpd.master.event.EventSubscriber
+  org.bushe.swing.event.annotation.AnnotationProcessor -> org.drftpd.master.event.AnnotationProcessor
+
+- @EventSubscriber has no parameters any more (eventClass, referenceStrength and the others). A public
+  method with it gets every event that fits the type of its only parameter, as before without parameters.
+- GlobalContext.getEventService() has publish, publishAsync, subscribe, unsubscribe and getQueueSize. The
+  other methods of the library, such as subscribeStrongly or topics given as text, are gone.
+- As before, the bus does not keep a subscriber alive: keep a reference to the object in your plugin.
+- Replace every use of org.bushe. With a plugin that still calls its AnnotationProcessor in startPlugin, the
+  master does not start: it logs NoClassDefFoundError: org/bushe/... and stops. A class that only has the
+  old @EventSubscriber, for example a command class (CommandInterface subscribes it), loads without any
+  error but never gets an event.
+- Don't put eventbus-1.4.jar back in lib: old plugins would then load, but never get an event.

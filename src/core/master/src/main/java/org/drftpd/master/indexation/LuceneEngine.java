@@ -69,7 +69,7 @@ import org.apache.lucene.store.SimpleFSLockFactory;
 import org.apache.lucene.util.BytesRef;
 import org.apache.lucene.util.Version;
 import org.apache.lucene.util.automaton.TooComplexToDeterminizeException;
-import org.bushe.swing.event.annotation.AnnotationProcessor;
+import org.drftpd.master.event.AnnotationProcessor;
 import org.drftpd.common.extensibility.ServiceTypes;
 import org.drftpd.common.util.Bytes;
 import org.drftpd.common.util.ConfigLoader;
