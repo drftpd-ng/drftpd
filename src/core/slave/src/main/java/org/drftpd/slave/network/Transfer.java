@@ -83,6 +83,8 @@ public class Transfer {
     private String _pathForUpload = null;
     private long _minSpeed = 0L;
 
+    private long _minSpeedGrace = 0L;
+
     private long _maxSpeed = 0L;
 
     /**
@@ -276,6 +278,13 @@ public class Transfer {
 
     public long getMinSpeed() {
         return _minSpeed;
+    }
+
+    /**
+     * @param millis time from the start of the transfer during which the minimum speed is not checked
+     */
+    public void setMinSpeedGrace(long millis) {
+        _minSpeedGrace = millis;
     }
 
     public void setMinSpeed(long minSpeed) {
@@ -588,7 +597,7 @@ public class Transfer {
                     }
 
                     // Min Speed Check
-                    if (_minSpeed > 0) {
+                    if (_minSpeed > 0 && System.currentTimeMillis() - _started >= _minSpeedGrace) {
                         if (lastCheck == 0) {
                             lastCheck = System.currentTimeMillis();
                         }

@@ -29,7 +29,15 @@ import org.drftpd.common.util.PropertyHelper;
 import org.drftpd.master.GlobalContext;
 import org.drftpd.master.commands.dataconnection.event.SlowTransferEvent;
 import org.drftpd.master.event.ReloadEvent;
+import org.drftpd.master.network.BaseFtpConnection;
+import org.drftpd.master.network.TransferState;
+import org.drftpd.master.usermanager.NoSuchUserException;
+import org.drftpd.master.usermanager.User;
+import org.drftpd.master.vfs.FileHandle;
+import org.drftpd.slave.network.Transfer;
 
+import java.io.File;
+import java.io.FileNotFoundException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -62,6 +70,15 @@ public class TrafficManager implements PluginInterface {
 
     private static final long DUAL_SCAN_INTERVAL_SECONDS = 5;
 
+    /** Opt-in stall detection (x.stalltime), only running while a type sets it */
+    private ScheduledExecutorService _stallScheduler;
+
+    private final StallTracker _stallTracker = new StallTracker();
+
+    private static final long STALL_SCAN_INTERVAL_SECONDS = 1;
+
+    private final KickHistory _history = new KickHistory(new File(KickHistory.FILE));
+
     public static TrafficManager getTrafficManager() {
         for (PluginInterface plugin : GlobalContext.getGlobalContext().getPlugins()) {
             if (plugin instanceof TrafficManager) {
@@ -84,6 +101,7 @@ public class TrafficManager implements PluginInterface {
         _traffictypes = new ArrayList<>();
         _dualRules = new ArrayList<>();
         stopDualScanner();
+        stopStallScanner();
     }
 
     @EventSubscriber
@@ -159,6 +177,11 @@ public class TrafficManager implements PluginInterface {
         if (!dualRules.isEmpty()) {
             startDualScanner();
         }
+        stopStallScanner();
+        if (_traffictypes.stream().anyMatch(t -> t.getStallTime() > 0)) {
+            startStallScanner();
+        }
+        _history.setSize(KickHistory.parseSize(props.getProperty("history.size")));
         logger.info("Succesfully processed [{}] config statements", count);
         logger.info("Registered traffic types:");
         for (TrafficType tt : getTrafficTypes()) {
@@ -231,6 +254,140 @@ public class TrafficManager implements PluginInterface {
         }
     }
 
+    private synchronized void startStallScanner() {
+        _stallScheduler = Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread t = new Thread(r, "TrafficManager stall scanner");
+            t.setDaemon(true);
+            return t;
+        });
+        _stallScheduler.scheduleWithFixedDelay(this::scanStalls, STALL_SCAN_INTERVAL_SECONDS,
+                STALL_SCAN_INTERVAL_SECONDS, TimeUnit.SECONDS);
+        logger.info("Stalled transfer detection enabled");
+    }
+
+    private synchronized void stopStallScanner() {
+        if (_stallScheduler != null) {
+            _stallScheduler.shutdownNow();
+            _stallScheduler = null;
+        }
+        synchronized (_stallTracker) {
+            _stallTracker.clear();
+        }
+    }
+
+    private void scanStalls() {
+        try {
+            Set<String> running = new HashSet<>();
+            synchronized (_stallTracker) {
+                for (BaseFtpConnection conn : GlobalContext.getConnectionManager().getConnections()) {
+                    try {
+                        checkStall(conn, running, System.currentTimeMillis());
+                    } catch (RuntimeException e) {
+                        logger.debug("Skipping connection while looking for stalled transfers", e);
+                    }
+                }
+                _stallTracker.retain(running);
+            }
+        } catch (Throwable t) {
+            // never let the scheduled task die
+            logger.error("Error while scanning for stalled transfers", t);
+        }
+    }
+
+    private void checkStall(BaseFtpConnection conn, Set<String> running, long now) {
+        if (!conn.isAuthenticated()) {
+            return;
+        }
+        User user;
+        try {
+            user = conn.getUser();
+        } catch (NoSuchUserException e) {
+            return;
+        }
+        TransferState ts;
+        boolean isStor;
+        FileHandle file;
+        String slaveName;
+        String key;
+        long transfered;
+        long speed;
+        synchronized (conn) {
+            ts = conn.getTransferState();
+            synchronized (ts) {
+                if (!ts.isTransfering()) {
+                    return;
+                }
+                char direction = ts.getDirection();
+                if (direction != Transfer.TRANSFER_RECEIVING_UPLOAD && direction != Transfer.TRANSFER_SENDING_DOWNLOAD) {
+                    return;
+                }
+                isStor = direction == Transfer.TRANSFER_RECEIVING_UPLOAD;
+                file = ts.getTransferFile();
+                slaveName = ts.getTransferSlave().getName();
+                key = slaveName + ":" + ts.getTransferIndex();
+                transfered = ts.getTransfered();
+                speed = ts.getXferSpeed();
+            }
+        }
+        TrafficType type = findType(getTrafficTypes(), user, file.getParent().getPath(), isStor);
+        if (type == null || type.getStallTime() <= 0) {
+            return;
+        }
+        // a download of a file which is still being uploaded waits for the uploader
+        if (!isStor && isUploading(file)) {
+            return;
+        }
+        running.add(key);
+        if (!_stallTracker.stalled(key, transfered, now, type.getStallTime(), type.getGrace())
+                || !type.isActivated(file)) {
+            return;
+        }
+        logger.info("Stalled transfer: {} of {} by {}, no data for {} seconds", isStor ? "upload" : "download",
+                file.getPath(), user.getName(), type.getStallTime() / 1000);
+        if (!type.stopsTransfer()) {
+            ts.abort("Transfer stalled");
+        }
+        GlobalContext.getEventService().publish(new SlowTransferEvent(user, file, isStor, conn, type.getMinSpeed(),
+                speed, transfered, slaveName));
+    }
+
+    private static boolean isUploading(FileHandle file) {
+        try {
+            return file.isUploading();
+        } catch (FileNotFoundException e) {
+            return false;
+        }
+    }
+
+    /*
+     * The first matching type wins, null if none does
+     */
+    static TrafficType findType(List<TrafficType> types, User user, String path, boolean isStor) {
+        for (TrafficType type : types) {
+            if (type.matches(user, path, isStor)) {
+                return type;
+            }
+        }
+        return null;
+    }
+
+    KickHistory getHistory() {
+        return _history;
+    }
+
+    /*
+     * Every action of a type (also of the dual rules) is announced with this event, so this is what is recorded
+     */
+    @EventSubscriber
+    public void onTrafficTypeEvent(TrafficTypeEvent event) {
+        if (!_history.isEnabled()) {
+            return;
+        }
+        _history.add(new KickHistory.Entry(event.getUser().getName(), event.getFile().getParent().getPath(),
+                event.getFile().getName(), event.getSpeed(), event.getMinSpeed(), event.getType(),
+                System.currentTimeMillis()));
+    }
+
     /*
      * Returns a copy of the current traffic types
      */
@@ -243,23 +400,15 @@ public class TrafficManager implements PluginInterface {
      */
     @EventSubscriber
     public void onSlowTransferEvent(SlowTransferEvent event) {
-        for (TrafficType trafficType : getTrafficTypes()) {
-            // Check if allowed to run on Upload/Download
-            if (event.isStor() ? trafficType.getUpload() : trafficType.getDownload()) {
-                // Check if Include/Exclude path are allowed
-                // And check perms are correct
-                if ((trafficType.checkInclude(event.getFile().getParent().getPath())) && (!trafficType.checkExclude(event.getFile().getParent().getPath())) && (trafficType.getPerms().check(event.getUser()))) {
-                    // x.activateat: this type matched but the release is not complete enough yet, so it does
-                    // nothing (and, as for any matching type, no later type is tried)
-                    if (!trafficType.isActivated(event.getFile())) {
-                        return;
-                    }
-                    trafficType.doAction(event.getUser(), event.getFile(), event.isStor(), event.getMinSpeed(), event.getSpeed(), event.getTransfered(), event.getConn(), event.getSlaveName());
-                    // Return since we only want one action to run
-                    return;
-                }
-            }
+        TrafficType trafficType = findType(getTrafficTypes(), event.getUser(), event.getFile().getParent().getPath(),
+                event.isStor());
+        // x.activateat: a type which matched but where the release is not complete enough yet does nothing
+        // (and, as for any matching type, no later type is tried)
+        if (trafficType == null || !trafficType.isActivated(event.getFile())) {
+            return;
         }
+        trafficType.doAction(event.getUser(), event.getFile(), event.isStor(), event.getMinSpeed(), event.getSpeed(),
+                event.getTransfered(), event.getConn(), event.getSlaveName());
     }
 }
 

@@ -48,6 +48,8 @@ public abstract class TrafficType {
     private final boolean _up;
     private final boolean _dn;
     private final int _activateAt;
+    private final long _stallTime;
+    private final long _grace;
 
     /*
      * Loads all the .conf information for the specific type
@@ -98,6 +100,9 @@ public abstract class TrafficType {
         _dn = p.getProperty(confnum + ".dn", "false").trim().equalsIgnoreCase("true");
 
         _activateAt = ActivateAt.parse(p.getProperty(confnum + ".activateat"), confnum + ".activateat", _name);
+        _stallTime = TransferTimes.parse(p.getProperty(confnum + ".stalltime"), TransferTimes.MIN_STALL_SECONDS,
+                confnum + ".stalltime", _name);
+        _grace = TransferTimes.parse(p.getProperty(confnum + ".grace"), 1, confnum + ".grace", _name);
     }
 
     protected String getName() {
@@ -159,6 +164,35 @@ public abstract class TrafficType {
      */
     protected boolean isActivated(FileHandle file) {
         return ActivateAt.shouldAct(_activateAt, () -> SfvCompleteness.lookup(file.getParent(), file.getName()));
+    }
+
+    /*
+     * Milliseconds without a byte after which this type acts, 0 = stalls are left alone
+     */
+    protected long getStallTime() {
+        return _stallTime;
+    }
+
+    /*
+     * Milliseconds at the start of a transfer which are not checked, neither for minspeed nor for stalls
+     */
+    protected long getGrace() {
+        return _grace;
+    }
+
+    /*
+     * True if this type applies to a transfer of this user, direction and directory
+     */
+    protected boolean matches(User user, String path, boolean isStor) {
+        return (isStor ? getUpload() : getDownload())
+                && checkInclude(path) && !checkExclude(path) && getPerms().check(user);
+    }
+
+    /*
+     * True if doAction() ends the transfer by itself. A type that only announces does not.
+     */
+    public boolean stopsTransfer() {
+        return false;
     }
 
     protected boolean doDelete(FileHandle file) {

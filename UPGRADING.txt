@@ -465,6 +465,15 @@ the first-match search, so later entries are not tried for that transfer. The tr
 builds against the zipscript plugin (as archive and autonuke already do), but only uses it when the
 key is set.
 
+### Traffic: stalled transfers, grace time and history (5.0)
+
+All off unless set, an existing traffic.conf behaves as before. New keys of the Default, Kick and Ban
+types: x.stalltime=<5-3600> acts on a transfer which has moved no byte for that many seconds, x.grace=
+<1-3600> leaves the first seconds of a transfer alone. The global key history.size=<1-10000> keeps what
+was done in userdata/slowkicks.json, shown by SITE SLOWKICKS [user] (siteops; the command definition is
+in config/commands/ftp/traffic.conf, copy it from traffic.conf.dist). x.grace is enforced by the slave:
+upgrade the slaves too, an older slave ignores it and checks minspeed from the start.
+
 ### Links: sorted views (5.0)
 
 New link type SORTED in links.conf (issues #67 and #592): links to releases under a directory per

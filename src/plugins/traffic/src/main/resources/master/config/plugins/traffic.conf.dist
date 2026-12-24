@@ -51,6 +51,23 @@
 # Example: 2.activateat=50 only acts once half of the release SFV files are present.               #
 # Dual entries ignore this key.                                                                    #
 #                                                                                                  #
+# - Grace and stalled transfers (optional, Default, Kick and Ban only):                            #
+#                                                                                                  #
+# x.grace = Seconds (1-3600) at the start of a transfer which are not checked: the minspeed of this#
+# type is checked from then on, against the average speed since the start. Slaves need this        #
+# version too, an older one ignores it.                                                            #
+# x.stalltime = Seconds (5-3600) without a single byte after which this type acts, even if the     #
+# average speed is still above minspeed (or no minspeed is set). Default stops the transfer and    #
+# announces it, Kick and Ban do what they do for a slow transfer. The seconds of x.grace do not    #
+# count. A download of a file which is still being uploaded is never stalled. x.activateat         #
+# applies. The type is chosen as for slow transfers, only the first match counts.                  #
+# Missing or 0 = off. An invalid value is logged as a WARN and the key is ignored.                 #
+# Dual entries ignore both keys.                                                                   #
+#                                                                                                  #
+# history.size = Entries (1-10000) of what was done to slow, stalled and dualing transfers,        #
+# kept in userdata/slowkicks.json and shown by SITE SLOWKICKS [user]. Default 0 = no history.      #
+# Not numbered: one key for the whole file.                                                        #
+#                                                                                                  #
 # - Dual (opt-in, only active when a x.type=Dual entry exists below):                              #
 #                                                                                                  #
 # Detects a user running several simultaneous transfers of the SAME release directory, each        #
