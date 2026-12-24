@@ -44,6 +44,7 @@ import javax.net.ssl.TrustManager;
 import javax.net.ssl.TrustManagerFactory;
 import javax.net.ssl.X509TrustManager;
 import java.io.BufferedReader;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.lang.reflect.Field;
@@ -57,6 +58,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyStore;
 import java.security.cert.X509Certificate;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.Properties;
@@ -254,6 +256,22 @@ public class SiteBotSaslMechanismConnectTest {
         p.setProperty("server.1.sasl.required", "false");
         assertEquals("CONNECTED", connectOnce(p));
         assertNoSasl(_connections.get(0));
+    }
+
+    @Test
+    public void keyMustBelongToTheCertificate() throws Exception {
+        KeyStore[] stores = {_client, generate("rsa2", "RSA", "2048"), generate("ec1", "EC", "256"),
+                generate("ec2", "EC", "256"), generate("ed1", "Ed25519", null), generate("ed2", "Ed25519", null)};
+        for (KeyStore key : stores) {
+            for (KeyStore certificate : stores) {
+                String content = pemKey(key) + pemCertificate(certificate);
+                if (key == certificate) {
+                    assertNotNull(ClientCertificate.load(write("pair.pem", content)).getPrivateKey("client"));
+                } else {
+                    assertUnusable("does not belong to the certificate", content);
+                }
+            }
+        }
     }
 
     @Test
@@ -589,6 +607,24 @@ public class SiteBotSaslMechanismConnectTest {
 
     private static String fingerprint(KeyStore ks) throws Exception {
         return PinnedCertificateTrustManager.fingerprint((X509Certificate) ks.getCertificate("srv"));
+    }
+
+    private static KeyStore generate(String name, String algorithm, String size) throws Exception {
+        Path file = _dir.resolve(name + ".p12");
+        List<String> cmd = new ArrayList<>(List.of(Path.of(System.getProperty("java.home"), "bin", "keytool").toString(),
+                "-genkeypair", "-alias", "srv", "-keyalg", algorithm, "-dname", "CN=bot", "-validity", "2",
+                "-storetype", "PKCS12", "-keystore", file.toString(), "-storepass", new String(STOREPASS), "-noprompt"));
+        if (size != null) {
+            cmd.addAll(List.of("-keysize", size));
+        }
+        Process p = new ProcessBuilder(cmd).redirectErrorStream(true).start();
+        String output = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        assertEquals(0, p.waitFor(), output);
+        KeyStore ks = KeyStore.getInstance("PKCS12");
+        try (InputStream in = Files.newInputStream(file)) {
+            ks.load(in, STOREPASS);
+        }
+        return ks;
     }
 
     private static String pemKey(KeyStore ks) throws Exception {

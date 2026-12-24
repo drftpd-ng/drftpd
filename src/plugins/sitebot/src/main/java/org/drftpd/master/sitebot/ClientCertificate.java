@@ -31,9 +31,13 @@ import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.security.GeneralSecurityException;
+import java.security.InvalidKeyException;
 import java.security.KeyStore;
 import java.security.Principal;
 import java.security.PrivateKey;
+import java.security.PublicKey;
+import java.security.Signature;
+import java.security.SignatureException;
 import java.security.cert.CertificateExpiredException;
 import java.security.cert.CertificateFactory;
 import java.security.cert.CertificateNotYetValidException;
@@ -99,6 +103,10 @@ public final class ClientCertificate {
                     .generateCertificates(new ByteArrayInputStream(certificates.toString().getBytes(StandardCharsets.ISO_8859_1)))
                     .toArray(new X509Certificate[0]);
             chain[0].checkValidity();
+            if (!matches(key, chain[0].getPublicKey())) {
+                throw new TlsConfigException("the private key in [" + file + "] does not belong to the "
+                        + (chain.length > 1 ? "first " : "") + "certificate in it");
+            }
             return keyManager(key, chain);
         } catch (CertificateExpiredException e) {
             throw new TlsConfigException("the certificate in [" + file + "] has expired", e);
@@ -106,6 +114,29 @@ public final class ClientCertificate {
             throw new TlsConfigException("the certificate in [" + file + "] is not valid yet", e);
         } catch (GeneralSecurityException | IOException e) {
             throw new TlsConfigException("the certificate in [" + file + "] cannot be used", e);
+        }
+    }
+
+    /** Signs a few bytes with the key and checks them with the certificate. */
+    private static boolean matches(PrivateKey key, PublicKey publicKey) throws GeneralSecurityException {
+        Signature signature = Signature.getInstance(switch (key.getAlgorithm()) {
+            case "RSA" -> "SHA256withRSA";
+            case "EC" -> "SHA256withECDSA";
+            case "EdDSA", "Ed25519", "Ed448" -> "EdDSA";
+            default -> throw new TlsConfigException("keys of type " + key.getAlgorithm()
+                    + " are not supported for a client certificate, use RSA, EC or Ed25519");
+        });
+        byte[] data = "client certificate".getBytes(StandardCharsets.US_ASCII);
+        signature.initSign(key);
+        signature.update(data);
+        byte[] signed = signature.sign();
+        try {
+            signature.initVerify(publicKey);
+            signature.update(data);
+            return signature.verify(signed);
+        } catch (InvalidKeyException | SignatureException e) {
+            // a key of another type or size
+            return false;
         }
     }
 
