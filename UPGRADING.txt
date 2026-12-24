@@ -481,6 +481,15 @@ size, transfer time and slave with the release directory. SITE RELSTATS [directo
 them up. Releases uploaded before are not counted. If you have your own
 config/commands/ftp/zipscript.conf, add the SITE RELSTATS block from zipscript.conf.dist to it.
 
+### Moving from glftpd (5.0)
+
+drftpd-glftpd-check.sh <glftpd.conf> [glftpd directory] (.bat on Windows), in the master directory,
+reads glftpd.conf, etc/passwd, etc/group, ftp-data/users and ftp-data/groups. It changes nothing and
+prints for every item whether DrFTPD takes it over as it is (DIRECT), with a change (CHANGE) or not
+at all (NONE), followed by the permission rules it can make from glftpd.conf. The report contains no
+password hashes. The file formats were taken from the public glftpd documentation and from sample
+files, not tested against every glftpd version: read the report before relying on it.
+
 ### Links: sorted views (5.0)
 
 New link type SORTED in links.conf (issues #67 and #592): links to releases under a directory per
