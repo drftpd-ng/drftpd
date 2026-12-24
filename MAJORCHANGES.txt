@@ -211,6 +211,10 @@
 * Windows: saving a user, group, slave, directory or .srr file is tried again for about one second when
   another program, such as a virus scanner, has the file open. It failed at once before ("Unable to write
   ... to disk", AccessDeniedException) and that save was lost until the next change.
+* Traffic: a Ban for a slow download (x.type=ban with x.dn=true) no longer deletes the downloaded file from
+  the site. It did with the shipped delete.upload.on.abort=false. The partial file of a slow upload is still
+  deleted. The Ban type also failed when someone was connected but not logged in yet.
+  The same goes for a Dual entry with x.action=ban.
 
 ==== 4.0.13
 * Going back from 5.0: directories whose .dirProperties were saved by 5.0 now load instead of being
