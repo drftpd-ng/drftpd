@@ -17,7 +17,7 @@
  */
 package org.drftpd.links.master.types.sorted;
 
-import org.bushe.swing.event.annotation.EventSubscriber;
+import org.drftpd.master.event.EventSubscriber;
 import org.drftpd.mediainfo.master.MediaInfoEvent;
 
 /**
