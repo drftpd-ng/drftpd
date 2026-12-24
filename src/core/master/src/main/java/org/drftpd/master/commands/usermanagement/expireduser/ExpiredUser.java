@@ -21,9 +21,9 @@ import org.drftpd.master.commands.*;
 import org.drftpd.master.commands.usermanagement.expireduser.metadata.ExpiredUserData;
 import org.drftpd.master.network.Session;
 import org.drftpd.master.usermanager.User;
+import org.drftpd.master.util.SimpleDatePattern;
 
 import java.text.ParseException;
-import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.StringTokenizer;
 
@@ -62,7 +62,7 @@ public class ExpiredUser extends CommandInterface {
 
 
         try {
-            Date myDate = new SimpleDateFormat("yyyy-MM-dd").parse(date);
+            Date myDate = Date.from(SimpleDatePattern.of("yyyy-MM-dd").parse(date));
             user.getKeyedMap().setObject(ExpiredUserData.EXPIRES, myDate);
 
         } catch (ParseException e) {

@@ -22,6 +22,8 @@ import org.apache.logging.log4j.Logger;
 import org.drftpd.common.util.PropertyHelper;
 import org.drftpd.master.cron.TimeEventInterface;
 import org.drftpd.master.cron.TimeManager;
+import org.drftpd.master.util.CalendarUtils;
+import org.drftpd.master.util.SimpleDatePattern;
 import org.drftpd.master.vfs.DirectoryHandle;
 import org.drftpd.master.vfs.LinkHandle;
 import org.drftpd.master.vfs.ObjectNotValidException;
@@ -29,7 +31,16 @@ import org.drftpd.slave.exceptions.FileExistsException;
 
 import java.io.FileNotFoundException;
 import java.text.SimpleDateFormat;
-import java.util.*;
+import java.time.DayOfWeek;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
+import java.time.temporal.ChronoUnit;
+import java.time.temporal.TemporalAdjusters;
+import java.util.Date;
+import java.util.Locale;
+import java.util.Properties;
 
 /**
  * @author mog
@@ -46,16 +57,17 @@ public class DatedSection extends PlainSection implements TimeEventInterface {
     protected static final int TOP_OF_MONTH = 5;
     protected static final int TOP_OF_YEAR = 6;
 
-    // The gmtTimeZone is used only in computeCheckPeriod() method.
-    private static final TimeZone gmtTimeZone = TimeZone.getTimeZone("GMT");
+    // Only used to detect the roll over period
+    private static final ZoneId GMT = ZoneId.of("GMT");
 
     private static final Logger logger = LogManager.getLogger(DatedSection.class);
 
-    private final SimpleDateFormat _dateFormat;
+    private final SimpleDatePattern _dateFormat;
 
     private final String _now;
 
-    private final RollingCalendar rc = new RollingCalendar();
+    /** How often the section rolls over, one of the TOP_OF_* and HALF_DAY constants. */
+    private final int _type;
 
     public DatedSection(int i, Properties p) {
         super(i, p);
@@ -64,16 +76,12 @@ public class DatedSection extends PlainSection implements TimeEventInterface {
         _dateFormat = createDateFormat(PropertyHelper.getProperty(p, i + ".dated"), Locale.getDefault(),
                 europeanCalendar);
 
-        // rollingcalendar...
-        if (europeanCalendar) {
-            useEuropeanWeeks(rc);
-        }
-        int type = computeCheckPeriod();
-        printPeriodicity(type);
-        rc.setType(type);
-
-        // end rollingcalendar...
-        logger.debug("Configured to roll at {}", rc.getNextCheckDate(new Date()));
+        _type = computeCheckPeriod();
+        printPeriodicity(_type);
+        DayOfWeek firstDayOfWeek = europeanCalendar ? DayOfWeek.MONDAY : CalendarUtils.defaultFirstDayOfWeek();
+        // Evaluated whatever the log level: a pattern without any date letter fails here
+        ZonedDateTime nextRoll = nextRoll(_type, ZonedDateTime.now(), firstDayOfWeek);
+        logger.debug("Configured to roll at {}", nextRoll);
         // Registered with the TimeManager by SectionManager, which replaces the registrations on reload
     }
 
@@ -90,27 +98,13 @@ public class DatedSection extends PlainSection implements TimeEventInterface {
      * @param locale            the locale to format with
      * @param europeanCalendar  whether <tt>european.cal</tt> is enabled
      */
-    static SimpleDateFormat createDateFormat(String pattern, Locale locale, boolean europeanCalendar) {
-        SimpleDateFormat dateFormat = new SimpleDateFormat(pattern, locale);
-        if (europeanCalendar) {
-            Calendar calendar = Calendar.getInstance(dateFormat.getTimeZone(), locale);
-            useEuropeanWeeks(calendar);
-            dateFormat.setCalendar(calendar);
-        }
-        return dateFormat;
-    }
-
-    /**
-     * ISO 8601 weeks: weeks start on Monday and week 1 is the first week with at least 4 days
-     * in the new year.
-     */
-    static void useEuropeanWeeks(Calendar calendar) {
-        calendar.setFirstDayOfWeek(Calendar.MONDAY);
-        calendar.setMinimalDaysInFirstWeek(4);
+    static SimpleDatePattern createDateFormat(String pattern, Locale locale, boolean europeanCalendar) {
+        return europeanCalendar ? SimpleDatePattern.withIsoWeeks(pattern, locale)
+                : SimpleDatePattern.of(pattern, locale);
     }
 
     public DirectoryHandle getCurrentDirectory() {
-        String dateDirPath = _dateFormat.format(new Date());
+        String dateDirPath = _dateFormat.format(Instant.now());
         return getBaseDirectory().getNonExistentDirectoryHandle(dateDirPath);
     }
 
@@ -126,39 +120,42 @@ public class DatedSection extends PlainSection implements TimeEventInterface {
         return computeCheckPeriod(_dateFormat);
     }
 
-    static int computeCheckPeriod(SimpleDateFormat dateFormat) {
-        RollingCalendar rollingCalendar = new RollingCalendar(gmtTimeZone,
-                Locale.ENGLISH);
-        // Use the same week rules as the formatter, otherwise week patterns are misdetected.
-        // E.g. from the epoch (a Thursday) the next Sunday is still in ISO week 1, so a "YYYY-ww"
-        // section formatted with Monday-start weeks would be detected as monthly instead of weekly.
-        rollingCalendar.setFirstDayOfWeek(dateFormat.getCalendar().getFirstDayOfWeek());
-        rollingCalendar.setMinimalDaysInFirstWeek(dateFormat.getCalendar().getMinimalDaysInFirstWeek());
-
-        // set sate to 1970-01-01 00:00:00 GMT
-        Date epoch = new Date(0);
-        /* if(datePattern != null) */
-        {
-            for (int i = TOP_OF_MINUTE; i <= TOP_OF_YEAR; i++) {
-                SimpleDateFormat simpleDateFormat = (SimpleDateFormat) dateFormat
-                        .clone();
-                simpleDateFormat.setTimeZone(gmtTimeZone); // do all date
-                // formatting in GMT
-
-                String r0 = simpleDateFormat.format(epoch);
-                rollingCalendar.setType(i);
-
-                Date next = new Date(rollingCalendar.getNextCheckMillis(epoch));
-                String r1 = simpleDateFormat.format(next);
-
-                // System.out.println("Type = "+i+", r0 = "+r0+", r1 = "+r1);
-                if ((r0 != null) && (r1 != null) && !r0.equals(r1)) {
-                    return i;
-                }
+    static int computeCheckPeriod(SimpleDatePattern dateFormat) {
+        // do all date formatting in GMT
+        SimpleDatePattern gmtFormat = dateFormat.withZone(GMT);
+        // set date to 1970-01-01 00:00:00 GMT
+        ZonedDateTime epoch = Instant.EPOCH.atZone(GMT);
+        String r0 = gmtFormat.format(epoch.toInstant());
+        for (int i = TOP_OF_MINUTE; i <= TOP_OF_YEAR; i++) {
+            // Use the same week rules as the formatter, otherwise week patterns are misdetected.
+            // E.g. from the epoch (a Thursday) the next Sunday is still in ISO week 1, so a "YYYY-ww"
+            // section formatted with Monday-start weeks would be detected as monthly instead of weekly.
+            String r1 = gmtFormat.format(nextRoll(i, epoch, dateFormat.firstDayOfWeek()).toInstant());
+            if (!r0.equals(r1)) {
+                return i;
             }
         }
 
         return TOP_OF_TROUBLE; // Deliberately head for trouble...
+    }
+
+    /**
+     * @return the start of the period of the given type that follows <tt>now</tt>
+     */
+    static ZonedDateTime nextRoll(int type, ZonedDateTime now, DayOfWeek firstDayOfWeek) {
+        LocalDate today = now.toLocalDate();
+        ZoneId zone = now.getZone();
+        return switch (type) {
+            case TOP_OF_MINUTE -> now.truncatedTo(ChronoUnit.MINUTES).plusMinutes(1);
+            case TOP_OF_HOUR -> now.truncatedTo(ChronoUnit.HOURS).plusHours(1);
+            case HALF_DAY -> now.getHour() < 12 ? today.atTime(12, 0).atZone(zone)
+                    : today.plusDays(1).atStartOfDay(zone);
+            case TOP_OF_DAY -> today.plusDays(1).atStartOfDay(zone);
+            case TOP_OF_WEEK -> today.with(TemporalAdjusters.next(firstDayOfWeek)).atStartOfDay(zone);
+            case TOP_OF_MONTH -> today.with(TemporalAdjusters.firstDayOfNextMonth()).atStartOfDay(zone);
+            case TOP_OF_YEAR -> today.with(TemporalAdjusters.firstDayOfNextYear()).atStartOfDay(zone);
+            default -> throw new IllegalStateException("Unknown periodicity type.");
+        };
     }
 
     private void printPeriodicity(int type) {
@@ -175,7 +172,7 @@ public class DatedSection extends PlainSection implements TimeEventInterface {
     }
 
     public void processNewDate(Date d) {
-        String dateDirName = _dateFormat.format(new Date());
+        String dateDirName = _dateFormat.format(Instant.now());
         if (!getBaseDirectory().exists()) {
             logger.debug("Section directory was not found while creatingdated directory: {}, creating it.", dateDirName);
             try {
@@ -268,20 +265,18 @@ public class DatedSection extends PlainSection implements TimeEventInterface {
     }
 
     public void resetDay(Date d) {
-        if (rc._type == TOP_OF_DAY) {
+        if (_type == TOP_OF_DAY) {
             processNewDate(d);
         }
         resetHour(d);
     }
 
     public void resetHour(Date d) {
-        if (rc._type == TOP_OF_HOUR) {
+        if (_type == TOP_OF_HOUR) {
             processNewDate(d);
-        } else if (rc._type == HALF_DAY) {
-            Calendar cal = Calendar.getInstance();
-            cal.setTime(d);
-            // midday and midnight, the next two checks of RollingCalendar for HALF_DAY
-            int hour = cal.get(Calendar.HOUR_OF_DAY);
+        } else if (_type == HALF_DAY) {
+            // midday and midnight, the next two checks of nextRoll for HALF_DAY
+            int hour = d.toInstant().atZone(ZoneId.systemDefault()).getHour();
             if (hour == 0 || hour == 12) {
                 processNewDate(d);
             }
@@ -289,7 +284,7 @@ public class DatedSection extends PlainSection implements TimeEventInterface {
     }
 
     public void resetMonth(Date d) {
-        if (rc._type == TOP_OF_MONTH) {
+        if (_type == TOP_OF_MONTH) {
             processNewDate(d);
         }
         // must do this to conform to TimeEventInterface
@@ -297,111 +292,23 @@ public class DatedSection extends PlainSection implements TimeEventInterface {
     }
 
     public void resetWeek(Date d) {
-        if (rc._type == TOP_OF_WEEK) {
+        if (_type == TOP_OF_WEEK) {
             processNewDate(d);
         }
     }
 
     public void resetYear(Date d) {
-        if (rc._type == TOP_OF_YEAR) {
+        if (_type == TOP_OF_YEAR) {
             processNewDate(d);
         }
         // must do this to conform to TimeEventInterface
         resetMonth(d);
     }
 
+    /**
+     * @return a copy of the format of the dated directory names
+     */
     public SimpleDateFormat getDateFormat() {
-        return _dateFormat;
-    }
-}
-
-/**
- * RollingCalendar is a helper class to DailyRollingFileAppender. Given a
- * periodicity type and the current time, it computes the start of the next
- * interval.
- */
-@SuppressWarnings("serial")
-class RollingCalendar extends GregorianCalendar {
-    int _type = DatedSection.TOP_OF_TROUBLE;
-
-    RollingCalendar() {
-        super();
-    }
-
-    RollingCalendar(TimeZone tz, Locale locale) {
-        super(tz, locale);
-    }
-
-    void setType(int type) {
-        _type = type;
-    }
-
-    public long getNextCheckMillis(Date now) {
-        return getNextCheckDate(now).getTime();
-    }
-
-    public Date getNextCheckDate(Date now) {
-        this.setTime(now);
-
-        switch (_type) {
-            case DatedSection.TOP_OF_MINUTE -> {
-                this.set(Calendar.SECOND, 0);
-                this.set(Calendar.MILLISECOND, 0);
-                this.add(Calendar.MINUTE, 1);
-            }
-            case DatedSection.TOP_OF_HOUR -> {
-                this.set(Calendar.MINUTE, 0);
-                this.set(Calendar.SECOND, 0);
-                this.set(Calendar.MILLISECOND, 0);
-                this.add(Calendar.HOUR_OF_DAY, 1);
-            }
-            case DatedSection.HALF_DAY -> {
-                this.set(Calendar.MINUTE, 0);
-                this.set(Calendar.SECOND, 0);
-                this.set(Calendar.MILLISECOND, 0);
-                int hour = get(Calendar.HOUR_OF_DAY);
-                if (hour < 12) {
-                    this.set(Calendar.HOUR_OF_DAY, 12);
-                } else {
-                    this.set(Calendar.HOUR_OF_DAY, 0);
-                    this.add(Calendar.DAY_OF_MONTH, 1);
-                }
-            }
-            case DatedSection.TOP_OF_DAY -> {
-                this.set(Calendar.HOUR_OF_DAY, 0);
-                this.set(Calendar.MINUTE, 0);
-                this.set(Calendar.SECOND, 0);
-                this.set(Calendar.MILLISECOND, 0);
-                this.add(Calendar.DATE, 1);
-            }
-            case DatedSection.TOP_OF_WEEK -> {
-                this.set(Calendar.DAY_OF_WEEK, getFirstDayOfWeek());
-                this.set(Calendar.HOUR_OF_DAY, 0);
-                this.set(Calendar.MINUTE, 0);
-                this.set(Calendar.SECOND, 0);
-                this.set(Calendar.MILLISECOND, 0);
-                this.add(Calendar.WEEK_OF_YEAR, 1);
-            }
-            case DatedSection.TOP_OF_MONTH -> {
-                this.set(Calendar.DATE, 1);
-                this.set(Calendar.HOUR_OF_DAY, 0);
-                this.set(Calendar.MINUTE, 0);
-                this.set(Calendar.SECOND, 0);
-                this.set(Calendar.MILLISECOND, 0);
-                this.add(Calendar.MONTH, 1);
-            }
-            case DatedSection.TOP_OF_YEAR -> {
-                this.set(Calendar.DATE, 1);
-                this.set(Calendar.HOUR_OF_DAY, 0);
-                this.set(Calendar.MINUTE, 0);
-                this.set(Calendar.SECOND, 0);
-                this.set(Calendar.MILLISECOND, 0);
-                this.set(Calendar.MONTH, Calendar.JANUARY);
-                this.add(Calendar.YEAR, 1);
-            }
-            default -> throw new IllegalStateException("Unknown periodicity type.");
-        }
-
-        return getTime();
+        return _dateFormat.toSimpleDateFormat();
     }
 }
