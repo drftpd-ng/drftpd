@@ -39,4 +39,12 @@ public class MediaInfoIssuer extends AbstractIssuer {
 
         return index;
     }
+
+    /** Asks whether MediaInfo works. Older slaves do not know this command, see {@link RemoteSlave#fetchOptionalResponse}. */
+    public String issueStatusToSlave(RemoteSlave rslave) throws SlaveUnavailableException {
+        String index = rslave.fetchIndex();
+        rslave.sendCommand(new AsyncCommandArgument(index, "mediaInfoStatus", ""));
+
+        return index;
+    }
 }

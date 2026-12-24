@@ -22,6 +22,7 @@ import org.apache.logging.log4j.core.config.Configurator;
 import org.drftpd.common.network.AsyncCommandArgument;
 import org.drftpd.common.network.AsyncResponse;
 import org.drftpd.mediainfo.common.AsyncResponseMediaInfo;
+import org.drftpd.mediainfo.common.AsyncResponseMediaInfoStatus;
 import org.drftpd.slave.Slave;
 import org.drftpd.slave.protocol.SlaveProtocolCentral;
 import org.junit.jupiter.api.Test;
@@ -92,6 +93,8 @@ public class SlaveWithoutMediaInfoTest {
                 AsyncResponse reply = central.handleCommand(new AsyncCommandArgument("0" + i, "mediaInfo", "/a.mkv"));
                 System.out.println("REPLY " + ((AsyncResponseMediaInfo) reply).getMediaInfo());
             }
+            AsyncResponse status = central.handleCommand(new AsyncCommandArgument("09", "mediaInfoStatus", ""));
+            System.out.println("PROBLEM " + ((AsyncResponseMediaInfoStatus) status).getProblem());
         }
     }
 
@@ -113,6 +116,7 @@ public class SlaveWithoutMediaInfoTest {
         assertEquals(0, process.exitValue(), text);
         assertTrue(text.contains("HANDSHAKE OK"), text);
         assertEquals(3, text.lines().filter(l -> l.equals("REPLY null")).count(), text);
+        assertTrue(text.contains("PROBLEM mediainfo.path=no/such/mediainfo does not exist"), text);
         List<String> warnings = text.lines().filter(l -> l.contains("MediaInfo does not work on this slave")).toList();
         assertEquals(1, warnings.size(), "one warning, not one per file: " + text);
         assertTrue(warnings.getFirst().contains("https://mediaarea.net/en/MediaInfo"), warnings.getFirst());

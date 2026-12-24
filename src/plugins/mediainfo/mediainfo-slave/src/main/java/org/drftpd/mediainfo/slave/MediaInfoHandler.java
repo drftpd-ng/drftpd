@@ -23,6 +23,7 @@ import org.drftpd.common.exceptions.AsyncResponseException;
 import org.drftpd.common.network.AsyncCommandArgument;
 import org.drftpd.common.network.AsyncResponse;
 import org.drftpd.mediainfo.common.AsyncResponseMediaInfo;
+import org.drftpd.mediainfo.common.AsyncResponseMediaInfoStatus;
 import org.drftpd.mediainfo.common.BoundedCommand;
 import org.drftpd.mediainfo.common.MediaInfo;
 import org.drftpd.slave.Slave;
@@ -82,6 +83,11 @@ public class MediaInfoHandler extends AbstractHandler {
         } catch (IOException e) {
             return new AsyncResponseException(ac.getIndex(), e);
         }
+    }
+
+    public AsyncResponse handleMediaInfoStatus(AsyncCommandArgument ac) {
+        MediaInfoBinary.Status binary = _binary.status();
+        return new AsyncResponseMediaInfoStatus(ac.getIndex(), binary.version(), binary.problem());
     }
 
     private MediaInfo getMediaInfo(Slave slave, String path, MediaInfoBinary.Status binary) throws IOException {

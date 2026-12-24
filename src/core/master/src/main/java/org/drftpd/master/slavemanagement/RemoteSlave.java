@@ -1266,6 +1266,46 @@ public class RemoteSlave extends ExtendedTimedStats implements Runnable, Compara
      */
     private AsyncResponse fetchResponse(String index, int wait, long generation, boolean dropOnTimeout)
             throws SlaveUnavailableException, RemoteIOException {
+        AsyncResponse rar = awaitResponse(index, wait, generation, dropOnTimeout);
+
+        if (rar instanceof AsyncResponseException) {
+            Throwable t = ((AsyncResponseException) rar).getThrowable();
+
+            if (t instanceof IOException) {
+                throw new RemoteIOException((IOException) t);
+            }
+
+            logger.error("Exception on slave that is unable to be handled by the master", t);
+            setOffline("Exception on slave that is unable to be handled by the master", generation);
+            throw new SlaveUnavailableException("Exception on slave that is unable to be handled by the master");
+        }
+        return rar;
+    }
+
+    /**
+     * Waits for the reply to a command that older slaves do not know. Neither that, nor an error on the slave, nor a
+     * reply that takes too long sets the slave offline (see {@link #fetchResponseKeepOnline} for the limit).
+     *
+     * @param wait       maximum time to wait in milliseconds
+     * @param generation {@link #getConnectionGeneration()} read BEFORE the command was issued
+     * @return the reply, null when the slave does not know the command
+     */
+    public AsyncResponse fetchOptionalResponse(String index, int wait, long generation)
+            throws SlaveUnavailableException, RemoteIOException {
+        AsyncResponse rar = awaitResponse(index, wait, generation, false);
+        if (rar instanceof AsyncResponseException) {
+            Throwable t = ((AsyncResponseException) rar).getThrowable();
+            if (SystemInfoReply.isUnsupportedOperation(t)) {
+                return null;
+            }
+            throw new RemoteIOException(t instanceof IOException ? (IOException) t : new IOException(String.valueOf(t), t));
+        }
+        return rar;
+    }
+
+    /** Waits for the reply and returns the index to the pool, see fetchResponse for the parameters. */
+    private AsyncResponse awaitResponse(String index, int wait, long generation, boolean dropOnTimeout)
+            throws SlaveUnavailableException, RemoteIOException {
         long total = System.currentTimeMillis();
         long lastUpdate = 0L;
         long reportIdle = 60000L;
@@ -1351,18 +1391,6 @@ public class RemoteSlave extends ExtendedTimedStats implements Runnable, Compara
                 throw new SlaveUnavailableException("Slave went offline while processing command");
             }
             _indexPool.push(index);
-        }
-
-        if (rar instanceof AsyncResponseException) {
-            Throwable t = ((AsyncResponseException) rar).getThrowable();
-
-            if (t instanceof IOException) {
-                throw new RemoteIOException((IOException) t);
-            }
-
-            logger.error("Exception on slave that is unable to be handled by the master", t);
-            setOffline("Exception on slave that is unable to be handled by the master", generation);
-            throw new SlaveUnavailableException("Exception on slave that is unable to be handled by the master");
         }
         return rar;
     }

@@ -36,7 +36,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Properties;
+import java.util.StringJoiner;
 import java.util.function.Supplier;
+import java.util.regex.Pattern;
 
 /**
  * SITE DOCTOR: read-only checks of the configuration and the state of the site, one line per finding
@@ -45,6 +47,8 @@ import java.util.function.Supplier;
 public class Doctor extends CommandInterface {
 
     private static final Logger logger = LogManager.getLogger(Doctor.class);
+
+    private static final Pattern SUMMARY = Pattern.compile("\\d+ OK, \\d+ WARN, \\d+ FAIL");
 
     private static final String FTP_COMMANDS = "config/commands/ftp";
 
@@ -113,14 +117,21 @@ public class Doctor extends CommandInterface {
 
     static CommandResponse report(List<CheckResult> results) {
         CommandResponse response = StandardCommandManager.genericResponse("RESPONSE_200_COMMAND_OK");
-        int[] count = new int[CheckResult.Level.values().length];
-        for (CheckResult result : results) {
-            response.addComment(result.toLine());
-            count[result.level().ordinal()]++;
-        }
-        response.addComment(count[CheckResult.Level.OK.ordinal()] + " OK, "
-                + count[CheckResult.Level.WARN.ordinal()] + " WARN, "
-                + count[CheckResult.Level.FAIL.ordinal()] + " FAIL");
+        addResults(response, results);
         return response;
+    }
+
+    /**
+     * Adds results to the reply of SITE DOCTOR. For plugins with checks of their own, in a POST hook of
+     * doSITE_DOCTOR. The summary stays the last line and counts them too.
+     */
+    public static void addResults(CommandResponse response, List<CheckResult> results) {
+        response.getComment().removeIf(line -> SUMMARY.matcher(line).matches());
+        results.forEach(result -> response.addComment(result.toLine()));
+        StringJoiner summary = new StringJoiner(", ");
+        for (CheckResult.Level level : CheckResult.Level.values()) {
+            summary.add(response.getComment().stream().filter(l -> l.startsWith(level + " ")).count() + " " + level);
+        }
+        response.addComment(summary.toString());
     }
 }

@@ -19,6 +19,7 @@ package org.drftpd.mediainfo.slave;
 
 import org.drftpd.common.network.AsyncCommandArgument;
 import org.drftpd.mediainfo.common.AsyncResponseMediaInfo;
+import org.drftpd.mediainfo.common.AsyncResponseMediaInfoStatus;
 import org.drftpd.mediainfo.common.MediaInfo;
 import org.drftpd.slave.Slave;
 import org.drftpd.slave.protocol.SlaveProtocolCentral;
@@ -102,6 +103,12 @@ public class MediaInfoHandlerTest {
                 new AsyncCommandArgument("01", "mediaInfo", "/a $(b); c.mkv"))).getMediaInfo();
     }
 
+    /** What SITE DOCTOR asks. */
+    private AsyncResponseMediaInfoStatus status() {
+        return (AsyncResponseMediaInfoStatus) _central.handleCommand(
+                new AsyncCommandArgument("02", "mediaInfoStatus", ""));
+    }
+
     @Test
     public void theFileIsRead() throws Exception {
         script("printf 'General\\nComplete name : %s\\nFormat : Matroska\\n\\nAudio\\nLanguage : German\\n' \"$1\"");
@@ -130,7 +137,10 @@ public class MediaInfoHandlerTest {
 
     @Test
     public void aProgramThatDisappearedGivesNothing() throws Exception {
+        assertEquals("26.05", status().getVersion());
+        assertNull(status().getProblem());
         Files.delete(_program);
         assertNull(ask());
+        assertEquals("mediainfo.path=" + _program + " does not exist", status().getProblem());
     }
 }
