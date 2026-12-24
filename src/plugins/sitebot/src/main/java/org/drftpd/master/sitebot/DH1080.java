@@ -243,7 +243,7 @@ public class DH1080 {
      * @param publicKey The public key to check
      * @return false if the key is valid, otherwise true as it is invalid
      */
-    public boolean isNotAValidPublicKey(String publicKey) {
+    public static boolean isNotAValidPublicKey(String publicKey) {
         byte[] peerPublicKeyDecoded = decodeB64(publicKey);
         if (peerPublicKeyDecoded.length != KEY_BYTE_LENGTH) {
             logger.warn("Received a peer DH1080 public key that does not conform to the correct specifications, received {} bytes", peerPublicKeyDecoded.length);

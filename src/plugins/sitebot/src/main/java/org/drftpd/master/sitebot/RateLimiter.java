@@ -91,6 +91,21 @@ final class RateLimiter {
     }
 
     /**
+     * Tells whether a request of sender is refused because of the sender's own limit, without
+     * accepting it otherwise. To refuse such a request before doing any work for it.
+     *
+     * @return true if the request has to be dropped, false if {@link #accept} has to decide
+     */
+    synchronized boolean refusesSender(String sender) {
+        long now = _clock.getAsLong();
+        if (_senderUnusedAt.getOrDefault(sender, now) - now <= (_senderBurst - 1) * _senderInterval) {
+            return false;
+        }
+        _refused++;
+        return true;
+    }
+
+    /**
      * To be called after a refusal, for the log.
      *
      * @return the number of requests refused since the last report, or 0 if the last report is

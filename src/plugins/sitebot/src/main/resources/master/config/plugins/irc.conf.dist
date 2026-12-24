@@ -139,8 +139,9 @@ message.sendDelay=300
 #ctcp.finger=
 
 # Answer CTCP requests (VERSION, PING, TIME, FINGER) sent to the bot or to one of
-#  its channels. With false the bot never answers them. Any other value is logged
-#  as invalid and the bot does not answer. A change applies after SITE RELOAD.
+#  its channels. With false the bot never answers them. An empty value is the same
+#  as true, any other value is logged as invalid and the bot does not answer. A
+#  change applies after SITE RELOAD.
 # The bot sends at most 5 of these replies at once and then one every 3 seconds,
 #  requests over this limit are ignored.
 # Default: [true]

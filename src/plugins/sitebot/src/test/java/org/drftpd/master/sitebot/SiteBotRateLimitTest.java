@@ -23,10 +23,13 @@ import org.apache.logging.log4j.core.LogEvent;
 import org.apache.logging.log4j.core.Logger;
 import org.apache.logging.log4j.core.appender.AbstractAppender;
 import org.apache.logging.log4j.core.config.Property;
+import org.drftpd.master.commands.CommandRequest;
 import org.drftpd.master.commands.usermanagement.UserManagement;
 import org.drftpd.master.sitebot.SiteBotTestSupport.TestUser;
 import org.drftpd.master.sitebot.SiteBotTestSupport.TestUserManager;
+import org.drftpd.master.sitebot.commands.UserHandler;
 import org.drftpd.master.sitebot.config.SiteBotConfig;
+import org.drftpd.master.vfs.DirectoryHandle;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -181,8 +184,8 @@ public class SiteBotRateLimitTest {
     public void manyCtcpFromOneSenderGetFewReplies() throws Exception {
         startBot();
         for (int i = 0; i < 1000; i++) {
-            // another nick does not help
-            ctcp("nick" + i + "!alice@alice.example.org", i % 2 == 0 ? "drftpd" : "#chan", "VERSION");
+            // another nick or user does not help
+            ctcp("nick" + i + "!u" + i + "@alice.example.org", i % 2 == 0 ? "drftpd" : "#chan", "VERSION");
         }
         assertEquals(4, sent().size());
         assertEquals(List.of(), queued());
@@ -283,7 +286,7 @@ public class SiteBotRateLimitTest {
         startBlowfishBot();
         String key = new DH1080().getPublicKey();
         for (int i = 0; i < 100; i++) {
-            _bot.handleLine(":m" + i + "!mallory@m.example.net NOTICE drftpd :DH1080_INIT " + key + " CBC");
+            _bot.handleLine(":m" + i + "!m" + i + "@m.example.net NOTICE drftpd :DH1080_INIT " + key + " CBC");
         }
         assertEquals(3, queued().size());
         // Alice can still set her key
@@ -291,7 +294,7 @@ public class SiteBotRateLimitTest {
         _bot.handleLine(":" + ALICE + " NOTICE drftpd :DH1080_INIT " + peer.getPublicKey() + " CBC");
         checkFinished(peer, queued());
         for (int i = 0; i < 100; i++) {
-            _bot.handleLine(":m" + i + "!m" + i + "@m.example.net NOTICE drftpd :DH1080_INIT " + key + " CBC");
+            _bot.handleLine(":m" + i + "!m" + i + "@m" + i + ".example.net NOTICE drftpd :DH1080_INIT " + key + " CBC");
         }
         assertEquals(6, queued().size());
         assertEquals(1, _warnings.size(), _warnings.toString());
@@ -302,7 +305,7 @@ public class SiteBotRateLimitTest {
         startBlowfishBot();
         String key = new DH1080().getPublicKey();
         for (int i = 0; i < 100; i++) {
-            _bot.handleLine(":m" + i + "!m" + i + "@m.example.net NOTICE drftpd :DH1080_INIT " + key + " CBC");
+            _bot.handleLine(":m" + i + "!m" + i + "@m" + i + ".example.net NOTICE drftpd :DH1080_INIT " + key + " CBC");
         }
         assertEquals(10, queued().size());
         _bot.initiateDH1080("Alice");
@@ -359,7 +362,7 @@ public class SiteBotRateLimitTest {
         }
         assertEquals(5, _commandsRun);
         for (int i = 0; i < 100; i++) {
-            _bot.handleLine(":m" + i + "!m" + i + "@m.example.net PRIVMSG drftpd :!ident alice pw");
+            _bot.handleLine(":m" + i + "!m" + i + "@m" + i + ".example.net PRIVMSG drftpd :!ident alice pw");
         }
         assertEquals(20, _commandsRun);
         assertEquals(1, _warnings.size(), _warnings.toString());
@@ -399,5 +402,140 @@ public class SiteBotRateLimitTest {
         _now.addAndGet(10_000);
         _bot.handleLine(":" + ALICE + " INVITE drftpd :#C1");
         assertEquals(List.of("JOIN #c1"), sent());
+    }
+
+    private void linkAlice() {
+        TestUser alice = _um.add("alice", "secret");
+        alice.getKeyedMap().setObject(UserManagement.IRCIDENT, SiteBotTestSupport.BOT_NAME + "|" + ALICE);
+    }
+
+    /** Valid DH1080_INIT messages from many hosts, until the limit for all strangers is reached */
+    private void useUpDh1080Limit() throws Exception {
+        String key = new DH1080().getPublicKey();
+        for (int i = 0; i < 20; i++) {
+            _bot.handleLine(":m" + i + "!m@m" + i + ".example.net NOTICE drftpd :DH1080_INIT " + key + " CBC");
+        }
+        assertEquals(10, queued().size());
+    }
+
+    @Test
+    public void linkedUserCanSetAKeyWhileStrangersAreLimited() throws Exception {
+        linkAlice();
+        startBlowfishBot();
+        useUpDh1080Limit();
+        String key = new DH1080().getPublicKey();
+        _bot.handleLine(":Bob!bob@bob.example.org NOTICE drftpd :DH1080_INIT " + key + " CBC");
+        assertEquals(List.of(), queued());
+        DH1080 peer = new DH1080();
+        _bot.handleLine(":" + ALICE + " NOTICE drftpd :DH1080_INIT " + peer.getPublicKey() + " CBC");
+        checkFinished(peer, queued());
+        // but within her own limit
+        for (int i = 0; i < 20; i++) {
+            _bot.handleLine(":" + ALICE + " NOTICE drftpd :DH1080_INIT " + key + " CBC");
+        }
+        assertEquals(2, queued().size());
+    }
+
+    @Test
+    public void refusedDh1080InitsDoNotCount() throws Exception {
+        startBlowfishBot();
+        DH1080 peer = new DH1080();
+        for (int i = 0; i < 20; i++) {
+            _bot.handleLine(":" + ALICE + " NOTICE drftpd :DH1080_INIT " + peer.getPublicKey());
+            _bot.handleLine(":" + ALICE + " NOTICE drftpd :DH1080_INIT tooshort CBC");
+        }
+        assertEquals(List.of(), queued());
+        _bot.handleLine(":" + ALICE + " NOTICE drftpd :DH1080_INIT " + peer.getPublicKey() + " CBC");
+        checkFinished(peer, queued());
+    }
+
+    @Test
+    public void linkedUserGetsTheHintWhileStrangersAreLimited() throws Exception {
+        linkAlice();
+        startBlowfishBot();
+        for (int i = 0; i < 20; i++) {
+            String nick = "m" + i;
+            _bot.getUserDetails(nick, nick + "!m@" + nick + ".example.net");
+            _bot.handleLine(":" + nick + "!m@" + nick + ".example.net PRIVMSG drftpd :hello");
+        }
+        assertEquals(5, queued().size());
+        _bot.getUserDetails("Alice", ALICE);
+        _bot.handleLine(":" + ALICE + " PRIVMSG drftpd :hello");
+        assertEquals(1, queued().size());
+    }
+
+    @Test
+    public void hostOverItsLimitCausesNoUserSearch() throws Exception {
+        int[] searches = {0};
+        startBlowfishBot();
+        String key = new DH1080().getPublicKey();
+        for (int i = 0; i < 3; i++) {
+            _bot.handleLine(":a" + i + "!a" + i + "@m.example.net NOTICE drftpd :DH1080_INIT " + key + " CBC");
+        }
+        _um.onGetAllUsers = () -> searches[0]++;
+        for (int i = 0; i < 100; i++) {
+            _bot.handleLine(":b" + i + "!b" + i + "@m.example.net NOTICE drftpd :DH1080_INIT " + key + " CBC");
+        }
+        assertEquals(0, searches[0]);
+        assertEquals(3, queued().size());
+        startBot();
+        withCommand();
+        for (int i = 0; i < 5; i++) {
+            _bot.handleLine(":a" + i + "!a" + i + "@m.example.net PRIVMSG drftpd :!ident alice pw");
+        }
+        searches[0] = 0;
+        for (int i = 0; i < 100; i++) {
+            _bot.handleLine(":b" + i + "!b" + i + "@m.example.net PRIVMSG drftpd :!ident alice pw");
+        }
+        assertEquals(0, searches[0]);
+        assertEquals(5, _commandsRun);
+    }
+
+    @Test
+    public void knownStrangerIsNotSearchedForEveryCommand() throws Exception {
+        startBot();
+        withCommand();
+        int[] searches = {0};
+        _um.onGetAllUsers = () -> searches[0]++;
+        for (int i = 0; i < 50; i++) {
+            _bot.handleLine(":" + ALICE + " PRIVMSG drftpd :!ident alice pw");
+            _now.addAndGet(5_000);
+        }
+        assertEquals(50, _commandsRun);
+        // when the details were created, as before
+        assertEquals(1, searches[0]);
+    }
+
+    @Test
+    public void userWhoJustDidIdentIsNotLimitedWithStrangers() throws Exception {
+        _um.add("alice", "secret");
+        startBot();
+        withCommand();
+        _bot.handleLine(":" + ALICE + " PRIVMSG drftpd :!ident alice secret");
+        for (int i = 0; i < 100; i++) {
+            _bot.handleLine(":m" + i + "!m@m" + i + ".example.net PRIVMSG drftpd :!ident alice pw");
+        }
+        assertEquals(20, _commandsRun);
+        _bot.handleLine(":" + ALICE + " PRIVMSG drftpd :!ident");
+        assertEquals(20, _commandsRun);
+        ServiceCommand session = new ServiceCommand(_bot, new ArrayList<>(), _bot.getUserDetails("Alice", ALICE), ALICE, null);
+        new UserHandler().doIdent(new CommandRequest("ident", "alice secret", new DirectoryHandle("/"), null, session,
+                new Properties()));
+        for (int i = 0; i < 10; i++) {
+            _bot.handleLine(":" + ALICE + " PRIVMSG drftpd :!ident");
+        }
+        assertEquals(30, _commandsRun);
+    }
+
+    @Test
+    public void ipv6SendersAreCountedPerPrefix() throws Exception {
+        startBot();
+        for (int i = 1; i <= 20; i++) {
+            ctcp("n" + i + "!u" + i + "@2001:db8:1:2::" + i, "drftpd", "TIME");
+        }
+        assertEquals(4, sent().size());
+        assertEquals("irc.example.org", SiteBot.limitKey("IRC.Example.org"));
+        assertEquals(SiteBot.limitKey("2001:db8:1:2:3::4"), SiteBot.limitKey("2001:DB8:1:2::"));
+        assertNotEquals(SiteBot.limitKey("2001:db8:1:3::"), SiteBot.limitKey("2001:db8:1:2::"));
     }
 }

@@ -70,6 +70,24 @@ public class RateLimiterTest {
     }
 
     @Test
+    public void senderOverItsOwnLimitIsRefusedEarly() {
+        RateLimiter limiter = limiter(3, 1000, 2, 10_000);
+        // asking uses up nothing
+        for (int i = 0; i < 10; i++) {
+            assertFalse(limiter.refusesSender("a"));
+        }
+        assertEquals(2, accepted(limiter, "a", 2));
+        assertTrue(limiter.refusesSender("a"));
+        assertEquals(1, limiter.takeRefusedReport());
+        // the limit of all senders is left to accept()
+        assertEquals(1, accepted(limiter, "b", 1));
+        assertFalse(limiter.refusesSender("b"));
+        assertFalse(limiter.accept("b"));
+        _now.addAndGet(10_000);
+        assertFalse(limiter.refusesSender("a"));
+    }
+
+    @Test
     public void changingSendersDoNotPassTheGlobalLimit() {
         RateLimiter limiter = limiter(5, 1000, 3, 10_000);
         int accepted = 0;
