@@ -413,9 +413,10 @@ Differences from the text above, found while writing the code:
 
 ### Phase 3 as implemented
 
-- **Several media files:** every file with mediainfo data in the release counts. When some pass a rule and others fail it, the rule gives `unknown`. A failure needs at least one file that fails and none that passes.
+- **Several media files:** every media file in the release counts, and a rule fails only when all of them fail it. When some pass, or when there is one that nothing is known about, the rule gives `unknown`. Nothing is known about a file with a video extension (or one that mediainfo has read in another file of the release) without mediainfo data, one that is being uploaded, damaged, replaced since it was read, or listed in the stored SFV and still missing. So a release with an `mkv` never fails when `extensions=` of mediainfo only has `mp4`.
+- **Without the mediainfo plugin** the rules check works, but a rule file with a `media.*` rule is rejected and `SITE RULESET -status` says why.
 - **No tag, nothing to compare:** a name without any of the tags of a rule passes. When the tags cannot be told from the title (no anchor), or two tags of `media.resolution` or `media.codec` are in the name, the rule gives `unknown`.
-- **`media.hdr`** takes `map=<tag>:<format>` with `hdr` (any), `hdr10`, `hdr10plus`, `dolbyvision` and `hlg`. Without `HDR format` only the transfer characteristics are used: `PQ` or `HLG` satisfy `hdr`, `BT.709` fails it, and everything else is `unknown`. HDR without a tag in the name is not reported.
+- **`media.hdr`** takes `map=<tag>:<format>` with `hdr` (any), `hdr10`, `hdr10plus`, `dolbyvision` and `hlg`. HDR10+ video also satisfies `hdr10`, not the other way round. Without `HDR format` only the transfer characteristics are used: `PQ` or `HLG` satisfy `hdr`, `BT.709` fails it, and everything else is `unknown`. HDR without a tag in the name is not reported.
 - **`media.audio`** takes `multi=<tags>` and `map=<tag>:<language>`. A stream without a language gives `unknown` instead of a failure.
 - **`media.framerate`** gives `unknown` for a variable frame rate.
 - **Repeated results:** each file of a release starts the check, but a result that says the same as the stored one is not logged or announced again.
