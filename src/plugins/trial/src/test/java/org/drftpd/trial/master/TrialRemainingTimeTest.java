@@ -19,9 +19,11 @@ package org.drftpd.trial.master;
 
 import org.junit.jupiter.api.Test;
 
+import java.time.DayOfWeek;
 import java.time.Instant;
+import java.time.ZoneId;
+import java.time.temporal.WeekFields;
 import java.util.ArrayList;
-import java.util.Calendar;
 import java.util.List;
 import java.util.Locale;
 import java.util.TimeZone;
@@ -35,9 +37,8 @@ public class TrialRemainingTimeTest {
         TimeZone saved = TimeZone.getDefault();
         try {
             TimeZone.setDefault(TimeZone.getTimeZone(zone));
-            Calendar cal = Calendar.getInstance(locale);
-            cal.setTimeInMillis(Instant.parse(instant).toEpochMilli());
-            return TrialType.remainingTime(cal, euro, period);
+            DayOfWeek first = euro ? DayOfWeek.MONDAY : WeekFields.of(locale).getFirstDayOfWeek();
+            return TrialType.remainingTime(Instant.parse(instant).atZone(ZoneId.systemDefault()), first, period);
         } finally {
             TimeZone.setDefault(saved);
         }

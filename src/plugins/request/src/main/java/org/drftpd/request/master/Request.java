@@ -31,6 +31,7 @@ import org.drftpd.master.network.BaseFtpConnection;
 import org.drftpd.master.network.Session;
 import org.drftpd.master.permissions.Permission;
 import org.drftpd.master.usermanager.User;
+import org.drftpd.master.util.SimpleDatePattern;
 import org.drftpd.master.vfs.DirectoryHandle;
 import org.drftpd.master.vfs.FileHandle;
 import org.drftpd.master.vfs.ListUtils;
@@ -41,7 +42,6 @@ import org.drftpd.request.master.metadata.RequestEntry;
 import org.drftpd.slave.exceptions.FileExistsException;
 
 import java.io.FileNotFoundException;
-import java.text.SimpleDateFormat;
 import java.time.Instant;
 import java.util.*;
 import java.util.function.BiFunction;
@@ -539,7 +539,7 @@ public class Request extends CommandInterface {
         CommandResponse response = StandardCommandManager.genericResponse("RESPONSE_200_COMMAND_OK");
         response.addComment(request.getSession().jprintf(_bundle, "requests.header", request.getUser()));
 
-        SimpleDateFormat sdf = new SimpleDateFormat(getSettings().getRequestDateFormat());
+        SimpleDatePattern sdf = SimpleDatePattern.of(getSettings().getRequestDateFormat());
 
         int i = 1;
         for (RequestEntry reqEntry : requests.getRequests()) {
@@ -547,7 +547,7 @@ public class Request extends CommandInterface {
             env.put("num", Integer.toString(i++));
             env.put("request.name", reqEntry.getName());
             env.put("request.user", reqEntry.getUser());
-            env.put("request.date", sdf.format(Date.from(Instant.ofEpochSecond(reqEntry.getCreationTime()))));
+            env.put("request.date", sdf.format(Instant.ofEpochSecond(reqEntry.getCreationTime())));
             response.addComment(request.getSession().jprintf(_bundle, "requests.list", env, request.getUser()));
         }
 
