@@ -76,7 +76,7 @@ public class TrafficManager implements PluginInterface {
 
     /** Opt-in stall detection (x.stalltime), only running while a type sets it */
     private ScheduledExecutorService _stallScheduler;
-
+
     private final ExecutorService _stallActions = Executors.newCachedThreadPool(r -> {
         Thread t = new Thread(r, "TrafficManager stall action");
         t.setDaemon(true);
