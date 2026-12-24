@@ -17,11 +17,13 @@
  */
 package org.drftpd.rulescheck.master;
 
+import org.drftpd.common.vfs.CaseInsensitiveTreeMap;
 import org.drftpd.master.vfs.DirectoryHandle;
 import org.drftpd.master.vfs.FileHandle;
 import org.drftpd.mediainfo.common.MediaInfo;
 import org.drftpd.rulescheck.master.metadata.RulesCheckResult;
 import org.drftpd.rulescheck.master.metadata.StageResult;
+import org.drftpd.zipscript.common.sfv.SFVInfo;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -104,6 +106,52 @@ class MediaStageTest {
         MediaInfo old = video("HEVC");
         old.setChecksum(5);
         assertEquals(StageResult.UNKNOWN, read(old).getStatus());
+    }
+
+    /** One file fails: is it certain that no other one is right? */
+    @Test
+    void nothingFailsWhileAMediaFileIsNotKnown() throws Exception {
+        assertEquals(StageResult.FAIL, read(video("HEVC")).getStatus());
+        FileHandle main = _site.file(REL + "/show.MKV", 10);
+        assertEquals(StageResult.UNKNOWN, read(video("HEVC")).getStatus(), "no data");
+        MediaInfo old = video("HEVC");
+        old.setChecksum(5);
+        main.addPluginMetaData(MediaInfo.MEDIAINFO, old);
+        assertEquals(StageResult.UNKNOWN, read(video("HEVC")).getStatus(), "replaced");
+        MediaInfo damaged = video("HEVC");
+        damaged.setSampleOk(false);
+        main.addPluginMetaData(MediaInfo.MEDIAINFO, damaged);
+        assertEquals(StageResult.UNKNOWN, read(video("HEVC")).getStatus(), "damaged");
+        main.addPluginMetaData(MediaInfo.MEDIAINFO, video("HEVC"));
+        assertEquals(StageResult.FAIL, read(video("HEVC")).getStatus());
+    }
+
+    @Test
+    void whatIsAMediaFile() throws Exception {
+        _site.file(REL + "/show.rar", 10);
+        _site.file(REL + "/show.nfo", 10);
+        assertEquals(StageResult.FAIL, read(video("HEVC")).getStatus());
+        // Not a video by its name, but mediainfo reads files of this kind here
+        FileHandle odd = _site.file(REL + "/one.xyz", 10);
+        odd.addPluginMetaData(MediaInfo.MEDIAINFO, video("HEVC"));
+        assertEquals(StageResult.FAIL, read(video("HEVC")).getStatus());
+        _site.file(REL + "/two.xyz", 10);
+        assertEquals(StageResult.UNKNOWN, read(video("HEVC")).getStatus());
+    }
+
+    @Test
+    void aMediaFileOfTheSfvThatIsStillToCome() throws Exception {
+        CaseInsensitiveTreeMap<String, Long> entries = new CaseInsensitiveTreeMap<>();
+        entries.put("show.rar", 1L);
+        SFVInfo sfv = new SFVInfo();
+        sfv.setSFVFileName("a.sfv");
+        sfv.setEntries(entries);
+        _site.file(REL + "/a.sfv", 1);
+        _release.addPluginMetaData(SFVInfo.SFVINFO, sfv);
+        assertEquals(StageResult.FAIL, read(video("HEVC")).getStatus(), "archives are never read");
+        entries.put("show.mkv", 1L);
+        _release.addPluginMetaData(SFVInfo.SFVINFO, sfv);
+        assertEquals(StageResult.UNKNOWN, read(video("HEVC")).getStatus());
     }
 
     @Test

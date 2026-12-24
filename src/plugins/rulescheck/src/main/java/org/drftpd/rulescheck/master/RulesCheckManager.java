@@ -32,14 +32,14 @@ import org.drftpd.master.sections.SectionInterface;
 import org.drftpd.master.sections.conf.DatedSection;
 import org.drftpd.master.vfs.DirectoryHandle;
 import org.drftpd.master.vfs.event.VirtualFileSystemRenameEvent;
-import org.drftpd.mediainfo.common.MediaInfo;
-import org.drftpd.mediainfo.master.MediaInfoEvent;
 import org.drftpd.rulescheck.master.event.RulesCheckEvent;
 import org.drftpd.rulescheck.master.metadata.RuleViolation;
 import org.drftpd.rulescheck.master.metadata.RulesCheckResult;
 import org.drftpd.rulescheck.master.metadata.StageResult;
 import org.drftpd.rulescheck.master.rules.Check;
 import org.drftpd.rulescheck.master.rules.MediaCheck;
+import org.drftpd.rulescheck.master.rules.MediaFiles;
+import org.drftpd.rulescheck.master.rules.MediaInfoPlugin;
 import org.drftpd.rulescheck.master.rules.NameCheck;
 import org.drftpd.rulescheck.master.rules.PackCheck;
 import org.drftpd.rulescheck.master.rules.RegexBudget;
@@ -108,6 +108,9 @@ public class RulesCheckManager implements PluginInterface {
 
     private volatile ScheduledThreadPoolExecutor _executor;
 
+    /** Null without the mediainfo plugin. Its class cannot be loaded then, so it is not named here */
+    private Object _mediaListener;
+
     /** Checks submitted and not started. The queue of the executor also has the timer */
     private final AtomicInteger _waiting = new AtomicInteger();
 
@@ -135,6 +138,12 @@ public class RulesCheckManager implements PluginInterface {
         _queue.load();
         startTimer();
         AnnotationProcessor.process(this);
+        if (MediaInfoPlugin.isPresent()) {
+            _mediaListener = new MediaInfoListener(this);
+            AnnotationProcessor.process(_mediaListener);
+        } else {
+            logger.info("The mediainfo plugin is not there: rule files with media.* rules are rejected");
+        }
         logger.debug("Loaded the rules check plugin successfully");
     }
 
@@ -161,6 +170,10 @@ public class RulesCheckManager implements PluginInterface {
     @Override
     public void stopPlugin(String reason) {
         AnnotationProcessor.unprocess(this);
+        if (_mediaListener != null) {
+            AnnotationProcessor.unprocess(_mediaListener);
+            _mediaListener = null;
+        }
         stopTimer();
         _queue.save();
         logger.debug("Unloaded the rules check plugin successfully");
@@ -186,10 +199,10 @@ public class RulesCheckManager implements PluginInterface {
         }
     }
 
-    @EventSubscriber
-    public void onMediaInfoEvent(MediaInfoEvent event) {
+    /** The mediainfo plugin has read a file in this directory */
+    void onMediaRead(DirectoryHandle dir) {
         if (_settings.enabled()) {
-            submit(event.getDir(), () -> mediaRead(event.getDir()));
+            submit(dir, () -> mediaRead(dir));
         }
     }
 
@@ -334,7 +347,7 @@ public class RulesCheckManager implements PluginInterface {
      *
      * @return null if no rule set is bound to the path, or it has no media.* rules
      */
-    StageResult checkMedia(String path, List<MediaInfo> files) throws NoResultException {
+    StageResult checkMedia(String path, MediaFiles files) throws NoResultException {
         return check(path, MediaCheck.class, (set, name, regex) -> set.checkMedia(name, files, regex));
     }
 
@@ -375,7 +388,7 @@ public class RulesCheckManager implements PluginInterface {
             if (pack != null) {
                 results.put(RulesCheckResult.STAGE_PACK, pack);
             }
-            StageResult media = checkMedia(dir.getPath(), ReleaseReader.media(dir));
+            StageResult media = checkMedia(dir.getPath(), mediaFiles(dir));
             if (media != null) {
                 results.put(RulesCheckResult.STAGE_MEDIA, media);
             }
@@ -589,10 +602,14 @@ public class RulesCheckManager implements PluginInterface {
         }
     }
 
+    private static MediaFiles mediaFiles(DirectoryHandle dir) throws FileNotFoundException {
+        return MediaInfoPlugin.isPresent() ? MediaReader.read(dir) : MediaFiles.NONE;
+    }
+
     /** @return null if no media.* rules apply, also when a binding gave no result */
     private StageResult mediaResult(DirectoryHandle dir) throws FileNotFoundException {
         try {
-            return checkMedia(dir.getPath(), ReleaseReader.media(dir));
+            return checkMedia(dir.getPath(), mediaFiles(dir));
         } catch (NoResultException e) {
             logger.warn("Cannot find the rule set of {}, a binding gave no result: {}", dir.getPath(), e.getMessage());
             return null;

@@ -17,10 +17,10 @@
  */
 package org.drftpd.rulescheck.master.rules;
 
-import org.drftpd.mediainfo.common.MediaInfo;
 import org.drftpd.mediainfo.common.MediaInfoValues;
 import org.drftpd.mediainfo.common.MediaInfoValues.Hdr;
 import org.drftpd.mediainfo.master.AudioLanguageRule;
+import org.drftpd.rulescheck.master.rules.MediaFiles.MediaFile;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -39,20 +39,20 @@ import java.util.TreeSet;
  */
 public non-sealed interface MediaCheck extends Check {
 
-    Outcome check(ParsedName name, MediaInfo media);
+    Outcome check(ParsedName name, MediaFile media);
 
     /**
-     * Runs the check on every media file of the release. Files that contradict each other (the sample passes, an extra
-     * does not) give no result.
+     * Runs the check on every media file of the release. It fails only when every file fails: files that contradict each
+     * other (the sample passes, an extra does not), or one that nothing is known about, give no result.
      */
-    default Outcome checkAll(ParsedName name, List<MediaInfo> files) {
-        if (files.isEmpty()) {
+    default Outcome checkAll(ParsedName name, MediaFiles media) {
+        if (media.files().isEmpty()) {
             return Outcome.unknown("no media data");
         }
         Outcome passed = null;
         Outcome failed = null;
         Outcome unknown = null;
-        for (MediaInfo file : files) {
+        for (MediaFile file : media.files()) {
             Outcome outcome = check(name, file);
             switch (outcome.status()) {
                 case PASS -> passed = outcome;
@@ -62,6 +62,10 @@ public non-sealed interface MediaCheck extends Check {
         }
         if (passed != null && failed != null) {
             return Outcome.unknown("not the same in every media file (" + failed.detail() + ")");
+        }
+        String doubt = unknown != null ? unknown.detail() : media.uncertain();
+        if (failed != null && doubt != null) {
+            return Outcome.unknown("not known for every media file: " + doubt + " (" + failed.detail() + ")");
         }
         return failed != null ? failed : passed != null ? passed : unknown;
     }
@@ -93,9 +97,8 @@ public non-sealed interface MediaCheck extends Check {
     }
 
     /** @return the video stream, null if there is none or more than one */
-    private static Map<String, String> video(MediaInfo media) {
-        return media.getVideoInfos() != null && media.getVideoInfos().size() == 1
-                ? media.getVideoInfos().getFirst() : null;
+    private static Map<String, String> video(MediaFile media) {
+        return media.videos() != null && media.videos().size() == 1 ? media.videos().getFirst() : null;
     }
 
     private static Outcome noVideo() {
@@ -112,7 +115,7 @@ public non-sealed interface MediaCheck extends Check {
     /** media.resolution: the width or the height is the one of the tag, so cropped video passes */
     record Resolution(TagMap<Size> map) implements MediaCheck {
         @Override
-        public Outcome check(ParsedName name, MediaInfo media) {
+        public Outcome check(ParsedName name, MediaFile media) {
             if (!name.anchorFound()) {
                 return noAnchor();
             }
@@ -148,7 +151,7 @@ public non-sealed interface MediaCheck extends Check {
     /** media.codec: the video format, and the library that wrote it when the tag names one */
     record Codecs(TagMap<Codec> map) implements MediaCheck {
         @Override
-        public Outcome check(ParsedName name, MediaInfo media) {
+        public Outcome check(ParsedName name, MediaFile media) {
             if (!name.anchorFound()) {
                 return noAnchor();
             }
@@ -206,7 +209,7 @@ public non-sealed interface MediaCheck extends Check {
      */
     record HdrFormat(TagMap<HdrTag> map) implements MediaCheck {
         @Override
-        public Outcome check(ParsedName name, MediaInfo media) {
+        public Outcome check(ParsedName name, MediaFile media) {
             if (!name.anchorFound()) {
                 return noAnchor();
             }
@@ -235,7 +238,9 @@ public non-sealed interface MediaCheck extends Check {
             String text = video.get("HDR format");
             Set<Hdr> formats = MediaInfoValues.hdr(text);
             if (!formats.isEmpty()) {
-                if (wanted == HdrTag.HDR || formats.contains(wanted._format)) {
+                if (wanted == HdrTag.HDR || formats.contains(wanted._format)
+                        // HDR10+ is HDR10 with more metadata: a player without HDR10+ shows it as HDR10
+                        || (wanted == HdrTag.HDR10 && formats.contains(Hdr.HDR10_PLUS))) {
                     return Outcome.PASS;
                 }
                 return formats.equals(Set.of(Hdr.OTHER)) ? Outcome.unknown("HDR format is " + text)
@@ -261,7 +266,7 @@ public non-sealed interface MediaCheck extends Check {
      */
     record Audio(TagMap<Boolean> multi, TagMap<String> languages) implements MediaCheck {
         @Override
-        public Outcome check(ParsedName name, MediaInfo media) {
+        public Outcome check(ParsedName name, MediaFile media) {
             if (!name.anchorFound()) {
                 return noAnchor();
             }
@@ -270,12 +275,12 @@ public non-sealed interface MediaCheck extends Check {
             if (multiTags.isEmpty() && languageTags.isEmpty()) {
                 return Outcome.PASS;
             }
-            if (media.getAudioInfos() == null || media.getAudioInfos().isEmpty()) {
+            if (media.audios() == null || media.audios().isEmpty()) {
                 return Outcome.unknown("no audio stream");
             }
             Set<String> found = new TreeSet<>();
             boolean allKnown = true;
-            for (Map<String, String> audio : media.getAudioInfos()) {
+            for (Map<String, String> audio : media.audios()) {
                 String language = AudioLanguageRule.canonical(audio.get("Language"));
                 if (language == null) {
                     allKnown = false;
@@ -287,7 +292,7 @@ public non-sealed interface MediaCheck extends Check {
             List<String> missing = new ArrayList<>();
             if (!multiTags.isEmpty() && found.size() < 2) {
                 String tag = multiTags.keySet().iterator().next();
-                if (media.getAudioInfos().size() < 2) {
+                if (media.audios().size() < 2) {
                     return Outcome.fail(tag + ", but there is one audio stream");
                 }
                 if (allKnown) {
@@ -314,7 +319,7 @@ public non-sealed interface MediaCheck extends Check {
         private static final double TOLERANCE = 0.0051;
 
         @Override
-        public Outcome check(ParsedName name, MediaInfo media) {
+        public Outcome check(ParsedName name, MediaFile media) {
             Map<String, String> video = video(media);
             if (video == null) {
                 return noVideo();
@@ -334,7 +339,7 @@ public non-sealed interface MediaCheck extends Check {
     /** media.bitrate: at least this video bit rate, in kb/s */
     record BitRate(int min) implements MediaCheck {
         @Override
-        public Outcome check(ParsedName name, MediaInfo media) {
+        public Outcome check(ParsedName name, MediaFile media) {
             Map<String, String> video = video(media);
             if (video == null) {
                 return noVideo();
@@ -351,8 +356,8 @@ public non-sealed interface MediaCheck extends Check {
     /** media.container: one of these container formats, as mediainfo names them */
     record Container(List<String> allowed) implements MediaCheck {
         @Override
-        public Outcome check(ParsedName name, MediaInfo media) {
-            String format = media.getGeneralInfo() == null ? null : media.getGeneralInfo().get("Format");
+        public Outcome check(ParsedName name, MediaFile media) {
+            String format = media.general() == null ? null : media.general().get("Format");
             if (format == null || format.isBlank()) {
                 return missing("Format");
             }

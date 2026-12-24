@@ -17,7 +17,6 @@
  */
 package org.drftpd.rulescheck.master.rules;
 
-import org.drftpd.mediainfo.common.MediaInfo;
 import org.drftpd.rulescheck.master.rules.Check.Outcome;
 import org.drftpd.rulescheck.master.rules.ParsedName.Anchor;
 import org.drftpd.rulescheck.master.rules.RegexBudget.NoResultException;
@@ -126,7 +125,7 @@ public final class RuleSet {
      *
      * @param files what mediainfo found in the media files of the release
      */
-    public Findings checkMedia(String releaseName, List<MediaInfo> files, RegexBudget regex) {
+    public Findings checkMedia(String releaseName, MediaFiles files, RegexBudget regex) {
         ParsedName name = parse(releaseName);
         return check(name, MediaCheck.class, check -> check.checkAll(name, files));
     }
