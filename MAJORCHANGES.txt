@@ -214,6 +214,7 @@
 * Traffic: a Ban for a slow download (x.type=ban with x.dn=true) no longer deletes the downloaded file from
   the site. It did with the shipped delete.upload.on.abort=false. The partial file of a slow upload is still
   deleted. The Ban type also failed when someone was connected but not logged in yet.
+  The same goes for a Dual entry with x.action=ban.
 
 ==== 4.0.13
 * Going back from 5.0: directories whose .dirProperties were saved by 5.0 now load instead of being
