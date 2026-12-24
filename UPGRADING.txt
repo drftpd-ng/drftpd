@@ -440,3 +440,11 @@ widen the range in slave.conf. Update the slaves too: an older slave is still se
 path.N=/SPEEDTEST also matched /SPEEDTEST2, and files uploaded there were deleted. A path now only
 matches the directory itself and what is below it: give every speedtest directory its own path.N line.
 An empty path.N is now ignored, with a warning. It matched every directory.
+
+### SITE FIND -delete takes back credits and statistics (4.0.16 and later)
+
+SITE FIND -delete now takes back from the uploader what DELE takes back for the same file: the credits
+(creditcheck lines of perms.conf, otherwise the user ratio) and the uploaded files, bytes and time (not
+on nostatsup paths). Before, it took back nothing: it read the file after deleting it. This needs the
+statistics plugin, as with DELE. Deleting other users' files with it now costs them credits. SITE WIPE
+and SITE FIND -wipe take back nothing, as before.
