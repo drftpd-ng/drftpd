@@ -20,7 +20,8 @@ import sys
 import time
 
 MAX_LINES = 5             # lines about commits in one push
-MAX_LENGTH = 300          # characters of a line, IRC cuts at about 400 bytes
+MAX_LENGTH = 300          # characters of a line
+MAX_BYTES = 420           # bytes sent for a line, IRC servers cut a line at 512 with the name of the sender
 LINE_DELAY = 2.0          # seconds between two lines, against "Excess Flood"
 SERVER_TIMEOUT = 60       # seconds to get on a server and into the channel
 MERGE = re.compile(r"Merge pull request #(\d+) from \S+")
@@ -100,8 +101,9 @@ class Irc:
         self.pending = []
 
     def send(self, line):
-        # clean() again: whatever happens above, one call is one line
-        self.sock.sendall((clean(line, 400) + "\r\n").encode("utf-8")[:510])
+        # clean() again: whatever happens above, one call is one line. Cut by bytes, not inside a character
+        data = clean(line).encode("utf-8")[:MAX_BYTES].decode("utf-8", "ignore").encode("utf-8")
+        self.sock.sendall(data + b"\r\n")
 
     def read(self, seconds):
         """The commands received in this time, as lists of words. PING is answered."""
