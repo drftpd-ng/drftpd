@@ -30,25 +30,39 @@ public final class BuildResult {
         NO_RAR,
         /** A slave holding a needed file is offline: try again later. */
         RETRY,
+        /** A later try for missing samples: the SRR written before stays as it is. */
+        KEPT,
         FAILED
     }
 
     private final Status _status;
     private final String _message;
     private final byte[] _srr;
+    private final int _samples;
+    private final SrrDraft _draft;
 
-    private BuildResult(Status status, String message, byte[] srr) {
+    private BuildResult(Status status, String message, byte[] srr, int samples, SrrDraft draft) {
         _status = status;
         _message = message;
         _srr = srr;
+        _samples = samples;
+        _draft = draft;
     }
 
     public static BuildResult built(byte[] srr, String message) {
-        return new BuildResult(Status.BUILT, message, srr);
+        return built(srr, message, 0, null);
+    }
+
+    static BuildResult built(byte[] srr, String message, int samples, SrrDraft draft) {
+        return new BuildResult(Status.BUILT, message, srr, samples, draft);
     }
 
     public static BuildResult of(Status status, String message) {
-        return new BuildResult(status, message, null);
+        return new BuildResult(status, message, null, 0, null);
+    }
+
+    BuildResult withMessage(String message) {
+        return new BuildResult(_status, message, _srr, _samples, _draft);
     }
 
     public Status getStatus() {
@@ -62,6 +76,16 @@ public final class BuildResult {
     /** @return the SRR file content, only for {@link Status#BUILT} */
     public byte[] getSrr() {
         return _srr;
+    }
+
+    /** @return the number of samples in the SRR */
+    int getSamples() {
+        return _samples;
+    }
+
+    /** @return what is needed to add the missing samples later, null when none is missing */
+    SrrDraft getDraft() {
+        return _draft;
     }
 
     @Override

@@ -53,7 +53,10 @@ public interface ReleaseSource {
 
     /**
      * @param path one of {@link #getSampleFiles()}
-     * @throws SlaveOfflineException when no slave holding the sample is online, or it did not answer in time
+     * @throws SlaveOfflineException when no slave holding the sample is online, it did not answer in time, or the
+     *                               sample is still being uploaded
+     * @throws org.drftpd.master.exceptions.UnsupportedSlaveCommandException when the slaves holding the sample are
+     *                               too old to read samples
      * @throws IOException           when the slave refused or failed
      */
     SampleResult fetchSample(String path, long maxBytes) throws IOException;

@@ -29,7 +29,6 @@ import org.drftpd.master.sections.SectionInterface;
 import org.drftpd.master.vfs.DirectoryHandle;
 import org.drftpd.zipscript.master.sfv.event.SFVMemberTransferEvent;
 
-import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Set;
@@ -40,6 +39,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Builds SRR files after a race completes (SFV finished) in the configured sections, and on SITE SRR. All builds run
@@ -51,6 +51,10 @@ public class SrrManager implements PluginInterface {
     private volatile SrrConfig _config;
     private ScheduledExecutorService _executor;
     private final Set<String> _pending = ConcurrentHashMap.newKeySet();
+
+    /** Builds waiting for a sample that keep what they read in memory (some 100 KB each, normally). */
+    private static final int MAX_DRAFTS = 64;
+    private final AtomicInteger _drafts = new AtomicInteger();
 
     public static SrrManager getSrrManager() {
         for (PluginInterface plugin : GlobalContext.getGlobalContext().getPlugins()) {
@@ -119,26 +123,38 @@ public class SrrManager implements PluginInterface {
         }
         if (_pending.add(dir.getPath())) {
             logger.debug("SRR: {} complete, building in {}s", dir.getPath(), config.getDelaySeconds());
-            _executor.schedule(() -> autoBuild(dir, 0), config.getDelaySeconds(), TimeUnit.SECONDS);
+            _executor.schedule(() -> autoBuild(dir, 0, null), config.getDelaySeconds(), TimeUnit.SECONDS);
         }
     }
 
-    private void autoBuild(DirectoryHandle dir, int attempt) {
+    /** @param earlier the SRR file of an earlier attempt, null in the first one */
+    private void autoBuild(DirectoryHandle dir, int attempt, SrrFile earlier) {
         boolean done = true;
         try {
             SrrConfig config = _config;
             if (config == null) {
                 return;
             }
-            // the last attempt goes without the samples that are still missing
-            BuildResult result = buildAndStore(dir, config, attempt < config.getRetryMax());
-            if (result.getStatus() == BuildResult.Status.RETRY) {
-                if (attempt < config.getRetryMax()) {
+            SrrFile file = earlier;
+            if (file == null) {
+                try {
+                    file = new SrrFile(target(dir, config));
+                } catch (IllegalArgumentException e) {
+                    logger.warn("SRR: build of {} failed: {}", dir.getPath(), e.getMessage());
+                    return;
+                }
+            }
+            boolean last = attempt >= config.getRetryMax();
+            BuildResult result = buildAndStore(dir, config, file, last);
+            if (result.getStatus() == BuildResult.Status.RETRY || result.getDraft() != null) {
+                if (!last) {
                     logger.info("SRR: {}: {}, retrying in {}s", dir.getPath(), result.getMessage(),
                             config.getRetryDelaySeconds());
-                    _executor.schedule(() -> autoBuild(dir, attempt + 1), config.getRetryDelaySeconds(),
-                            TimeUnit.SECONDS);
+                    retry(dir, attempt + 1, file, config.getRetryDelaySeconds());
                     done = false;
+                } else if (result.getDraft() != null) {
+                    logger.info("SRR: {}: giving up on the missing samples after {} attempts", dir.getPath(),
+                            attempt + 1);
                 } else {
                     logger.warn("SRR: giving up on {} after {} attempts: {}", dir.getPath(), attempt + 1,
                             result.getMessage());
@@ -151,6 +167,20 @@ public class SrrManager implements PluginInterface {
                 _pending.remove(dir.getPath());
             }
         }
+    }
+
+    private void retry(DirectoryHandle dir, int attempt, SrrFile file, int delaySeconds) {
+        boolean counted = _drafts.incrementAndGet() <= MAX_DRAFTS;
+        if (!counted) {
+            _drafts.decrementAndGet();
+            file.forgetDraft();
+        }
+        _executor.schedule(() -> {
+            if (counted) {
+                _drafts.decrementAndGet();
+            }
+            autoBuild(dir, attempt, file);
+        }, delaySeconds, TimeUnit.SECONDS);
     }
 
     /**
@@ -168,35 +198,33 @@ public class SrrManager implements PluginInterface {
             return CompletableFuture.completedFuture(BuildResult.of(BuildResult.Status.FAILED, "the SRR plugin is not running"));
         }
         try {
-            return executor.submit(() -> buildAndStore(dir, config, false));
+            return executor.submit(() -> {
+                try {
+                    return buildAndStore(dir, config, new SrrFile(target(dir, config)), true);
+                } catch (IllegalArgumentException e) {
+                    return BuildResult.of(BuildResult.Status.FAILED, e.getMessage());
+                }
+            });
         } catch (RejectedExecutionException e) {
             // stopPlugin() shut the worker down
             return CompletableFuture.completedFuture(BuildResult.of(BuildResult.Status.FAILED, "the SRR plugin is stopping"));
         }
     }
 
-    private BuildResult buildAndStore(DirectoryHandle dir, SrrConfig config, boolean waitForSamples) {
+    private BuildResult buildAndStore(DirectoryHandle dir, SrrConfig config, SrrFile file, boolean last) {
         if (!dir.exists()) {
+            logger.info("SRR: {} no longer exists, an SRR written for it stays as it is", dir.getPath());
             return BuildResult.of(BuildResult.Status.FAILED, dir.getPath() + " no longer exists");
         }
-        Path target;
-        try {
-            target = target(dir, config);
-        } catch (IllegalArgumentException e) {
-            return BuildResult.of(BuildResult.Status.FAILED, e.getMessage());
-        }
-        BuildResult result = new SrrBuilder(config, SrrBuilder.appName(GlobalContext.VERSION))
-                .build(new VfsReleaseSource(dir), waitForSamples);
+        BuildResult result = file.attempt(new SrrBuilder(config, SrrBuilder.appName(GlobalContext.VERSION)),
+                new VfsReleaseSource(dir), last);
         switch (result.getStatus()) {
             case BUILT:
-                try {
-                    SrrStore.write(target, result.getSrr());
-                } catch (IOException e) {
-                    logger.warn("SRR: cannot write {}: {}", target, e.getMessage());
-                    return BuildResult.of(BuildResult.Status.FAILED, "cannot write " + target + ": " + e.getMessage());
-                }
-                logger.info("SRR: wrote {} for {} ({})", target, dir.getPath(), result.getMessage());
-                return BuildResult.built(result.getSrr(), result.getMessage() + ", written to " + target);
+                logger.info("SRR: built {}: {}", dir.getPath(), result.getMessage());
+                return result;
+            case KEPT:
+                logger.info("SRR: {}: {}", dir.getPath(), result.getMessage());
+                return result;
             case SKIPPED_RAR5:
             case SKIPPED_NUKED:
             case NO_SFV:
