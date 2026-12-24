@@ -1253,3 +1253,9 @@ calls one of these has to adapt:
 - StatsManager.getPeriodsCountingUpload takes a ZonedDateTime and the first day of the week.
 - DatedSection.getDateFormat returns a copy: changing it no longer changes the section.
 - The old Calendar methods of org.drftpd.master.util.CalendarUtils are gone.
+
+### speedtest.conf: paths match whole directory names (5.0)
+
+path.N=/SPEEDTEST also matched /SPEEDTEST2, and files uploaded there were deleted. A path now only
+matches the directory itself and what is below it: give every speedtest directory its own path.N line.
+An empty path.N is now ignored, with a warning. It matched every directory.
