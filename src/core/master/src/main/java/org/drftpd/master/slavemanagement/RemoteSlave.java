@@ -55,6 +55,7 @@ import org.drftpd.slave.network.*;
 import org.drftpd.slave.protocol.QueuedOperation;
 
 import java.io.*;
+import java.net.InetAddress;
 import java.net.Socket;
 import java.net.SocketException;
 import java.net.SocketTimeoutException;
@@ -125,6 +126,8 @@ public class RemoteSlave extends ExtendedTimedStats implements Runnable, Compara
     private transient volatile String _reportedVersion;
     private transient volatile String _reportedCommit;
     private transient volatile String _reportedJava;
+    // The bind.data.ip addresses of the current connection, null when the slave sent none (unset, or an older slave).
+    private transient volatile SlaveDataAddresses _dataAddresses;
     // Incremented each time the index pool is rebuilt for a new connection (see resetIndexes). A thread waiting for
     // a reply compares it with the value it saw when it issued its request: if it changed, its index belongs to the
     // previous connection and must not be abandoned, recycled or matched against the rebuilt pool. Only written
@@ -901,6 +904,8 @@ public class RemoteSlave extends ExtendedTimedStats implements Runnable, Compara
             _tlsProtocol = tlsProtocol;
             _tlsCipherSuite = tlsCipherSuite;
             _remoteAddress = remoteAddress;
+            // those of the previous connection; the handshake below sets the new ones
+            _dataAddresses = null;
             generation = resetIndexes();
 
             if (_transfers == null) {
@@ -1373,14 +1378,89 @@ public class RemoteSlave extends ExtendedTimedStats implements Runnable, Compara
         if (!isOnline() || socket == null)
             throw new SlaveUnavailableException();
 
-        return getProperty("pasv_addr", socket.getInetAddress().getHostAddress());
+        String pasvAddr = getProperty("pasv_addr", null);
+        if (pasvAddr != null) {
+            return pasvAddr;
+        }
+        InetAddress dataAddress = defaultDataAddress(socket.getInetAddress());
+        return (dataAddress != null ? dataAddress : socket.getInetAddress()).getHostAddress();
+    }
+
+    /** The bind.data.ip address clients are given when pasv_addr is unset, null for the connection address. */
+    private InetAddress defaultDataAddress(InetAddress connectedFrom) {
+        SlaveDataAddresses data = _dataAddresses;
+        return data == null ? null : data.primary(connectedFrom,
+                PassiveAddresses.parsePasvAddr6(getProperty(PassiveAddresses.PASV_ADDR6, null)) != null);
     }
 
     /**
-     * The addresses announced for passive transfers: pasv_addr (or the connection address) and the
-     * optional pasv_addr6, at most one per address family. See {@link PassiveAddresses}.
+     * The address clients are given when pasv_addr is unset: one of bind.data.ip, else the one the slave connected
+     * from. As a literal, or "N/A" when the slave is offline.
+     */
+    public String getDefaultPassiveAddress() {
+        Socket socket = _socket;
+        InetAddress dataAddress = socket == null ? null : defaultDataAddress(socket.getInetAddress());
+        return dataAddress != null ? dataAddress.getHostAddress() : getRemoteAddress();
+    }
+
+    /** Where the address of {@link #getPASVIP()} comes from, as shown by SITE SLAVE. */
+    public String getPassiveAddressSource() {
+        String pasvAddr = getProperty(PasvAddrWarning.PASV_ADDR, null);
+        Socket socket = _socket;
+        if (pasvAddr == null && socket != null && defaultDataAddress(socket.getInetAddress()) != null) {
+            return PasvAddrWarning.SOURCE_DATA_ADDRESS;
+        }
+        return PasvAddrWarning.advertisedAddressSource(pasvAddr);
+    }
+
+    /** @return the bind.data.ip addresses the slave sent when it connected, or null when it sent none */
+    public SlaveDataAddresses getDataAddresses() {
+        return _dataAddresses;
+    }
+
+    /**
+     * Stores the bind.data.ip addresses the slave sent in its handshake, then logs a warning when clients are given an
+     * address that is not public (see {@link PasvAddrWarning}).
+     *
+     * @param text what the slave sent, not checked yet; null when it sent nothing. When any part of it is wrong, all of
+     *             it is ignored, and the text itself is not logged
+     */
+    public void setReportedDataAddresses(String text) {
+        SlaveDataAddresses data = null;
+        try {
+            data = SlaveDataAddresses.parse(text);
+        } catch (IllegalArgumentException e) {
+            logger.warn("Slave {} sent bind.data.ip addresses that can't be used, all of them are ignored: {}",
+                    getName(), e.getMessage());
+        }
+        _dataAddresses = data;
+        Socket socket = _socket;
+        if (socket == null) {
+            return;
+        }
+        InetAddress connectedFrom = socket.getInetAddress();
+        String pasvAddr = getProperty(PasvAddrWarning.PASV_ADDR, null);
+        if (data == null || pasvAddr != null) {
+            PasvAddrWarning.logIfNeeded(getName(), pasvAddr, connectedFrom);
+            return;
+        }
+        String pasvAddr6 = getProperty(PassiveAddresses.PASV_ADDR6, null);
+        data.notUsed(getName(), connectedFrom, pasvAddr6).forEach(logger::info);
+        data.warnings(getName(), connectedFrom, pasvAddr6).forEach(logger::warn);
+    }
+
+    /**
+     * The addresses announced for passive transfers: pasv_addr (or, when it is unset, the bind.data.ip addresses
+     * the slave sent, or the connection address) and the optional pasv_addr6, at most one per address family. See
+     * {@link PassiveAddresses}.
      */
     public PassiveAddresses getPassiveAddresses() throws SlaveUnavailableException {
+        SlaveDataAddresses data = _dataAddresses;
+        Socket socket = _socket;
+        if (data != null && socket != null && getProperty("pasv_addr", null) == null) {
+            return PassiveAddresses.resolve(socket.getInetAddress(), data,
+                    getProperty(PassiveAddresses.PASV_ADDR6, null));
+        }
         return PassiveAddresses.resolve(getPASVIP(), getProperty(PassiveAddresses.PASV_ADDR6, null));
     }
 
