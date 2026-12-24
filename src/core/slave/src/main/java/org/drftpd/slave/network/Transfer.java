@@ -237,6 +237,14 @@ public class Transfer {
                 _conn.abort();
             }
             if (_sock != null) {
+                // A TLS close() waits to send close_notify for as long as a write is blocked on a client
+                // which stopped reading, so abort() of such a download would never return. With a linger
+                // of 0 it gives up at once and the connection is reset. An upload never writes data.
+                if (_sock instanceof SSLSocket && _direction == TRANSFER_SENDING_DOWNLOAD) {
+                    try {
+                        _sock.setSoLinger(true, 0);
+                    } catch (SocketException ignored) {}
+                }
                 try {
                     _sock.close();
                 } catch (IOException ignored) {}

@@ -191,6 +191,36 @@ class ReleaseStatsTest {
     }
 
     @Test
+    void theSameFileOverTheLimitIsCountedOnce() {
+        ReleaseStats stats = new ReleaseStats();
+        for (int i = 0; i <= ReleaseStats.MAX_UPLOADS; i++) {
+            stats.add(upload("f" + i, "alice", "AAA", 1, 1, T, "s"));
+        }
+        stats.add(upload("f" + ReleaseStats.MAX_UPLOADS, "alice", "AAA", 1, 1, T + 1, "s"));
+        assertEquals(1, stats.getDropped());
+    }
+
+    @Test
+    void aDeletedFileMakesRoomBeforeTheNextOneIsAdded() throws Exception {
+        FakeDir dir = new FakeDir();
+        ReleaseStats full = new ReleaseStats();
+        for (int i = 0; i < ReleaseStats.MAX_UPLOADS; i++) {
+            dir.put("f" + i, 1);
+            full.add(upload("f" + i, "alice", "AAA", 1, 1, T, "s"));
+        }
+        dir.addUntypedPluginMetaData(ReleaseStats.KEY, full.toJson());
+        dir.files.remove("f0");
+        dir.put("new", 1);
+
+        ReleaseStatsHook.record(dir, upload("new", "bob", "BBB", 1, 1, T, "s"));
+
+        ReleaseStats loaded = ReleaseStatsHook.load(dir);
+        assertEquals(0, loaded.getDropped());
+        assertEquals(ReleaseStats.MAX_UPLOADS, loaded.summary().files());
+        assertTrue(loaded.summary().users().stream().anyMatch(u -> u.name().equals("bob")));
+    }
+
+    @Test
     void theGroupLineDoesNotGiveAwayAHiddenUser() {
         Properties props = new Properties();
         props.setProperty("hideuser.enabled", "true");

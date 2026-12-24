@@ -98,7 +98,8 @@ public class ReleaseStatsCommands extends CommandInterface {
         }
         lines.add("Slaves: " + String.join(", ", s.slaves()));
         if (stats.getDropped() > 0) {
-            lines.add("Not counted: " + stats.getDropped() + " uploads over the limit of " + ReleaseStats.MAX_UPLOADS);
+            lines.add("Not counted: " + (stats.getDropped() < ReleaseStats.MAX_UPLOADS ? "" : "at least ")
+                    + stats.getDropped() + " uploads over the limit of " + ReleaseStats.MAX_UPLOADS);
         }
         return lines;
     }

@@ -89,10 +89,7 @@ public class ReleaseStatsHook {
             if (stats == null) {
                 stats = new ReleaseStats();
             }
-            if (upload != null) {
-                stats.add(upload);
-            }
-            refresh(dir, stats);
+            refresh(dir, stats, upload);
             dir.addUntypedPluginMetaData(ReleaseStats.KEY, stats.toJson());
         }
     }
@@ -102,20 +99,23 @@ public class ReleaseStatsHook {
      * the size they had, and the .sfv as it is.
      */
     static void refresh(DirectoryHandle dir, ReleaseStats stats) throws FileNotFoundException {
+        refresh(dir, stats, null);
+    }
+
+    /* the new upload is added after the gone ones have made room for it, and before the .sfv is applied */
+    private static void refresh(DirectoryHandle dir, ReleaseStats stats, ReleaseStats.Upload upload)
+            throws FileNotFoundException {
         Map<String, FileHandle> files = new HashMap<>();
         boolean sfv = false;
         for (FileHandle f : dir.getFilesUnchecked()) {
             files.put(f.getName(), f);
             sfv |= f.getName().toLowerCase(Locale.ROOT).endsWith(".sfv");
         }
-        stats.retain(u -> {
-            FileHandle file = files.get(u.file());
-            try {
-                return file != null && file.getSize() == u.bytes();
-            } catch (FileNotFoundException e) {
-                return false;
-            }
-        });
+        stats.retain(u -> isThere(files, u));
+        stats.retainDropped(files::containsKey);
+        if (upload != null && isThere(files, upload)) {
+            stats.add(upload);
+        }
         if (!sfv) {
             stats.setSfv(null);
             return;
@@ -125,6 +125,15 @@ public class ReleaseStatsHook {
             stats.setSfv(dir.getPluginMetaData(SFVInfo.SFVINFO).getEntries().keySet());
         } catch (KeyNotFoundException e) {
             // not read (yet): keep what is known
+        }
+    }
+
+    private static boolean isThere(Map<String, FileHandle> files, ReleaseStats.Upload upload) {
+        FileHandle file = files.get(upload.file());
+        try {
+            return file != null && file.getSize() == upload.bytes();
+        } catch (FileNotFoundException e) {
+            return false;
         }
     }
 
