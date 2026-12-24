@@ -486,7 +486,8 @@ none). RemoteTransfer keeps its old methods.
 
 relstats.enabled=true in zipscript.conf (off by default) records for every upload its user, group,
 size, transfer time and slave with the release directory. SITE RELSTATS [directory] (siteops) sums
-them up. Releases uploaded before are not counted, nor are files which were deleted, wiped or renamed. If you have your own
+them up. Releases uploaded before are not counted, nor are files which were deleted, wiped or
+renamed. If you have your own
 config/commands/ftp/zipscript.conf, add the SITE RELSTATS block from zipscript.conf.dist to it.
 
 ### Links: sorted views (5.0)
