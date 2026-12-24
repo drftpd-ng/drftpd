@@ -75,7 +75,7 @@ public class NukeTask extends SafeTimerTask {
                 } else {
                     updatedNI = chain.checkAgain(ni, dir);
                     if (updatedNI != null && !isApproved && System.currentTimeMillis() < updatedNI.getTime()) {
-                        // Changed since, or another directory with the same name
+                        // Another directory with the same name, it has a delay of its own
                         DirsToNuke.getDirsToNuke().replace(ni, updatedNI);
                         continue;
                     }

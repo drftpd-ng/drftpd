@@ -100,7 +100,8 @@ public class ConfigChain {
     NukeItem checkAgain(NukeItem item, DirectoryHandle dir) {
         List<Config> configs = getConfigs().contains(item.getConfig()) ? List.of(item.getConfig())
                 : configsOf(item.getHandOverType());
-        return configs.stream().map(config -> config.checkAgain(dir)).filter(Objects::nonNull).findFirst().orElse(null);
+        return configs.stream().map(config -> config.checkAgain(item, dir)).filter(Objects::nonNull).findFirst()
+                .orElse(null);
     }
 
     public NukeItem simpleConfigCheck(DirectoryHandle dir) {

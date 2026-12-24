@@ -171,7 +171,7 @@ public abstract class Config {
     /**
      * A plugin can bring a type that only looks at the directories that plugin hands over (with
      * {@link DirsToCheck#handOver}), and that alone decides about them: other types never see them, and right before the
-     * nuke only this type is asked again, with its section, dated, minage, maxage and nuke.delay.
+     * nuke only this type is asked again, with its section, dated and maxage.
      *
      * @return false for the types that look at every new directory. Before the nuke all of these are asked again,
      * whatever their sections and delays, and the first one that finds something names the reason
@@ -183,18 +183,24 @@ public abstract class Config {
     /**
      * Asks this type again right before the nuke.
      *
-     * @return the item as it is now, with the time it is due, which can be later than before: the directory changed
-     * since, or is another one with the same name. Null if it is not nuked
+     * @param item the item whose time has come
+     * @return the item as it is now. Its time stays, whatever changed in the directory, or an uploader could postpone
+     * the nuke for ever. Only another directory with the same name, made later, gets the time of a new item. Null if it
+     * is not nuked
      */
-    NukeItem checkAgain(DirectoryHandle dir) {
+    NukeItem checkAgain(NukeItem item, DirectoryHandle dir) {
         try {
             if (!appliesTo(dir) || isTooOld(dir)) {
                 return null;
             }
             ConfigData data = new ConfigData();
             checkDirectory(data, dir);
-            return data.getNukeItem() == null ? null
-                    : data.getNukeItem().notBefore(dir.lastModified() + _min_age + 1);
+            NukeItem now = data.getNukeItem();
+            if (now == null) {
+                return null;
+            }
+            return now.dueAt(now.isNewerDirThan(item)
+                    ? Math.max(now.getTime(), dir.lastModified() + _min_age + 1) : item.getTime());
         } catch (FileNotFoundException e) {
             logger.debug("{} is gone", dir.getPath(), e);
             return null;
@@ -232,7 +238,8 @@ public abstract class Config {
         if (!process(configData, dir)) {
             NukeItem ni;
             try {
-                ni = new NukeItem(dir.lastModified() + _nuke_delay, dir, reasonFor(configData, dir), _nuke_mult, isSubdir, _debug, this);
+                ni = new NukeItem(dir.lastModified() + _nuke_delay, dir, reasonFor(configData, dir), _nuke_mult, isSubdir, _debug, this,
+                        (isSubdir ? dir.getParent() : dir).creationTime());
             } catch (FileNotFoundException e) {
                 logger.warn("", e);
                 return;

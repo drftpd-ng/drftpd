@@ -439,6 +439,7 @@ class EnforcementTest {
     void theEntryOfAnotherReleaseWithTheSameName() throws Exception {
         TestAutoNuke.install(_site, TestAutoNuke.rulesCheck("nuke.delay=30"));
         DirectoryHandle release = release(BAD);
+        release.getInode().setCreationTime(release.lastModified());
         _manager.checkAndStore(release, "bob");
         scan();
         release.renameToUnchecked(new DirectoryHandle("/TV/Good-GRP"));
@@ -453,19 +454,48 @@ class EnforcementTest {
         assertEquals(List.of(), _nuked, "the queue has its time now");
     }
 
+    /** minage counts for the other directory, also when it is longer than the delay */
     @Test
-    void minageAndMaxageCountBeforeTheNukeToo() throws Exception {
-        TestAutoNuke.install(_site, TestAutoNuke.rulesCheck("minage=30", "maxage=120"));
+    void minageOfAnotherReleaseWithTheSameName() throws Exception {
+        TestAutoNuke.install(_site, TestAutoNuke.rulesCheck("minage=30"));
         DirectoryHandle release = release(BAD);
+        release.getInode().setCreationTime(release.lastModified());
         _manager.checkAndStore(release, "bob");
         scan();
-        release.setLastModified(System.currentTimeMillis());
+        TestSite.delete(BAD);
+        DirectoryHandle again = TestSite.mkdir(BAD);
+        _manager.checkAndStore(again, "bob");
         nuke();
         assertEquals(List.of(), _nuked);
-        assertTrue(DirsToNuke.getDirsToNuke().get().peek().getTime() > System.currentTimeMillis());
+        assertEquals(again.lastModified() + TimeUnit.MINUTES.toMillis(30) + 1,
+                DirsToNuke.getDirsToNuke().get().peek().getTime());
+    }
 
-        DirsToNuke.getDirsToNuke().clear();
-        age(release);
+    /** Or an uploader could keep a release for ever */
+    @Test
+    void changingTheReleaseDoesNotPostponeTheNuke() throws Exception {
+        for (String option : List.of("nuke.delay=30", "minage=30")) {
+            TestAutoNuke.install(_site, TestAutoNuke.rulesCheck(option));
+            DirectoryHandle release = release(BAD);
+            _manager.checkAndStore(release, "bob");
+            scan();
+            NukeItem item = DirsToNuke.getDirsToNuke().get().peek();
+            assertTrue(item.getTime() < System.currentTimeMillis(), "due");
+            release.setLastModified(System.currentTimeMillis());
+            _site.file(BAD + "/new.txt", 1);
+            // An older file moved in makes the directory look older too
+            release.getInode().setCreationTime(release.creationTime() - 1000);
+            nuke();
+            assertEquals(List.of("1x " + BAD + " " + NO_GROUP), _nuked, option);
+            _nuked.clear();
+            TestSite.delete(BAD);
+        }
+    }
+
+    @Test
+    void maxageCountsBeforeTheNukeToo() throws Exception {
+        TestAutoNuke.install(_site, TestAutoNuke.rulesCheck("maxage=120"));
+        DirectoryHandle release = release(BAD);
         _manager.checkAndStore(release, "bob");
         scan();
         assertEquals(1, DirsToNuke.getDirsToNuke().size());
@@ -704,6 +734,25 @@ class EnforcementTest {
         assertEquals(0, _manager.getNukes().size());
         _manager.watchNukes(System.currentTimeMillis());
         assertTrue(handedOver().isEmpty());
+    }
+
+    /** Two releases can be checked in the same millisecond */
+    @Test
+    void siteDelqueueOfReleasesCheckedAtTheSameTime() throws Exception {
+        TestAutoNuke.install(_site);
+        DirectoryHandle first = release(BAD);
+        DirectoryHandle second = release("/TV/Bad2");
+        StageResult result = _manager.checkAndStore(first, "bob");
+        _manager.checkAndStore(second, "bob");
+        TestAutoNuke.install(_site, TestAutoNuke.rulesCheck());
+        _manager.handOver(first, result, "bob");
+        _manager.handOver(second, result, "bob");
+        assertEquals(2, handedOver().size());
+        DirsToCheck.getDirsToCheck().del(BAD);
+        DirsToCheck.getDirsToCheck().del("/TV/Bad2");
+        _manager.watchNukes(System.currentTimeMillis());
+        assertTrue(handedOver().isEmpty());
+        assertEquals(0, _manager.getNukes().size());
     }
 
     @Test
