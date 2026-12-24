@@ -56,7 +56,10 @@ public class SlaveWithoutMediaInfoTest {
 
         @Override
         public Properties getConfig() {
-            return new Properties();
+            Properties cfg = new Properties();
+            // the search would find a MediaInfo installed on the machine that runs the tests
+            cfg.setProperty("mediainfo.path", "no/such/mediainfo");
+            return cfg;
         }
 
         @Override

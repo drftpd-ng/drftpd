@@ -114,6 +114,14 @@ maxPathLength=4096
 # Default: [60000]
 slave.timeout=60000
 
+# The MediaInfo program (command line version), used by the mediainfo plugin. Without it the slave works, but
+# there is no media info for its files. To install it run ./install-deps.sh (install-deps.bat on Windows).
+# Leave it commented (or empty) to look in the PATH, then in the usual places of the system.
+# When it is set only this program is used: if it does not work, nothing else is searched.
+# On Windows use / in the path, for example C:/Tools/MediaInfo/mediainfo.exe
+# Read at startup only. The program itself can be installed or replaced while the slave runs.
+#mediainfo.path=/opt/mediainfo/bin/mediainfo
+
 # DiskSelection plugin.
 # If doesn't know what that means, do NOT change this.
 # Default: [org.drftpd.slave.diskselection.filter.DiskSelectionFilter]

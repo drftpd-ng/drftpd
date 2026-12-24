@@ -24,6 +24,7 @@ import org.drftpd.common.util.Bytes;
 import org.mp4parser.IsoFile;
 
 import java.io.*;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.regex.Matcher;
@@ -39,9 +40,6 @@ public class MediaInfo implements Serializable {
     private static final long serialVersionUID = -8980285556458208396L;
     public static final Key<MediaInfo> MEDIAINFO = new Key<>(MediaInfo.class, "mediainfo");
     private static final Logger logger = LogManager.getLogger(MediaInfo.class);
-    private static final String MEDIAINFO_COMMAND = "mediainfo";
-    // The result of the last check, null before the first one
-    private static Boolean lastCheckWorked = null;
     private String _fileName = "";
     private long _checksum;
     private boolean _sampleOk = true;
@@ -83,37 +81,12 @@ public class MediaInfo implements Serializable {
         }
     }
 
-    public static boolean hasWorkingMediaInfo() {
-        String problem = null;
-        try {
-            ProcessBuilder builder = new ProcessBuilder(MEDIAINFO_COMMAND, "--version");
-            Process proc = builder.start();
-            int status = proc.waitFor();
-            if (status != 0) {
-                problem = MEDIAINFO_COMMAND + " --version ended with exit code " + status;
-            }
-        } catch(Exception e) {
-            problem = String.valueOf(e.getMessage());
-            logger.debug("Unable to run {}", MEDIAINFO_COMMAND, e);
-        }
-        logChange(problem);
-        return problem == null;
-    }
-
-    /** The check runs for every file, so only a change is logged. */
-    private static synchronized void logChange(String problem) {
-        boolean works = problem == null;
-        if (!works && !Boolean.FALSE.equals(lastCheckWorked)) {
-            logger.warn("MediaInfo does not work on this slave ({}). The slave works without it, but there will be no"
-                    + " media info (video, audio, subtitles) for the files on it. To get it, install the command line"
-                    + " version of MediaInfo: https://mediaarea.net/en/MediaInfo", problem);
-        } else if (works && Boolean.FALSE.equals(lastCheckWorked)) {
-            logger.info("MediaInfo works now");
-        }
-        lastCheckWorked = works;
-    }
-
-    public static MediaInfo getMediaInfoFromFile(File file) throws IOException {
+    /**
+     * @param command the MediaInfo program to run
+     * @param timeout time it has for the file, it is stopped after that
+     * @return the media info, null when the program can't read the file
+     */
+    public static MediaInfo getMediaInfoFromFile(File file, String command, Duration timeout) throws IOException {
         MediaInfo mediaInfo = new MediaInfo();
 
         String filePath = file.getAbsolutePath();
@@ -124,9 +97,8 @@ public class MediaInfo implements Serializable {
         Pattern pExpectedSize = Pattern.compile("expected size at least (\\d+)");
 
         logger.debug("Running mediainfo on file: {} (size: {})", filePath, file.length());
-        ProcessBuilder builder = new ProcessBuilder(MEDIAINFO_COMMAND, filePath);
-        Process pDD = builder.start();
-        BufferedReader stdout = new BufferedReader(new InputStreamReader(pDD.getInputStream()));
+        BoundedCommand.Result result = BoundedCommand.run(timeout, false, command, filePath);
+        BufferedReader stdout = new BufferedReader(new StringReader(result.output()));
 
         HashMap<String, String> props = new HashMap<>();
         String section = "";
@@ -183,17 +155,10 @@ public class MediaInfo implements Serializable {
         }
 
         stdout.close();
-        int exitValue;
-        try {
-            exitValue = pDD.waitFor();
-            if (exitValue != 0) {
-                logger.error("ERROR: mediainfo process failed with exit code {} for file {}", exitValue, filePath);
-                return null;
-            }
-        } catch (InterruptedException e) {
-            logger.error("ERROR: mediainfo process interrupted for file {}", filePath);
+        if (result.exitCode() != 0) {
+            logger.error("ERROR: mediainfo process failed with exit code {} for file {}", result.exitCode(), filePath);
+            return null;
         }
-        pDD.destroy();
 
         String realFormat;
         if (mediaInfo.getGeneralInfo() != null && mediaInfo.getGeneralInfo().get("Format") != null) {
