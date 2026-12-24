@@ -674,9 +674,10 @@ a slave without the srr jars. Upgrade the slaves together with the master.
 
 ### Release rules check (5.0)
 
-New master plugin src/plugins/rulescheck (jar drftpd-rulescheck-master), phases 1 and 2 of RFC 0011. It
-checks the names and the packaging of releases against rule sets you write, and only reports. It is part of
-the default build and off: without a change to its configuration no release is checked and nothing is stored.
+New master plugin src/plugins/rulescheck (jar drftpd-rulescheck-master), phases 1 to 3 of RFC 0011. It
+checks the names, the packaging and the media data of releases against rule sets you write, and only
+reports. It is part of the default build and off: without a change to its configuration no release is
+checked and nothing is stored.
 
 To use it:
 - Copy config/plugins/rulescheck/example-tv-hd.rules.dist to a name of your own ending in .rules and edit
