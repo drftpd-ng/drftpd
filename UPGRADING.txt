@@ -1201,3 +1201,14 @@ no entry: config/commands names their class, as before. The classes may now be i
 org.drftpd was searched.
 
 The reflections and javassist libraries are no longer in lib. A plugin that uses them has to bring them.
+
+### Plugins: date and time methods (5.0)
+
+Nothing to do for a site: dated directory names, date patterns in the configuration, replies and stored
+user files stay the same. TimeEventInterface still takes a java.util.Date. A third party plugin that
+calls one of these has to adapt:
+
+- TimeManager: the constructor, processHour and doReset take a ZonedDateTime instead of a Calendar,
+  processTimeEventsSinceDate and processTimeEventsBetweenDates take Instant instead of Date.
+- StatsManager.getPeriodsCountingUpload takes a ZonedDateTime and the first day of the week.
+- The old Calendar methods of org.drftpd.master.util.CalendarUtils are gone.

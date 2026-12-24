@@ -211,6 +211,9 @@
 * Windows: saving a user, group, slave, directory or .srr file is tried again for about one second when
   another program, such as a virus scanner, has the file open. It failed at once before ("Unable to write
   ... to disk", AccessDeniedException) and that save was lost until the next change.
+* Dates and times use java.time (#598). Replies, directory names, date patterns (still SimpleDateFormat
+  syntax), resets and stored files do not change. A few Java methods that plugins could call changed, see
+  "Plugins: date and time methods" in UPGRADING.txt.
 
 ==== 4.0.13
 * Going back from 5.0: directories whose .dirProperties were saved by 5.0 now load instead of being
