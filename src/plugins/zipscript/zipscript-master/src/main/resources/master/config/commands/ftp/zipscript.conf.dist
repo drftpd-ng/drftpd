@@ -26,4 +26,5 @@ perms =siteop
 help Shows who raced a release: files, size and speed of users and groups, times and slaves.
 help.specific ${command} [directory]
 help.specific Without a directory the current one. Only uploads made while relstats.enabled=true in zipscript.conf are counted.
+help.specific Deleted and wiped files no longer count, neither does a file which was renamed.
 }
