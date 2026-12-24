@@ -41,6 +41,7 @@ import org.drftpd.master.event.SlaveEvent;
 import org.drftpd.master.exceptions.FatalException;
 import org.drftpd.master.exceptions.SlaveResponseTimeoutException;
 import org.drftpd.master.exceptions.SlaveUnavailableException;
+import org.drftpd.master.exceptions.UnsupportedSlaveCommandException;
 import org.drftpd.master.io.JsonData;
 import org.drftpd.master.io.SafeFileOutputStream;
 import org.drftpd.master.network.RemoteTransfer;
@@ -1250,6 +1251,8 @@ public class RemoteSlave extends ExtendedTimedStats implements Runnable, Compara
      * set the slave offline: the wait ends with a {@link RemoteIOException} caused by a
      * {@link SlaveResponseTimeoutException} (the slave is still set offline once it owes
      * {@link #MAX_TIMED_OUT_INDEXES} late replies). For plugin commands whose slowness says nothing about the slave.
+     * An older slave that does not know the command stays online too: the {@link RemoteIOException} is then caused by
+     * an {@link UnsupportedSlaveCommandException}.
      *
      * @param generation {@link #getConnectionGeneration()} read BEFORE the command was issued
      */
@@ -1259,10 +1262,13 @@ public class RemoteSlave extends ExtendedTimedStats implements Runnable, Compara
     }
 
     /**
+     * Waits for the reply of a command.
+     *
      * @param dropOnTimeout true to set the slave offline when the reply takes longer than <tt>wait</tt>; false to
      *                      give up on the index instead (it is recycled when the late reply arrives) and throw a
      *                      {@link RemoteIOException} caused by a {@link SlaveResponseTimeoutException}; the slave
-     *                      is still set offline once it owes {@link #MAX_TIMED_OUT_INDEXES} late replies
+     *                      is still set offline once it owes {@link #MAX_TIMED_OUT_INDEXES} late replies. With
+     *                      false, a slave that does not know the command is not set offline either
      */
     private AsyncResponse fetchResponse(String index, int wait, long generation, boolean dropOnTimeout)
             throws SlaveUnavailableException, RemoteIOException {
@@ -1358,6 +1364,9 @@ public class RemoteSlave extends ExtendedTimedStats implements Runnable, Compara
 
             if (t instanceof IOException) {
                 throw new RemoteIOException((IOException) t);
+            }
+            if (!dropOnTimeout && SystemInfoReply.isUnsupportedOperation(t)) {
+                throw new RemoteIOException(new UnsupportedSlaveCommandException(t.getMessage()));
             }
 
             logger.error("Exception on slave that is unable to be handled by the master", t);
