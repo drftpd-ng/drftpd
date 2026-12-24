@@ -1,4 +1,4 @@
-# SRR plugin (phase 1): builds ReScene .srr files for RAR 4 releases, on the master,
+# SRR plugin: builds ReScene .srr files for RAR 4 releases, on the master,
 # outside the VFS. Nothing is uploaded or looked up on srrdb.com.
 #
 # Sections where an SRR is built automatically once the race is complete (SFV finished).
@@ -21,3 +21,10 @@ stored.max_kb=512
 # When a slave holding a volume is offline: try again after this many seconds, this many times
 retry.delay.seconds=300
 retry.max=12
+
+# Samples: true to add an .srs file (ReSample) to the SRR for each MKV, MP4 or AVI video in the Sample
+# directory of the release. The slave holding the sample reads all of it once, one sample at a time and at
+# most 16 MiB per second. A broken or unsupported sample is left out, the SRR is still written.
+samples.enabled=false
+# Samples above this size (MiB, at most 512) are left out
+samples.max_mb=200

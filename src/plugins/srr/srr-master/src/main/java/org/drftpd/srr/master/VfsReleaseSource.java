@@ -28,8 +28,10 @@ import org.drftpd.master.vfs.DirectoryHandle;
 import org.drftpd.master.vfs.FileHandle;
 import org.drftpd.master.vfs.ObjectNotValidException;
 import org.drftpd.srr.common.AsyncResponseRarHeaders;
+import org.drftpd.srr.common.AsyncResponseSample;
 import org.drftpd.srr.common.AsyncResponseStoredFile;
 import org.drftpd.srr.common.RarVolumeHeaders;
+import org.drftpd.srr.common.SampleResult;
 
 import java.io.FileNotFoundException;
 import java.io.IOException;
@@ -88,11 +90,42 @@ public class VfsReleaseSource implements ReleaseSource {
         return ((AsyncResponseRarHeaders) r).getHeaders();
     }
 
-    /** Asks each online slave holding the file in turn, see {@link SlaveAttempts}. */
+    @Override
+    public Map<String, Long> getSampleFiles() throws IOException {
+        Map<String, Long> files = new LinkedHashMap<>();
+        for (DirectoryHandle dir : _dir.getDirectoriesUnchecked()) {
+            if (dir.getName().equalsIgnoreCase("sample")) {
+                for (FileHandle file : dir.getFilesUnchecked()) {
+                    files.put(dir.getName() + "/" + file.getName(), file.getSize());
+                }
+            }
+        }
+        return files;
+    }
+
+    @Override
+    public SampleResult fetchSample(String path, long maxBytes) throws IOException {
+        int slash = path.indexOf('/');
+        DirectoryHandle dir;
+        try {
+            dir = _dir.getDirectoryUnchecked(path.substring(0, slash));
+        } catch (ObjectNotValidException e) {
+            throw new IOException(path + " is not in a directory");
+        }
+        AsyncResponse r = fetch(dir, path.substring(slash + 1),
+                (issuer, rslave, p) -> issuer.issueSample(rslave, p, maxBytes));
+        return ((AsyncResponseSample) r).getResult();
+    }
+
     private AsyncResponse fetch(String name, Request request) throws IOException {
+        return fetch(_dir, name, request);
+    }
+
+    /** Asks each online slave holding the file in turn, see {@link SlaveAttempts}. */
+    private AsyncResponse fetch(DirectoryHandle dir, String name, Request request) throws IOException {
         FileHandle file;
         try {
-            file = _dir.getFileUnchecked(name);
+            file = dir.getFileUnchecked(name);
         } catch (ObjectNotValidException e) {
             throw new IOException(name + " is not a file");
         }

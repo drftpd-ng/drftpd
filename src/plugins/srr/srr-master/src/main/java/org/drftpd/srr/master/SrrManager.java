@@ -130,7 +130,8 @@ public class SrrManager implements PluginInterface {
             if (config == null) {
                 return;
             }
-            BuildResult result = buildAndStore(dir, config);
+            // the last attempt goes without the samples that are still missing
+            BuildResult result = buildAndStore(dir, config, attempt < config.getRetryMax());
             if (result.getStatus() == BuildResult.Status.RETRY) {
                 if (attempt < config.getRetryMax()) {
                     logger.info("SRR: {}: {}, retrying in {}s", dir.getPath(), result.getMessage(),
@@ -167,14 +168,14 @@ public class SrrManager implements PluginInterface {
             return CompletableFuture.completedFuture(BuildResult.of(BuildResult.Status.FAILED, "the SRR plugin is not running"));
         }
         try {
-            return executor.submit(() -> buildAndStore(dir, config));
+            return executor.submit(() -> buildAndStore(dir, config, false));
         } catch (RejectedExecutionException e) {
             // stopPlugin() shut the worker down
             return CompletableFuture.completedFuture(BuildResult.of(BuildResult.Status.FAILED, "the SRR plugin is stopping"));
         }
     }
 
-    private BuildResult buildAndStore(DirectoryHandle dir, SrrConfig config) {
+    private BuildResult buildAndStore(DirectoryHandle dir, SrrConfig config, boolean waitForSamples) {
         if (!dir.exists()) {
             return BuildResult.of(BuildResult.Status.FAILED, dir.getPath() + " no longer exists");
         }
@@ -185,7 +186,7 @@ public class SrrManager implements PluginInterface {
             return BuildResult.of(BuildResult.Status.FAILED, e.getMessage());
         }
         BuildResult result = new SrrBuilder(config, SrrBuilder.appName(GlobalContext.VERSION))
-                .build(new VfsReleaseSource(dir));
+                .build(new VfsReleaseSource(dir), waitForSamples);
         switch (result.getStatus()) {
             case BUILT:
                 try {

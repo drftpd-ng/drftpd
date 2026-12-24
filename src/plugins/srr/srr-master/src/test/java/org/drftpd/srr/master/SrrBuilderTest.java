@@ -18,6 +18,8 @@
 package org.drftpd.srr.master;
 
 import org.drftpd.srr.common.RarVolumeHeaders;
+import org.drftpd.srr.common.SampleResult;
+import org.drftpd.srr.common.SrrProtocol;
 import org.drftpd.srr.common.SrrWriter;
 import org.junit.jupiter.api.Test;
 
@@ -42,6 +44,8 @@ public class SrrBuilderTest {
         final Map<String, byte[]> files = new LinkedHashMap<>();
         final Map<String, RarVolumeHeaders> headers = new HashMap<>();
         final List<String> requests = new ArrayList<>();
+        final Map<String, Long> sampleSizes = new LinkedHashMap<>();
+        final Map<String, SampleResult> samples = new HashMap<>();
         boolean nuked;
         Set<String> offline = Set.of();
 
@@ -78,6 +82,25 @@ public class SrrBuilderTest {
                 throw new SlaveOfflineException("offline " + name);
             }
             return headers.get(name);
+        }
+
+        @Override
+        public Map<String, Long> getSampleFiles() {
+            requests.add("samples");
+            return sampleSizes;
+        }
+
+        @Override
+        public SampleResult fetchSample(String path, long maxBytes) throws IOException {
+            requests.add("sample:" + path);
+            if (offline.contains(path)) {
+                throw new SlaveOfflineException("offline " + path);
+            }
+            SampleResult r = samples.get(path);
+            if (r == null) {
+                throw new IOException("srrSample - Operation Not Supported");
+            }
+            return r;
         }
     }
 
@@ -116,6 +139,87 @@ public class SrrBuilderTest {
                 .toByteArray();
         assertArrayEquals(expected, r.getSrr());
         assertFalse(s.requests.contains("stored:rel.mkv.sample"));
+    }
+
+    private static byte[] srr(FakeSource s, Map<String, byte[]> samples) {
+        SrrWriter w = new SrrWriter("test")
+                .storedFile("rel.nfo", s.files.get("rel.nfo"))
+                .storedFile("rel.sfv", s.files.get("rel.sfv"));
+        samples.forEach(w::storedFile);
+        return w.rarVolume("rel.rar", "[rel.rar]".getBytes(StandardCharsets.ISO_8859_1), false)
+                .rarVolume("rel.r00", "[rel.r00]".getBytes(StandardCharsets.ISO_8859_1), true)
+                .rarVolume("rel.r01", "[rel.r01]".getBytes(StandardCharsets.ISO_8859_1), false)
+                .toByteArray();
+    }
+
+    private static void sample(FakeSource s, String path, SampleResult result) {
+        s.sampleSizes.put(path, 1000L);
+        s.samples.put(path, result);
+    }
+
+    @Test
+    public void samplesAreOffByDefault() {
+        FakeSource s = release();
+        sample(s, "Sample/rel.mkv", SampleResult.ok(new byte[]{1}));
+        BuildResult r = builder().build(s, true);
+        assertArrayEquals(srr(s, Map.of()), r.getSrr());
+        assertEquals("3 volumes, 2 stored files", r.getMessage());
+        assertFalse(s.requests.contains("samples"));
+    }
+
+    @Test
+    public void sampleDataIsStoredUnderItsPath() {
+        FakeSource s = release();
+        sample(s, "Sample/rel-sample.mkv", SampleResult.ok(new byte[]{1, 2, 3}));
+        s.sampleSizes.put("Sample/rel.jpg", 10L);
+        s.sampleSizes.put("Sample/noextension", 10L);
+        BuildResult r = builder("samples.enabled", "true").build(s, true);
+        assertArrayEquals(srr(s, Map.of("Sample/rel-sample.srs", new byte[]{1, 2, 3})), r.getSrr());
+        assertEquals("3 volumes, 2 stored files, 1 samples", r.getMessage());
+        assertFalse(s.requests.contains("sample:Sample/rel.jpg"));
+    }
+
+    @Test
+    public void unusableSamplesNeverCostTheSrr() {
+        FakeSource s = release();
+        sample(s, "Sample/a.mkv", SampleResult.noData("truncated"));
+        // a slave of phase 1 does not know the command
+        s.sampleSizes.put("Sample/b.mkv", 1000L);
+        s.sampleSizes.put("Sample/c.mkv", 201L * 1024 * 1024);
+        sample(s, "Sample/d.mkv", SampleResult.ok(new byte[SrrProtocol.MAX_SRS_BYTES + 1]));
+        BuildResult r = builder("samples.enabled", "true").build(s, true);
+        assertEquals(BuildResult.Status.BUILT, r.getStatus());
+        assertArrayEquals(srr(s, Map.of()), r.getSrr());
+        assertFalse(s.requests.contains("sample:Sample/c.mkv"));
+    }
+
+    @Test
+    public void aMissingSampleSlaveIsWaitedForUntilTheLastAttempt() {
+        FakeSource s = release();
+        sample(s, "Sample/a.mkv", SampleResult.ok(new byte[]{1}));
+        SrrBuilder b = builder("samples.enabled", "true");
+        s.offline = Set.of("Sample/a.mkv");
+        assertEquals(BuildResult.Status.RETRY, b.build(s, true).getStatus());
+        assertArrayEquals(srr(s, Map.of()), b.build(s, false).getSrr());
+
+        s.offline = Set.of();
+        sample(s, "Sample/a.mkv", SampleResult.busy());
+        assertEquals(BuildResult.Status.RETRY, b.build(s, true).getStatus());
+        assertArrayEquals(srr(s, Map.of()), b.build(s, false).getSrr());
+    }
+
+    @Test
+    public void numberOfSamplesIsLimitedAndNamesAreUnique() {
+        FakeSource s = release();
+        sample(s, "Sample/0.avi", SampleResult.ok(new byte[]{1}));
+        sample(s, "Sample/0.mkv", SampleResult.ok(new byte[]{2}));
+        for (int i = 1; i < 10; i++) {
+            sample(s, "Sample/" + i + ".mkv", SampleResult.ok(new byte[]{1}));
+        }
+        BuildResult r = builder("samples.enabled", "true").build(s, true);
+        assertEquals(BuildResult.Status.BUILT, r.getStatus());
+        assertFalse(s.requests.contains("sample:Sample/0.mkv"));
+        assertEquals(SrrBuilder.MAX_SAMPLES, s.requests.stream().filter(q -> q.startsWith("sample:")).count());
     }
 
     @Test
