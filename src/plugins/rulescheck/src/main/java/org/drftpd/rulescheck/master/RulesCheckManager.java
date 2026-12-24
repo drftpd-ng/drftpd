@@ -74,6 +74,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
@@ -816,8 +817,10 @@ public class RulesCheckManager implements PluginInterface {
     }
 
     /** Asks autonuke to nuke the release after the delay of autonuke.conf */
-    private void handOver(DirectoryHandle dir, StageResult result, String username) {
-        PendingCheck entry = new PendingCheck(dir.getPath(), result.getTime(), username, 0);
+    void handOver(DirectoryHandle dir, StageResult result, String username) {
+        // Not the time of the result: two releases can be checked in the same millisecond
+        long token = UUID.randomUUID().getMostSignificantBits();
+        PendingCheck entry = new PendingCheck(dir.getPath(), token, username, 0);
         boolean kept = _nukes.add(entry, _settings.queueMax());
         if (!kept) {
             logger.warn("The nuke of {} would be lost in a restart, queue.max={} reached", dir.getPath(),

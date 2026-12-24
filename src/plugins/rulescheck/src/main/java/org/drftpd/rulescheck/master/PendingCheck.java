@@ -38,7 +38,8 @@ public class PendingCheck implements Serializable {
 
     /**
      * @param token    the time of the provisional result stored on the directory. A directory without that result is
-     *                 not the release this entry was made for (wiped and made again, or checked since)
+     *                 not the release this entry was made for (wiped and made again, or checked since). For a
+     *                 release handed over to autonuke: a number no other entry has
      * @param username the user who completed the race
      * @param due      when the result becomes final
      */
