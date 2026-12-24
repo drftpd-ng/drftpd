@@ -44,11 +44,29 @@ final class SrrDraft {
     /** Samples not to ask for again: in the SRR, or without usable data. */
     final Set<String> done = new HashSet<>();
 
+    /** Roughly what a name with its map entry and objects takes, for releases with very many small volumes. */
+    private static final int ENTRY_BYTES = 256;
+
     SrrDraft(Map<String, Long> files, Map<String, byte[]> stored, List<String> volumes,
              List<RarVolumeHeaders> headers) {
         this.files = files;
         this.stored = stored;
         this.volumes = volumes;
         this.headers = headers;
+    }
+
+    /** @return about how much memory this draft takes */
+    long bytes() {
+        long bytes = (long) ENTRY_BYTES * (files.size() + volumes.size());
+        for (byte[] data : stored.values()) {
+            bytes += data.length;
+        }
+        for (RarVolumeHeaders volume : headers) {
+            bytes += volume.getBlocks().length;
+        }
+        for (byte[] data : samples.values()) {
+            bytes += data.length;
+        }
+        return bytes;
     }
 }

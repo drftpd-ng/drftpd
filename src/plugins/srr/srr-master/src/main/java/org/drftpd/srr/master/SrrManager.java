@@ -39,7 +39,6 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Builds SRR files after a race completes (SFV finished) in the configured sections, and on SITE SRR. All builds run
@@ -52,9 +51,9 @@ public class SrrManager implements PluginInterface {
     private ScheduledExecutorService _executor;
     private final Set<String> _pending = ConcurrentHashMap.newKeySet();
 
-    /** Builds waiting for a sample that keep what they read in memory (some 100 KB each, normally). */
-    private static final int MAX_DRAFTS = 64;
-    private final AtomicInteger _drafts = new AtomicInteger();
+    /** For what builds waiting for a sample keep in memory (some 100 KB each, normally). */
+    private static final long MAX_DRAFT_BYTES = 64L * 1024 * 1024;
+    private final DraftBudget _drafts = new DraftBudget(MAX_DRAFT_BYTES);
 
     public static SrrManager getSrrManager() {
         for (PluginInterface plugin : GlobalContext.getGlobalContext().getPlugins()) {
@@ -138,7 +137,7 @@ public class SrrManager implements PluginInterface {
             SrrFile file = earlier;
             if (file == null) {
                 try {
-                    file = new SrrFile(target(dir, config));
+                    file = new SrrFile(target(dir, config), false);
                 } catch (IllegalArgumentException e) {
                     logger.warn("SRR: build of {} failed: {}", dir.getPath(), e.getMessage());
                     return;
@@ -170,15 +169,9 @@ public class SrrManager implements PluginInterface {
     }
 
     private void retry(DirectoryHandle dir, int attempt, SrrFile file, int delaySeconds) {
-        boolean counted = _drafts.incrementAndGet() <= MAX_DRAFTS;
-        if (!counted) {
-            _drafts.decrementAndGet();
-            file.forgetDraft();
-        }
+        long held = _drafts.hold(file);
         _executor.schedule(() -> {
-            if (counted) {
-                _drafts.decrementAndGet();
-            }
+            _drafts.release(held);
             autoBuild(dir, attempt, file);
         }, delaySeconds, TimeUnit.SECONDS);
     }
@@ -200,7 +193,7 @@ public class SrrManager implements PluginInterface {
         try {
             return executor.submit(() -> {
                 try {
-                    return buildAndStore(dir, config, new SrrFile(target(dir, config)), true);
+                    return buildAndStore(dir, config, new SrrFile(target(dir, config), true), true);
                 } catch (IllegalArgumentException e) {
                     return BuildResult.of(BuildResult.Status.FAILED, e.getMessage());
                 }

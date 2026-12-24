@@ -30,7 +30,7 @@ public final class BuildResult {
         NO_RAR,
         /** A slave holding a needed file is offline: try again later. */
         RETRY,
-        /** A later try for missing samples: the SRR written before stays as it is. */
+        /** There is an SRR already, and an automatic build has nothing better: it stays as it is. */
         KEPT,
         FAILED
     }

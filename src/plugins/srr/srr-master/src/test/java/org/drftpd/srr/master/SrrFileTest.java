@@ -17,6 +17,7 @@
  */
 package org.drftpd.srr.master;
 
+import org.drftpd.srr.common.RarVolumeHeaders;
 import org.drftpd.srr.common.SampleResult;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -48,7 +49,7 @@ public class SrrFileTest {
     @BeforeEach
     public void setUp() {
         target = tmp.resolve("srr/MOVIES/rel.srr");
-        file = new SrrFile(target);
+        file = new SrrFile(target, false);
         sample(source, "Sample/a.mkv", SampleResult.ok(new byte[]{1}));
         source.offline = Set.of("Sample/a.mkv");
     }
@@ -138,6 +139,68 @@ public class SrrFileTest {
         assertEquals(BuildResult.Status.KEPT, attempt(false).getStatus());
         assertFalse(Files.exists(target));
         assertTrue(source.requests.isEmpty());
+    }
+
+    @Test
+    public void anAutomaticBuildNeverOverwritesAFileThatAppearedMeanwhile() throws IOException {
+        source.offline = Set.of("rel.r01");
+        assertEquals(BuildResult.Status.RETRY, attempt(false).getStatus());
+        // SITE SRR or an admin
+        Files.createDirectories(target.getParent());
+        Files.write(target, new byte[]{9});
+        source.offline = Set.of();
+        source.requests.clear();
+        assertEquals(BuildResult.Status.KEPT, attempt(false).getStatus());
+        assertTrue(source.requests.isEmpty());
+        assertArrayEquals(new byte[]{9}, Files.readAllBytes(target));
+
+        // SITE SRR
+        assertEquals(BuildResult.Status.BUILT, new SrrFile(target, true).attempt(builder, source, true).getStatus());
+        assertOnDisk(SRS);
+    }
+
+    @Test
+    public void aFileThatAppearsDuringTheBuildIsKeptToo() throws IOException {
+        source.real = (path, maxBytes) -> {
+            Files.createDirectories(target.getParent());
+            Files.write(target, new byte[]{9});
+            return SampleResult.ok(new byte[]{1});
+        };
+        source.offline = Set.of();
+        assertEquals(BuildResult.Status.KEPT, attempt(false).getStatus());
+        assertArrayEquals(new byte[]{9}, Files.readAllBytes(target));
+    }
+
+    @Test
+    public void draftsAreLimitedByTheirSize() throws IOException {
+        // the stored files, the headers and a sample that is already there
+        source.files.put("rel.nfo", new byte[100_000]);
+        source.headers.put("rel.rar", new RarVolumeHeaders(RarVolumeHeaders.Status.OK, "rel.rar", 100,
+                new byte[200_000], false));
+        sample(source, "Sample/b.mkv", SampleResult.ok(new byte[300_000]));
+        SrrFile other = new SrrFile(tmp.resolve("other.srr"), false);
+        assertEquals(0, file.draftBytes());
+        assertNotNull(attempt(false).getDraft());
+        assertNotNull(other.attempt(builder, source, false).getDraft());
+        long bytes = file.draftBytes();
+        assertTrue(bytes > 600_000 && bytes < 610_000, bytes + " bytes");
+
+        DraftBudget budget = new DraftBudget(2 * bytes - 1);
+        long held = budget.hold(file);
+        assertEquals(bytes, held);
+        assertEquals(bytes, file.draftBytes());
+        assertEquals(0, budget.hold(other), "no room for a second one");
+        assertEquals(0, other.draftBytes());
+
+        // the room is there again, and the one without a draft still finishes
+        budget.release(held);
+        source.offline = Set.of();
+        source.requests.clear();
+        assertEquals(BuildResult.Status.BUILT, other.attempt(builder, source, false).getStatus());
+        assertTrue(source.requests.contains("rar:rel.rar"));
+        assertEquals(bytes, budget.hold(file));
+        assertEquals(0, new DraftBudget(bytes - 1).hold(file));
+        assertEquals(0, file.draftBytes());
     }
 
     @Test

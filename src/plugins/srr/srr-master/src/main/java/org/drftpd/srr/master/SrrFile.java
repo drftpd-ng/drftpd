@@ -29,15 +29,25 @@ import java.util.zip.CRC32;
  */
 final class SrrFile {
 
+    private static final String TAKEN = "it was written by somebody else meanwhile";
+
     private final Path _target;
+    private final boolean _overwrite;
     private boolean _written;
     private long _size;
     private long _crc;
     private int _samples;
     private SrrDraft _draft;
 
-    SrrFile(Path target) {
+    /** @param overwrite true to replace a file that is already there (SITE SRR), false to leave it alone */
+    SrrFile(Path target, boolean overwrite) {
         _target = target;
+        _overwrite = overwrite;
+    }
+
+    /** @return about how much memory is kept for a later try */
+    long draftBytes() {
+        return _draft == null ? 0 : _draft.bytes();
     }
 
     /** Frees the memory a later try would save slave reads with: it then reads everything again. */
@@ -51,9 +61,15 @@ final class SrrFile {
      */
     BuildResult attempt(SrrBuilder builder, ReleaseSource source, boolean last) {
         if (!_written) {
+            if (isTaken()) {
+                return kept(TAKEN);
+            }
             BuildResult result = builder.build(source);
             if (result.getStatus() != BuildResult.Status.BUILT) {
                 return result;
+            }
+            if (isTaken()) {
+                return kept(TAKEN);
             }
             try {
                 return write(result);
@@ -97,6 +113,11 @@ final class SrrFile {
 
     private BuildResult kept(String reason) {
         return BuildResult.of(BuildResult.Status.KEPT, _target + " stays as it is: " + reason);
+    }
+
+    /** SITE SRR or an admin may have written the file since the build was planned. */
+    private boolean isTaken() {
+        return !_overwrite && Files.exists(_target);
     }
 
     /** SITE SRR or an admin may have changed the file between two tries. */
