@@ -168,8 +168,12 @@
   first address of the peer's family. A bad entry, a duplicate, '*' in a list, an IPv6 zone id in a
   list, or an address of a new key that can't be bound stops the master or the slave at startup. One
   address, or none, works as before. See UPGRADING.txt. A wildcard address (0.0.0.0, ::) in a list
-  is refused too, and the slave warns at startup when bind.data.ip lists both families (its passive
-  listeners use only the first address for now).
+  is refused too.
+* Bind addresses per role, RFC 0008 phase 3 (#752): the master tells the slave if the address it gives
+  the client is IPv4 or IPv6, and the slave's passive listener uses the first address of bind.data.ip
+  (or of a list in bind.ip) in that family, so both can list IPv4 and IPv6 addresses. A slave without
+  one refuses that transfer and stays online, and the master tries another slave. No change with
+  bind.data.ip unset and one address, or none, in bind.ip. See UPGRADING.txt.
 * Slave remerge (#441, by 17ggy6tf5d): the slave walks each root once and reads only the attributes
   of each entry, in one thread. The settings threadedremerge, threadedthreads, rootCollectionThreads
   and concurrent.root.iteration in slave.conf are no longer used. See UPGRADING.txt.
@@ -211,6 +215,16 @@
 * Windows: saving a user, group, slave, directory or .srr file is tried again for about one second when
   another program, such as a virus scanner, has the file open. It failed at once before ("Unable to write
   ... to disk", AccessDeniedException) and that save was lost until the next change.
+* Traffic: a Ban for a slow download (x.type=ban with x.dn=true) no longer deletes the downloaded file from
+  the site. It did with the shipped delete.upload.on.abort=false. The partial file of a slow upload is still
+  deleted. The Ban type also failed when someone was connected but not logged in yet.
+  The same goes for a Dual entry with x.action=ban.
+* Events (#601): DrFTPD has its own small event bus, the unmaintained org.bushe EventBus library is no
+  longer shipped. Nothing changes for the plugins of DrFTPD. Plugins from elsewhere have to change their
+  imports and be rebuilt, see "Plugins: what plugin authors must change" in UPGRADING.txt.
+* Dates and times use java.time (#598). Replies, directory names, date patterns (still SimpleDateFormat
+  syntax), resets and stored files do not change. A few Java methods that plugins could call changed, see
+  "Plugins: date and time methods" in UPGRADING.txt.
 * SiteBot: SASL EXTERNAL (TLS client certificate) and SCRAM-SHA-256 / SCRAM-SHA-512, next to PLAIN: new optional
   server.N.sasl.mechanism and server.N.ssl.client_cert in irc.conf. Nothing changes without them. See
   UPGRADING.txt.

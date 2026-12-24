@@ -21,9 +21,12 @@ package org.drftpd.master.protocol;
 import org.drftpd.common.exceptions.SSLUnavailableException;
 import org.drftpd.common.network.AsyncCommand;
 import org.drftpd.common.network.AsyncCommandArgument;
+import org.drftpd.common.network.InetAddressUtils;
 import org.drftpd.common.slave.TransferIndex;
 import org.drftpd.master.exceptions.SlaveUnavailableException;
 import org.drftpd.master.slavemanagement.RemoteSlave;
+
+import java.net.InetAddress;
 
 
 /**
@@ -71,8 +74,9 @@ public class BasicIssuer extends AbstractBasicIssuer {
         return index;
     }
 
-    public String issueListenToSlave(RemoteSlave rslave, boolean isSecureTransfer,
-                                     boolean useSSLClientMode) throws SlaveUnavailableException, SSLUnavailableException {
+    @Override
+    public String issueListenToSlave(RemoteSlave rslave, boolean isSecureTransfer, boolean useSSLClientMode,
+                                     InetAddress announced) throws SlaveUnavailableException, SSLUnavailableException {
 
         boolean sslReady = rslave.getTransientKeyedMap().getObjectBoolean(RemoteSlave.SSL);
         if (!sslReady && isSecureTransfer) {
@@ -81,8 +85,10 @@ public class BasicIssuer extends AbstractBasicIssuer {
         }
 
         String index = rslave.fetchIndex();
+        // the family is an optional third field: slaves that predate it only read the first two
+        String family = announced == null ? "" : ":" + InetAddressUtils.getAddressFamily(announced);
         rslave.sendCommand(new AsyncCommandArgument(index, "listen", ""
-                + isSecureTransfer + ":" + useSSLClientMode));
+                + isSecureTransfer + ":" + useSSLClientMode + family));
 
         return index;
     }

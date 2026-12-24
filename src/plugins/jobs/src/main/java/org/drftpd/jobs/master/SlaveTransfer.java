@@ -32,6 +32,8 @@ import org.drftpd.master.vfs.FileHandle;
 
 import java.io.FileNotFoundException;
 import java.io.IOException;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
 
 /**
  * @author mog
@@ -102,7 +104,9 @@ public class SlaveTransfer {
 
         // Setup destination Slave
         try {
-            String destIndex = basicIssuer.issueListenToSlave(_destSlave, _secureTransfer, false);
+            // the source slave connects to this address (see RemoteTransfer), so the listener must be of its family
+            InetAddress destAddress = new InetSocketAddress(_destSlave.getPASVIP(), 0).getAddress();
+            String destIndex = basicIssuer.issueListenToSlave(_destSlave, _secureTransfer, false, destAddress);
             ConnectInfo ci = _destSlave.fetchTransferResponseFromIndex(destIndex);
             _destTransfer = _destSlave.getTransfer(ci.getTransferIndex());
         } catch (SlaveUnavailableException e) {

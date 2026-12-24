@@ -36,6 +36,7 @@ import org.drftpd.master.network.TransferState;
 import org.drftpd.master.permissions.Permission;
 import org.drftpd.master.slavemanagement.SlaveCertificatePin;
 import org.drftpd.master.usermanager.*;
+import org.drftpd.master.util.SimpleDatePattern;
 import org.drftpd.master.util.Time;
 import org.drftpd.slave.exceptions.FileExistsException;
 import org.drftpd.slave.network.Transfer;
@@ -44,7 +45,6 @@ import java.io.FileNotFoundException;
 
 import java.text.DecimalFormat;
 import java.text.ParseException;
-import java.text.SimpleDateFormat;
 
 import java.util.*;
 
@@ -721,7 +721,7 @@ public class UserManagementHandler extends CommandInterface {
                     Date myDate;
                     if (commandArguments.length != 0) {
                         try {
-                            myDate = new SimpleDateFormat("yyyy-MM-dd").parse(commandArguments[0]);
+                            myDate = Date.from(SimpleDatePattern.of("yyyy-MM-dd").parse(commandArguments[0]));
                         } catch (ParseException e1) {
                             logger.log(Level.INFO, e1);
 

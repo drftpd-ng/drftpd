@@ -5,8 +5,8 @@ import org.apache.logging.log4j.Logger;
 import org.drftpd.common.util.Bytes;
 import org.drftpd.common.util.ConfigLoader;
 import org.drftpd.master.permissions.Permission;
+import org.drftpd.master.util.SimpleDatePattern;
 
-import java.text.SimpleDateFormat;
 import java.util.*;
 import java.util.regex.Pattern;
 
@@ -94,7 +94,7 @@ public class RequestSettings {
         _requestDateFormat = p.getProperty("request.dateformat", "yyyy-MM-dd @ HH:mm");
         // Test the date format:
         try {
-            new SimpleDateFormat(_requestDateFormat);
+            SimpleDatePattern.of(_requestDateFormat);
         } catch(Exception e) {
             logger.error("Request Date Format {} is invalid, reverting to default", _requestDateFormat, e);
             _requestDateFormat = "yyyy-MM-dd @ HH:mm";
