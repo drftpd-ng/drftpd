@@ -90,7 +90,11 @@ slave.masterSSL=true
 #  with a WARN and stays online; the master tries another slave. One address in bind.ip, with this
 #  unset, is used for both families as before.
 # A master older than this feature doesn't send the family: the first address is used then.
-# The master still advertises the slave's pasv_addr (or the address it connected from), not this.
+# These addresses are sent to the master. When this slave has no pasv_addr there, clients are told to
+#  connect to the first one of each family instead of the address the slave connects from. A private
+#  address is not used when the slave connects from a public one (NAT). If the slave is behind a NAT
+#  or in a container and the master sees it at a private address, set pasv_addr on the master:
+#  SITE SLAVE <name> SET pasv_addr <address>
 # An invalid value of either key, or an address that can't be bound at startup (checked with a
 #  test bind), stops the slave. Read at startup only.
 #bind.data.ip=198.51.100.20

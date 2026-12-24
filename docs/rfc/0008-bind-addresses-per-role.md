@@ -6,7 +6,7 @@
 
 Let admins choose a different local address for each kind of socket: FTP clients, the slave link and data connections. Today one key per process sets them all.
 
-- **Status:** Draft. Open questions 1–5 and 7 are answered; question 6 (phase 2) is open. Phase 1 is merged into 5.0 ([PR #760](https://github.com/drftpd-ng/drftpd/pull/760)). Phase 2 is merged ([PR #773](https://github.com/drftpd-ng/drftpd/pull/773)), without the default advertised address, which waits for question 6. Phase 3 is implemented, see "Phase 3 as implemented".
+- **Status:** Draft. All open questions are answered. Phase 1 is merged into 5.0 ([PR #760](https://github.com/drftpd-ng/drftpd/pull/760)). Phase 2 is merged ([PR #773](https://github.com/drftpd-ng/drftpd/pull/773)), without the default advertised address, which waited for question 6 and is now implemented, see "Default advertised address as implemented". Phase 3 is implemented, see "Phase 3 as implemented".
 - **Addresses:** [#752](https://github.com/drftpd-ng/drftpd/issues/752). It builds on [PR #725](https://github.com/drftpd-ng/drftpd/pull/725) (fail closed on an invalid `master.ip` / `bind.ip`).
 - **Scope:** local (bind) addresses of the master and the slaves. Advertised addresses (`pasv_addr`) stay as they are, apart from a new default and a warning described below. The IPv6 advertising side is [RFC 0007](https://github.com/drftpd-ng/drftpd/pull/689) (EPSV ADDRESS).
 
@@ -114,7 +114,7 @@ A slave without `pasv_addr` is advertised to clients at the address it connected
 This RFC handles it in two steps:
 
 1. **Warning (phase 1).** When a slave without `pasv_addr` connects from a private, loopback, link-local or shared (`100.64.0.0/10`, used by CGNAT and some VPNs) address, the master logs a warning naming the slave, the address it will advertise and the command to fix it (`SITE SLAVE <name> SET pasv_addr <address>`). `SITE SLAVE <name>` shows where the advertised address comes from: "pasv_addr" or "address the slave connected from". Sites whose clients really are on the private network can ignore the warning, so it isn't an error.
-2. **New default (phase 2).** When `bind.data.ip` is set to specific addresses, the slave sends them to the master at connect time. The master then uses them as the default advertised address, in this order: `pasv_addr` if set, then the slave's `bind.data.ip` addresses, then the address the slave connected from. A `bind.data.ip` that is unset or `*` sends nothing, so the default stays as today. An address that isn't reachable from outside (behind NAT) still needs `pasv_addr`; the warning above still applies to it.
+2. **New default (phase 2).** When `bind.data.ip` is set to specific addresses, the slave sends them to the master at connect time. The master then uses them as the default advertised address, in this order: `pasv_addr` if set, then the slave's `bind.data.ip` addresses, then the address the slave connected from. A `bind.data.ip` that is unset or `*` sends nothing, so the default stays as today. An address that isn't reachable from outside (behind NAT) still needs `pasv_addr`; the warning above still applies to it. A private address is not used when the slave connects from a public one, see question 6.
 
 ## Configuration
 
@@ -157,7 +157,7 @@ The default theme gets one more line for the slave listener. Values are the addr
 - No change for a site that sets none of the new keys: every socket binds as today. This is pinned by a test that compares the resolved addresses of each role with and without the new code, for `master.ip` unset, set to one address, and set to a host name.
 - `master.ip` and `bind.ip` keep their meaning: "the address for everything", unless a role key overrides it. A single address in them is read exactly as before.
 - A list in `master.ip` or `bind.ip` is new. An older version given a list would fail to resolve it and, with PR #725, refuse to start, rather than silently listen everywhere.
-- **Mixed versions (phase 2):** the slave's `bind.data.ip` addresses are sent in an optional field. An old master ignores it; a new master with an old slave keeps today's default. The carrier is an open question.
+- **Mixed versions (phase 2):** the slave's `bind.data.ip` addresses are sent in an optional field. An old master ignores it; a new master with an old slave keeps today's default. The field is part of the handshake (question 6).
 - **Slave IP masks:** a slave whose link moves to a VPN connects from a new address. Its masks (`SITE SLAVE <name> ADDMASK`) must match that address, or the master refuses it ("is not a valid ip for"). The upgrade notes say so.
 - Notes go to `UPGRADING.txt` and `MAJORCHANGES.txt`, and the keys to the `.dist` files.
 
@@ -174,7 +174,7 @@ The default theme gets one more line for the slave listener. Values are the addr
 - **Unchanged checks.** TLS on the slave link, the slave's IP masks (`checkConnect`) and certificate fingerprint pinning (`checkCertificate`) work as today; they check the connection, not the local address.
 - **Fail closed.** A typo never widens what is exposed: an invalid value stops the process, and a list never falls back to all interfaces. `*` must be written explicitly.
 - **No new input from clients.** The family choice uses the client's address, already checked by `PORT`/`EPRT`; it only selects among addresses the admin listed.
-- **Advertised addresses.** The phase 2 default sends the slave's own configured addresses to the master over the TLS link. The master only uses them for replies to clients, as it uses `pasv_addr`.
+- **Advertised addresses.** The phase 2 default sends the slave's own configured addresses to the master over the TLS link. The master only uses them where it uses `pasv_addr`: replies to clients and transfers between slaves. They are read after the slave's mask and certificate are checked, and are still checked strictly, see "Default advertised address as implemented".
 - **SITE STATUS** shows the new addresses on FTP only, like `net.bindip`, because IRC output can be public.
 
 ## IPv6
@@ -190,9 +190,23 @@ The default theme gets one more line for the slave listener. Values are the addr
 2. **`master.data.ip`, `bind.master.ip`, `bind.data.ip`, lists in every key, and the new `pasv_addr` default.** Needs the optional field on the slave link.
 3. **Family-aware slave passive listeners.** `listen` gets the family the master will advertise, together with RFC 0007 and the `pasv_addr` per family decision.
 
+### Default advertised address as implemented
+
+The last part of phase 2, after the answer to question 6.
+
+- **Field.** `HandshakeWrapper` has one more optional text field, next to the versions: the addresses of `bind.data.ip` as literals, separated by commas, in the order of the setting, 16 at most. The `serialVersionUID` stays the same, so an old master ignores the field and a new master reads nothing from an old slave. `bind.data.ip` unset, `*`, `0.0.0.0` or `::` sends nothing, and `bind.ip` is never sent.
+- **Checks on the master.** At most 16 entries and 736 characters, IP literals only (no name is looked up), no unspecified, multicast or reserved address. One wrong entry and the whole field is ignored, with a WARN that doesn't repeat the text; the default then stays the address the slave connected from.
+- **Order.** `pasv_addr` if set: nothing of `bind.data.ip` is used then, not even for the other family. Else, for each family, the first address of `bind.data.ip`, the one the slave's passive listener uses (phase 3), else the address the slave connected from. For IPv6, `pasv_addr6` comes first.
+- **NAT.** An address of `bind.data.ip` that is private (RFC 1918, `fc00::/7`, link-local, loopback or `100.64.0.0/10`) is not used when the slave connects from a public address, whatever the family of that one. This is decided for each family: with `bind.data.ip=192.168.1.5, 2001:db8::20` and a public IPv4 connection, IPv4 clients get the connection address and IPv6 clients `2001:db8::20`. The master logs an INFO line for an address it doesn't use.
+- **Loopback.** A loopback address is only used for a slave that connects from a loopback address, as no other host can reach it.
+- **Private on both sides:** `bind.data.ip` is used. The master can't tell a VPN from a NAT or a container inside a private network, so a slave behind such a NAT needs `pasv_addr`.
+- **No address of the family in `bind.data.ip`.** The slave can't listen there. An IPv4 connection address is still announced for `PASV`, so the slave refuses and the master tries another one, as before. An IPv6 connection address isn't, so `EPSV ADDRESS` clients get the IPv4 address.
+- **Where one address is needed** (transfers between slaves, `SITE SLAVES MORE`, `SITE SLAVE`): the one of the family the slave connected with; the other one only when `bind.data.ip` has no address of that family.
+- **Shown:** `SITE SLAVE <name>` names the source ("bind.data.ip of the slave") and lists the addresses the slave sent; the `pasv_addr` warning and `SITE DOCTOR` look at the address clients are given.
+
 ### Phase 3 as implemented
 
-- **Field.** `listen` was `<encrypted>:<client mode>`. The master adds an optional third field with the RFC 2428 number of the family, `1` (IPv4) or `2` (IPv6): `false:false:2`. An older slave reads the first two fields only. With an older master the field is missing and the slave uses its first address, as in phase 2; it logs one WARN if the list has both families. Phase 2 has no optional field on the link yet (question 6), so there was none to follow.
+- **Field.** `listen` was `<encrypted>:<client mode>`. The master adds an optional third field with the RFC 2428 number of the family, `1` (IPv4) or `2` (IPv6): `false:false:2`. An older slave reads the first two fields only. With an older master the field is missing and the slave uses its first address, as in phase 2; it logs one WARN if the list has both families. When this was written phase 2 had no optional field on the link (question 6), so there was none to follow.
 - **Which family.** The one of the address the master announces, not of the client: `pasv_addr` or `pasv_addr6`, chosen by RFC 0007's rules for `PASV`, `CPSV`, a bare `EPSV`, `EPSV 1`, `EPSV 2` and `epsv_prefer_ipv6`. Bouncers and IPv6 clients sent to an IPv4 address need no special case, and an IPv4-mapped address counts as IPv4. An address that doesn't resolve sends no field. RFC 0007's decision stands: two settings per slave, and a slave selection that doesn't look at the family.
 - **Transfers between slaves** (jobs) send the family of the destination's `pasv_addr`, the address the source connects to.
 - **Refusal.** Without an address of the family, the slave answers with an `IOException` before it takes a port. The master keeps it online and tries another slave, as for a slave without a free port; without another one `PASV` gives `450` and `EPSV` `425`, and `EPSV` keeps the `PRET`. An unknown value in the field is refused the same way.
@@ -223,7 +237,7 @@ Each phase is tested on the test bed before its PR, on JDK 25 (5.0).
 - Reload: a change of each master key logs the restart warning and keeps the startup addresses.
 - `pasv_addr` warning: logged for private, loopback, link-local and `100.64.0.0/10` connect-from addresses without `pasv_addr`; not logged when `pasv_addr` is set or the address is public.
 - Phase 3: the family sent for `PASV`, `CPSV`, `EPSV`, `EPSV 1`/`2`, IPv4 and IPv6 clients and an IPv4-mapped `pasv_addr`; the address the slave picks; no field; no address of the family (another slave is used, no port is taken, the slave stays online); one address in `bind.ip` as before.
-- Phase 2: default order (`pasv_addr`, then `bind.data.ip`, then connect-from), and an old slave without the field.
+- Phase 2: default order (`pasv_addr`, then `bind.data.ip`, then connect-from), private and public addresses on each side for each family, a field with wrong content, and an old slave or an old master without the field.
 - `SITE STATUS` variables on FTP and not on IRC.
 
 ### Test bed scenarios
@@ -243,5 +257,5 @@ Each phase is tested on the test bed before its PR, on JDK 25 (5.0).
 3. Is the `*` value for "all interfaces" acceptable, or should an explicit `0.0.0.0` / `::` be used? (In Java these bind one family only on some systems.) **Answered by the maintainer (2026-12-19):** `*` is acceptable.
 4. Should host names be refused in the new keys and only IP literals accepted, so there is no DNS dependency at startup? **Answered by the maintainer (2026-12-19):** host names are allowed, and a failed lookup stops the process at startup, as for an invalid value (PR #725).
 5. Should phase 1 go to 4.0.x as well as 5.0, or only to 5.0? **Answered in review:** 5.0 only, as 4.0.x is feature-frozen. The `pasv_addr` warning stays with phase 1.
-6. Phase 2: how should the slave send its `bind.data.ip` addresses to the master: a new field in the handshake, a property sent after connect, or something else that an old master ignores?
+6. Phase 2: how should the slave send its `bind.data.ip` addresses to the master: a new field in the handshake, a property sent after connect, or something else that an old master ignores? **Answered by the maintainer (2026-12-24):** an optional field in `HandshakeWrapper`, like the version fields. One condition: if `bind.data.ip` is private and the slave connects from a public address, keep advertising the connect address, or slaves behind NAT break.
 7. Should the `pasv_addr` warning also be sent to the sitebot (admin channel), or only logged? **Answered by the maintainer (2026-12-19):** only logged.
