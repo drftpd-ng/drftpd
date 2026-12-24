@@ -27,7 +27,6 @@ import org.drftpd.master.GlobalContext;
 import org.drftpd.master.commands.*;
 import org.drftpd.master.network.Session;
 import org.drftpd.master.usermanager.*;
-import org.drftpd.master.util.LegacyDateTimeFormatter;
 import org.drftpd.master.util.ReplacerUtils;
 import org.drftpd.master.util.SimpleDatePattern;
 import org.drftpd.slave.exceptions.FileExistsException;
@@ -606,7 +605,7 @@ public class GroupManagementHandler extends CommandInterface {
         env.put("minratio", g.getMinRatio());
         env.put("maxratio", g.getMaxRatio());
         env.put("groupratio", g.getMinRatio()+"/"+g.getMaxRatio());
-        env.put("created", LegacyDateTimeFormatter.ofPattern("d MMM yyyy HH:mm:ss").format(g.getCreated().toInstant()));
+        env.put("created", SimpleDatePattern.of("d MMM yyyy HH:mm:ss").format(g.getCreated().toInstant()));
 
         String tail = _bundle.getString("ginfo.tail");
         try {

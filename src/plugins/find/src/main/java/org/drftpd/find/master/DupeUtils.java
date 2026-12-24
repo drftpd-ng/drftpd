@@ -358,6 +358,10 @@ public final class DupeUtils {
         }
         ZoneId zone = lenient.getTimeZone().toZoneId();
         int year = date.toInstant().atZone(zone).getYear();
+        if (year < 1 || year > 9999) {
+            // No dated dir, and the days around it may not fit in a Date
+            return false;
+        }
         // From the start of the previous year to the end of the next one, the week 53 text of a year is
         // produced at the start of the calendar year, up to a year before the week year based date
         LocalDateTime noon = LocalDateTime.of(year - 1, 1, 1, 12, 0);

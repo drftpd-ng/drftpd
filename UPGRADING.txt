@@ -1211,4 +1211,5 @@ calls one of these has to adapt:
 - TimeManager: the constructor, processHour and doReset take a ZonedDateTime instead of a Calendar,
   processTimeEventsSinceDate and processTimeEventsBetweenDates take Instant instead of Date.
 - StatsManager.getPeriodsCountingUpload takes a ZonedDateTime and the first day of the week.
+- DatedSection.getDateFormat returns a copy: changing it no longer changes the section.
 - The old Calendar methods of org.drftpd.master.util.CalendarUtils are gone.
