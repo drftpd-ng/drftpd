@@ -51,7 +51,7 @@ public final class GlftpdImporter {
 
     private final AbstractUserManager _users;
     private final Properties _defaults;
-    private final Map<String, String> _rights;
+    private final PermissionGroups.Rights _rights;
     private final boolean _apply;
     private final List<String> _report = new ArrayList<>();
     /* glftpd name to the group in DrFTPD, created by this run or there before. Absent: not usable */
@@ -65,10 +65,11 @@ public final class GlftpdImporter {
 
     /**
      * @param defaults defaultuser.conf, for what glftpd does not say
-     * @param rights   the group names which the permissions of DrFTPD use, see {@link PermissionGroups}
+     * @param rights   the group and user names which the permissions of DrFTPD use, see {@link PermissionGroups}
      * @param apply    false only tells what would happen
      */
-    public GlftpdImporter(AbstractUserManager users, Properties defaults, Map<String, String> rights, boolean apply) {
+    public GlftpdImporter(AbstractUserManager users, Properties defaults, PermissionGroups.Rights rights,
+                          boolean apply) {
         _users = users;
         _defaults = defaults;
         _rights = rights;
@@ -104,7 +105,7 @@ public final class GlftpdImporter {
 
     private void group(GlftpdPlan.GroupPlan plan) {
         String name = plan.getName();
-        String file = _rights.get(name.toLowerCase(Locale.ROOT));
+        String file = _rights.groups().get(name.toLowerCase(Locale.ROOT));
         // siteop and exempt are only ever filled by the flags of glftpd, which mean the same
         if (file != null && !name.equals("siteop") && !name.equals("exempt")) {
             if (_refused.add(name)) {
@@ -158,6 +159,12 @@ public final class GlftpdImporter {
         } catch (Exception e) {
             _report.add("user " + name + ": left untouched: " + e.getMessage());
             missingAdmin(plan);
+            return;
+        }
+        String file = _rights.users().get(name);
+        if (file != null) {
+            _report.add("user " + name + ": not created: the permissions of DrFTPD name -" + name + " (" + file
+                    + "), the account would get those rights");
             return;
         }
         boolean keepsPassword = canKeepPassword(plan);

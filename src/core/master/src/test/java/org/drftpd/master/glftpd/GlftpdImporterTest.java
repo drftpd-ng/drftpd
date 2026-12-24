@@ -26,6 +26,7 @@ import org.drftpd.master.usermanager.encryptedjavabeans.EncryptedBeanUser;
 import org.drftpd.master.usermanager.encryptedjavabeans.EncryptedBeanUserManager;
 import org.drftpd.master.usermanager.javabeans.BeanUser;
 import org.drftpd.master.usermanager.javabeans.BeanUserManager;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -43,6 +44,7 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -77,7 +79,7 @@ class GlftpdImporterTest {
     }
 
     private static List<String> importSample(AbstractUserManager um, boolean apply) throws Exception {
-        return new GlftpdImporter(um, new Properties(), Map.of(), apply).run(GlftpdConverterTest.plan());
+        return new GlftpdImporter(um, new Properties(), PermissionGroups.Rights.NONE, apply).run(GlftpdConverterTest.plan());
     }
 
     private static GlftpdPlan planOf(String masks, Path dir) throws Exception {
@@ -92,7 +94,7 @@ class GlftpdImporterTest {
     @Test
     void theSameMaskWrittenTwiceIsOneMask() throws Exception {
         AbstractUserManager um = encrypted(EncryptedBeanUserManager.PASSCRYPT_ARGON2);
-        List<String> report = new GlftpdImporter(um, new Properties(), Map.of(), true)
+        List<String> report = new GlftpdImporter(um, new Properties(), PermissionGroups.Rights.NONE, true)
                 .run(planOf("IP 1.2.3.4\nIP *@1.2.3.4\n", dir.resolve("glftpd")));
         assertTrue(report.contains("Created 1 users and 1 groups"), report.toString());
         assertEquals(1, um.getUserByName("carl").getHostMaskCollection().size());
@@ -127,7 +129,7 @@ class GlftpdImporterTest {
             }
         };
         new DummyGlobalContext().setUserManager(um);
-        List<String> report = new GlftpdImporter(um, new Properties(), Map.of(), true)
+        List<String> report = new GlftpdImporter(um, new Properties(), PermissionGroups.Rights.NONE, true)
                 .run(planOf("IP *@1.2.3.4\n", dir.resolve("glftpd")));
         assertTrue(report.stream().anyMatch(l -> l.startsWith("user carl: FAILED")), report.toString());
         assertEquals(List.of(), saved);
@@ -144,8 +146,9 @@ class GlftpdImporterTest {
         Files.writeString(config.resolve("y.conf.dist"), "1.perms=!=vip *\n");
         Files.writeString(config.resolve("z.conf"), "# perms =exempt\n");
         Files.writeString(config.resolve("z.conf.dist"), "perms =nogroup\n");
-        Map<String, String> rights = PermissionGroups.read(dir.resolve("config"));
-        assertEquals(Set.of("siteop", "staff", "vip"), rights.keySet());
+        Files.writeString(dir.resolve("config/perms.conf.dist"), "upload * *\n");
+        PermissionGroups.Rights rights = PermissionGroups.read(dir.resolve("config"));
+        assertEquals(Set.of("siteop", "staff", "vip"), rights.groups().keySet());
 
         List<String> report = new GlftpdImporter(um, new Properties(), rights, true).run(GlftpdConverterTest.plan());
         assertTrue(report.stream().anyMatch(l -> l.startsWith("group STAFF: not created") && l.contains("commands/x.conf")),
@@ -156,6 +159,66 @@ class GlftpdImporterTest {
         assertFalse(alice.isMemberOf("VIP"));
         assertTrue(alice.isAdmin(), "siteop comes from the flag");
         assertFalse(dir.resolve("groups/STAFF.json").toFile().exists());
+    }
+
+    @Test
+    void aUserNamedByAPermissionIsLeftOut() throws Exception {
+        AbstractUserManager um = encrypted(EncryptedBeanUserManager.PASSCRYPT_ARGON2);
+        Path config = Files.createDirectories(dir.resolve("config/commands/ftp"));
+        Files.writeString(config.resolve("x.conf"), "perms =siteop -alice\nhelp.specific -bob\n");
+        // a rule which shuts out gives nothing, and a name is compared as DrFTPD does, with its case
+        Files.writeString(dir.resolve("config/perms.conf"), "upload /x/* !-bob -Carol *\n# -carol\n");
+        PermissionGroups.Rights rights = PermissionGroups.read(dir.resolve("config"));
+
+        for (boolean apply : new boolean[]{false, true}) {
+            List<String> report = new GlftpdImporter(um, new Properties(), rights, apply)
+                    .run(GlftpdConverterTest.plan());
+            assertTrue(report.stream().anyMatch(l -> l.startsWith("user alice: not created")
+                    && l.contains("commands/ftp/x.conf")), report.toString());
+            assertTrue(report.stream().anyMatch(l -> l.startsWith(apply ? "Created 2 users" : "Would create 2 users")),
+                    report.toString());
+        }
+        assertFalse(dir.resolve("users/alice.json").toFile().exists());
+        assertTrue(dir.resolve("users/bob.json").toFile().exists());
+        assertTrue(dir.resolve("users/carol.json").toFile().exists());
+    }
+
+    /* Windows only lets some accounts make symbolic links */
+    private static void link(Path link, Path target) {
+        try {
+            Files.createSymbolicLink(link, target.toAbsolutePath());
+        } catch (IOException | UnsupportedOperationException e) {
+            Assumptions.abort("no symbolic links here: " + e);
+        }
+    }
+
+    @Test
+    void linkedDirectoriesAreRead() throws Exception {
+        Path commands = Files.createDirectories(dir.resolve("elsewhere/commands/ftp"));
+        Files.writeString(commands.resolve("x.conf"), "perms =staff\n");
+        Path plugins = Files.createDirectories(dir.resolve("elsewhere/plugins"));
+        Files.writeString(plugins.resolve("p.conf"), "perms =vip\n");
+        Path real = Files.createDirectories(dir.resolve("real"));
+        Files.writeString(real.resolve("perms.conf"), "upload * =ind\n");
+        link(real.resolve("commands"), dir.resolve("elsewhere/commands"));
+        link(real.resolve("plugins"), plugins);
+        link(real.resolve("again"), real); // a loop
+        link(dir.resolve("config"), real);
+
+        assertEquals(Set.of("staff", "vip", "ind"),
+                PermissionGroups.read(dir.resolve("config")).groups().keySet());
+    }
+
+    @Test
+    void aConfigurationWithoutPermissionsOrCommandsIsRefused() throws Exception {
+        Path config = Files.createDirectories(dir.resolve("config/commands/ftp"));
+        assertThrows(IOException.class, () -> PermissionGroups.read(dir.resolve("config")));
+        Files.writeString(config.resolve("x.conf"), "perms *\n");
+        assertThrows(IOException.class, () -> PermissionGroups.read(dir.resolve("config")));
+        Files.writeString(dir.resolve("config/perms.conf"), "upload * *\n");
+        PermissionGroups.read(dir.resolve("config"));
+        Files.delete(config.resolve("x.conf"));
+        assertThrows(IOException.class, () -> PermissionGroups.read(dir.resolve("config")));
     }
 
     @Test
@@ -212,7 +275,7 @@ class GlftpdImporterTest {
             Files.createDirectories(each);
             AbstractUserManager um = new Encrypted(each.toFile(), each.toFile(), scheme);
             new DummyGlobalContext().setUserManager(um);
-            List<String> report = new GlftpdImporter(um, new Properties(), Map.of(), false).run(GlftpdConverterTest.plan());
+            List<String> report = new GlftpdImporter(um, new Properties(), PermissionGroups.Rights.NONE, false).run(GlftpdConverterTest.plan());
             assertTrue(report.stream().anyMatch(l -> l.startsWith("user alice") && l.contains("needs a new password")),
                     report.toString());
         }

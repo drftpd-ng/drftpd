@@ -39,7 +39,6 @@ import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
-import java.util.Map;
 import java.util.Properties;
 
 /**
@@ -67,12 +66,12 @@ public class GlftpdImport extends CommandInterface {
         if (apply) {
             logger.info("'{}' runs the glftpd import", request.getUser());
         }
-        Map<String, String> rights;
+        PermissionGroups.Rights rights;
         try {
             rights = PermissionGroups.read(Path.of(ConfigLoader.configPath("config")));
         } catch (IOException e) {
-            // without them a group of glftpd could be given rights by its name
-            logger.error("Unable to read the configuration to find the groups with rights", e);
+            // without them a group or user of glftpd could be given rights by its name
+            logger.error("Unable to read the configuration to find the names with rights", e);
             return new CommandResponse(550, "Unable to read the configuration, nothing was done");
         }
         return run(Path.of(ConfigLoader.configPath(DIRECTORY)), (AbstractUserManager) GlobalContext.getGlobalContext().getUserManager(),
@@ -80,7 +79,7 @@ public class GlftpdImport extends CommandInterface {
     }
 
     static synchronized CommandResponse run(Path dir, AbstractUserManager users, Properties defaults,
-                                            Map<String, String> rights, boolean apply) {
+                                            PermissionGroups.Rights rights, boolean apply) {
         Path conf = dir.resolve("glftpd.conf");
         if (!Files.isRegularFile(conf)) {
             return new CommandResponse(550, "No " + DIRECTORY + "/glftpd.conf. Copy glftpd.conf, etc/passwd, "

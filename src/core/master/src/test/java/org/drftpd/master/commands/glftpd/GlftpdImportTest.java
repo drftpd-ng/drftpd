@@ -18,6 +18,7 @@
 package org.drftpd.master.commands.glftpd;
 
 import org.drftpd.master.commands.CommandResponse;
+import org.drftpd.master.glftpd.PermissionGroups;
 import org.drftpd.master.tests.DummyGlobalContext;
 import org.drftpd.master.usermanager.javabeans.BeanUserManager;
 import org.junit.jupiter.api.BeforeEach;
@@ -72,7 +73,7 @@ class GlftpdImportTest {
     }
 
     private CommandResponse run(boolean apply) {
-        return GlftpdImport.run(_files, _users, new Properties(), Map.of(), apply);
+        return GlftpdImport.run(_files, _users, new Properties(), PermissionGroups.Rights.NONE, apply);
     }
 
     private static String text(CommandResponse response) {
@@ -107,7 +108,7 @@ class GlftpdImportTest {
 
     @Test
     void withoutTheFilesItSaysWhatToCopy() {
-        CommandResponse response = GlftpdImport.run(dir.resolve("none"), _users, new Properties(), Map.of(), true);
+        CommandResponse response = GlftpdImport.run(dir.resolve("none"), _users, new Properties(), PermissionGroups.Rights.NONE, true);
         assertEquals(550, response.getCode());
         assertTrue(response.getMessage().contains("glftpd-import/glftpd.conf"), response.getMessage());
     }

@@ -19,37 +19,60 @@ package org.drftpd.master.glftpd;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileSystemLoopException;
+import java.nio.file.FileVisitOption;
+import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.SimpleFileVisitor;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import java.util.stream.Stream;
 
 /**
- * The group names which the configuration of DrFTPD gives rights to ("=group" in a permission), read from the
- * files which are loaded: X.conf, or X.conf.dist where there is no X.conf. A group of another site which got
- * one of these names would get those rights.
+ * The group and user names which the configuration of DrFTPD gives rights to ("=group" and "-user" in a
+ * permission), read from the files which are loaded: X.conf, or X.conf.dist where there is no X.conf. A group
+ * or a user of another site which got one of these names would get those rights.
  */
 public final class PermissionGroups {
 
     private static final Pattern GROUP = Pattern.compile("(?:^|[\\s=])!?=([A-Za-z0-9_.\\-]+)");
 
+    /* "!-user" only shuts somebody out, so it is not one of these */
+    private static final Pattern USER = Pattern.compile("(?:^|[\\s=])-([^\\s,;]+)");
+
+    /**
+     * @param groups group name in lower case to the file which names it
+     * @param users  user name, as written, to the file which names it
+     */
+    public record Rights(Map<String, String> groups, Map<String, String> users) {
+        public static final Rights NONE = new Rights(Map.of(), Map.of());
+    }
+
     private PermissionGroups() {
     }
 
     /**
-     * @return the group name in lower case to the file which names it
+     * @throws IOException if a file or a directory can't be read, or if there is no permission file or no
+     *                     command file: then nothing is known about the rights
      */
-    public static Map<String, String> read(Path config) throws IOException {
-        List<Path> files;
-        try (Stream<Path> paths = Files.walk(config)) {
-            files = paths.filter(Files::isRegularFile).filter(PermissionGroups::isLoaded).sorted().toList();
+    public static Rights read(Path config) throws IOException {
+        List<Path> files = files(config);
+        List<String> names = files.stream().map(file -> name(config, file)).toList();
+        if (names.stream().noneMatch(n -> n.equals("perms.conf") || n.equals("perms.conf.dist"))) {
+            throw new IOException("there is no perms.conf in " + config);
+        }
+        if (names.stream().noneMatch(n -> n.startsWith("commands/"))) {
+            throw new IOException("there is no command file in " + config.resolve("commands"));
         }
         Map<String, String> groups = new HashMap<>();
+        Map<String, String> users = new HashMap<>();
         for (Path file : files) {
             // not UTF-8: only ASCII matters here, and every byte can be read
             for (String line : Files.readAllLines(file, StandardCharsets.ISO_8859_1)) {
@@ -59,12 +82,45 @@ public final class PermissionGroups {
                 }
                 Matcher matcher = GROUP.matcher(text);
                 while (matcher.find()) {
-                    groups.putIfAbsent(matcher.group(1).toLowerCase(Locale.ROOT),
-                            config.relativize(file).toString().replace('\\', '/'));
+                    groups.putIfAbsent(matcher.group(1).toLowerCase(Locale.ROOT), name(config, file));
+                }
+                matcher = USER.matcher(text);
+                while (matcher.find()) {
+                    users.putIfAbsent(matcher.group(1), name(config, file));
                 }
             }
         }
-        return groups;
+        return new Rights(groups, users);
+    }
+
+    private static String name(Path config, Path file) {
+        return config.relativize(file).toString().replace('\\', '/');
+    }
+
+    /* links are followed: admins keep the configuration, or parts of it, somewhere else */
+    private static List<Path> files(Path config) throws IOException {
+        List<Path> files = new ArrayList<>();
+        Files.walkFileTree(config, EnumSet.of(FileVisitOption.FOLLOW_LINKS), Integer.MAX_VALUE,
+                new SimpleFileVisitor<>() {
+                    @Override
+                    public FileVisitResult visitFile(Path file, BasicFileAttributes attributes) {
+                        if (attributes.isRegularFile() && isLoaded(file)) {
+                            files.add(file);
+                        }
+                        return FileVisitResult.CONTINUE;
+                    }
+
+                    @Override
+                    public FileVisitResult visitFileFailed(Path file, IOException e) throws IOException {
+                        // a link back to a directory which is being read already
+                        if (e instanceof FileSystemLoopException) {
+                            return FileVisitResult.CONTINUE;
+                        }
+                        throw e;
+                    }
+                });
+        files.sort(null);
+        return files;
     }
 
     private static boolean isLoaded(Path file) {
