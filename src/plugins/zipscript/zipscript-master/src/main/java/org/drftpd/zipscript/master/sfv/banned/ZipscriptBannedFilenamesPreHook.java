@@ -17,8 +17,8 @@
  */
 package org.drftpd.zipscript.master.sfv.banned;
 
-import org.bushe.swing.event.annotation.AnnotationProcessor;
-import org.bushe.swing.event.annotation.EventSubscriber;
+import org.drftpd.master.event.AnnotationProcessor;
+import org.drftpd.master.event.EventSubscriber;
 import org.drftpd.common.extensibility.CommandHook;
 import org.drftpd.common.extensibility.HookType;
 import org.drftpd.common.util.ConfigLoader;

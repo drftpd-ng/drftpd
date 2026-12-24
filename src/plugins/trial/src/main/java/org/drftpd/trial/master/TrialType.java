@@ -26,7 +26,13 @@ import org.drftpd.master.cron.TimeManager;
 import org.drftpd.master.permissions.Permission;
 import org.drftpd.master.usermanager.User;
 import org.drftpd.master.usermanager.util.UserComparator;
+import org.drftpd.master.util.CalendarUtils;
 
+import java.time.DayOfWeek;
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.time.ZonedDateTime;
+import java.time.temporal.TemporalAdjusters;
 import java.util.*;
 
 /**
@@ -124,38 +130,30 @@ public abstract class TrialType {
     }
 
     protected String getRemainingTime() {
-        Calendar cal = Calendar.getInstance();
-        Calendar cal2 = (Calendar) cal.clone();
+        DayOfWeek firstDayOfWeek = _euroTime ? DayOfWeek.MONDAY : CalendarUtils.defaultFirstDayOfWeek();
+        return remainingTime(ZonedDateTime.now(), firstDayOfWeek, _period);
+    }
 
-        if (_euroTime) {
-            cal.setFirstDayOfWeek(Calendar.MONDAY);
-            cal2.setFirstDayOfWeek(Calendar.MONDAY);
-        }
+    static String remainingTime(ZonedDateTime now, DayOfWeek firstDayOfWeek, int period) {
+        // The period ends at the start (with the same milliseconds) of the next day, week or month: 3 = daily,
+        // 2 = weekly, 1 = monthly
+        LocalDate today = now.toLocalDate();
+        LocalDate first = switch (period) {
+            case 1 -> today.withDayOfMonth(1);
+            case 2 -> today.with(TemporalAdjusters.previousOrSame(firstDayOfWeek));
+            default -> today;
+        };
+        // A midnight that exists twice is the later one, one that DST skips moves forward
+        ZonedDateTime end = first.atTime(LocalTime.ofNanoOfDay(now.getNano())).atZone(now.getZone())
+                .withLaterOffsetAtOverlap();
+        end = switch (period) {
+            case 1 -> end.plusMonths(1).withLaterOffsetAtOverlap();
+            case 2 -> end.plusWeeks(1);
+            case 3 -> end.plusDays(1);
+            default -> end;
+        };
 
-        cal.set(Calendar.HOUR_OF_DAY, 0);
-        cal.set(Calendar.MINUTE, 0);
-        cal.set(Calendar.SECOND, 0);
-        // 3 = daily | 2 = weekly | 1 = monthly
-
-        switch (_period) {
-            case 1 -> {
-                cal.set(Calendar.DAY_OF_MONTH, 1);
-                cal.add(Calendar.MONTH, 1);
-            }
-            case 2 -> {
-                cal.set(Calendar.DAY_OF_WEEK, cal.getFirstDayOfWeek());
-                cal.add(Calendar.WEEK_OF_MONTH, 1);
-            }
-            case 3 -> {
-                cal.add(Calendar.DAY_OF_MONTH, 1);
-            }
-        }
-
-        //logger.debug("TrialType DateCheck: "+this.getPeriod() + " ~ " + this.getPeriodStr());
-        //logger.debug("TrialType DateCheck 1: "+ cal.getTime());
-        //logger.debug("TrialType DateCheck 2: "+ cal2.getTime());
-
-        long diff = cal.getTimeInMillis() - cal2.getTimeInMillis();
+        long diff = end.toInstant().toEpochMilli() - now.toInstant().toEpochMilli();
         long diffSeconds = diff / 1000;
         long diffMinutes = diff / (60 * 1000);
         long diffHours = diff / (60 * 60 * 1000);

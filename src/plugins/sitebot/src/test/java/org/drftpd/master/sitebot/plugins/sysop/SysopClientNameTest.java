@@ -17,10 +17,10 @@
  */
 package org.drftpd.master.sitebot.plugins.sysop;
 
-import org.bushe.swing.event.EventSubscriber;
 import org.drftpd.master.GlobalContext;
 import org.drftpd.master.commands.CommandRequest;
 import org.drftpd.master.commands.CommandResponse;
+import org.drftpd.master.event.EventSubscriber;
 import org.drftpd.master.network.BaseFtpConnection;
 import org.drftpd.master.network.ClientName;
 import org.drftpd.master.sitebot.plugins.sysop.event.SysopEvent;
@@ -48,9 +48,22 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 public class SysopClientNameTest {
 
     private final BlockingQueue<SysopEvent> _events = new LinkedBlockingQueue<>();
-    private final EventSubscriber<SysopEvent> _subscriber = _events::add;
+    private final Subscriber _subscriber = new Subscriber(_events);
     private HashMap<String, Integer> _oldConfig;
     private TestConnection _conn;
+
+    public static class Subscriber {
+        private final BlockingQueue<SysopEvent> _events;
+
+        Subscriber(BlockingQueue<SysopEvent> events) {
+            _events = events;
+        }
+
+        @EventSubscriber
+        public void onSysopEvent(SysopEvent event) {
+            _events.add(event);
+        }
+    }
 
     static class TestConnection extends BaseFtpConnection {
         void login(String user) {
@@ -67,12 +80,12 @@ public class SysopClientNameTest {
         // no LOGIN messages, only the client ones
         SysopManager.CONFIG.put("USER", 1);
         _conn = new TestConnection();
-        GlobalContext.getEventService().subscribeStrongly(SysopEvent.class, _subscriber);
+        GlobalContext.getEventService().subscribe(_subscriber);
     }
 
     @AfterEach
     void tearDown() {
-        GlobalContext.getEventService().unsubscribe(SysopEvent.class, _subscriber);
+        GlobalContext.getEventService().unsubscribe(_subscriber);
         SysopManager.CONFIG = _oldConfig;
     }
 

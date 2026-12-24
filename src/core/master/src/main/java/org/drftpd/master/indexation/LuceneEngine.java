@@ -69,13 +69,14 @@ import org.apache.lucene.store.SimpleFSLockFactory;
 import org.apache.lucene.util.BytesRef;
 import org.apache.lucene.util.Version;
 import org.apache.lucene.util.automaton.TooComplexToDeterminizeException;
-import org.bushe.swing.event.annotation.AnnotationProcessor;
+import org.drftpd.master.event.AnnotationProcessor;
 import org.drftpd.common.extensibility.ServiceTypes;
 import org.drftpd.common.util.Bytes;
 import org.drftpd.common.util.ConfigLoader;
 import org.drftpd.master.GlobalContext;
 import org.drftpd.master.indexation.AdvancedSearchParams.InodeType;
 import org.drftpd.master.indexation.analysis.AlphanumericalAnalyzer;
+import org.drftpd.master.util.LegacyDateTimeFormatter;
 import org.drftpd.master.vfs.DirectoryHandle;
 import org.drftpd.master.vfs.InodeHandle;
 import org.drftpd.master.vfs.VirtualFileSystem;
@@ -89,7 +90,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.security.SecureRandom;
 import java.text.DateFormat;
-import java.text.SimpleDateFormat;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Date;
@@ -393,7 +394,7 @@ public class LuceneEngine implements IndexEngineInterface {
         Path target = null;
         try {
             source = _indexPath.toRealPath();
-            String suffix = new SimpleDateFormat("yyyyMMdd-HHmmss").format(new Date());
+            String suffix = LegacyDateTimeFormatter.ofPattern("yyyyMMdd-HHmmss").format(Instant.now());
             target = source.resolveSibling(source.getFileName() + INCOMPATIBLE_SUFFIX + suffix);
             for (int i = 1; Files.exists(target); i++) {
                 target = source.resolveSibling(source.getFileName() + INCOMPATIBLE_SUFFIX + suffix + "-" + i);
