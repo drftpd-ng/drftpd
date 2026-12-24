@@ -133,8 +133,18 @@ message.sendDelay=300
 
 # This section allows you to override default CTCP response from the bot,
 #  if not set then the builtin default response will be used.
+# The default version response contains the DrFTPD version, set ctcp.version to
+#  another text to hide it. A change of these two needs a restart of the master.
 #ctcp.version=
 #ctcp.finger=
+
+# Answer CTCP requests (VERSION, PING, TIME, FINGER) sent to the bot or to one of
+#  its channels. With false the bot never answers them. Any other value is logged
+#  as invalid and the bot does not answer. A change applies after SITE RELOAD.
+# The bot sends at most 5 of these replies at once and then one every 3 seconds,
+#  requests over this limit are ignored.
+# Default: [true]
+ctcp.reply=true
 
 # Command trigger identifier, lines sent to channels or to the bot via a
 #  private message beginning with this are treated as commands.
