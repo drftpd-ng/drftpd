@@ -1145,6 +1145,25 @@ Optional, nothing changes without ssl.client_auth in master.conf (issue #136). T
 - usercertrequired is for FTP logins. The IRC commands that take a user name and password don't ask for a
   certificate.
 
+### SiteBot: rate limits for replies (5.0)
+
+The sitebot limits how often it answers other IRC users. Nothing has to be configured, and at normal use
+nothing changes. Requests over a limit are ignored, not answered later; the log gets at most one WARN per
+minute for each kind ("Too many ..."). A sender is its user@host, whatever nick it uses.
+
+- CTCP VERSION, PING, TIME and FINGER, sent to the bot or to a channel: 5 replies at once, then one every
+  3 seconds (one sender: 4, then one every 10 seconds). A PING argument is sent back up to 80 characters.
+- DH1080_INIT: 10 at once, then one every 5 seconds (one sender: 3, then one every 20 seconds). Exchanges
+  started by the bot are not limited.
+- The hint to set a key, after an unencrypted private message: 5 at once, then one every 5 seconds (one
+  sender: 3, then one every 20 seconds).
+- Private commands of users who are not linked to an ftp user (!ident for example): 20 at once, then one
+  every second (one sender: 5, then one every 5 seconds). Linked users and commands in a channel are not
+  limited.
+- Invites to a configured channel: 3 per channel at once, then one every 10 seconds.
+- New ctcp.reply in irc.conf, default true. false: the bot never answers CTCP requests. It applies after
+  SITE RELOAD. To hide only the DrFTPD version set ctcp.version, which needs a restart of the master.
+
 ### Plugins: what plugin authors must change (5.0)
 
 This only concerns you if you write plugins or use plugins that are not part of DrFTPD. The plugins that
