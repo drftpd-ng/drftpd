@@ -62,6 +62,7 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.net.SocketTimeoutException;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.DirectoryNotEmptyException;
 import java.nio.file.Files;
@@ -83,6 +84,9 @@ import java.util.zip.CheckedInputStream;
 public class Slave {
 
     public static final boolean isWindows = System.getProperty("os.name").startsWith("Windows");
+    /** On Windows a refused move is tried again this many times, this many milliseconds apart. */
+    private static final int MOVE_RETRIES = 50;
+    private static final long MOVE_RETRY_DELAY = 20;
 
     public static final String VERSION = Version.getDisplay();
 
@@ -835,22 +839,50 @@ public class Slave {
     /**
      * Moves a file or directory, as an atomic rename where the file system allows it (this also replaces an
      * existing file). Otherwise, for example across a mount point inside a root, it falls back to a plain move.
+     * <p>
+     * Windows refuses to rename a directory while a file in it is open. Files are often open for a few milliseconds
+     * only (a sample being read, a virus scanner), so the move is tried again for about one second there.
      */
     private static void move(File from, File to, boolean replace) throws IOException {
-        try {
+        for (int attempt = 0; ; attempt++) {
             try {
-                Files.move(from.toPath(), to.toPath(), StandardCopyOption.ATOMIC_MOVE);
-            } catch (AtomicMoveNotSupportedException e) {
-                if (replace) {
-                    Files.move(from.toPath(), to.toPath(), StandardCopyOption.REPLACE_EXISTING);
-                } else {
-                    Files.move(from.toPath(), to.toPath());
+                moveOnce(from, to, replace);
+                return;
+            } catch (AccessDeniedException e) {
+                if (!isWindows || attempt == MOVE_RETRIES || !waitBeforeRetry()) {
+                    throw moveFailed(from, to, e);
                 }
+            } catch (IOException e) {
+                throw moveFailed(from, to, e);
             }
-        } catch (IOException e) {
-            PermissionDeniedException pde = new PermissionDeniedException("renameTo(" + from + ", " + to + ") failed: " + e);
-            pde.initCause(e);
-            throw pde;
+        }
+    }
+
+    private static boolean waitBeforeRetry() {
+        try {
+            Thread.sleep(MOVE_RETRY_DELAY);
+            return true;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
+    }
+
+    private static PermissionDeniedException moveFailed(File from, File to, IOException e) {
+        PermissionDeniedException pde = new PermissionDeniedException("renameTo(" + from + ", " + to + ") failed: " + e);
+        pde.initCause(e);
+        return pde;
+    }
+
+    private static void moveOnce(File from, File to, boolean replace) throws IOException {
+        try {
+            Files.move(from.toPath(), to.toPath(), StandardCopyOption.ATOMIC_MOVE);
+        } catch (AtomicMoveNotSupportedException e) {
+            if (replace) {
+                Files.move(from.toPath(), to.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            } else {
+                Files.move(from.toPath(), to.toPath());
+            }
         }
     }
 
