@@ -22,7 +22,6 @@ import org.junit.jupiter.api.Test;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.util.ArrayList;
-import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 import java.util.TimeZone;
@@ -55,7 +54,7 @@ public class DatedSectionPinningTest {
             var format = DatedSection.createDateFormat(pattern, Locale.forLanguageTag(localeTag), european);
             List<String> names = new ArrayList<>();
             for (String instant : INSTANTS) {
-                names.add(format.format(Date.from(Instant.parse(instant))));
+                names.add(format.format(Instant.parse(instant)));
             }
             return String.join("|", names);
         });

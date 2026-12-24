@@ -20,8 +20,13 @@ package org.drftpd.find.master;
 import java.text.DateFormat;
 import java.text.ParsePosition;
 import java.text.SimpleDateFormat;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.regex.Pattern;
+import org.drftpd.master.util.LegacyDateTimeFormatter;
 
 /**
  * Pure helper logic for the find <tt>-dupe</tt> option, kept free of the VFS so it can be unit tested.
@@ -351,19 +356,16 @@ public final class DupeUtils {
         if (date == null || pos.getErrorIndex() >= 0 || pos.getIndex() != text.length()) {
             return false;
         }
-        Calendar calendar = (Calendar) lenient.getCalendar().clone();
-        calendar.setTime(date);
-        int year = calendar.get(Calendar.YEAR);
+        ZoneId zone = lenient.getTimeZone().toZoneId();
+        int year = date.toInstant().atZone(zone).getYear();
         // From the start of the previous year to the end of the next one, the week 53 text of a year is
         // produced at the start of the calendar year, up to a year before the week year based date
-        calendar.clear();
-        calendar.set(year - 1, Calendar.JANUARY, 1, 12, 0, 0);
+        LocalDateTime noon = LocalDateTime.of(year - 1, 1, 1, 12, 0);
         DateFormat f = (DateFormat) format.clone();
         for (int day = 0; day < 3 * 366; day++) {
-            if (f.format(calendar.getTime()).equals(text)) {
+            if (f.format(Date.from(noon.plusDays(day).atZone(zone).toInstant())).equals(text)) {
                 return true;
             }
-            calendar.add(Calendar.DAY_OF_YEAR, 1);
         }
         return false;
     }
@@ -654,7 +656,7 @@ public final class DupeUtils {
      */
     public static RunResult run(List<DupeGroup> groups, int limit, boolean quiet, long now, long minAgeMillis,
                                 DupeFileSystem fs, DupeActor actor) {
-        SimpleDateFormat dateFormat = new SimpleDateFormat("yyyy.MM.dd HH:mm:ss");
+        DateTimeFormatter dateFormat = LegacyDateTimeFormatter.ofPattern("yyyy.MM.dd HH:mm:ss");
         List<String> lines = new ArrayList<>();
         Set<String> touched = new LinkedHashSet<>();
         int results = 0;
@@ -668,7 +670,7 @@ public final class DupeUtils {
                 lines.add("Dupe " + group.kept().name() + " (" + group.copies().size() + " copies):");
                 for (Copy copy : group.copies()) {
                     lines.add("  " + status(group, copy, now, minAgeMillis).label() + " " + copy.path()
-                            + " (created " + dateFormat.format(new Date(copy.creationTime())) + ")");
+                            + " (created " + dateFormat.format(Instant.ofEpochMilli(copy.creationTime())) + ")");
                 }
             }
             if (actor != null) {
