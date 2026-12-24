@@ -469,17 +469,25 @@ key is set.
 
 All off unless set, an existing traffic.conf behaves as before. New keys of the Default, Kick and Ban
 types: x.stalltime=<5-3600> aborts a transfer which has moved no byte for that many seconds (at least
-30 are used for uploads and 60 for downloads; stalled downloads are only seen on upgraded slaves), x.grace=
-<1-3600> leaves the first seconds of a transfer alone. The global key history.size=<1-10000> keeps what
-was done in userdata/slowkicks.json, shown by SITE SLOWKICKS [user] (siteops; the command definition is
-in config/commands/ftp/traffic.conf, copy it from traffic.conf.dist). x.grace is enforced by the slave:
-upgrade the slaves too, an older slave ignores it and checks minspeed from the start.
+30 are used for uploads and 60 for downloads; stalled downloads are only seen on upgraded slaves),
+x.grace=<1-3600> leaves the first seconds of a transfer alone. The global key history.size=<1-10000>
+keeps what was done in userdata/slowkicks.json, shown by SITE SLOWKICKS [user] (siteops). x.grace is
+enforced by the slave: upgrade the slaves too, an older slave ignores it and checks minspeed from the
+start.
+
+Whatever the settings, an upgraded slave writes a download in pieces of 16 KB, counts the bytes once
+they are written, and reports its progress while it waits for the client.
+
+Plugins from elsewhere: TransferState.sendFile() and receiveFile(), and issueSendToSlave() and
+issueReceiveToSlave() of the issuer, take a new last argument, the grace time in milliseconds (0 for
+none). RemoteTransfer keeps its old methods.
 
 ### Zipscript: release statistics (5.0)
 
 relstats.enabled=true in zipscript.conf (off by default) records for every upload its user, group,
 size, transfer time and slave with the release directory. SITE RELSTATS [directory] (siteops) sums
-them up. Releases uploaded before are not counted, nor are files which were deleted, wiped or renamed. If you have your own
+them up. Releases uploaded before are not counted, nor are files which were deleted, wiped or
+renamed. If you have your own
 config/commands/ftp/zipscript.conf, add the SITE RELSTATS block from zipscript.conf.dist to it.
 
 ### Moving from glftpd (5.0)
