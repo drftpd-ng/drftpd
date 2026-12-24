@@ -214,6 +214,8 @@
 * Events (#601): DrFTPD has its own small event bus, the unmaintained org.bushe EventBus library is no
   longer shipped. Nothing changes for the plugins of DrFTPD. Plugins from elsewhere have to change their
   imports and be rebuilt, see "Plugins: what plugin authors must change" in UPGRADING.txt.
+* Slaves: aborting a download over TLS no longer hangs when the client had stopped reading. The abort
+  never returned, and the master did not hear of the end of the transfer. Upgrade the slaves to get this.
 
 ==== 4.0.13
 * Going back from 5.0: directories whose .dirProperties were saved by 5.0 now load instead of being
