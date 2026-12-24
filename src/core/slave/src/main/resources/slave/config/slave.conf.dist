@@ -83,9 +83,13 @@ slave.masterSSL=true
 
 # The local address of the PASV listeners and the source of the active connections to clients.
 # Leave it commented (or empty) to use bind.ip; '*' means all interfaces. With a list, an active
-#  connection uses the first address of the client's family, and a PASV listener the first address.
-# For now list one family only (all IPv4 or all IPv6) here, or in bind.ip when this is unset: with
-#  both, passive transfers of the clients of the other family fail (logged as a WARN at startup).
+#  connection uses the first address of the client's family (IPv4 or IPv6), and a passive listener
+#  (PASV, EPSV) the first address of the family of the address that the master gives the client:
+#  pasv_addr or pasv_addr6 of this slave. If pasv_addr is in the list, put it first in its family.
+# Without an address of that family here (or in a list in bind.ip), the slave refuses that transfer
+#  with a WARN and stays online; the master tries another slave. One address in bind.ip, with this
+#  unset, is used for both families as before.
+# A master older than this feature doesn't send the family: the first address is used then.
 # The master still advertises the slave's pasv_addr (or the address it connected from), not this.
 # An invalid value of either key, or an address that can't be bound at startup (checked with a
 #  test bind), stops the slave. Read at startup only.
