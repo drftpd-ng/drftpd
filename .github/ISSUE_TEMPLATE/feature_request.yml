@@ -1,0 +1,30 @@
+name: Feature request
+description: An idea or an improvement for DrFTPD
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What is missing?
+      description: What can you not do today, or what takes too much work? Describe the situation, not only the solution.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: How should it work?
+      description: Commands, config settings and their defaults, IRC output... as far as you have an idea.
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: What do you do today?
+      description: A workaround, a script, a plugin, or how another FTP server or tool solves it.
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Can you help?
+      options:
+        - label: I can test it on my site
+        - label: I would like to write the code myself
