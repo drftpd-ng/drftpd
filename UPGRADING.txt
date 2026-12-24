@@ -1145,6 +1145,18 @@ Optional, nothing changes without ssl.client_auth in master.conf (issue #136). T
 - usercertrequired is for FTP logins. The IRC commands that take a user name and password don't ask for a
   certificate.
 
+### SiteBot: SASL EXTERNAL and SCRAM (5.0)
+
+Optional, nothing changes without server.N.sasl.mechanism in irc.conf: the bot then uses SASL PLAIN as before.
+
+- SCRAM-SHA-256 or SCRAM-SHA-512: the bot proves that it knows the password without sending it. Use one the
+  network offers, for Libera.Chat that is SCRAM-SHA-512. Only printable ASCII in the username and password.
+- EXTERNAL: a TLS client certificate instead of a password. Set server.N.ssl.client_cert to a PEM file with
+  the certificate and its key. irc.conf.dist has the openssl command and the NickServ step.
+- The bot never falls back to PLAIN or another mechanism. A value that is not valid, a missing setting or an
+  unusable certificate file is logged as an ERROR: the server is skipped with sasl.required=true, otherwise
+  the bot connects without SASL.
+
 ### Plugins: what plugin authors must change (5.0)
 
 This only concerns you if you write plugins or use plugins that are not part of DrFTPD. The plugins that
