@@ -1218,6 +1218,86 @@ Optional, nothing changes without ssl.client_auth in master.conf (issue #136). T
 - usercertrequired is for FTP logins. The IRC commands that take a user name and password don't ask for a
   certificate.
 
+### The name of the FTP client, CLNT (5.0)
+
+Many FTP clients say their name and version with the CLNT command. DrFTPD threw it away. It now keeps it
+for the session. The name is whatever the client claims: anybody can send any name, and many clients send
+none, so don't use it to allow or refuse anyone.
+
+Some clients send CLNT before the login. The shipped core.conf.dist now allows that; until now DrFTPD
+answered "500 You are not allowed to do this". If you keep your own config/commands/ftp/core.conf, CLNT is
+still refused before the login until you change the perms line of its CLNT entry:
+
+    perms % *
+
+A name sent after the login is kept with either line.
+
+The name is cut to 64 characters. Only printable ASCII is kept, and '$' is removed.
+
+Log: one line per login in logs/master.log, at login or when CLNT arrives later. A client that changes its
+name during a session gets at most three more lines per login. If you keep your own
+config/log4j2-master.xml, add this inside <Loggers>, otherwise nothing is logged (the root level is warn):
+
+    <Logger name="org.drftpd.master.network.ClientName" level="info" additivity="false">
+        <AppenderRef ref="root" />
+    </Logger>
+
+IRC: off by default. To announce it to the sysops, add CLIENT=0 to config/plugins/sysop.conf and run
+SITE RELOAD. It is one extra message per login. It goes where the other sysop messages go, which is the
+default destination unless sysop.destination is set in irc.announce.conf, so set it to a staff channel.
+The theme key is sysop.client (variables ${user} and ${client}). A theme without it gets a built-in text.
+
+SITE WHO and SWHO: the default lines did not change. To show the client, add ${client} to the who.* or
+swho.* lines of your usermanagement.handler theme. It is empty for a client that sent no CLNT. Only SITE WHO
+and SWHO fill it: !uploaders, !leechers and !idlers use the who.* lines too and are open to everybody, so
+${client} is always empty there, as in bw and speed.
+
+sysop.conf: a value that is not 0, 1, 2 or 3 (CLIENT=on for example) now logs a warning in logs/sitebot.log
+and counts as 1, don't show, for that line. Spaces after a value are ignored.
+
+### SiteBot: rate limits for replies (5.0)
+
+The sitebot limits how often it answers other IRC users. Nothing has to be configured, and normal use
+stays under the limits. Requests over a limit are ignored, not answered later; the log gets at most one
+WARN per minute for each kind ("Too many ..."). Each limit is for all senders together, with a lower one
+per host (per /64 prefix for an IPv6 address), whatever nick and user name are used. While others use up
+the limit for all senders, a user who is not linked to an ftp user can get no answer: try again later.
+
+- CTCP VERSION, PING, TIME and FINGER, sent to the bot or to a channel: 5 replies at once, then one every
+  3 seconds (one host: 4, then one every 10 seconds). Linked users count like all others here. A PING
+  argument is sent back up to 80 characters.
+- DH1080_INIT with a valid key and an enabled mode: 10 at once, then one every 5 seconds (one host: 3,
+  then one every 20 seconds). Exchanges started by the bot are not limited.
+- The hint to set a key, after an unencrypted private message: 5 at once, then one every 5 seconds (one
+  host: 3, then one every 20 seconds).
+- Users linked to an ftp user have their own limit for DH1080_INIT and the hint, 3 per host and then one
+  every 20 seconds, that others can't use up (100 at once for all linked users, then one every second).
+- Private commands of users who are not linked to an ftp user (!ident for example): 20 at once, then one
+  every second (one host: 5, then one every 5 seconds). Linked users and commands in a channel are not
+  limited.
+- Invites to a configured channel: 3 per channel at once, then one every 10 seconds, and 100 at once for
+  all channels together, then one every second.
+- New ctcp.reply in irc.conf, default true. false: the bot never answers CTCP requests. It applies after
+  SITE RELOAD. To hide only the DrFTPD version set ctcp.version, which needs a restart of the master.
+
+### SiteBot: SASL EXTERNAL and SCRAM (5.0)
+
+Optional, nothing changes without server.N.sasl.mechanism in irc.conf: the bot then uses SASL PLAIN as before.
+
+- SCRAM-SHA-256 or SCRAM-SHA-512: the bot proves that it knows the password without sending it. Use one the
+  network offers, for Libera.Chat that is SCRAM-SHA-512. Only printable ASCII in the username and password.
+- EXTERNAL: a TLS client certificate instead of a password. Set server.N.ssl.client_cert to a PEM file with
+  the certificate and its key. irc.conf.dist has the openssl command and the NickServ step.
+- The bot never falls back to PLAIN or another mechanism. A value that is not valid, a missing setting or an
+  unusable certificate file is logged as an ERROR: the server is skipped with sasl.required=true, otherwise
+  the bot connects without SASL.
+- A server that does not accept the client certificate ends the connection. With sasl.required=false the
+  next attempt goes without SASL and without the certificate, and a WARN says so. The one after that tries
+  the certificate again.
+- sasl.required=true without a username and password still has no effect, but a WARN at startup now says so.
+- A connection that ends before the login is complete now counts as a failed attempt (as a SASL failure while
+  SASL is running). Before, the log said "Logged onto server", or the bot stopped after a reset connection.
+
 ### Plugins: what plugin authors must change (5.0)
 
 This only concerns you if you write plugins or use plugins that are not part of DrFTPD. The plugins that

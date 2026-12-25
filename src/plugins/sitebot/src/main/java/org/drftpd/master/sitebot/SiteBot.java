@@ -24,6 +24,7 @@ import org.drftpd.master.event.EventSubscriber;
 import org.drftpd.common.extensibility.ServiceTypes;
 import org.drftpd.common.misc.CaseInsensitiveConcurrentHashMap;
 import org.drftpd.common.misc.CaseInsensitiveHashMap;
+import org.drftpd.common.network.TlsConfigException;
 import org.drftpd.common.util.ConfigLoader;
 import org.drftpd.common.util.Version;
 import org.drftpd.master.GlobalContext;
@@ -33,23 +34,28 @@ import org.drftpd.master.commands.CommandResponseInterface;
 import org.drftpd.master.event.ReloadEvent;
 import org.drftpd.master.exceptions.FatalException;
 import org.drftpd.master.sitebot.blowfish.DecryptedText;
+import org.drftpd.master.sitebot.commands.UserHandler;
 import org.drftpd.master.sitebot.config.AnnounceConfig;
 import org.drftpd.master.sitebot.config.ChannelConfig;
 import org.drftpd.master.sitebot.config.ServerConfig;
 import org.drftpd.master.sitebot.config.SiteBotConfig;
 import org.drftpd.master.sitebot.event.InviteEvent;
+import org.drftpd.master.usermanager.NoSuchUserException;
+import org.drftpd.master.usermanager.User;
 import org.drftpd.master.util.LogMasker;
 import org.drftpd.master.vfs.DirectoryHandle;
 
 import javax.net.SocketFactory;
 import javax.net.ssl.SSLException;
 import javax.net.ssl.SSLSocket;
+import javax.net.ssl.X509ExtendedKeyManager;
 import java.io.*;
 import java.net.InetAddress;
 import java.net.Socket;
 import java.net.SocketTimeoutException;
 import java.nio.charset.Charset;
 import java.nio.charset.UnsupportedCharsetException;
+import java.nio.file.InvalidPathException;
 import java.util.*;
 import java.util.Map.Entry;
 import java.util.concurrent.*;
@@ -119,6 +125,29 @@ public class SiteBot implements ReplyConstants, Runnable {
      * response. Used from the IRC input thread and from command threads.
      */
     private final DH1080Exchanges _dh1080 = new DH1080Exchanges();
+    /** Longest argument of a CTCP PING that is sent back, clients use a short time stamp */
+    static final int MAX_CTCP_PING_LENGTH = 80;
+    /*
+     * Limits for what other IRC users can make the bot do, requests over the limit are dropped.
+     * The senders are told apart by host: nick and user are free to choose. A single host never uses
+     * up a limit for all senders, neither at once nor in the long run. Users linked to an ftp user
+     * don't share a limit with strangers, except for the CTCP replies: the ircd counts all of them.
+     */
+    // CTCP replies do not go through the output queue, so they must stay well below what an ircd
+    // accepts from a client next to the queue (a few lines at once, then about one per 2 seconds)
+    RateLimiter _ctcpLimiter = new RateLimiter(5, 3_000L, 4, 10_000L, RateLimiter::monotonicMillis);
+    // DH1080_INIT: a key computation and a reply each
+    RateLimiter _dh1080InitLimiter = new RateLimiter(10, 5_000L, 3, 20_000L, RateLimiter::monotonicMillis);
+    // The same from users linked to an ftp user
+    RateLimiter _linkedDh1080InitLimiter = new RateLimiter(100, 1_000L, 3, 20_000L, RateLimiter::monotonicMillis);
+    // The hint to set a key, sent to users who write to the bot unencrypted
+    RateLimiter _keyHintLimiter = new RateLimiter(5, 5_000L, 3, 20_000L, RateLimiter::monotonicMillis);
+    RateLimiter _linkedKeyHintLimiter = new RateLimiter(100, 1_000L, 3, 20_000L, RateLimiter::monotonicMillis);
+    // Private commands from users who are not linked to an ftp user
+    RateLimiter _unlinkedCommandLimiter = new RateLimiter(20, 1_000L, 5, 5_000L, RateLimiter::monotonicMillis);
+    // JOIN after an invite. Counted per channel, whoever invites: ChanServ may invite the bot to
+    // all its channels at once
+    RateLimiter _inviteLimiter = new RateLimiter(100, 1_000L, 3, 10_000L, RateLimiter::monotonicMillis);
     // Command Manager to use for executing commands
     private HashMap<String, Properties> _cmds;
     private CommandManagerInterface _commandManager;
@@ -145,6 +174,9 @@ public class SiteBot implements ReplyConstants, Runnable {
     static final long MIN_SASL_RETRY_BASE_MILLIS = 1000L;
     // Consecutive SASL failures with sasl.required=true, reset on a successful SASL login
     private int _saslFailures = 0;
+    // Servers with sasl.required=false that did not accept the client certificate: the next attempt goes without it
+    // and without SASL, the one after that tries it again
+    private final Set<ServerConfig> _withoutClientCert = new HashSet<>();
 
     /** Result of a single connection attempt, see {@link #connectOnce()}. */
     private enum ConnectOutcome { CONNECTED, CONNECTION_FAILED, SASL_FAILED }
@@ -379,7 +411,6 @@ public class SiteBot implements ReplyConstants, Runnable {
         _server = serverConfig.getHostName();
         _port = serverConfig.getPort();
         _password = serverConfig.getPassword();
-        SocketFactory factory = serverConfig.getSocketFactory();
         _inputThread = null;
         _outputThread = null;
 
@@ -390,22 +421,34 @@ public class SiteBot implements ReplyConstants, Runnable {
         // Clear everything we may have know about channels.
         this.removeAllChannels();
 
-        // SASL PLAIN sends the password base64 encoded: never over a connection without TLS unless allowed.
+        // Never without TLS unless allowed, and never another mechanism than the configured one.
         boolean useSasl = serverConfig.isSaslEnabled();
-        if (serverConfig.isSaslRefusedWithoutTls()) {
+        SaslMechanism mechanism = serverConfig.getSaslMechanism();
+        String refusal = serverConfig.getSaslRefusal();
+        X509ExtendedKeyManager clientKey = null;
+        if (_withoutClientCert.remove(serverConfig)) {
+            useSasl = false;
+        }
+        if (useSasl && refusal == null && mechanism == SaslMechanism.EXTERNAL) {
+            try {
+                clientKey = serverConfig.loadClientCert();
+            } catch (TlsConfigException | InvalidPathException e) {
+                refusal = "ssl.client_cert cannot be used: " + e.getMessage();
+            }
+        }
+        if (refusal != null) {
             useSasl = false;
             if (serverConfig.isSaslRequired()) {
-                logger.error("SASL is configured for {}:{} but use_ssl=false: refusing to send the SASL password in clear text"
-                        + " (set use_ssl=true, or sasl.allow_plaintext=true to override). sasl.required=true, skipping this server",
-                        _server, _port);
+                logger.error("SASL is configured for {}:{} but {}. sasl.required=true, skipping this server",
+                        _server, _port, refusal);
                 return ConnectOutcome.SASL_FAILED;
             }
-            logger.error("SASL is configured for {}:{} but use_ssl=false: refusing to send the SASL password in clear text"
-                    + " (set use_ssl=true, or sasl.allow_plaintext=true to override). Connecting without SASL",
-                    _server, _port);
+            logger.error("SASL is configured for {}:{} but {}. Connecting without SASL", _server, _port, refusal);
         }
+        SocketFactory factory = serverConfig.getSocketFactory(clientKey);
 
         String bindAddress = _config.getLocalBindHost();
+        boolean clientCertRefused = false;
         Socket socket;
         try {
             // Connect to the server.
@@ -443,13 +486,18 @@ public class SiteBot implements ReplyConstants, Runnable {
                     }
                 } else if (trust == ServerConfig.TlsTrust.UNVERIFIED && useSasl) {
                     logger.warn("sasl.allow_insecure_tls=true for {}: the server certificate is not verified,"
-                            + " a man in the middle could capture the SASL password", serverConfig.describe());
+                            + " a man in the middle could {}", serverConfig.describe(),
+                            mechanism == SaslMechanism.PLAIN ? "capture the SASL password"
+                                    : mechanism.isScram() ? "impersonate the server and guess the SASL password offline"
+                                    : "impersonate the server");
                 }
                 try {
                     ((SSLSocket) socket).startHandshake();
-                } catch (SSLException e) {
+                } catch (IOException e) {
+                    // With TLS 1.2 the server refuses the client certificate here, with TLS 1.3 usually later
+                    clientCertRefused = clientKey != null && !isServerCertificateFailure(e);
                     String reason = tlsFailureHint(serverConfig, trust);
-                    if (reason != null) {
+                    if (reason != null && !clientCertRefused && e instanceof SSLException) {
                         logger.error("TLS certificate verification of {} failed: {}. {}",
                                 serverConfig.describe(), e.getMessage(), reason);
                     }
@@ -463,6 +511,17 @@ public class SiteBot implements ReplyConstants, Runnable {
             logger.info("*** Connected to server [{}:{}]", _server, _port);
         } catch (IOException e) {
             // Something failed during connecting, connect() retries with another server
+            if (clientCertRefused) {
+                String reason = "the TLS handshake failed, the server may not accept the client certificate: "
+                        + e.getMessage();
+                if (serverConfig.isSaslRequired()) {
+                    logger.error("SASL EXTERNAL failed on {} ({}); sasl.required=true, not connecting without it",
+                            serverConfig.describe(), reason);
+                } else {
+                    skipClientCert(serverConfig, reason);
+                }
+                return ConnectOutcome.CONNECTION_FAILED;
+            }
             logger.warn("Connection to {}:{} failed with error {}, retrying or trying next server if one is available",
                     _server, _port, e.getMessage());
             return ConnectOutcome.CONNECTION_FAILED;
@@ -480,11 +539,11 @@ public class SiteBot implements ReplyConstants, Runnable {
         if (_password != null && !_password.equals("")) {
             OutputThread.sendRawLine(this, bwriter, "PASS " + _password);
         }
-        // IRCv3 capability negotiation and SASL PLAIN, only when configured for this server.
+        // IRCv3 capability negotiation and SASL, only when configured for this server.
         // CAP LS goes after PASS and before NICK/USER so the server holds registration until CAP END.
         SaslNegotiator sasl = null;
         if (useSasl) {
-            sasl = new SaslNegotiator(serverConfig.getSaslUsername(), serverConfig.getSaslPassword(),
+            sasl = new SaslNegotiator(mechanism, serverConfig.getSaslUsername(), serverConfig.getSaslPassword(),
                     serverConfig.isSaslRequired(), SaslNegotiator.DEFAULT_TIMEOUT_MILLIS);
             sendRawLines(bwriter, sasl.start(System.currentTimeMillis()));
         }
@@ -505,6 +564,7 @@ public class SiteBot implements ReplyConstants, Runnable {
         String line;
         int tries = 1;
         int maxNickLength = 0; // unknown until the server truncates a nick
+        boolean registered = false; // set when the server completed registration (004)
         while ((line = readRegistrationLine(socket, breader, bwriter, sasl)) != null) {
 
             // Quickly process PING requests otherwise we might be kicked offline during our
@@ -523,10 +583,17 @@ public class SiteBot implements ReplyConstants, Runnable {
                     }
                     sendRawLines(bwriter, result.getLinesToSend());
                 }
+                if (sasl.isAborted() && clientKey != null && !serverConfig.isSaslRequired()) {
+                    // no login without SASL on this connection, it is gone
+                    skipClientCert(serverConfig, sasl.getFailureReason());
+                    socket.close();
+                    _inputThread = null;
+                    return ConnectOutcome.CONNECTION_FAILED;
+                }
                 if (sasl.isAborted()) {
-                    // sasl.required=true and SASL did not succeed: drop this server and try the next one
-                    logger.warn("SASL required but failed on {}:{} ({}), retrying or trying next server if one is available",
-                            _server, _port, sasl.getFailureReason());
+                    // SASL did not succeed and is required, or the connection is lost: try the next server
+                    logger.warn("SASL {} on {}:{} ({}), retrying or trying next server if one is available",
+                            serverConfig.isSaslRequired() ? "required but failed" : "failed", _server, _port, sasl.getFailureReason());
                     OutputThread.sendRawLine(this, bwriter, "QUIT :SASL authentication failed");
                     socket.close();
                     _inputThread = null;
@@ -551,6 +618,7 @@ public class SiteBot implements ReplyConstants, Runnable {
                     }
                 } else if (code.equals("004")) {
                     // We're connected to the server.
+                    registered = true;
                     break;
                 } else if (code.equals("433")) {
                     if (_config.getAutoNick() && tries < MAX_AUTONICK_TRIES) {
@@ -582,6 +650,11 @@ public class SiteBot implements ReplyConstants, Runnable {
             }
         }
 
+        if (!registered) {
+            // readLine() returned null: the server closed the connection before completing registration
+            return connectionClosedDuringLogin(socket, "before registration completed");
+        }
+
         if (sasl != null && sasl.isAuthenticated()) {
             // reset the SASL backoff
             _saslFailures = 0;
@@ -590,7 +663,8 @@ public class SiteBot implements ReplyConstants, Runnable {
         // Find what the server considers our hostmask to be
         OutputThread.sendRawLine(this, bwriter, "WHOIS " + nick);
         String hostMask = "";
-        while ((line = breader.readLine()) != null) {
+        boolean whoisDone = false;
+        while ((line = readLoginLine(breader)) != null) {
 
             // Quickly process PING requests otherwise we might be kicked offline during our
             // connecting phase
@@ -614,15 +688,21 @@ public class SiteBot implements ReplyConstants, Runnable {
                 String ourUser = tokenizer.nextToken();
                 String ourHost = tokenizer.nextToken();
                 hostMask = ourNick + "!" + ourUser + "@" + ourHost;
+                whoisDone = true;
                 break;
             } else if (code.equals("318")) {
                 // End of whois reached.
+                whoisDone = true;
                 break;
             } else if (code.startsWith("4") || code.startsWith("5")) {
                 // Error returned from command
                 logger.error("Error returned from whois command: {}", line);
+                whoisDone = true;
                 break;
             }
+        }
+        if (!whoisDone) {
+            return connectionClosedDuringLogin(socket, "while waiting for the WHOIS reply");
         }
         this.setHostMask(hostMask);
 
@@ -651,26 +731,87 @@ public class SiteBot implements ReplyConstants, Runnable {
     }
 
     /**
+     * The server closed the connection (EOF) during login: clean up and report a connection failure
+     * so that {@link #connect()} retries, instead of going on as if we were logged on.
+     */
+    private ConnectOutcome connectionClosedDuringLogin(Socket socket, String when) {
+        logger.warn("Connection to {}:{} was closed by the server {}, retrying or trying next server if one is available",
+                _server, _port, when);
+        try {
+            socket.close();
+        } catch (IOException e) {
+            // already closing, nothing to do
+        }
+        _inputThread = null;
+        return ConnectOutcome.CONNECTION_FAILED;
+    }
+
+    /**
+     * Remembers that a server with sasl.required=false did not accept the client certificate, so that the next
+     * attempt on it registers without SASL instead of failing for ever.
+     */
+    private void skipClientCert(ServerConfig serverConfig, String reason) {
+        logger.warn("SASL EXTERNAL failed on {} ({}). Connecting without SASL and without the client certificate on the"
+                + " next attempt", serverConfig.describe(), reason);
+        _withoutClientCert.add(serverConfig);
+    }
+
+    /**
+     * @return true when a TLS handshake failed because we did not accept the certificate of the server
+     */
+    private static boolean isServerCertificateFailure(Throwable e) {
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            if (t instanceof java.security.cert.CertificateException) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
      * Reads one line during registration. While a SASL negotiation is pending the read is bounded
      * by the negotiation timeout; when it expires the negotiator falls back (CAP END) or aborts
-     * and an empty line is returned so the caller can check the negotiator state.
+     * and an empty line is returned so the caller can check the negotiator state. The same goes for a connection
+     * that ends meanwhile.
      */
     private String readRegistrationLine(Socket socket, BufferedReader breader, BufferedWriter bwriter,
                                         SaslNegotiator sasl) throws IOException {
         if (sasl == null) {
-            return breader.readLine();
+            return readLoginLine(breader);
         }
         if (!sasl.isPending()) {
             socket.setSoTimeout(0);
-            return breader.readLine();
+            return readLoginLine(breader);
         }
         long now = System.currentTimeMillis();
         socket.setSoTimeout((int) Math.max(1L, Math.min(Integer.MAX_VALUE, sasl.millisUntilTimeout(now))));
         try {
-            return breader.readLine();
+            String line = breader.readLine();
+            if (line == null) {
+                sasl.abortOnConnectionLost("closed by the server");
+                return "";
+            }
+            return line;
         } catch (SocketTimeoutException e) {
             sendRawLines(bwriter, sasl.checkTimeout(System.currentTimeMillis()));
             return "";
+        } catch (IOException e) {
+            // With TLS 1.3 a server that refuses the client certificate only says so after the handshake
+            sasl.abortOnConnectionLost(e.getMessage());
+            return "";
+        }
+    }
+
+    /**
+     * @return the next line, or null when the connection ended, whether it was closed or broken: an exception would
+     * stop the bot instead of trying again
+     */
+    private static String readLoginLine(BufferedReader breader) {
+        try {
+            return breader.readLine();
+        } catch (IOException e) {
+            logger.warn("Connection lost during login: {}", e.getMessage());
+            return null;
         }
     }
 
@@ -1077,7 +1218,7 @@ public class SiteBot implements ReplyConstants, Runnable {
             return;
         }
         if (logger.isDebugEnabled()) {
-            logger.debug("[RAW INPUT]: {}", maskCommandForLog(line));
+            logger.debug("[RAW INPUT]: {}", maskCommandForLog(SaslNegotiator.maskForLog(line)));
         }
 
         // Check for server pings.
@@ -1616,7 +1757,9 @@ public class SiteBot implements ReplyConstants, Runnable {
                 message = removeLineBreaks(decrypted.text());
                 cut = decrypted.cut();
             } else {
-                if (knowsNick(sender)) {
+                if (knowsNick(sender) && isWithinLimit(isKnownLinkedUser(sender, sender + "!" + login + "@" + hostname)
+                        ? _linkedKeyHintLimiter : _keyHintLimiter,
+                        "private messages without encryption", limitKey(hostname), sender)) {
                     StringBuilder reply = new StringBuilder("Use site command ");
                     if (_config.getDH1080Enabled()) {
                         reply.append("or DH1080 key-exchange ");
@@ -1711,11 +1854,15 @@ public class SiteBot implements ReplyConstants, Runnable {
                         _config.getDH1080CBCEnabled(), _config.getDH1080ECBEnabled());
                 return;
             }
-            exchange = new DH1080();
-            if (exchange.isNotAValidPublicKey(exchangeKey)) {
+            if (DH1080.isNotAValidPublicKey(exchangeKey)) {
                 logger.warn("Received malformed public key");
                 return;
             }
+            // Only a request that would be answered counts, and it counts before the key computation
+            if (!isDH1080InitWithinLimit(sourceNick, sourceLogin, sourceHostname)) {
+                return;
+            }
+            exchange = new DH1080();
             // The key from their exchange replaces ours: drop the exchange we may have started,
             // otherwise its reply (if they still send one) would store a different key
             _dh1080.cancel(sourceNick);
@@ -2546,6 +2693,9 @@ public class SiteBot implements ReplyConstants, Runnable {
         if (_config.getChannelAutoJoin()) {
             for (ChannelConfig chan : _config.getChannels()) {
                 if (chan.getName().equalsIgnoreCase(channel)) {
+                    if (!isWithinLimit(_inviteLimiter, "invites", chan.getName(), sourceNick)) {
+                        return;
+                    }
                     BlowfishManager cipher = null;
                     joinChannel(chan);
                     if (_config.getBlowfishEnabled()) {
@@ -2557,6 +2707,132 @@ public class SiteBot implements ReplyConstants, Runnable {
                 }
             }
         }
+    }
+
+    /**
+     * Answers a CTCP request, unless ctcp.reply=false or there were too many requests. The reply
+     * is sent at once, so that a PING gives a useful time, and never waits in the output queue:
+     * a dropped reply does no harm and the announces are not delayed.
+     */
+    private void sendCTCPReply(String nick, String hostname, String reply) {
+        if (_config.getCTCPReply() && isWithinLimit(_ctcpLimiter, "CTCP requests", limitKey(hostname), nick)) {
+            this.sendRawLine("NOTICE " + nick + " :\u0001" + reply + "\u0001");
+        }
+    }
+
+    /**
+     * @param what what is limited, for the log
+     * @param key  who (or what) the request is counted for
+     * @param nick the nick that sent the request, for the log
+     * @return false if the request is over the limit and must be dropped, this is logged at most
+     * once per {@link RateLimiter#LOG_INTERVAL_MILLIS}
+     */
+    private static boolean isWithinLimit(RateLimiter limiter, String what, String key, String nick) {
+        if (limiter.accept(key)) {
+            return true;
+        }
+        logRefused(limiter, what, key, nick);
+        return false;
+    }
+
+    private static void logRefused(RateLimiter limiter, String what, String key, String nick) {
+        long refused = limiter.takeRefusedReport();
+        if (refused > 0) {
+            logger.warn("Too many {}: {} ignored since the last such line, the latest from {} ({})",
+                    what, refused, nick, key);
+        }
+    }
+
+    /**
+     * @return what the requests from hostname are counted for: the host, for an IPv6 address its
+     * /64 prefix (one customer usually has all of it)
+     */
+    static String limitKey(String hostname) {
+        String host = hostname.toLowerCase(Locale.ROOT);
+        String prefix = UserHandler.ipv6Prefix64(host);
+        return prefix != null ? prefix + "/64" : host;
+    }
+
+    private boolean isDH1080InitWithinLimit(String nick, String login, String hostname) {
+        String what = DH1080.INIT + " messages";
+        String ident = nick + "!" + login + "@" + hostname;
+        String key = limitKey(hostname);
+        boolean linked = isKnownLinkedUser(nick, ident);
+        if (!linked) {
+            if (_dh1080InitLimiter.refusesSender(key)) {
+                logRefused(_dh1080InitLimiter, what, key, nick);
+                return false;
+            }
+            linked = isLinkedUser(nick, ident);
+        }
+        return isWithinLimit(linked ? _linkedDh1080InitLimiter : _dh1080InitLimiter, what, key, nick);
+    }
+
+    /**
+     * Limits what users unknown to the site can send in private: every command gets a reply.
+     * Commands of linked users are not limited.
+     */
+    private boolean isPrivateCommandWithinLimit(String nick, String ident) {
+        if (isKnownLinkedUser(nick, ident)) {
+            return true;
+        }
+        String what = "private commands from users without a linked ftp user";
+        String key = limitKey(ident.substring(ident.lastIndexOf('@') + 1));
+        if (_unlinkedCommandLimiter.refusesSender(key)) {
+            logRefused(_unlinkedCommandLimiter, what, key, nick);
+            return false;
+        }
+        // Searches the ftp user of a new sender, the command needs these details anyway
+        getUserDetails(nick, ident);
+        return isLinkedUser(nick, ident) || isWithinLimit(_unlinkedCommandLimiter, what, key, nick);
+    }
+
+    /**
+     * @return the details kept for nick if they belong to nick!user@host, otherwise null
+     */
+    private UserDetails knownDetails(String nick, String ident) {
+        synchronized (_users) {
+            UserDetails user = _users.get(nick);
+            return user != null && user.isIdent(ident) ? user : null;
+        }
+    }
+
+    /**
+     * @return true if nick!user@host is known to be linked to an active ftp user, without searching
+     * all users for the ident
+     */
+    private boolean isKnownLinkedUser(String nick, String ident) {
+        UserDetails user = knownDetails(nick, ident);
+        return user != null && user.getKnownFtpUser() != null && user.getFtpUser() != null;
+    }
+
+    /**
+     * Like {@link #isKnownLinkedUser}, but searches all users if needed: not more than once per
+     * {@link UserDetails#LOOKUP_INTERVAL_MILLIS} for a sender whose details are kept. Creates no
+     * details, that could start a DH1080 exchange.
+     */
+    private boolean isLinkedUser(String nick, String ident) {
+        UserDetails user = knownDetails(nick, ident);
+        if (user != null) {
+            if (user.getKnownFtpUser() != null) {
+                return user.getFtpUser() != null;
+            }
+            if (!user.isLookupDue()) {
+                return false;
+            }
+        }
+        try {
+            User ftpUser = GlobalContext.getGlobalContext().getUserManager().getUserByIdent(ident, getBotName());
+            if (!ftpUser.isDeleted() && !UserDetails.isExpired(ftpUser)) {
+                return true;
+            }
+        } catch (NoSuchUserException e) {
+            // not linked
+        }
+        if (user != null) {
+            user.setLookedUp();
+        }
+        return false;
     }
 
     /**
@@ -2572,7 +2848,7 @@ public class SiteBot implements ReplyConstants, Runnable {
      *                       channel name.
      */
     protected void onVersion(String sourceNick, String sourceLogin, String sourceHostname, String target) {
-        this.sendRawLine("NOTICE " + sourceNick + " :\u0001VERSION " + _ctcpVersion + "\u0001");
+        this.sendCTCPReply(sourceNick, sourceHostname, "VERSION " + _ctcpVersion);
     }
 
     /**
@@ -2593,7 +2869,10 @@ public class SiteBot implements ReplyConstants, Runnable {
      */
     protected void onPing(String sourceNick, String sourceLogin, String sourceHostname, String target,
             String pingValue) {
-        this.sendRawLine("NOTICE " + sourceNick + " :\u0001PING " + pingValue + "\u0001");
+        if (pingValue.length() > MAX_CTCP_PING_LENGTH) {
+            pingValue = pingValue.substring(0, MAX_CTCP_PING_LENGTH);
+        }
+        this.sendCTCPReply(sourceNick, sourceHostname, "PING " + pingValue);
     }
 
     /**
@@ -2623,7 +2902,7 @@ public class SiteBot implements ReplyConstants, Runnable {
      *                       channel name.
      */
     protected void onTime(String sourceNick, String sourceLogin, String sourceHostname, String target) {
-        this.sendRawLine("NOTICE " + sourceNick + " :\u0001TIME " + new Date().toString() + "\u0001");
+        this.sendCTCPReply(sourceNick, sourceHostname, "TIME " + new Date());
     }
 
     /**
@@ -2640,7 +2919,7 @@ public class SiteBot implements ReplyConstants, Runnable {
      *                       channel name.
      */
     protected void onFinger(String sourceNick, String sourceLogin, String sourceHostname, String target) {
-        this.sendRawLine("NOTICE " + sourceNick + " :\u0001FINGER " + _finger + "\u0001");
+        this.sendCTCPReply(sourceNick, sourceHostname, "FINGER " + _finger);
     }
 
     /**
@@ -3211,6 +3490,10 @@ public class SiteBot implements ReplyConstants, Runnable {
         // If we have not found valid inputs, bail out
         if (!proceed) {
             logger.debug("No valid input combination found for command {}", request.getCommand());
+            return;
+        }
+
+        if (!isPublic && !isPrivateCommandWithinLimit(sender, ident)) {
             return;
         }
 

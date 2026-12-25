@@ -14,6 +14,14 @@ PASS=0
 IDNT=0
 USER=0
 
+# The name and version the FTP client gave with CLNT, announced once per login in a message of its
+# own (theme key sysop.client). It is whatever the client claims. A client that sends no CLNT is not
+# announced. 0 or 2 = show, 1 or 3 = don't show (there is no failed case). Off when not set.
+# The message goes where the other sysop messages go: set sysop.destination in irc.announce.conf to
+# a staff channel.
+# Default: [1]
+CLIENT=1
+
 # Site hooks #
 # Default: [0]
 ADDIP=0

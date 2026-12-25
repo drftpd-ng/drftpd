@@ -51,7 +51,7 @@ public class SiteBotSaslConnectTest {
 
     private static final String PASSWORD = "s3cret";
 
-    enum Mode { SASL_OK, SASL_FAIL, NO_CAP, BARE_451 }
+    enum Mode { SASL_OK, SASL_FAIL, NO_CAP, BARE_451, CLOSE_AFTER_REGISTER, CLOSE_AFTER_WELCOME }
 
     private ServerSocket _serverSocket;
     private Thread _serverThread;
@@ -208,6 +208,42 @@ public class SiteBotSaslConnectTest {
         assertEquals(1, _connections.size());
     }
 
+    @Test
+    @Timeout(20)
+    public void eofBeforeWelcomeIsConnectionFailure() throws Exception {
+        // first server closes right after receiving NICK/USER (never sends 001): that must count as a
+        // failed connection and the bot reconnects, the second connection registers normally
+        startServer(Mode.CLOSE_AFTER_REGISTER, Mode.NO_CAP);
+        connectBot(false);
+
+        assertEquals(2, _connections.size());
+        List<String> first = _connections.get(0);
+        assertFalse(first.contains("WHOIS drftpd"), "must not continue to WHOIS/logged on after EOF: " + first);
+        assertTrue(_connections.get(1).contains("WHOIS drftpd"));
+        assertEquals("drftpd!drftpd@test.host", _bot.getHostMask());
+    }
+
+    @Test
+    @Timeout(20)
+    public void eofAfterWelcomeBeforeWhoisReplyIsConnectionFailure() throws Exception {
+        startServer(Mode.CLOSE_AFTER_WELCOME, Mode.NO_CAP);
+        connectBot(false);
+
+        assertEquals(2, _connections.size());
+        assertEquals("drftpd!drftpd@test.host", _bot.getHostMask());
+    }
+
+    @Test
+    @Timeout(20)
+    public void welcomeThenRegistrationSucceeds() throws Exception {
+        startServer(Mode.NO_CAP);
+        connectBot(false);
+
+        assertEquals(1, _connections.size());
+        assertTrue(_connections.get(0).contains("WHOIS drftpd"));
+        assertEquals("drftpd!drftpd@test.host", _bot.getHostMask());
+    }
+
     private void connectBot(boolean required) throws Exception {
         Properties p = baseProperties(_serverSocket.getLocalPort(), required);
         // the fake server is not TLS
@@ -305,6 +341,25 @@ public class SiteBotSaslConnectTest {
             while ((line = in.readLine()) != null) {
                 received.add(line);
                 List<String> reply = new ArrayList<>();
+                if (mode == Mode.CLOSE_AFTER_REGISTER || mode == Mode.CLOSE_AFTER_WELCOME) {
+                    // no CAP handling: wait for the whole registration, then close (before or after 001..004)
+                    if (line.startsWith("USER ")) {
+                        if (mode == Mode.CLOSE_AFTER_WELCOME) {
+                            out.write(":fake.ircd 001 drftpd :Welcome\r\n");
+                            out.write(":fake.ircd 004 drftpd fake.ircd fake-1.0 iow ovb\r\n");
+                            out.flush();
+                            // consume the WHOIS so closing does not reset the connection, then EOF without reply
+                            while ((line = in.readLine()) != null) {
+                                received.add(line);
+                                if (line.startsWith("WHOIS ")) {
+                                    break;
+                                }
+                            }
+                        }
+                        return;
+                    }
+                    continue;
+                }
                 if (line.startsWith("CAP LS")) {
                     if (mode == Mode.NO_CAP) {
                         reply.add(":fake.ircd 421 * CAP :Unknown command");
