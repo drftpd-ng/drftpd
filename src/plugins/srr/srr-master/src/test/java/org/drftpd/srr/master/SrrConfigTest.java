@@ -49,6 +49,8 @@ public class SrrConfigTest {
         assertTrue(c.isStored("cover.jpg"));
         assertFalse(c.isStored("rel.r00"));
         assertFalse(c.isStored("rel.mkv"));
+        assertFalse(c.isSamples());
+        assertEquals(200L * 1024 * 1024, c.getSamplesMaxBytes());
     }
 
     @Test
@@ -72,7 +74,10 @@ public class SrrConfigTest {
     @Test
     public void values() {
         SrrConfig c = SrrConfig.parse(props("srr.dir", "/data/srr", "build.delay.seconds", "0",
-                "stored.max_kb", "8192", "retry.delay.seconds", "60", "retry.max", "0"));
+                "stored.max_kb", "8192", "retry.delay.seconds", "60", "retry.max", "0",
+                "samples.enabled", " True ", "samples.max_mb", "512"));
+        assertTrue(c.isSamples());
+        assertEquals(512L * 1024 * 1024, c.getSamplesMaxBytes());
         assertEquals(Path.of("/data/srr"), c.getSrrDir());
         assertEquals(0, c.getDelaySeconds());
         assertEquals(8192 * 1024, c.getStoredMaxBytes());
@@ -85,7 +90,8 @@ public class SrrConfigTest {
         String[][] bad = {
                 {"stored.max_kb", "8193"}, {"stored.max_kb", "0"}, {"stored.max_kb", "abc"},
                 {"build.delay.seconds", "-1"}, {"retry.delay.seconds", "1"}, {"retry.max", "-2"},
-                {"stored.include", "(unclosed"}, {"srr.dir", " "}, {"section.1", " "}};
+                {"stored.include", "(unclosed"}, {"srr.dir", " "}, {"section.1", " "},
+                {"samples.enabled", "yes"}, {"samples.enabled", ""}, {"samples.max_mb", "513"}, {"samples.max_mb", "0"}};
         for (String[] kv : bad) {
             assertThrows(IllegalArgumentException.class, () -> SrrConfig.parse(props(kv[0], kv[1])), kv[0] + "=" + kv[1]);
         }

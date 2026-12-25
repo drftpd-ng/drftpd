@@ -21,6 +21,7 @@ import org.drftpd.common.exceptions.RemoteIOException;
 import org.drftpd.common.network.AsyncResponse;
 import org.drftpd.master.exceptions.SlaveResponseTimeoutException;
 import org.drftpd.master.exceptions.SlaveUnavailableException;
+import org.drftpd.master.exceptions.UnsupportedSlaveCommandException;
 import org.drftpd.srr.common.RarFormatException;
 import org.junit.jupiter.api.Test;
 
@@ -70,6 +71,23 @@ public class SlaveAttemptsTest {
         }));
         assertEquals(List.of("a", "b"), asked);
         assertThrows(SlaveOfflineException.class, () -> run(List.of(), s -> null));
+    }
+
+    @Test
+    public void aSlaveTooOldForTheCommandIsNotRetriedUnlessAnotherOneIsOffline() throws IOException {
+        SlaveAttempts.Attempt<String> attempt = s -> {
+            if (s.equals("old")) {
+                throw new RemoteIOException(new UnsupportedSlaveCommandException("srrSample - Operation Not Supported"));
+            }
+            if (s.equals("gone")) {
+                throw new SlaveUnavailableException("gone");
+            }
+            return new AsyncResponse("1");
+        };
+        assertNotNull(run(List.of("old", "new"), attempt));
+        assertThrows(SlaveOfflineException.class, () -> run(List.of("old", "gone"), attempt));
+        assertTrue(assertThrows(UnsupportedSlaveCommandException.class, () -> run(List.of("old"), attempt))
+                .getMessage().startsWith("slave old runs an older version"));
     }
 
     @Test

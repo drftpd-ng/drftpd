@@ -21,10 +21,13 @@ import org.drftpd.common.exceptions.RemoteIOException;
 import org.drftpd.common.network.AsyncResponse;
 import org.drftpd.master.exceptions.SlaveResponseTimeoutException;
 import org.drftpd.master.exceptions.SlaveUnavailableException;
+import org.drftpd.master.exceptions.UnsupportedSlaveCommandException;
 
 import java.io.FileNotFoundException;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.List;
 import java.util.function.Function;
 
 /**
@@ -32,6 +35,8 @@ import java.util.function.Function;
  * <ul>
  * <li>Slave offline or timed out: try the next one; if none answered, {@link SlaveOfflineException} (retry later).</li>
  * <li>Slave does not have the file: try the next one; if every slave lacks it, a plain {@link IOException}.</li>
+ * <li>Slave too old for the command: try the next one; if none answered and none is offline,
+ * {@link UnsupportedSlaveCommandException} (not retried).</li>
  * <li>Any other slave error (corrupt or crafted archive, size limit): a plain {@link IOException} at once, so the
  * build fails and is not retried.</li>
  * </ul>
@@ -49,6 +54,7 @@ final class SlaveAttempts {
                                          Attempt<S> attempt) throws IOException {
         boolean unreachable = false;
         IOException missing = null;
+        List<String> outdated = new ArrayList<>();
         for (S slave : slaves) {
             try {
                 return attempt.run(slave);
@@ -60,11 +66,17 @@ final class SlaveAttempts {
                     unreachable = true;
                 } else if (cause instanceof FileNotFoundException) {
                     missing = cause;
+                } else if (cause instanceof UnsupportedSlaveCommandException) {
+                    outdated.add(nameOf.apply(slave));
                 } else {
                     String message = cause == null ? String.valueOf(e.getMessage()) : cause.getMessage();
                     throw new IOException(nameOf.apply(slave) + ": " + message, cause);
                 }
             }
+        }
+        if (!unreachable && !outdated.isEmpty()) {
+            throw new UnsupportedSlaveCommandException("slave " + String.join(", ", outdated)
+                    + " runs an older version that cannot do this, update it");
         }
         if (unreachable || missing == null) {
             throw new SlaveOfflineException("no online slave answered for " + path);

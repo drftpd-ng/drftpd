@@ -28,8 +28,10 @@ import org.drftpd.master.vfs.DirectoryHandle;
 import org.drftpd.master.vfs.FileHandle;
 import org.drftpd.master.vfs.ObjectNotValidException;
 import org.drftpd.srr.common.AsyncResponseRarHeaders;
+import org.drftpd.srr.common.AsyncResponseSample;
 import org.drftpd.srr.common.AsyncResponseStoredFile;
 import org.drftpd.srr.common.RarVolumeHeaders;
+import org.drftpd.srr.common.SampleResult;
 
 import java.io.FileNotFoundException;
 import java.io.IOException;
@@ -88,14 +90,54 @@ public class VfsReleaseSource implements ReleaseSource {
         return ((AsyncResponseRarHeaders) r).getHeaders();
     }
 
-    /** Asks each online slave holding the file in turn, see {@link SlaveAttempts}. */
-    private AsyncResponse fetch(String name, Request request) throws IOException {
-        FileHandle file;
+    @Override
+    public Map<String, Long> getSampleFiles() throws IOException {
+        Map<String, Long> files = new LinkedHashMap<>();
+        for (DirectoryHandle dir : _dir.getDirectoriesUnchecked()) {
+            if (dir.getName().equalsIgnoreCase("sample")) {
+                for (FileHandle file : dir.getFilesUnchecked()) {
+                    files.put(dir.getName() + "/" + file.getName(), file.getSize());
+                }
+            }
+        }
+        return files;
+    }
+
+    @Override
+    public SampleResult fetchSample(String path, long maxBytes) throws IOException {
+        int slash = path.indexOf('/');
+        DirectoryHandle dir;
         try {
-            file = _dir.getFileUnchecked(name);
+            dir = _dir.getDirectoryUnchecked(path.substring(0, slash));
+        } catch (ObjectNotValidException e) {
+            throw new IOException(path + " is not in a directory");
+        }
+        return fetchSample(file(dir, path.substring(slash + 1)), getIssuer(), maxBytes);
+    }
+
+    static SampleResult fetchSample(FileHandle file, SrrIssuer issuer, long maxBytes) throws IOException {
+        if (file.isUploading()) {
+            // half a sample would give "no data", which is final
+            throw new SlaveOfflineException(file.getPath() + " is still being uploaded");
+        }
+        AsyncResponse r = fetch(file, issuer, (i, rslave, path) -> i.issueSample(rslave, path, maxBytes));
+        return ((AsyncResponseSample) r).getResult();
+    }
+
+    private AsyncResponse fetch(String name, Request request) throws IOException {
+        return fetch(file(_dir, name), getIssuer(), request);
+    }
+
+    private static FileHandle file(DirectoryHandle dir, String name) throws IOException {
+        try {
+            return dir.getFileUnchecked(name);
         } catch (ObjectNotValidException e) {
             throw new IOException(name + " is not a file");
         }
+    }
+
+    /** Asks each online slave holding the file in turn, see {@link SlaveAttempts}. */
+    private static AsyncResponse fetch(FileHandle file, SrrIssuer issuer, Request request) throws IOException {
         Collection<RemoteSlave> slaves;
         try {
             slaves = file.getAvailableSlaves();
@@ -104,8 +146,8 @@ public class VfsReleaseSource implements ReleaseSource {
         }
         return SlaveAttempts.firstAnswer(file.getPath(), slaves, RemoteSlave::getName, rslave -> {
             long generation = rslave.getConnectionGeneration();
-            String index = request.issue(getIssuer(), rslave, file.getPath());
-            // a slow reply must not set the slave offline: it only makes this build retry later
+            String index = request.issue(issuer, rslave, file.getPath());
+            // a slow reply, or a slave too old for the command, must not set the slave offline
             return rslave.fetchResponseKeepOnline(index, generation);
         });
     }

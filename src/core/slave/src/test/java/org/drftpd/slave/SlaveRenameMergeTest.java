@@ -17,16 +17,22 @@
  */
 package org.drftpd.slave;
 
+import org.drftpd.common.io.PermissionDeniedException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.IOException;
+import java.nio.channels.SeekableByteChannel;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 class SlaveRenameMergeTest {
 
@@ -54,6 +60,59 @@ class SlaveRenameMergeTest {
         assertEquals(0, Slave.mergeInto(tmp.resolve("src").toFile(), tmp.resolve("dst").toFile()));
         assertEquals("A", read("dst/a.txt"));
         assertFalse(Files.exists(tmp.resolve("src")));
+    }
+
+    /** Windows refuses to rename a directory with an open file: a short read by another thread must not matter. */
+    @Test
+    void directoryWithAFileThatIsOpenForAMoment() throws Exception {
+        File file = write("src/sub/a.txt", "A");
+        SeekableByteChannel open = Files.newByteChannel(file.toPath());
+        Thread reader = new Thread(() -> {
+            try (open) {
+                Thread.sleep(200);
+            } catch (IOException | InterruptedException e) {
+                throw new AssertionError(e);
+            }
+        });
+        reader.start();
+        assertEquals(0, Slave.mergeInto(tmp.resolve("src").toFile(), tmp.resolve("dst").toFile()));
+        reader.join();
+        assertEquals("A", read("dst/sub/a.txt"));
+        assertFalse(Files.exists(tmp.resolve("src")));
+    }
+
+    /** A file opened like a download or a checksum does cannot be renamed itself: a sharing violation. */
+    @Test
+    void fileThatIsOpenForAMoment() throws Exception {
+        File file = write("src/a.txt", "A");
+        FileInputStream open = new FileInputStream(file);
+        if (Slave.isWindows) {
+            assertSame(FileSystemException.class, assertThrows(IOException.class, () -> Files.move(file.toPath(),
+                    tmp.resolve("b.txt"), StandardCopyOption.ATOMIC_MOVE)).getClass());
+        }
+        Thread reader = new Thread(() -> {
+            try (open) {
+                Thread.sleep(200);
+            } catch (IOException | InterruptedException e) {
+                throw new AssertionError(e);
+            }
+        });
+        reader.start();
+        assertEquals(0, Slave.mergeInto(file, tmp.resolve("b.txt").toFile()));
+        reader.join();
+        assertEquals("A", read("b.txt"));
+    }
+
+    @Test
+    void directoryWithAFileThatStaysOpenIsStillRefusedOnWindows() throws IOException {
+        assumeTrue(Slave.isWindows);
+        File file = write("src/sub/a.txt", "A");
+        try (SeekableByteChannel open = Files.newByteChannel(file.toPath())) {
+            assertTrue(open.isOpen());
+            assertThrows(PermissionDeniedException.class,
+                    () -> Slave.mergeInto(tmp.resolve("src").toFile(), tmp.resolve("dst").toFile()));
+        }
+        assertEquals("A", read("src/sub/a.txt"));
     }
 
     @Test

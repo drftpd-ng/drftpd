@@ -6,7 +6,7 @@
 
 A new plugin builds a ReScene `.srr` file for a release once its race is complete, by asking each slave for the RAR headers and small files it holds and assembling them on the master. Uploading to srrdb.com comes in a second phase.
 
-- **Status:** Phase 1 implemented (`src/plugins/srr`); phase 2 not started. See [Decisions](#decisions).
+- **Status:** Phase 1 implemented (`src/plugins/srr`); phase 2: samples implemented, see [Phase 2 as implemented](#phase-2-as-implemented). See [Decisions](#decisions).
 - **Addresses:** [issue #137](https://github.com/drftpd-ng/drftpd/issues/137), "Plugin : srrDB"
 - **Scope:** phase 1, build `.srr` files locally from RAR volumes and stored files. Phase 2, sample `.srs` files, lookup and optional upload to srrdb.com, is outlined.
 
@@ -152,6 +152,22 @@ Other phase 1 choices:
 - Stored files come from the release directory only (no subdirectories); the SFV is always stored, other files match `stored.include` and must be at most `stored.max_kb` (hard cap 8 MiB on the slave).
 - Limits on the slave: at most 1 MiB of SRR data and 100,000 blocks per volume, 64 KiB of padding after the end of archive block. Encrypted headers, unknown block types and truncated blocks fail the build.
 - Automatic builds are not repeated when the SRR already exists; `SITE SRR <dir>` rebuilds. When a slave holding a needed file is offline, the build is retried (`retry.delay.seconds`, `retry.max`) and then given up with a WARN line.
+
+## Phase 2 as implemented
+
+### Samples
+
+`samples.enabled=true` (off by default) adds an `.srs` file to the SRR for each video in the `Sample` directory, as the stored file `Sample/<name>.srs`.
+
+- **Slave command:** `srrSample` (path, maximum size) returns the content of the SRS file, or "no data" with a reason, or "busy". The slave decides on the format by content: MKV, MP4 or AVI.
+- **Sources:** written, not ported, from RFC 8794 (EBML), RFC 9559 (Matroska), ISO/IEC 14496-12 (MP4), Microsoft's RIFF and AVI descriptions, and section XII of pyReScene's `dev-docs/srr_spec.txt` for the two SRS data blocks. That section refers to pyReSample for the rest (where the blocks go in each container, which elements lose their data, their element IDs); this was read there. pyReScene has the MIT licence, which is compatible with the GPL.
+- **Track signature:** the first 256 bytes of the track, the default of the format. In an MKV it is longer, like in pyReSample: it grows in steps of 256 bytes, up to 39 steps (9984 bytes), while its last 64 bytes are ASCII, for any track, because many videos start with the same encoder options as text. A track that is still text after that (subtitles) gets 256 bytes. The match offset is 0 (unknown): the full video is packed in the RAR volumes and is not searched.
+- **Not supported, no SRS file:** WMV, VOB, M2TS, FLAC and MP3 samples; fragmented MP4, `stz2` boxes, version 1 `tkhd` boxes, more than one `mdat` box, or `mdat` data that belongs to no track; more than one `movi` list (OpenDML) in an AVI; more than one segment, elements of unknown size other than the segment, or EBML lacing with a single frame in an MKV. The format description does not settle these, or pyReSample cannot rebuild them.
+- **Hostile files:** the file is read once from start to end through a buffer of up to 1 MiB. Elements are walked one after the other without recursion, every size is checked against the file, at most 4 MiB of container data and 128 tracks are kept, and the file is at most 512 MiB. Anything else ends as "no data".
+- **Transfers first:** one sample at a time per slave, in the thread of that command, at most 16 MiB per second and 45 seconds. With 4 samples a build can take about 3 minutes; `SITE SRR` answers after 30 seconds that it is still running.
+- **Renames meanwhile:** Windows refuses to rename a directory with an open file, so the slave opens the sample for each read and closes it again. A sample that was moved, deleted or changed meanwhile (size or modification time) is answered as "busy". The file stays closed for at least as long as it was open, and for 50 ms or more, also on a busy disk (very short reads, up to 10 ms in total, count as one); reads are 64 KiB to 1 MiB long, depending on the speed of the disk. A rename that hits a read is tried again by the slave every 20 ms for about one second, so it finds such a moment. The price is that a busy disk has to give about 10 MiB per second for a sample of 200 MiB, and 27 for 512 MiB, or the 45 seconds are over and there is no SRS file.
+- **Older slaves:** a slave without the `srrSample` command stays online, and its samples are left out with one WARN line and no retry.
+- **Never at the cost of the SRR:** a sample without data is left out with an INFO line. When a sample cannot be read yet (slave offline, busy or too slow, upload not finished), the SRR is written without it at once. Later tries (`retry.delay.seconds`, `retry.max`) ask only for the missing samples and replace the SRR when all are there, or on the last try with those it has. They never remove the SRR, and leave it alone when `SITE SRR` or an admin wrote or changed it meanwhile. What waiting builds keep in memory is limited to 64 MiB in total; above that a later try reads everything again. `SITE SRR` does not try again, and always replaces the SRR with what can be read at that moment. At most 4 samples per release.
 
 ## Open questions
 
