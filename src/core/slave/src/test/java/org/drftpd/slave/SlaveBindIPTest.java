@@ -126,38 +126,4 @@ class SlaveBindIPTest {
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> new Slave(p));
         assertTrue(e.getMessage().contains("bind.data.ip="), e.getMessage());
     }
-
-    private static BindAddressList list(String key, String value) {
-        Properties p = new Properties();
-        p.setProperty(key, value);
-        return BindAddressList.resolve(p, key, "slave.conf");
-    }
-
-    @Test
-    void mixedFamilyDataListIsWarnedNamingTheFirstAddress() {
-        String w = Slave.mixedFamilyDataWarning(
-                BindAddressList.resolveRole(props("bind.data.ip", "127.0.0.1, ::1"), "bind.data.ip", "slave.conf",
-                        BindAddressList.allInterfaces()));
-        assertNotNull(w);
-        assertTrue(w.startsWith("bind.data.ip lists IPv4 and IPv6 addresses"), w);
-        assertTrue(w.contains("bind only the first one, 127.0.0.1"), w);
-        // inherited from bind.ip
-        w = Slave.mixedFamilyDataWarning(list("bind.ip", "::1,127.0.0.1"));
-        assertNotNull(w);
-        assertTrue(w.startsWith("bind.data.ip (unset, so bind.ip) lists IPv4 and IPv6 addresses"), w);
-        assertTrue(w.contains("bind only the first one, ::1"), w);
-    }
-
-    @Test
-    void oneFamilyOrAllInterfacesIsNotWarned() {
-        assertNull(Slave.mixedFamilyDataWarning(list("bind.data.ip", "127.0.0.1, 127.0.0.2")));
-        assertNull(Slave.mixedFamilyDataWarning(list("bind.ip", "::1")));
-        assertNull(Slave.mixedFamilyDataWarning(BindAddressList.allInterfaces()));
-    }
-
-    private static Properties props(String key, String value) {
-        Properties p = new Properties();
-        p.setProperty(key, value);
-        return p;
-    }
 }

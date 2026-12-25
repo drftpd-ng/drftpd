@@ -23,14 +23,17 @@ import org.drftpd.common.exceptions.AsyncResponseException;
 import org.drftpd.common.extensibility.ServiceTypes;
 import org.drftpd.common.network.AsyncCommandArgument;
 import org.drftpd.common.network.AsyncResponse;
+import org.drftpd.common.network.InetAddressUtils;
 import org.drftpd.common.protocol.HandshakeWrapper;
 import org.drftpd.common.protocol.ProtocolException;
+import org.drftpd.common.util.BindAddressList;
 import org.drftpd.common.util.Version;
 import org.drftpd.slave.Slave;
 
 import java.io.IOException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
+import java.net.InetAddress;
 import java.util.*;
 import java.util.Map.Entry;
 import java.util.stream.Collectors;
@@ -89,6 +92,7 @@ public class SlaveProtocolCentral {
         HandshakeWrapper hw = new HandshakeWrapper();
         hw.setPluginStatus(true);
         hw.setVersions(Version.getVersion(), Version.getCommit(), System.getProperty("java.version"));
+        hw.setDataAddresses(dataAddresses(getSlaveObject().getDataBindIPs()));
 
         try {
             // reading the plugin list from the socket
@@ -127,6 +131,25 @@ public class SlaveProtocolCentral {
             // the master drops the connection on a failed handshake, stop now instead of going online on it
             throw new RuntimeException("Protocol handshake with the master failed, see the error above, Slave stopping");
         }
+    }
+
+    /**
+     * What the slave tells the master about its passive listeners: the addresses of bind.data.ip, which the master
+     * gives to clients when the slave has no pasv_addr (RFC 0008 phase 2). Null, so nothing changes, when
+     * bind.data.ip is unset (bind.ip is not sent), or when it means all interfaces ({@code *}, 0.0.0.0, ::).
+     */
+    static String dataAddresses(BindAddressList addresses) {
+        if (!"bind.data.ip".equals(addresses.getKey()) || addresses.isAllInterfaces()
+                || addresses.first().isAnyLocalAddress()) {
+            return null;
+        }
+        List<InetAddress> list = addresses.getAddresses();
+        if (list.size() > HandshakeWrapper.MAX_DATA_ADDRESSES) {
+            logger.warn("bind.data.ip has {} addresses, only the first {} are sent to the master", list.size(),
+                    HandshakeWrapper.MAX_DATA_ADDRESSES);
+            list = list.subList(0, HandshakeWrapper.MAX_DATA_ADDRESSES);
+        }
+        return list.stream().map(InetAddressUtils::toShortString).collect(Collectors.joining(","));
     }
 
     /**

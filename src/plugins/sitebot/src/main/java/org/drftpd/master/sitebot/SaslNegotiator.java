@@ -20,6 +20,7 @@ package org.drftpd.master.sitebot;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
+import javax.security.sasl.SaslException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Base64;
@@ -28,8 +29,8 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * IRCv3 capability negotiation (CAP LS 302 / REQ / END) and SASL PLAIN
- * authentication state machine used while the sitebot registers with a server.
+ * IRCv3 capability negotiation (CAP LS 302 / REQ / END) and SASL
+ * authentication state machine (one configured {@link SaslMechanism}, never another one) used while the sitebot registers with a server.
  * <p>
  * This class performs no I/O: the caller feeds it every line received from the
  * server during registration and sends the lines it returns. It guarantees that
@@ -37,6 +38,8 @@ import java.util.Locale;
  * while the server is holding registration (success, failure, SASL not offered,
  * {@code CAP NAK}, timeout), unless SASL is required and failed, in which case
  * {@link #isAborted()} becomes true and the caller must drop the connection.
+ * <p>
+ * With SCRAM the login only succeeds after the server proved that it knows the password too.
  *
  * @see <a href="https://ircv3.net/specs/extensions/capability-negotiation">Capability negotiation</a>
  * @see <a href="https://ircv3.net/specs/extensions/sasl-3.1">SASL 3.1</a>
@@ -51,6 +54,9 @@ public class SaslNegotiator {
     /** Maximum length of a single AUTHENTICATE payload chunk (SASL 3.1). */
     static final int CHUNK_SIZE = 400;
 
+    /** Maximum length of a message of the server, all chunks together. SCRAM needs a few hundred. */
+    static final int MAX_CHALLENGE_LENGTH = 4096;
+
     public enum State {
         /** start() not called yet. */
         NEW,
@@ -58,15 +64,19 @@ public class SaslNegotiator {
         CAP_LS,
         /** CAP REQ :sasl sent, waiting for ACK/NAK. */
         CAP_REQ,
-        /** AUTHENTICATE PLAIN sent, waiting for "AUTHENTICATE +". */
+        /** AUTHENTICATE <mechanism> sent, waiting for "AUTHENTICATE +". */
         AUTH_MECHANISM,
-        /** Credentials sent, waiting for 903 or a failure numeric. */
+        /** SCRAM: first message sent, waiting for the challenge of the server. */
+        SCRAM_CHALLENGE,
+        /** SCRAM: proof sent, waiting for the signature of the server. */
+        SCRAM_SIGNATURE,
+        /** Credentials sent (SCRAM: and the server's signature verified), waiting for 903 or a failure numeric. */
         AUTH_RESULT,
         /** Finished: authenticated, CAP END sent. */
         SUCCEEDED,
         /** Finished without authentication, registration continues (CAP END sent if needed). */
         FAILED,
-        /** Finished without authentication and SASL is required: the caller must disconnect. */
+        /** Finished without authentication, and SASL is required or the connection is lost: the caller must disconnect. */
         ABORTED
     }
 
@@ -93,6 +103,7 @@ public class SaslNegotiator {
 
     private static final Result IGNORED = new Result(false, Collections.emptyList());
 
+    private final SaslMechanism _mechanism;
     private final String _username;
     private final String _password;
     private final boolean _required;
@@ -104,11 +115,26 @@ public class SaslNegotiator {
     private final StringBuilder _lsCaps = new StringBuilder();
     private String _failureReason;
     private String _account;
+    private ScramClient _scram;
+    /** the chunks of the message the server is sending */
+    private final StringBuilder _challenge = new StringBuilder();
 
+    /** For SASL PLAIN. */
     public SaslNegotiator(String username, String password, boolean required, long timeoutMillis) {
-        if (username == null || username.isEmpty() || password == null || password.isEmpty()) {
+        this(SaslMechanism.PLAIN, username, password, required, timeoutMillis);
+    }
+
+    /**
+     * @param username with EXTERNAL the account to log in to, null or empty to let the server find it
+     * @param password not used with EXTERNAL
+     */
+    public SaslNegotiator(SaslMechanism mechanism, String username, String password, boolean required,
+                          long timeoutMillis) {
+        if (mechanism != SaslMechanism.EXTERNAL
+                && (username == null || username.isEmpty() || password == null || password.isEmpty())) {
             throw new IllegalArgumentException("SASL username and password must both be set");
         }
+        _mechanism = mechanism;
         _username = username;
         _password = password;
         _required = required;
@@ -136,14 +162,15 @@ public class SaslNegotiator {
     /** True while the exchange is still running. */
     public boolean isPending() {
         return _state == State.CAP_LS || _state == State.CAP_REQ
-                || _state == State.AUTH_MECHANISM || _state == State.AUTH_RESULT;
+                || _state == State.AUTH_MECHANISM || _state == State.SCRAM_CHALLENGE
+                || _state == State.SCRAM_SIGNATURE || _state == State.AUTH_RESULT;
     }
 
     public boolean isAuthenticated() {
         return _state == State.SUCCEEDED;
     }
 
-    /** True when SASL is required and failed: the caller must close the connection. */
+    /** True when SASL failed and is required, or the connection is lost: the caller must close the connection. */
     public boolean isAborted() {
         return _state == State.ABORTED;
     }
@@ -179,16 +206,35 @@ public class SaslNegotiator {
     }
 
     /**
+     * Must be called when the connection ended while {@link #isPending()}: a SASL failure, required or not. During
+     * EXTERNAL that is most likely the server refusing the client certificate.
+     *
+     * @param detail what happened to the connection
+     */
+    public void abortOnConnectionLost(String detail) {
+        _failureReason = "connection lost during SASL " + _mechanism + (_mechanism == SaslMechanism.EXTERNAL
+                ? ", the server may not accept the client certificate: " : ": ") + detail;
+        _state = State.ABORTED;
+        if (_required) {
+            logger.error("{}; sasl.required=true, disconnecting", _failureReason);
+        }
+    }
+
+    /**
      * Handles one line received from the server.
      */
     public Result handleLine(String rawLine, long now) {
-        if (!isPending() || rawLine == null) {
+        if (_state == State.NEW || rawLine == null) {
             return IGNORED;
         }
         List<String> params = new ArrayList<>();
         String command = parse(rawLine, params);
         if (command == null) {
             return IGNORED;
+        }
+        if (!isPending()) {
+            // what the server still sends of an exchange we gave up is of no use to the caller
+            return new Result(command.equals("AUTHENTICATE"), Collections.emptyList());
         }
 
         switch (command) {
@@ -227,6 +273,9 @@ public class SaslNegotiator {
                 return new Result(true, Collections.emptyList());
             case "903":
                 // RPL_SASLSUCCESS
+                if (_mechanism.isScram() && _state != State.AUTH_RESULT) {
+                    return new Result(true, failUnverified(command));
+                }
                 if (_state == State.AUTH_RESULT || _state == State.AUTH_MECHANISM) {
                     _state = State.SUCCEEDED;
                     logger.info("SASL authentication successful");
@@ -235,6 +284,9 @@ public class SaslNegotiator {
                 return new Result(true, Collections.emptyList());
             case "907":
                 // ERR_SASLALREADY: we are already authenticated, nothing more to do.
+                if (_mechanism.isScram() && _state != State.AUTH_RESULT) {
+                    return new Result(true, failUnverified(command));
+                }
                 _state = State.SUCCEEDED;
                 logger.info("SASL: already authenticated");
                 return new Result(true, capEnd());
@@ -282,7 +334,7 @@ public class SaslNegotiator {
                 String caps = params.size() >= 3 ? params.get(params.size() - 1) : "";
                 if (containsCap(caps, "sasl") != null) {
                     _state = State.AUTH_MECHANISM;
-                    return List.of("AUTHENTICATE PLAIN");
+                    return List.of("AUTHENTICATE " + _mechanism);
                 }
                 return fail("server did not acknowledge the sasl capability", true);
             }
@@ -303,15 +355,15 @@ public class SaslNegotiator {
             return fail("server does not offer the sasl capability", true);
         }
         if (!value.isEmpty()) {
-            boolean plain = false;
+            boolean offered = false;
             for (String mech : value.split(",")) {
-                if (mech.trim().equalsIgnoreCase("PLAIN")) {
-                    plain = true;
+                if (mech.trim().equalsIgnoreCase(_mechanism.toString())) {
+                    offered = true;
                     break;
                 }
             }
-            if (!plain) {
-                return fail("server does not offer SASL PLAIN (offered: " + value + ")", true);
+            if (!offered) {
+                return fail("server does not offer SASL " + _mechanism + " (offered: " + value + ")", true);
             }
         }
         _state = State.CAP_REQ;
@@ -319,16 +371,73 @@ public class SaslNegotiator {
     }
 
     private List<String> handleAuthenticate(List<String> params) {
+        if (_state == State.SCRAM_CHALLENGE || _state == State.SCRAM_SIGNATURE) {
+            return handleScramMessage(params.isEmpty() ? "" : params.get(0));
+        }
         if (_state != State.AUTH_MECHANISM) {
             return Collections.emptyList();
         }
         if (!params.isEmpty() && params.get(0).equals("+")) {
+            if (_mechanism.isScram()) {
+                _state = State.SCRAM_CHALLENGE;
+                _scram = new ScramClient(_mechanism, _username, _password);
+                return buildPayload(_scram.clientFirst().getBytes(StandardCharsets.UTF_8));
+            }
             _state = State.AUTH_RESULT;
+            if (_mechanism == SaslMechanism.EXTERNAL) {
+                return buildPayload(_username == null ? new byte[0] : _username.getBytes(StandardCharsets.UTF_8));
+            }
             return buildPlainPayload(_username, _password);
+        }
+        if (_mechanism != SaslMechanism.PLAIN) {
+            return failExchange("unexpected answer to AUTHENTICATE " + _mechanism);
         }
         // Unexpected challenge for PLAIN: abort the exchange, the server answers with 906.
         _state = State.AUTH_RESULT;
         return List.of("AUTHENTICATE *");
+    }
+
+    /** Collects the chunks of a SCRAM message of the server and answers it when it is complete. */
+    private List<String> handleScramMessage(String chunk) {
+        if (chunk.length() > CHUNK_SIZE || _challenge.length() + chunk.length() > MAX_CHALLENGE_LENGTH) {
+            return failExchange("the SCRAM message of the server is too long");
+        }
+        if (!chunk.equals("+")) {
+            _challenge.append(chunk);
+            if (chunk.length() == CHUNK_SIZE) {
+                return Collections.emptyList();
+            }
+        }
+        String encoded = _challenge.toString();
+        _challenge.setLength(0);
+        try {
+            String message = new String(ScramClient.decodeBase64(encoded), StandardCharsets.UTF_8);
+            if (_state == State.SCRAM_CHALLENGE) {
+                String answer = _scram.clientFinal(message);
+                _state = State.SCRAM_SIGNATURE;
+                return buildPayload(answer.getBytes(StandardCharsets.UTF_8));
+            }
+            _scram.verifyServerFinal(message);
+            _state = State.AUTH_RESULT;
+            return List.of("AUTHENTICATE +");
+        } catch (SaslException e) {
+            return failExchange("SASL " + _mechanism + " failed: " + e.getMessage());
+        }
+    }
+
+    private List<String> failUnverified(String command) {
+        return failExchange("server reported a successful login (" + command
+                + ") without proving that it knows the password");
+    }
+
+    /** Gives up an exchange the server has not ended: whatever it answers, this is a failure. */
+    private List<String> failExchange(String reason) {
+        List<String> lines = new ArrayList<>();
+        if (!_required) {
+            lines.add("AUTHENTICATE *");
+        }
+        lines.addAll(fail(reason, true));
+        return lines;
     }
 
     /**
@@ -357,9 +466,7 @@ public class SaslNegotiator {
     }
 
     /**
-     * Builds the AUTHENTICATE lines for SASL PLAIN: base64(authzid NUL authcid NUL password) with an
-     * empty authzid, split in 400 byte chunks, followed by "AUTHENTICATE +" when the last chunk is
-     * exactly 400 bytes long.
+     * Builds the AUTHENTICATE lines for SASL PLAIN: authzid NUL authcid NUL password with an empty authzid.
      */
     static List<String> buildPlainPayload(String username, String password) {
         byte[] user = username.getBytes(StandardCharsets.UTF_8);
@@ -369,6 +476,14 @@ public class SaslNegotiator {
         System.arraycopy(user, 0, raw, 1, user.length);
         raw[user.length + 1] = 0;
         System.arraycopy(pass, 0, raw, user.length + 2, pass.length);
+        return buildPayload(raw);
+    }
+
+    /**
+     * Builds the AUTHENTICATE lines for one message: base64, split in 400 byte chunks, followed by
+     * "AUTHENTICATE +" when the last chunk is exactly 400 bytes long or the message is empty.
+     */
+    static List<String> buildPayload(byte[] raw) {
         String encoded = Base64.getEncoder().encodeToString(raw);
 
         List<String> lines = new ArrayList<>();
@@ -400,7 +515,7 @@ public class SaslNegotiator {
         }
         if (line.regionMatches(true, start, "AUTHENTICATE ", 0, 13)) {
             String arg = line.substring(start + 13).trim();
-            if (arg.equals("+") || arg.equals("*") || arg.equalsIgnoreCase("PLAIN")) {
+            if (arg.equals("+") || arg.equals("*") || SaslMechanism.parse(arg) != null) {
                 return line;
             }
             return line.substring(0, start + 13) + "<masked>";

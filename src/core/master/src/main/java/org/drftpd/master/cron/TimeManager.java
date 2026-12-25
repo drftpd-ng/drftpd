@@ -21,9 +21,15 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.drftpd.master.GlobalContext;
 import org.drftpd.master.config.ConfigInterface;
+import org.drftpd.master.util.CalendarUtils;
 
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.time.DayOfWeek;
+import java.time.Instant;
+import java.time.Month;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
 import java.util.*;
 
 /**
@@ -43,7 +49,7 @@ public class TimeManager {
         public void run() {
             // An exception escaping from here would kill the shared GlobalContext timer for good.
             try {
-                processHour(Calendar.getInstance());
+                processHour(ZonedDateTime.now());
             } catch (Throwable t) {
                 logger.error("Error while processing the hourly reset, the timer is kept alive", t);
             }
@@ -54,29 +60,18 @@ public class TimeManager {
     private long _lastHourReset;
 
     public TimeManager() {
-        this(Calendar.getInstance());
+        this(ZonedDateTime.now());
     }
 
-    public TimeManager(Calendar cal) {
+    public TimeManager(ZonedDateTime now) {
         _timedEvents = new ArrayList<>();
-        _lastHourReset = truncateToHour(cal).getTimeInMillis();
+        _lastHourReset = CalendarUtils.startOfHour(now).toInstant().toEpochMilli();
         Timer timer = GlobalContext.getGlobalContext().getTimer();
-        // setup the next time we need to run an event
-        // roll the calendar to the next Hour
-        cal.add(Calendar.HOUR, 1);
-        cal.set(Calendar.MINUTE, 0);
-        cal.set(Calendar.SECOND, 0);
-        cal.set(Calendar.MILLISECOND, 0);
-        timer.scheduleAtFixedRate(_processHour, cal.getTime(), HOUR);
-        logger.info("TimeManager scheduled the next reset to be at {}", cal.getTime());
-    }
-
-    private static Calendar truncateToHour(Calendar cal) {
-        Calendar c = (Calendar) cal.clone();
-        c.set(Calendar.MINUTE, 0);
-        c.set(Calendar.SECOND, 0);
-        c.set(Calendar.MILLISECOND, 0);
-        return c;
+        // setup the next time we need to run an event: the next hour
+        Date next = Date.from(CalendarUtils.startOfHour(now.plusHours(1)).toInstant());
+        // java.util.Timer only takes a Date
+        timer.scheduleAtFixedRate(_processHour, next, HOUR);
+        logger.info("TimeManager scheduled the next reset to be at {}", next);
     }
 
     /**
@@ -87,68 +82,61 @@ public class TimeManager {
      *
      * @param now the current time
      */
-    public synchronized void processHour(Calendar now) {
-        Calendar current = truncateToHour(now);
-        if (current.getTimeInMillis() <= _lastHourReset) {
-            logger.debug("Reset for {} was already processed, skipping", current.getTime());
+    public synchronized void processHour(ZonedDateTime now) {
+        ZonedDateTime current = CalendarUtils.startOfHour(now);
+        long currentMillis = current.toInstant().toEpochMilli();
+        if (currentMillis <= _lastHourReset) {
+            logger.debug("Reset for {} was already processed, skipping", current);
             return;
         }
-        long hours = Math.round((current.getTimeInMillis() - _lastHourReset) / (double) HOUR);
+        long hours = Math.round((currentMillis - _lastHourReset) / (double) HOUR);
         if (hours > 1) {
             // One summary for the whole catch-up instead of one line per missed hour
             logger.warn("Hourly reset is catching up after a pause: processing {} hours, from {} to {}",
-                    hours, new Date(_lastHourReset + HOUR), current.getTime());
-        } else if (now.get(Calendar.MINUTE) != 0) {
-            logger.warn("Hourly reset is running late, time is {}, processing the reset for {}",
-                    now.getTime(), current.getTime());
+                    hours, Instant.ofEpochMilli(_lastHourReset + HOUR).atZone(now.getZone()), current);
+        } else if (now.getMinute() != 0) {
+            logger.warn("Hourly reset is running late, time is {}, processing the reset for {}", now, current);
         }
-        Calendar hour = Calendar.getInstance();
-        hour.setTimeInMillis(_lastHourReset);
+        ZonedDateTime hour = Instant.ofEpochMilli(_lastHourReset).atZone(now.getZone());
         while (true) {
-            hour.add(Calendar.HOUR, 1);
-            if (hour.after(current)) {
+            hour = hour.plusHours(1);
+            if (hour.isAfter(current)) {
                 break;
             }
-            _lastHourReset = hour.getTimeInMillis();
+            _lastHourReset = hour.toInstant().toEpochMilli();
             doReset(hour);
         }
     }
 
     /**
-     * Resets the events for the hour of <code>cal</code>, minutes and seconds are ignored.
+     * Resets the events for the hour of <code>time</code>, minutes and seconds are ignored.
      */
-    public void doReset(Calendar cal) {
-        logger.debug("doReset called - {}", cal.toString());
-        cal = truncateToHour(cal);
-        // Check if EuropeanCalendar and change if needed
-        if (isEuropeanCalendar()) {
-            cal.setFirstDayOfWeek(Calendar.MONDAY);
-        }
+    public void doReset(ZonedDateTime time) {
+        logger.debug("doReset called - {}", time);
+        ZonedDateTime hour = CalendarUtils.startOfHour(time);
+        DayOfWeek firstDayOfWeek = isEuropeanCalendar() ? DayOfWeek.MONDAY : CalendarUtils.defaultFirstDayOfWeek();
+        // TimeEventInterface takes a Date, plugins implement it
+        Date date = Date.from(hour.toInstant());
 
-        int dayOfMonth = cal.get(Calendar.DAY_OF_MONTH);
-        int dayOfWeek = cal.get(Calendar.DAY_OF_WEEK);
-        int hourOfDay = cal.get(Calendar.HOUR_OF_DAY);
-        int monthOfYear = cal.get(Calendar.MONTH);
-
-        if (hourOfDay == 0) {
+        if (hour.getHour() == 0) {
             // we have started a new day
-            if (dayOfWeek == cal.getFirstDayOfWeek()) {
+            if (hour.getDayOfWeek() == firstDayOfWeek) {
                 // we have started a new week
-                doMethodOnTimeEvents("resetWeek", cal.getTime());
+                doMethodOnTimeEvents("resetWeek", date);
             }
-            if (dayOfMonth == 1) {
+            if (hour.getDayOfMonth() == 1) {
                 // we have started a new month
-                if (monthOfYear == 0) { // january is the 0 month, I dunno...
-                    doMethodOnTimeEvents("resetYear", cal.getTime());
+                if (hour.getMonth() == Month.JANUARY) {
+                    doMethodOnTimeEvents("resetYear", date);
                     return;
                 }
-                doMethodOnTimeEvents("resetMonth", cal.getTime());
+                doMethodOnTimeEvents("resetMonth", date);
                 return;
             }
-            doMethodOnTimeEvents("resetDay", cal.getTime());
+            doMethodOnTimeEvents("resetDay", date);
             return;
         }
-        doMethodOnTimeEvents("resetHour", cal.getTime());
+        doMethodOnTimeEvents("resetHour", date);
     }
 
     private void doMethodOnTimeEvents(String methodName, Date d) {
@@ -196,27 +184,21 @@ public class TimeManager {
         return config.getMainProperties().getProperty("european.cal", "false").equalsIgnoreCase("true");
     }
 
-    public void processTimeEventsSinceDate(Date date) {
-        processTimeEventsBetweenDates(date, new Date(System.currentTimeMillis()));
+    public void processTimeEventsSinceDate(Instant since) {
+        processTimeEventsBetweenDates(since, Instant.now());
     }
 
     /**
      * Should be called on startup after the appropriate TimeEventInterfaces have been added
      *
-     * @param oldDate The start date
-     * @param newDate The end date
+     * @param from The start date
+     * @param to   The end date
      */
-    public void processTimeEventsBetweenDates(Date oldDate, Date newDate) {
-        Calendar oldCal = Calendar.getInstance();
-        Calendar newCal = Calendar.getInstance();
-        oldCal.setTime(oldDate);
-        newCal.setTime(newDate);
-        while (true) {
-            if (oldCal.after(newCal)) {
-                return;
-            }
-            doReset(oldCal);
-            oldCal.add(Calendar.HOUR, 1);
+    public void processTimeEventsBetweenDates(Instant from, Instant to) {
+        ZonedDateTime time = from.atZone(ZoneId.systemDefault());
+        while (!time.toInstant().isAfter(to)) {
+            doReset(time);
+            time = time.plusHours(1);
         }
     }
 

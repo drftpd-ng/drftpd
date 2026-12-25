@@ -20,6 +20,7 @@ package org.drftpd.master.sitebot;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
+import javax.net.ssl.KeyManager;
 import javax.net.ssl.SNIHostName;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLParameters;
@@ -57,7 +58,14 @@ public class SiteBotSSLSocketFactory extends SSLSocketFactory {
      *                       every socket created by this factory, before its handshake
      */
     public SiteBotSSLSocketFactory(TrustManager trustManager, boolean verifyHostName) {
-        this(trustManager, verifyHostName, "TLSv1.3");
+        this(trustManager, verifyHostName, null);
+    }
+
+    /**
+     * @param clientKey the client certificate to present when the server asks for one, null for none
+     */
+    public SiteBotSSLSocketFactory(TrustManager trustManager, boolean verifyHostName, KeyManager clientKey) {
+        this(trustManager, verifyHostName, clientKey, "TLSv1.3");
     }
 
     /**
@@ -65,11 +73,12 @@ public class SiteBotSSLSocketFactory extends SSLSocketFactory {
      *                 every createSocket call throws an IOException with it as the cause, so that the bot
      *                 handles it as a failed connection
      */
-    SiteBotSSLSocketFactory(TrustManager trustManager, boolean verifyHostName, String protocol) {
+    SiteBotSSLSocketFactory(TrustManager trustManager, boolean verifyHostName, KeyManager clientKey, String protocol) {
         _verifyHostName = verifyHostName;
         try {
             SSLContext sslcontext = SSLContext.getInstance(protocol);
-            sslcontext.init(null, trustManager == null ? null : new TrustManager[]{trustManager}, null);
+            sslcontext.init(clientKey == null ? null : new KeyManager[]{clientKey},
+                    trustManager == null ? null : new TrustManager[]{trustManager}, null);
             logger.debug("Globally supported ciphers on this host are as follows: '{}'", Arrays.toString(sslcontext.createSSLEngine().getSupportedCipherSuites()));
             logger.debug("Globally supported protocols on this host are as follows: '{}'", Arrays.toString(sslcontext.createSSLEngine().getSupportedProtocols()));
             _factory = sslcontext.getSocketFactory();

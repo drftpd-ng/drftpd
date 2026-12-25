@@ -24,12 +24,13 @@ import org.drftpd.common.util.PropertyHelper;
 import org.drftpd.master.GlobalContext;
 import org.drftpd.master.sections.SectionInterface;
 import org.drftpd.master.sections.conf.DatedSection;
+import org.drftpd.master.util.SimpleDatePattern;
 import org.drftpd.master.vfs.DirectoryHandle;
 
 import java.io.FileNotFoundException;
-import java.text.SimpleDateFormat;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
-import java.util.Date;
 import java.util.HashMap;
 import java.util.Properties;
 
@@ -114,15 +115,15 @@ public abstract class Config {
             if (_dated.containsKey(section.getName())) {
                 int days_back = _dated.get(section.getName());
                 if (days_back > 0) {
-                    SimpleDateFormat smf = new SimpleDateFormat(_dated_format);
-                    Date date = new Date();
+                    SimpleDatePattern smf = SimpleDatePattern.of(_dated_format);
+                    Instant date = Instant.now();
                     boolean datedDirValid = false;
                     for (int i = days_back; i > 0; i--) {
                         if (dir.getParent().getName().equals(smf.format(date))) {
                             // Dated dir valid, set true and break
                             datedDirValid = true;
                         }
-                        date.setTime(date.getTime() - 86400000);
+                        date = date.minus(1, ChronoUnit.DAYS);
                     }
                     if (!datedDirValid) {
                         // Dated day not valid, skip check

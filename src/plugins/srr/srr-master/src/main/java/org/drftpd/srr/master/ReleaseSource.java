@@ -18,6 +18,7 @@
 package org.drftpd.srr.master;
 
 import org.drftpd.srr.common.RarVolumeHeaders;
+import org.drftpd.srr.common.SampleResult;
 
 import java.io.IOException;
 import java.util.Map;
@@ -46,4 +47,17 @@ public interface ReleaseSource {
      * @throws IOException           when the slave refused or failed (corrupt volume, size limit)
      */
     RarVolumeHeaders fetchRarHeaders(String name) throws IOException;
+
+    /** @return files of the "Sample" subdirectory with their sizes, by path from the release ("Sample/x.mkv") */
+    Map<String, Long> getSampleFiles() throws IOException;
+
+    /**
+     * @param path one of {@link #getSampleFiles()}
+     * @throws SlaveOfflineException when no slave holding the sample is online, it did not answer in time, or the
+     *                               sample is still being uploaded
+     * @throws org.drftpd.master.exceptions.UnsupportedSlaveCommandException when the slaves holding the sample are
+     *                               too old to read samples
+     * @throws IOException           when the slave refused or failed
+     */
+    SampleResult fetchSample(String path, long maxBytes) throws IOException;
 }

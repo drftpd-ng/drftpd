@@ -23,8 +23,10 @@ import org.drftpd.common.network.AsyncCommandArgument;
 import org.drftpd.common.network.AsyncResponse;
 import org.drftpd.master.exceptions.SlaveResponseTimeoutException;
 import org.drftpd.master.exceptions.SlaveUnavailableException;
+import org.drftpd.master.exceptions.UnsupportedSlaveCommandException;
 import org.drftpd.master.protocol.BasicIssuer;
 import org.drftpd.slave.network.AsyncResponseChecksum;
+import org.drftpd.slave.protocol.SlaveProtocolCentral;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -115,6 +117,10 @@ public class RemoteSlaveChecksumTimeoutTest {
         Field issuer = field(SlaveManager.class, "_basicIssuer");
         _previousIssuer = issuer.get(null);
         issuer.set(null, new BasicIssuer());
+        connect();
+    }
+
+    private void connect() throws Exception {
         _slave = new ScriptedSlave();
         _slave.resetIndexes();
         _socket = new ConnectedSocket();
@@ -158,6 +164,39 @@ public class RemoteSlaveChecksumTimeoutTest {
         _slave._replies = c -> new AsyncResponseChecksum(c.getIndex(), 0xBEEFL);
         assertEquals(0xBEEFL, _slave.getCheckSumForPath("/dir/big"));
         assertPoolComplete();
+    }
+
+    private static AsyncResponse unknownCommand(AsyncCommandArgument c) {
+        // what SlaveProtocolCentral.handleCommand answers without a handler
+        return new AsyncResponseException(c.getIndex(),
+                new Exception(c.getName() + SlaveProtocolCentral.OPERATION_NOT_SUPPORTED));
+    }
+
+    @Test
+    public void testUnknownCommandKeepsAnOlderSlaveOnlineIfAskedTo() throws Exception {
+        _slave._replies = RemoteSlaveChecksumTimeoutTest::unknownCommand;
+        long generation = _slave.getConnectionGeneration();
+        String index = SlaveManager.getBasicIssuer().issueChecksumToSlave(_slave, "/dir/x");
+        RemoteIOException e = assertThrows(RemoteIOException.class,
+                () -> _slave.fetchResponseKeepOnline(index, generation));
+        assertInstanceOf(UnsupportedSlaveCommandException.class, e.getCause());
+        assertTrue(_slave.isOnline());
+        assertPoolComplete();
+    }
+
+    @Test
+    public void testOtherExceptionsAndOtherCommandsStillDropTheSlave() throws Exception {
+        _slave._replies = c -> new AsyncResponseException(c.getIndex(), new Exception("Unable to invoke"));
+        long generation = _slave.getConnectionGeneration();
+        String index = SlaveManager.getBasicIssuer().issueChecksumToSlave(_slave, "/dir/x");
+        assertThrows(SlaveUnavailableException.class, () -> _slave.fetchResponseKeepOnline(index, generation));
+        assertFalse(_slave.isOnline());
+
+        connect();
+        _slave._replies = RemoteSlaveChecksumTimeoutTest::unknownCommand;
+        String index2 = SlaveManager.getBasicIssuer().issueChecksumToSlave(_slave, "/dir/x");
+        assertThrows(SlaveUnavailableException.class, () -> _slave.fetchResponse(index2));
+        assertFalse(_slave.isOnline());
     }
 
     @Test

@@ -27,12 +27,12 @@ import org.drftpd.master.sitebot.AnnounceWriter;
 import org.drftpd.master.sitebot.SiteBot;
 import org.drftpd.master.sitebot.config.AnnounceConfig;
 import org.drftpd.master.slavemanagement.RemoteSlave;
+import org.drftpd.master.util.LegacyDateTimeFormatter;
 import org.drftpd.master.util.ReplacerUtils;
 import org.drftpd.master.vfs.InodeHandle;
 
 import java.io.FileNotFoundException;
-import java.text.SimpleDateFormat;
-import java.util.Date;
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.ResourceBundle;
@@ -81,7 +81,7 @@ public class AFSAnnouncer extends AbstractAnnouncer {
                     env.put("dir", inode.getName());
                     long inodeSpace = inode.getSize();
                     env.put("size", Bytes.formatBytes(inodeSpace));
-                    env.put("date", (new SimpleDateFormat("MM/dd/yy h:mma")).format(new Date(inode.lastModified())));
+                    env.put("date", LegacyDateTimeFormatter.ofPattern("MM/dd/yy h:mma").format(Instant.ofEpochMilli(inode.lastModified())));
                 }
                 env.put("slave", slave.getName());
                 long slaveSpace = slave.getSlaveStatus().getDiskSpaceAvailable();

@@ -245,17 +245,20 @@ public class EventServiceCharacterizationTest {
     @Test
     public void asyncEventPublishedFromAsyncSubscriberIsQueuedAfter() throws InterruptedException {
         List<String> order = new CopyOnWriteArrayList<>();
+        CountDownLatch secondPublished = new CountDownLatch(1);
         register(new Object() {
             @EventSubscriber
-            public void onBase(BaseEvent e) {
+            public void onBase(BaseEvent e) throws InterruptedException {
                 order.add(e.name);
                 if (e.name.equals("first")) {
+                    assertTrue(secondPublished.await(10, TimeUnit.SECONDS));
                     GlobalContext.getEventService().publishAsync(new BaseEvent("nested"));
                 }
             }
         });
         GlobalContext.getEventService().publishAsync(new BaseEvent("first"));
         GlobalContext.getEventService().publishAsync(new BaseEvent("second"));
+        secondPublished.countDown();
         drainAsync();
         drainAsync();
         assertEquals(List.of("first", "second", "nested"), order);

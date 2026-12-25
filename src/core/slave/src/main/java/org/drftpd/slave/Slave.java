@@ -26,7 +26,6 @@ import org.drftpd.common.network.SharedTlsKey;
 import org.drftpd.common.network.SSLService;
 import org.drftpd.common.network.TlsConfiguration;
 import org.drftpd.common.slave.SystemInfo;
-import org.drftpd.common.network.InetAddressUtils;
 import org.drftpd.common.util.BindAddressList;
 
 import org.drftpd.common.exceptions.AsyncResponseException;
@@ -62,8 +61,10 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.net.SocketTimeoutException;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.DirectoryNotEmptyException;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -83,6 +84,9 @@ import java.util.zip.CheckedInputStream;
 public class Slave {
 
     public static final boolean isWindows = System.getProperty("os.name").startsWith("Windows");
+    /** On Windows a refused move is tried again this many times, this many milliseconds apart. */
+    private static final int MOVE_RETRIES = 50;
+    private static final long MOVE_RETRY_DELAY = 20;
 
     public static final String VERSION = Version.getDisplay();
 
@@ -166,10 +170,6 @@ public class Slave {
         _bindIP = bindIPs.first();
         _masterBindIPs = resolveRoleBindIPs(p, "bind.master.ip", bindIPs, "the link to the master");
         _dataBindIPs = resolveRoleBindIPs(p, "bind.data.ip", bindIPs, "the data connections");
-        String mixed = mixedFamilyDataWarning(_dataBindIPs);
-        if (mixed != null) {
-            logger.warn(mixed);
-        }
         // the TLS data connections are set up on the first transfer: read the ssl.data.* keys and CA files now, so
         // that a bad value stops the slave at startup instead of failing every transfer later
         _dataPeerCheck = DataTlsPeerCheck.fromConfig(p, null, "slave.conf");
@@ -197,7 +197,7 @@ public class Slave {
         // Whatever interface the slave uses to connect to the master, is the
         // interface that the master will report to clients requesting PASV
         // transfers from this slave, unless pasv_addr is set on the master for this
-        // slave
+        // slave, or bind.data.ip is set here (it is sent to the master in the handshake)
         String slaveName = PropertyHelper.getProperty(p, "slave.name");
 
         _timeout = Integer.parseInt(PropertyHelper.getProperty(p, "slave.timeout", String.valueOf(actualTimeout)));
@@ -835,22 +835,56 @@ public class Slave {
     /**
      * Moves a file or directory, as an atomic rename where the file system allows it (this also replaces an
      * existing file). Otherwise, for example across a mount point inside a root, it falls back to a plain move.
+     * <p>
+     * Windows refuses to rename an open file, or a directory with an open file in it. Files are often open for a few milliseconds
+     * only (a sample being read, a virus scanner), so the move is tried again for about one second there.
      */
     private static void move(File from, File to, boolean replace) throws IOException {
-        try {
+        for (int attempt = 0; ; attempt++) {
             try {
-                Files.move(from.toPath(), to.toPath(), StandardCopyOption.ATOMIC_MOVE);
-            } catch (AtomicMoveNotSupportedException e) {
-                if (replace) {
-                    Files.move(from.toPath(), to.toPath(), StandardCopyOption.REPLACE_EXISTING);
-                } else {
-                    Files.move(from.toPath(), to.toPath());
+                moveOnce(from, to, replace);
+                return;
+            } catch (IOException e) {
+                if (!isWindows || !isInUse(e) || attempt == MOVE_RETRIES || !waitBeforeRetry()) {
+                    throw moveFailed(from, to, e);
                 }
             }
-        } catch (IOException e) {
-            PermissionDeniedException pde = new PermissionDeniedException("renameTo(" + from + ", " + to + ") failed: " + e);
-            pde.initCause(e);
-            throw pde;
+        }
+    }
+
+    /**
+     * What Windows says when something has the file open: access denied for a directory with an open file in it, a
+     * sharing violation, which has no exception class of its own, for the open file itself.
+     */
+    private static boolean isInUse(IOException e) {
+        return e instanceof AccessDeniedException || e.getClass() == FileSystemException.class;
+    }
+
+    private static boolean waitBeforeRetry() {
+        try {
+            Thread.sleep(MOVE_RETRY_DELAY);
+            return true;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
+    }
+
+    private static PermissionDeniedException moveFailed(File from, File to, IOException e) {
+        PermissionDeniedException pde = new PermissionDeniedException("renameTo(" + from + ", " + to + ") failed: " + e);
+        pde.initCause(e);
+        return pde;
+    }
+
+    private static void moveOnce(File from, File to, boolean replace) throws IOException {
+        try {
+            Files.move(from.toPath(), to.toPath(), StandardCopyOption.ATOMIC_MOVE);
+        } catch (AtomicMoveNotSupportedException e) {
+            if (replace) {
+                Files.move(from.toPath(), to.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            } else {
+                Files.move(from.toPath(), to.toPath());
+            }
         }
     }
 
@@ -964,25 +998,6 @@ public class Slave {
             logger.info("'{}' is '{}', {} use {}", key, setting, roleName, role.toText());
         }
         return role;
-    }
-
-    /**
-     * The passive listeners of the slave (PASV, EPSV) bind the first address of bind.data.ip whatever the
-     * family of the client, until RFC 0008 phase 3: with both families in the list, passive transfers in the
-     * family of the other addresses fail.
-     *
-     * @return the startup warning for a bind.data.ip (or inherited bind.ip) list of both families, null otherwise
-     */
-    static String mixedFamilyDataWarning(BindAddressList dataBindIPs) {
-        if (!dataBindIPs.hasBothFamilies()) {
-            return null;
-        }
-        String from = dataBindIPs.getKey().equals("bind.data.ip") ? "bind.data.ip" : "bind.data.ip (unset, so "
-                + dataBindIPs.getKey() + ")";
-        return from + " lists IPv4 and IPv6 addresses (" + dataBindIPs.toText() + "), but the passive listeners"
-                + " of the slave (PASV, EPSV) bind only the first one, "
-                + InetAddressUtils.toShortString(dataBindIPs.first()) + ": passive transfers of clients of the"
-                + " other family will fail. Set bind.data.ip to the addresses of one family, see UPGRADING.txt";
     }
 
     /** @return the addresses of bind.master.ip (or bind.ip), empty for all interfaces */

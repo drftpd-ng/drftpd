@@ -137,6 +137,7 @@ public class MasterProtocolCentral {
                 logger.debug("There was an error during the handshake, check logs.", hw.getException());
                 throw hw.getException();
             }
+            rslave.setReportedDataAddresses(hw.getDataAddresses());
             logger.debug("Handshake successful");
         } catch (Exception e) {
             throw new ProtocolException(e);

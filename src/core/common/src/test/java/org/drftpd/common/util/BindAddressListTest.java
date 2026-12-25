@@ -1,5 +1,6 @@
 package org.drftpd.common.util;
 
+import org.drftpd.common.network.InetAddressUtils;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -278,5 +279,17 @@ class BindAddressListTest {
         assertFalse(base("127.0.0.1, 127.0.0.2").hasBothFamilies());
         assertFalse(base("::1").hasBothFamilies());
         assertFalse(base(null).hasBothFamilies());
+    }
+
+    @Test
+    void forFamilyGivesTheFirstAddressOfThatFamilyOrRefuses() throws Exception {
+        BindAddressList mixed = base("127.0.0.1, ::1, 127.0.0.2");
+        assertEquals(ip("127.0.0.1"), mixed.forFamily(InetAddressUtils.AF_INET));
+        assertEquals(ip("::1"), mixed.forFamily(InetAddressUtils.AF_INET6));
+        assertNull(base(null).forFamily(InetAddressUtils.AF_INET6));
+        assertEquals(ip("0.0.0.0"), base("0.0.0.0").forFamily(InetAddressUtils.AF_INET6));
+        IOException e = assertThrows(IOException.class,
+                () -> base("127.0.0.1").forFamily(InetAddressUtils.AF_INET6));
+        assertEquals("No local IPv6 address for this connection", e.getMessage());
     }
 }

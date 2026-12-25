@@ -4,3 +4,6 @@ sysop.login.failed=${bold}${user}${bold}: ${message} ( ${response} )
 
 sysop.success=${bold}${user}${bold}: ${message} ( ${response} )
 sysop.failed=${bold}${user}${bold}: ${message} ( ${response} )
+
+# sent when CLIENT is on in sysop.conf
+sysop.client=${bold}${user}${bold}: client ${client}

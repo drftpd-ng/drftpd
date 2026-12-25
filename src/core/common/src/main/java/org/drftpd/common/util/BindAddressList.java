@@ -195,8 +195,9 @@ public final class BindAddressList {
 
     /** @return true when the list has an address of the same family (IPv4 or IPv6) as {@code address} */
     public boolean hasFamilyOf(InetAddress address) {
+        int family = InetAddressUtils.getAddressFamily(address);
         for (InetAddress a : _addresses) {
-            if (serves(a, address)) {
+            if (serves(a, family)) {
                 return true;
             }
         }
@@ -204,12 +205,12 @@ public final class BindAddressList {
     }
 
     /**
-     * Whether a socket bound to {@code local} can talk to {@code peer}: both are of the same family, or
+     * Whether a socket bound to {@code local} can talk to a peer of {@code family}: it is of that family, or
      * {@code local} is a wildcard address (0.0.0.0 or ::, only possible as a single value), which the JDK binds on
      * both families where the host has them.
      */
-    private static boolean serves(InetAddress local, InetAddress peer) {
-        return local.isAnyLocalAddress() || (local instanceof Inet6Address) == (peer instanceof Inet6Address);
+    private static boolean serves(InetAddress local, int family) {
+        return local.isAnyLocalAddress() || InetAddressUtils.getAddressFamily(local) == family;
     }
 
     /** @return the first address, or null for all interfaces */
@@ -242,18 +243,27 @@ public final class BindAddressList {
      *                     key and no address: those are only logged
      */
     public InetAddress forPeer(InetAddress peer) throws IOException {
+        return peer == null ? first() : forFamily(InetAddressUtils.getAddressFamily(peer));
+    }
+
+    /**
+     * Like {@link #forPeer}, when only the family is known: a slave's passive listener, which the master tells the
+     * family of the address it announces to the client (RFC 0008 phase 3).
+     *
+     * @param wanted {@link InetAddressUtils#AF_INET} or {@link InetAddressUtils#AF_INET6}
+     * @return the first address of that family, null when the list is empty (all interfaces)
+     * @throws IOException when the list has no address of that family, see {@link #forPeer}
+     */
+    public InetAddress forFamily(int wanted) throws IOException {
         if (_addresses.isEmpty()) {
             return null;
         }
-        if (peer == null) {
-            return first();
-        }
         for (InetAddress a : _addresses) {
-            if (serves(a, peer)) {
+            if (serves(a, wanted)) {
                 return a;
             }
         }
-        String family = peer instanceof Inet6Address ? "IPv6" : "IPv4";
+        String family = wanted == InetAddressUtils.AF_INET6 ? "IPv6" : "IPv4";
         // the peer is not named: it can be a client, and the master may have to hide its address (hideips)
         logger.warn("No {} address in {} ({}) for an {} connection: it is refused. Add one to {} if such"
                 + " connections should work", family, _key, toText(), family, _key);

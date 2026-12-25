@@ -23,7 +23,7 @@ import org.drftpd.common.io.PermissionDeniedException;
 import org.drftpd.master.GlobalContext;
 import org.drftpd.master.commands.CommandRequest;
 import org.drftpd.master.commands.ImproperUsageException;
-import org.drftpd.master.commands.usermanagement.UserManagement;
+import org.drftpd.master.event.UploadRevokedEvent;
 import org.drftpd.master.usermanager.NoSuchUserException;
 import org.drftpd.master.usermanager.User;
 import org.drftpd.master.usermanager.UserFileException;
@@ -55,27 +55,47 @@ public class DeleteAction implements ActionInterface {
         try {
             // check permission
             User user = request.getSession().getUserNull(request.getUser());
-            FileHandle file = (FileHandle) inode;
 
-            try {
-                file.delete(user);
-            } catch (PermissionDeniedException e) {
-                _failed = true;
-                return "Access denied for " + file.getPath();
+            // As DELE does: only a file takes back credits and stats, and its details are read before it is gone
+            UploadRevokedEvent revoked = null;
+            if (inode.isFile()) {
+                FileHandle file = (FileHandle) inode;
+                revoked = new UploadRevokedEvent(file.getParent(), file.getName(), file.getUsername(),
+                        file.getSize(), file.getXfertime(), file.lastModified());
             }
 
-            reply = "Deleted " + file.getPath();
+            try {
+                inode.delete(user);
+            } catch (PermissionDeniedException e) {
+                _failed = true;
+                return "Access denied for " + inode.getPath();
+            }
 
-            User uploader = GlobalContext.getGlobalContext().getUserManager().getUserByName(file.getUsername());
-            uploader.updateCredits((long) -(file.getSize() * uploader.getKeyedMap().getObjectFloat(UserManagement.RATIO)));
-        } catch (UserFileException | NoSuchUserException e) {
-            reply += " - Error removing credits: " + e.getMessage();
-            _failed = true;
+            reply = "Deleted " + inode.getPath();
+
+            if (revoked != null) {
+                // The statistics plugin takes the upload back, with creditcheck and nostatsup as for DELE
+                GlobalContext.getEventService().publish(revoked);
+                reply += missingUploader(revoked.getUsername());
+            }
         } catch (FileNotFoundException e) {
             logger.error("The file was there and now it's gone, how?", e);
         }
 
         return reply;
+    }
+
+    private String missingUploader(String username) {
+        try {
+            GlobalContext.getGlobalContext().getUserManager().getUserByName(username);
+            return "";
+        } catch (NoSuchUserException e) {
+            _failed = true;
+            return " - User " + username + " does not exist, cannot remove credits on deletion";
+        } catch (UserFileException e) {
+            _failed = true;
+            return " - Error updating credits & stats: " + e.getMessage();
+        }
     }
 
     @Override

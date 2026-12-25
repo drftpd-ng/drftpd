@@ -39,6 +39,13 @@ public class SrrIssuer extends AbstractIssuer {
         return index;
     }
 
+    public String issueSample(RemoteSlave rslave, String path, long maxBytes) throws SlaveUnavailableException {
+        String index = rslave.fetchIndex();
+        rslave.sendCommand(new AsyncCommandArgument(index, SrrProtocol.CMD_SAMPLE,
+                new String[]{path, Long.toString(maxBytes)}));
+        return index;
+    }
+
     public String issueStoredFile(RemoteSlave rslave, String path, int maxBytes) throws SlaveUnavailableException {
         String index = rslave.fetchIndex();
         rslave.sendCommand(new AsyncCommandArgument(index, SrrProtocol.CMD_STORED_FILE,

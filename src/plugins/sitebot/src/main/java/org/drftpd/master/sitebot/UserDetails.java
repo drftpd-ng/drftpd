@@ -64,6 +64,12 @@ public class UserDetails {
     // Last time the bot looked this entry up for the nick, used to expire unused entries
     private volatile long _lastSeen = System.currentTimeMillis();
 
+    // How long an ident without an ftp user is not searched again by SiteBot.isLinkedUser()
+    static final long LOOKUP_INTERVAL_MILLIS = 60_000L;
+
+    // Time (RateLimiter.monotonicMillis()) of the next such search
+    private volatile long _nextLookup = Long.MIN_VALUE;
+
     private final ArrayList<ServiceCommand> _commandSessions = new ArrayList<>();
 
     public UserDetails(String nick, String ident, SiteBot bot) {
@@ -166,6 +172,24 @@ public class UserDetails {
         return _ftpUser;
     }
 
+    /**
+     * @return true if the last search for the ftp user of this ident is a while ago
+     */
+    boolean isLookupDue() {
+        return RateLimiter.monotonicMillis() >= _nextLookup;
+    }
+
+    void setLookedUp() {
+        _nextLookup = RateLimiter.monotonicMillis() + LOOKUP_INTERVAL_MILLIS;
+    }
+
+    /**
+     * To be called when this ident was linked to an ftp user, so that it counts from now on
+     */
+    public void lookUpAgain() {
+        _nextLookup = Long.MIN_VALUE;
+    }
+
     protected BlowfishManager getBlowCipher() {
         // If we don't have a cipher for this user then check again as they may have set
         // one on site since we last checked.
@@ -203,6 +227,7 @@ public class UserDetails {
             User user;
             // Check if we need to identify the user by ident or if we know their username
             if (_ftpUser == null) {
+                setLookedUp();
                 user = GlobalContext.getGlobalContext().getUserManager().getUserByIdent(_ident, _bot.getBotName());
                 _ftpUser = user.getName();
                 _linkedIdent = _ident;

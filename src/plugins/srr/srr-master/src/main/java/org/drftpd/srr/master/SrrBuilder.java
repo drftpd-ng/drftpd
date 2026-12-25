@@ -19,7 +19,10 @@ package org.drftpd.srr.master;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.drftpd.master.exceptions.UnsupportedSlaveCommandException;
 import org.drftpd.srr.common.RarVolumeHeaders;
+import org.drftpd.srr.common.SampleResult;
+import org.drftpd.srr.common.SrrProtocol;
 import org.drftpd.srr.common.SrrWriter;
 
 import java.io.IOException;
@@ -27,14 +30,22 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 
 /**
  * Builds the SRR file of one release: stored files first (SFV, NFO, ...), then one SRR RAR File Block per volume
- * followed by the header blocks the slave returned for it, in volume order.
+ * followed by the header blocks the slave returned for it, in volume order. With samples.enabled, an SRS file per
+ * sample is one of the stored files.
  */
 public class SrrBuilder {
     private static final Logger logger = LogManager.getLogger(SrrBuilder.class);
+
+    /** File names worth asking a slave for; the slave decides by content. */
+    private static final Set<String> SAMPLE_EXTENSIONS = Set.of("mkv", "mp4", "m4v", "avi");
+    /** Samples read per release, so that a directory full of videos does not keep a slave busy. */
+    static final int MAX_SAMPLES = 4;
 
     private final SrrConfig _config;
     private final String _appName;
@@ -53,9 +64,21 @@ public class SrrBuilder {
         _appName = appName;
     }
 
+    /**
+     * Builds with what is there. When a sample cannot be read now (slave offline or busy, upload not finished), the
+     * SRR is built without it and the result has a {@link BuildResult#getDraft() draft} for another try.
+     */
     public BuildResult build(ReleaseSource source) {
+        return build(source, null);
+    }
+
+    /**
+     * @param draft of an earlier build with missing samples, or null. Volumes and samples in it are not read again,
+     *              unless the files of the release changed
+     */
+    BuildResult build(ReleaseSource source, SrrDraft draft) {
         try {
-            return doBuild(source);
+            return doBuild(source, draft);
         } catch (SlaveOfflineException e) {
             return BuildResult.of(BuildResult.Status.RETRY, e.getMessage());
         } catch (IOException | RuntimeException e) {
@@ -63,11 +86,14 @@ public class SrrBuilder {
         }
     }
 
-    private BuildResult doBuild(ReleaseSource source) throws IOException {
+    private BuildResult doBuild(ReleaseSource source, SrrDraft draft) throws IOException {
         if (source.isNuked()) {
             return BuildResult.of(BuildResult.Status.SKIPPED_NUKED, source.getPath() + " is nuked");
         }
         Map<String, Long> files = source.getFiles();
+        if (draft != null && draft.files.equals(files)) {
+            return finish(source, draft);
+        }
         List<String> sfvs = new ArrayList<>();
         for (String name : files.keySet()) {
             if (name.toLowerCase(Locale.ROOT).endsWith(".sfv")) {
@@ -123,6 +149,39 @@ public class SrrBuilder {
             }
         }
 
+        return finish(source, new SrrDraft(files, stored, volumes, headers));
+    }
+
+    /** Adds the samples and puts the SRR together. */
+    private BuildResult finish(ReleaseSource source, SrrDraft draft) {
+        String summary = draft.volumes.size() + " volumes, " + draft.stored.size() + " stored files";
+        if (!_config.isSamples()) {
+            return BuildResult.built(assemble(draft.stored, draft.volumes, draft.headers), summary);
+        }
+        List<String> missing = fetchSamples(source, draft);
+        SrrDraft next = null;
+        String note = "";
+        if (!missing.isEmpty()) {
+            next = draft;
+            note = ", " + missing.size() + " samples missing (" + String.join("; ", missing) + ")";
+        }
+        if (!draft.samples.isEmpty()) {
+            Map<String, byte[]> all = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+            all.putAll(draft.stored);
+            all.putAll(draft.samples);
+            try {
+                return BuildResult.built(assemble(all, draft.volumes, draft.headers),
+                        summary + ", " + draft.samples.size() + " samples" + note, draft.samples.size(), next);
+            } catch (IllegalArgumentException e) {
+                // e.g. the SRR would be too large: samples never cost us the SRR itself
+                logger.warn("SRR: {}: samples left out: {}", source.getPath(), e.getMessage());
+                return BuildResult.built(assemble(draft.stored, draft.volumes, draft.headers), summary);
+            }
+        }
+        return BuildResult.built(assemble(draft.stored, draft.volumes, draft.headers), summary + note, 0, next);
+    }
+
+    private byte[] assemble(Map<String, byte[]> stored, List<String> volumes, List<RarVolumeHeaders> headers) {
         SrrWriter writer = new SrrWriter(_appName);
         for (Map.Entry<String, byte[]> file : stored.entrySet()) {
             writer.storedFile(file.getKey(), file.getValue());
@@ -130,7 +189,77 @@ public class SrrBuilder {
         for (int i = 0; i < volumes.size(); i++) {
             writer.rarVolume(volumes.get(i), headers.get(i).getBlocks(), headers.get(i).isRecoveryRemoved());
         }
-        return BuildResult.built(writer.toByteArray(), volumes.size() + " volumes, " + stored.size()
-                + " stored files");
+        return writer.toByteArray();
+    }
+
+    /**
+     * Adds SRS files to the draft. A sample without usable data is logged and left out for good.
+     *
+     * @return the samples that can be asked for again later, each with the reason
+     */
+    private List<String> fetchSamples(ReleaseSource source, SrrDraft draft) {
+        List<String> missing = new ArrayList<>();
+        Map<String, Long> files;
+        try {
+            files = new TreeMap<>(source.getSampleFiles());
+        } catch (IOException e) {
+            logger.info("SRR: {}: cannot list the samples: {}", source.getPath(), e.getMessage());
+            return missing;
+        }
+        List<String> outdated = new ArrayList<>();
+        Set<String> outdatedReasons = new TreeSet<>();
+        for (Map.Entry<String, Long> file : files.entrySet()) {
+            String path = file.getKey();
+            int dot = path.lastIndexOf('.');
+            if (dot < 0 || !SAMPLE_EXTENSIONS.contains(path.substring(dot + 1).toLowerCase(Locale.ROOT))
+                    || draft.done.contains(path)) {
+                continue;
+            }
+            String srsName = path.substring(0, dot) + ".srs";
+            String reason;
+            if (file.getValue() > _config.getSamplesMaxBytes()) {
+                reason = file.getValue() + " bytes is above samples.max_mb";
+            } else if (draft.samples.containsKey(srsName)) {
+                reason = "there is already a " + srsName;
+            } else if (!draft.asked.contains(path) && draft.asked.size() >= MAX_SAMPLES) {
+                reason = "more than " + MAX_SAMPLES + " samples";
+            } else {
+                draft.asked.add(path);
+                try {
+                    SampleResult sample = source.fetchSample(path, _config.getSamplesMaxBytes());
+                    if (sample.getStatus() == SampleResult.Status.BUSY) {
+                        missing.add(path + ": " + sample.getReason());
+                        continue;
+                    }
+                    reason = sample.getReason();
+                    if (sample.getStatus() == SampleResult.Status.OK) {
+                        if (sample.getSrs().length <= SrrProtocol.MAX_SRS_BYTES) {
+                            draft.samples.put(srsName, sample.getSrs());
+                            draft.done.add(path);
+                            continue;
+                        }
+                        reason = "the slave sent too much data";
+                    }
+                } catch (SlaveOfflineException e) {
+                    missing.add(path + ": " + e.getMessage());
+                    continue;
+                } catch (UnsupportedSlaveCommandException e) {
+                    // one line for all samples below
+                    outdated.add(path);
+                    outdatedReasons.add(e.getMessage());
+                    draft.done.add(path);
+                    continue;
+                } catch (IOException e) {
+                    reason = e.getMessage();
+                }
+            }
+            draft.done.add(path);
+            logger.info("SRR: no sample data for {}/{}: {}", source.getPath(), path, reason);
+        }
+        if (!outdated.isEmpty()) {
+            logger.warn("SRR: no sample data for {} in {}: {}", String.join(", ", outdated), source.getPath(),
+                    String.join("; ", outdatedReasons));
+        }
+        return missing;
     }
 }

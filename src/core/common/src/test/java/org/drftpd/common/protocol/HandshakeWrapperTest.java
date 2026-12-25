@@ -78,6 +78,70 @@ public class HandshakeWrapperTest {
         assertNull(HandshakeWrapper.limit(null));
     }
 
+    /** Written by a slave of 5.0 at b19a95a13: with the version fields, without the data addresses. */
+    private static final String SLAVE_BEFORE_DATA_ADDRESSES =
+            "rO0ABXNyACtvcmcuZHJmdHBkLmNvbW1vbi5wcm90b2NvbC5IYW5kc2hha2VXcmFwcGVyD7kHyZmDIHMCAAVaAAdfc3RhdHVzTAANX2RyZnRwZENvbW1pdHQAEkxqYXZhL2xhbmcvU3RyaW5nO0wADl9kcmZ0cGRWZXJzaW9ucQB+AAFMAApfZXhjZXB0aW9udAAVTGphdmEvbGFuZy9FeGNlcHRpb247TAAMX2phdmFWZXJzaW9ucQB+AAF4cAF0AAdiMTlhOTVhdAAONS4wLjAtU05BUFNIT1RwdAAGMjUuMC4x";
+
+    @Test
+    public void slavesOlderThanTheDataAddressesSendNone() throws Exception {
+        for (String old : new String[]{OLD_SLAVE_HANDSHAKE, SLAVE_BEFORE_DATA_ADDRESSES}) {
+            byte[] bytes = Base64.getDecoder().decode(old);
+            try (ObjectInputStream in = new ObjectInputStream(new ByteArrayInputStream(bytes))) {
+                HandshakeWrapper hw = (HandshakeWrapper) in.readObject();
+                assertTrue(hw.pluginStatus());
+                assertNull(hw.getDataAddresses());
+                assertEquals(old.equals(OLD_SLAVE_HANDSHAKE) ? null : "5.0.0-SNAPSHOT", hw.getDrftpdVersion());
+            }
+        }
+    }
+
+    @Test
+    public void aMasterOlderThanTheDataAddressesIgnoresThem() throws Exception {
+        HandshakeWrapper hw = new HandshakeWrapper();
+        hw.setPluginStatus(true);
+        hw.setVersions("5.0.0", "abc1234", "25.0.1");
+        hw.setDataAddresses("203.0.113.5,2001:db8::5");
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        try (ObjectOutputStream out = new ObjectOutputStream(bos)) {
+            out.writeObject(hw);
+            out.writeObject("next message");
+        }
+        try (ObjectInputStream in = new ObjectInputStream(new ByteArrayInputStream(bos.toByteArray())) {
+            @Override
+            protected Class<?> resolveClass(ObjectStreamClass desc) throws IOException, ClassNotFoundException {
+                return desc.getName().equals(HandshakeWrapper.class.getName())
+                        ? org.drftpd.common.protocol.before752.HandshakeWrapper.class : super.resolveClass(desc);
+            }
+        }) {
+            var old = (org.drftpd.common.protocol.before752.HandshakeWrapper) in.readObject();
+            assertTrue(old._status);
+            assertNull(old._exception);
+            assertEquals("5.0.0", old._drftpdVersion);
+            assertEquals("abc1234", old._drftpdCommit);
+            assertEquals("25.0.1", old._javaVersion);
+            assertEquals("next message", in.readObject());
+        }
+    }
+
+    @Test
+    public void dataAddressesSurviveSerialization() throws Exception {
+        HandshakeWrapper hw = new HandshakeWrapper();
+        assertNull(roundTrip(hw).getDataAddresses());
+        hw.setDataAddresses("203.0.113.5,2001:db8::5");
+        assertEquals("203.0.113.5,2001:db8::5", roundTrip(hw).getDataAddresses());
+    }
+
+    @Test
+    public void dataAddressesThatAreTooLongStayTooLong() throws Exception {
+        HandshakeWrapper hw = new HandshakeWrapper();
+        String longest = "1".repeat(HandshakeWrapper.MAX_DATA_ADDRESSES_LENGTH);
+        hw.setDataAddresses(longest);
+        assertEquals(longest, roundTrip(hw).getDataAddresses());
+        // cut, but still over the limit, so the master refuses it instead of reading a cut address
+        hw.setDataAddresses("1".repeat(100_000));
+        assertEquals(HandshakeWrapper.MAX_DATA_ADDRESSES_LENGTH + 1, roundTrip(hw).getDataAddresses().length());
+    }
+
     private static HandshakeWrapper roundTrip(HandshakeWrapper hw) throws Exception {
         ByteArrayOutputStream bos = new ByteArrayOutputStream();
         try (ObjectOutputStream out = new ObjectOutputStream(bos)) {

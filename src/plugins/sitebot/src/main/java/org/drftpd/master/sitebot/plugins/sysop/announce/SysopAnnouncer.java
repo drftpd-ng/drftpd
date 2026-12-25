@@ -32,6 +32,9 @@ import java.util.ResourceBundle;
 
 public class SysopAnnouncer extends AbstractAnnouncer {
 
+    /** Used when the theme of an existing installation has no sysop.client */
+    private static final String DEFAULT_CLIENT = "${bold}${user}${bold}: client ${client}";
+
     private AnnounceConfig _config;
     private ResourceBundle _bundle;
 
@@ -55,6 +58,12 @@ public class SysopAnnouncer extends AbstractAnnouncer {
         AnnotationProcessor.unprocess(this);
     }
 
+    public static String formatClient(Map<String, Object> env, ResourceBundle bundle) {
+        return bundle.containsKey("sysop.client")
+                ? ReplacerUtils.jprintf("sysop.client", env, bundle)
+                : ReplacerUtils.jprintf(DEFAULT_CLIENT, env);
+    }
+
     @EventSubscriber
     public void onSysopEvent(SysopEvent event) {
         AnnounceWriter writer = _config.getSimpleWriter("sysop");
@@ -65,7 +74,10 @@ public class SysopAnnouncer extends AbstractAnnouncer {
             env.put("user", event.getUsername());
             env.put("message", event.getMessage());
             env.put("response", event.getResponse());
-            if (event.isLogin()) {
+            if (event.getClient() != null) {
+                env.put("client", event.getClient());
+                sayOutput(formatClient(env, _bundle), writer);
+            } else if (event.isLogin()) {
                 if (event.isSuccessful()) {
                     sayOutput(ReplacerUtils.jprintf("sysop.login.success", env, _bundle), writer);
                 } else {
