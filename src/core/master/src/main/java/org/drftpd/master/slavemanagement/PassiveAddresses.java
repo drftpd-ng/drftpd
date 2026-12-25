@@ -32,7 +32,8 @@ import java.util.concurrent.ConcurrentHashMap;
  * (docs/rfc/0007-epsv-address-extension.md, open question 4).
  * <ul>
  * <li>{@code pasv_addr}: unchanged. An address or host name; unset, the address the slave connects to the
- * master from. Only its first address is used, as before, whatever family it is.</li>
+ * master from. Only its first address is used, as before, whatever family it is. Unset, on a slave that sent
+ * its bind.data.ip, the addresses of {@link SlaveDataAddresses} come before the connection address.</li>
  * <li>{@code pasv_addr6}: optional, an IPv6 address literal (no host name, no DNS lookup) for IPv6
  * clients. Deliberately stricter than pasv_addr, which SITE SLAVE SET stores unchecked: it refuses
  * anything else, and addresses no client can connect to (::, multicast, IPv4-mapped, IPv4-compatible
@@ -100,6 +101,32 @@ public final class PassiveAddresses {
 
     public static PassiveAddresses resolve(String pasvAddr, String pasvAddr6) {
         return resolve(pasvAddr, pasvAddr6, DNS);
+    }
+
+    /**
+     * The addresses of a slave without pasv_addr that sent its bind.data.ip. In each family: pasv_addr6 (IPv6 only),
+     * else the address of bind.data.ip, else the address the slave connected from.
+     * <p>
+     * An IPv6 connection address is left out when the slave has no IPv6 address in bind.data.ip: it can't listen
+     * there, so IPv6 clients get the IPv4 address. An IPv4 one is kept: PASV then asks the slave, which refuses,
+     * and tries another slave, as before.
+     *
+     * @param connectedFrom the address the slave connected from
+     */
+    static PassiveAddresses resolve(InetAddress connectedFrom, SlaveDataAddresses data, String pasvAddr6) {
+        String name = connectedFrom.getHostAddress();
+        PassiveAddresses old = resolve(name, pasvAddr6);
+        InetAddress data4 = data.advertised(InetAddressUtils.AF_INET, connectedFrom);
+        InetAddress data6 = data.advertised(InetAddressUtils.AF_INET6, connectedFrom);
+        InetAddress v6 = old._v6;
+        if (parsePasvAddr6(pasvAddr6) == null) {
+            if (data6 != null) {
+                v6 = data6;
+            } else if (data4 != null && !data.hasFamily(InetAddressUtils.AF_INET6)) {
+                v6 = null;
+            }
+        }
+        return new PassiveAddresses(name, data4 != null ? data4 : old._v4, v6);
     }
 
     /**

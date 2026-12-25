@@ -62,7 +62,7 @@ public class SlaveManagementPasvAddr6Test {
      * An online slave that connected from 10.8.0.5 (a VPN address): getPASVIP() is pasv_addr when set, else
      * that address, as in RemoteSlave.
      */
-    private static final class OnlineSlave extends RemoteSlave {
+    private static class OnlineSlave extends RemoteSlave {
         OnlineSlave() {
             super("slave1");
         }
@@ -264,6 +264,28 @@ public class SlaveManagementPasvAddr6Test {
         assertTrue(lines.contains("slave1: passive transfers give clients 10.8.0.5 (from address the slave connected from)."),
                 lines.toString());
         assertTrue(lines.stream().noneMatch(l -> l.contains("IPv6 clients")), lines.toString());
+    }
+
+    @Test
+    public void siteSlaveOnlineShowsBindDataIp() throws Exception {
+        RemoteSlave rslave = new OnlineSlave() {
+            @Override
+            public String getPASVIP() {
+                return "198.51.100.20";
+            }
+
+            @Override
+            public String getPassiveAddressSource() {
+                return "bind.data.ip of the slave";
+            }
+        };
+        rslave.setReportedDataAddresses("198.51.100.20,2001:db8::20");
+        List<String> lines = siteSlave(rslave, "slave1").getComment();
+        assertTrue(lines.contains("slave1: passive transfers give clients 198.51.100.20 (from bind.data.ip of the slave)."),
+                lines.toString());
+        assertTrue(lines.contains("slave1: bind.data.ip of the slave is 198.51.100.20, 2001:db8::20."), lines.toString());
+        List<String> without = siteSlave(new OnlineSlave(), "slave1").getComment();
+        assertTrue(without.stream().noneMatch(l -> l.contains("bind.data.ip")), without.toString());
     }
 
     @Test

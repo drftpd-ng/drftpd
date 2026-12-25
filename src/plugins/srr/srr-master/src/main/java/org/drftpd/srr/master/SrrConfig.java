@@ -43,9 +43,11 @@ public final class SrrConfig {
     private final int _storedMaxBytes;
     private final int _retryDelaySeconds;
     private final int _retryMax;
+    private final boolean _samples;
+    private final long _samplesMaxBytes;
 
     private SrrConfig(Set<String> sections, Path srrDir, int delaySeconds, Pattern storedInclude, int storedMaxBytes,
-                      int retryDelaySeconds, int retryMax) {
+                      int retryDelaySeconds, int retryMax, boolean samples, long samplesMaxBytes) {
         _sections = sections;
         _srrDir = srrDir;
         _delaySeconds = delaySeconds;
@@ -53,6 +55,8 @@ public final class SrrConfig {
         _storedMaxBytes = storedMaxBytes;
         _retryDelaySeconds = retryDelaySeconds;
         _retryMax = retryMax;
+        _samples = samples;
+        _samplesMaxBytes = samplesMaxBytes;
     }
 
     public static SrrConfig parse(Properties cfg) {
@@ -83,8 +87,22 @@ public final class SrrConfig {
         int maxKb = intValue(cfg, "stored.max_kb", 512, 1, SrrProtocol.MAX_STORED_FILE_BYTES / 1024);
         int retryDelay = intValue(cfg, "retry.delay.seconds", 300, 10, 86400);
         int retryMax = intValue(cfg, "retry.max", 12, 0, 1000);
+        boolean samples = booleanValue(cfg, "samples.enabled", false);
+        int samplesMaxMb = intValue(cfg, "samples.max_mb", 200, 1, (int) (SrrProtocol.MAX_SAMPLE_BYTES / 1048576));
         return new SrrConfig(Collections.unmodifiableSet(sections), Path.of(dir), delay, pattern, maxKb * 1024,
-                retryDelay, retryMax);
+                retryDelay, retryMax, samples, samplesMaxMb * 1048576L);
+    }
+
+    private static boolean booleanValue(Properties cfg, String key, boolean def) {
+        String value = cfg.getProperty(key);
+        if (value == null) {
+            return def;
+        }
+        return switch (value.trim().toLowerCase(Locale.ROOT)) {
+            case "true" -> true;
+            case "false" -> false;
+            default -> throw new IllegalArgumentException(key + " must be true or false: " + value);
+        };
     }
 
     private static int intValue(Properties cfg, String key, int def, int min, int max) {
@@ -135,5 +153,14 @@ public final class SrrConfig {
 
     public int getRetryMax() {
         return _retryMax;
+    }
+
+    /** @return true if an SRS file is built for the samples of a release */
+    public boolean isSamples() {
+        return _samples;
+    }
+
+    public long getSamplesMaxBytes() {
+        return _samplesMaxBytes;
     }
 }

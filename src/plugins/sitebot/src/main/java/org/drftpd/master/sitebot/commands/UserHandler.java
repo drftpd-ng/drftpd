@@ -93,7 +93,7 @@ public class UserHandler extends CommandInterface {
      * otherwise null. No name lookup is done: only literals made of hex digits, ':' and '.'
      * (an embedded IPv4 tail) are parsed.
      */
-    static String ipv6Prefix64(String host) {
+    public static String ipv6Prefix64(String host) {
         if (host.indexOf(':') < 0 || !host.matches("[0-9a-fA-F:.]+")) {
             return null;
         }
@@ -160,6 +160,9 @@ public class UserHandler extends CommandInterface {
             }
             user.getKeyedMap().setObject(UserManagement.IRCIDENT, newIdents.toString());
             user.commit();
+            if (commSession.getIrcUser() != null) {
+                commSession.getIrcUser().lookUpAgain();
+            }
             logger.info("Set IRC ident to '{}' for {} on bot {}", ident, user.getName(), sourceBot);
             request.getSession().printOutput("Set IRC ident to '" + ident + "' for " + user.getName() + " on bot " + sourceBot);
         }

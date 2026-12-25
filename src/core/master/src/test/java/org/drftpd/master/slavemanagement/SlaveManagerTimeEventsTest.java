@@ -23,9 +23,9 @@ import org.drftpd.master.tests.DummyGlobalContext;
 import org.drftpd.master.tests.DummySlaveManager;
 import org.junit.jupiter.api.Test;
 
+import java.time.ZonedDateTime;
+import java.time.ZoneId;
 import java.lang.reflect.Field;
-import java.util.Calendar;
-import java.util.GregorianCalendar;
 import java.util.HashMap;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -56,7 +56,7 @@ public class SlaveManagerTimeEventsTest {
     @Test
     public void testSlaveCountersAreResetByTheTimeManager() throws Exception {
         TestContext gctx = new TestContext();
-        TimeManager timeManager = new TimeManager(new GregorianCalendar(2026, Calendar.JANUARY, 14, 12, 30));
+        TimeManager timeManager = new TimeManager(ZonedDateTime.of(2026, 1, 14, 12, 30, 0, 0, ZoneId.systemDefault()));
         Field f = GlobalContext.class.getDeclaredField("_timeManager");
         f.setAccessible(true);
         f.set(gctx, timeManager);
@@ -71,13 +71,13 @@ public class SlaveManagerTimeEventsTest {
         slave.updateDownloadedBytes(200L);
 
         // Thursday 15 January 2026
-        timeManager.doReset(new GregorianCalendar(2026, Calendar.JANUARY, 15, 0, 0));
+        timeManager.doReset(ZonedDateTime.of(2026, 1, 15, 0, 0, 0, 0, ZoneId.systemDefault()));
         assertEquals(0L, slave.getDownloadedBytesDay());
         assertEquals(200L, slave.getDownloadedBytesWeek());
         assertEquals(200L, slave.getDownloadedBytesMonth());
 
         // 1 February 2026
-        timeManager.doReset(new GregorianCalendar(2026, Calendar.FEBRUARY, 1, 0, 0));
+        timeManager.doReset(ZonedDateTime.of(2026, 2, 1, 0, 0, 0, 0, ZoneId.systemDefault()));
         assertEquals(0L, slave.getDownloadedBytesMonth());
         assertEquals(200L, slave.getDownloadedBytes());
     }

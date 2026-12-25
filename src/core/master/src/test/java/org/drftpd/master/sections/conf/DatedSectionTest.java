@@ -17,9 +17,12 @@
  */
 package org.drftpd.master.sections.conf;
 
+import org.drftpd.master.util.SimpleDatePattern;
 import org.junit.jupiter.api.Test;
 
-import java.text.SimpleDateFormat;
+import java.time.DayOfWeek;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
 import java.util.Calendar;
 import java.util.Date;
 import java.util.Locale;
@@ -40,31 +43,31 @@ public class DatedSectionTest {
 
     @Test
     public void testEuropeanWeeksChangeOnMonday() {
-        SimpleDateFormat format = DatedSection.createDateFormat("YYYY-ww", Locale.US, true);
+        SimpleDatePattern format = DatedSection.createDateFormat("YYYY-ww", Locale.US, true);
 
         // Sunday still belongs to the week that started the Monday before
-        assertEquals("2024-07", format.format(noon(2024, Calendar.FEBRUARY, 18)));
-        assertEquals("2024-08", format.format(noon(2024, Calendar.FEBRUARY, 19)));
+        assertEquals("2024-07", format.format(noon(2024, Calendar.FEBRUARY, 18).toInstant()));
+        assertEquals("2024-08", format.format(noon(2024, Calendar.FEBRUARY, 19).toInstant()));
     }
 
     @Test
     public void testEuropeanWeeksAroundNewYear() {
-        SimpleDateFormat format = DatedSection.createDateFormat("YYYY-ww", Locale.US, true);
+        SimpleDatePattern format = DatedSection.createDateFormat("YYYY-ww", Locale.US, true);
 
         // ISO 8601: Sun 2025-12-28 is the last day of 2025-W52, Mon 2025-12-29 starts 2026-W01
-        assertEquals("2025-52", format.format(noon(2025, Calendar.DECEMBER, 28)));
-        assertEquals("2026-01", format.format(noon(2025, Calendar.DECEMBER, 29)));
-        assertEquals("2026-01", format.format(noon(2026, Calendar.JANUARY, 4)));
-        assertEquals("2026-02", format.format(noon(2026, Calendar.JANUARY, 5)));
+        assertEquals("2025-52", format.format(noon(2025, Calendar.DECEMBER, 28).toInstant()));
+        assertEquals("2026-01", format.format(noon(2025, Calendar.DECEMBER, 29).toInstant()));
+        assertEquals("2026-01", format.format(noon(2026, Calendar.JANUARY, 4).toInstant()));
+        assertEquals("2026-02", format.format(noon(2026, Calendar.JANUARY, 5).toInstant()));
     }
 
     @Test
     public void testDefaultCalendarIsUnchanged() {
-        SimpleDateFormat format = DatedSection.createDateFormat("YYYY-ww", Locale.US, false);
+        SimpleDatePattern format = DatedSection.createDateFormat("YYYY-ww", Locale.US, false);
 
         // US weeks start on Sunday; without european.cal the behaviour stays as it was
-        assertEquals("2024-08", format.format(noon(2024, Calendar.FEBRUARY, 18)));
-        assertEquals("2024-08", format.format(noon(2024, Calendar.FEBRUARY, 19)));
+        assertEquals("2024-08", format.format(noon(2024, Calendar.FEBRUARY, 18).toInstant()));
+        assertEquals("2024-08", format.format(noon(2024, Calendar.FEBRUARY, 19).toInstant()));
     }
 
     @Test
@@ -100,35 +103,33 @@ public class DatedSectionTest {
         return cal.getTime();
     }
 
-    private static Date nextRoll(int type, Date from, int firstDayOfWeek) {
-        RollingCalendar rc = new RollingCalendar();
-        rc.setFirstDayOfWeek(firstDayOfWeek);
-        rc.setType(type);
-        return rc.getNextCheckDate(from);
+    private static Date nextRoll(int type, Date from, DayOfWeek firstDayOfWeek) {
+        ZonedDateTime now = from.toInstant().atZone(ZoneId.systemDefault());
+        return Date.from(DatedSection.nextRoll(type, now, firstDayOfWeek).toInstant());
     }
 
     @Test
     public void testNextRollIsAtMidnight() {
         // Previously the minutes of "now" were kept for weekly, monthly and yearly sections
         Date sunday1237 = at(2024, Calendar.FEBRUARY, 18, 12, 37);
-        assertEquals(at(2024, Calendar.FEBRUARY, 19, 0, 0), nextRoll(DatedSection.TOP_OF_WEEK, sunday1237, Calendar.MONDAY));
-        assertEquals(at(2024, Calendar.MARCH, 1, 0, 0), nextRoll(DatedSection.TOP_OF_MONTH, sunday1237, Calendar.MONDAY));
+        assertEquals(at(2024, Calendar.FEBRUARY, 19, 0, 0), nextRoll(DatedSection.TOP_OF_WEEK, sunday1237, DayOfWeek.MONDAY));
+        assertEquals(at(2024, Calendar.MARCH, 1, 0, 0), nextRoll(DatedSection.TOP_OF_MONTH, sunday1237, DayOfWeek.MONDAY));
     }
 
     @Test
     public void testYearlyRollIsOnJanuaryFirst() {
         // Previously MONTH was set to 1, which is February
         assertEquals(at(2025, Calendar.JANUARY, 1, 0, 0),
-                nextRoll(DatedSection.TOP_OF_YEAR, at(2024, Calendar.FEBRUARY, 18, 12, 37), Calendar.MONDAY));
+                nextRoll(DatedSection.TOP_OF_YEAR, at(2024, Calendar.FEBRUARY, 18, 12, 37), DayOfWeek.MONDAY));
     }
 
     @Test
     public void testNonWeekPatternsAreNotAffected() {
-        SimpleDateFormat european = DatedSection.createDateFormat("yyyy-MM-dd", Locale.US, true);
-        SimpleDateFormat standard = DatedSection.createDateFormat("yyyy-MM-dd", Locale.US, false);
+        SimpleDatePattern european = DatedSection.createDateFormat("yyyy-MM-dd", Locale.US, true);
+        SimpleDatePattern standard = DatedSection.createDateFormat("yyyy-MM-dd", Locale.US, false);
         Date sunday = noon(2024, Calendar.FEBRUARY, 18);
 
-        assertEquals("2024-02-18", european.format(sunday));
-        assertEquals(standard.format(sunday), european.format(sunday));
+        assertEquals("2024-02-18", european.format(sunday.toInstant()));
+        assertEquals(standard.format(sunday.toInstant()), european.format(sunday.toInstant()));
     }
 }

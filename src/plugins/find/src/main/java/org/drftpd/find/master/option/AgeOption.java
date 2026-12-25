@@ -21,9 +21,9 @@ import org.drftpd.find.master.FindSettings;
 import org.drftpd.find.master.FindUtils;
 import org.drftpd.master.commands.ImproperUsageException;
 import org.drftpd.master.indexation.AdvancedSearchParams;
+import org.drftpd.master.util.SimpleDatePattern;
 
 import java.text.ParseException;
-import java.text.SimpleDateFormat;
 import java.util.Map;
 
 /**
@@ -46,15 +46,16 @@ public class AgeOption implements OptionInterface {
         if (args == null) {
             throw new ImproperUsageException("Missing argument for " + option + " option");
         }
-        SimpleDateFormat fullDate = new SimpleDateFormat("yyyy.MM.dd.HH.mm.ss");
-        SimpleDateFormat shortDate = new SimpleDateFormat("yyyy.MM.dd");
+        // Parsed leniently, as users have always been able to type them
+        SimpleDatePattern fullDate = SimpleDatePattern.of("yyyy.MM.dd.HH.mm.ss");
+        SimpleDatePattern shortDate = SimpleDatePattern.of("yyyy.MM.dd");
         String[] range = FindUtils.getRange(args[0], ":");
         try {
             if (range[0] != null) {
                 if (range[0].length() == 10) {
-                    params.setMinAge(shortDate.parse(range[0]).getTime());
+                    params.setMinAge(shortDate.parse(range[0]).toEpochMilli());
                 } else if (range[0].length() == 19) {
-                    params.setMinAge(fullDate.parse(range[0]).getTime());
+                    params.setMinAge(fullDate.parse(range[0]).toEpochMilli());
                 } else {
                     throw new ImproperUsageException("Invalid date format for min age.");
                 }
@@ -66,9 +67,9 @@ public class AgeOption implements OptionInterface {
         try {
             if (range[1] != null) {
                 if (range[1].length() == 10) {
-                    params.setMaxAge(shortDate.parse(range[1]).getTime());
+                    params.setMaxAge(shortDate.parse(range[1]).toEpochMilli());
                 } else if (range[1].length() == 19) {
-                    params.setMaxAge(fullDate.parse(range[1]).getTime());
+                    params.setMaxAge(fullDate.parse(range[1]).toEpochMilli());
                 } else {
                     throw new ImproperUsageException("Invalid date format for max age.");
                 }

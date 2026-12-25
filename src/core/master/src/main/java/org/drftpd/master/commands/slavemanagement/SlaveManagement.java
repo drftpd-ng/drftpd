@@ -34,6 +34,7 @@ import org.drftpd.master.slavemanagement.PassiveAddresses;
 import org.drftpd.master.slavemanagement.PasvAddrWarning;
 import org.drftpd.master.slavemanagement.RemergeMessage;
 import org.drftpd.master.slavemanagement.RemoteSlave;
+import org.drftpd.master.slavemanagement.SlaveDataAddresses;
 import org.drftpd.master.slavemanagement.SlaveCertificatePin;
 import org.drftpd.master.slavemanagement.SlaveManager;
 import org.drftpd.master.slavemanagement.SlaveStatus;
@@ -290,9 +291,8 @@ public class SlaveManagement extends CommandInterface {
         } catch (SlaveUnavailableException e) {
             env.put("slaveip", "OFFLINE");
         }
-        // where slaveip comes from: "pasv_addr" or "address the slave connected from"
-        env.put("slaveipsource", PasvAddrWarning.advertisedAddressSource(
-                rslave.getProperty(PasvAddrWarning.PASV_ADDR, null)));
+        // where slaveip comes from: "pasv_addr", "bind.data.ip of the slave" or "address the slave connected from"
+        env.put("slaveipsource", rslave.getPassiveAddressSource());
 
         if (rslave.isOnline()) {
             if (!rslave.isAvailable()) {
@@ -534,9 +534,15 @@ public class SlaveManagement extends CommandInterface {
                             rslave.getProperty(PasvAddrWarning.PASV_ADDR, null),
                             rslave.getProperty(PassiveAddresses.PASV_ADDR6, null));
                     env.putAll(passive);
+                    env.put("slaveipsource", rslave.getPassiveAddressSource());
                     response.addComment(session.jprintf(_bundle, "slave.pasvaddr", env, request.getUser()));
                     if (passive.containsKey("slaveip6")) {
                         response.addComment(session.jprintf(_bundle, "slave.pasvaddr6", env, request.getUser()));
+                    }
+                    SlaveDataAddresses data = rslave.getDataAddresses();
+                    if (data != null) {
+                        env.put("slavedataip", data.toText());
+                        response.addComment(session.jprintf(_bundle, "slave.dataip", env, request.getUser()));
                     }
                 } catch (SlaveUnavailableException e) {
                     // went offline meanwhile: nothing to show

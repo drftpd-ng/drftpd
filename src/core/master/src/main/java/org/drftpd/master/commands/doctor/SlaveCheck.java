@@ -90,7 +90,7 @@ final class SlaveCheck {
         }
         try {
             // an address literal, so nothing is looked up. Shorter than PasvAddrWarning.warning(), for IRC
-            String address = slave.getRemoteAddress();
+            String address = slave.getDefaultPassiveAddress();
             String kind = PasvAddrWarning.nonPublicKind(InetAddress.ofLiteral(address));
             return kind == null ? null : CheckResult.warn(NAME, slave.getName() + " has no pasv_addr, clients are given "
                     + address + " (" + kind + "). If they can't reach it: SITE SLAVE " + slave.getName()

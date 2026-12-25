@@ -1,0 +1,33 @@
+name: Announce commits and releases on IRC
+
+on:
+  push:
+    branches: [ "master", "5.0" ]
+  release:
+    types: [ published ]
+
+permissions:
+  contents: read
+
+jobs:
+  announce:
+    # not in forks
+    if: github.repository == 'drftpd-ng/drftpd'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        sparse-checkout: .github/scripts
+        persist-credentials: false
+
+    - name: Announce
+      # The announce is a service, a failure must not mark the commit as broken
+      continue-on-error: true
+      run: python3 .github/scripts/irc_announce.py
+      env:
+        IRC_SERVERS: irc.efnet.org:6697 irc.underworld.no:6697 irc.efnet.nl:6697
+        IRC_CHANNEL: "#drftpd-devel"
+        IRC_NICK: drftpdgit

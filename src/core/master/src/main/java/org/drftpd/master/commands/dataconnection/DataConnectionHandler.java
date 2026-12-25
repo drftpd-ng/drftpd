@@ -393,7 +393,7 @@ public class DataConnectionHandler extends CommandInterface {
                     }
                 }
                 String index = SlaveManager.getBasicIssuer().issueListenToSlave(slave,
-                        ts.getSendFilesEncrypted(), ts.getSSLHandshakeClientMode());
+                        ts.getSendFilesEncrypted(), ts.getSSLHandshakeClientMode(), chosen);
                 ConnectInfo ci = slave.fetchTransferResponseFromIndex(index, generation);
                 logger.debug("{} {} fetch connection info {}", command, what, ci);
                 ts.setTransfer(slave.getTransfer(ci.getTransferIndex()));

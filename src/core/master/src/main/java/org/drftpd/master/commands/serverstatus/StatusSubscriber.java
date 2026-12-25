@@ -17,8 +17,8 @@
  */
 package org.drftpd.master.commands.serverstatus;
 
-import org.bushe.swing.event.annotation.AnnotationProcessor;
-import org.bushe.swing.event.annotation.EventSubscriber;
+import org.drftpd.master.event.AnnotationProcessor;
+import org.drftpd.master.event.EventSubscriber;
 import org.drftpd.common.dynamicdata.Key;
 import org.drftpd.common.dynamicdata.KeyedMap;
 import org.drftpd.master.event.SlaveEvent;

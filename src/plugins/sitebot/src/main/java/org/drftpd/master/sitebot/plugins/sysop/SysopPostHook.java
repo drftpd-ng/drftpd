@@ -24,6 +24,7 @@ import org.drftpd.master.commands.CommandRequest;
 import org.drftpd.master.commands.CommandResponse;
 import org.drftpd.master.commands.StandardCommandManager;
 import org.drftpd.master.network.BaseFtpConnection;
+import org.drftpd.master.network.ClientName;
 import org.drftpd.master.sitebot.plugins.sysop.event.SysopEvent;
 import org.drftpd.master.util.LogMasker;
 
@@ -72,6 +73,30 @@ public class SysopPostHook {
                 GlobalContext.getEventService().publishAsync(new SysopEvent(user, message,
                         response.getMessage(), true, true));
             }
+            // After the login message, for a client that sent CLNT before it logged in
+            if (message.equals("LOGIN")) {
+                announceClient(request);
+            }
+        }
+    }
+
+    /**
+     * CLNT sent after the login. NOOP uses the same handler method.
+     */
+    @CommandHook(commands = "doDUMMY", type = HookType.POST)
+    public void doCLNTPostHook(CommandRequest request, CommandResponse response) {
+        if ("CLNT".equalsIgnoreCase(request.getCommand())) {
+            announceClient(request);
+        }
+    }
+
+    private void announceClient(CommandRequest request) {
+        if (!SysopManager.showClient() || !(request.getSession() instanceof BaseFtpConnection conn)) {
+            return;
+        }
+        String client = ClientName.takeForAnnounce(conn);
+        if (client != null) {
+            GlobalContext.getEventService().publishAsync(SysopEvent.client(conn.getUsername(), client));
         }
     }
 

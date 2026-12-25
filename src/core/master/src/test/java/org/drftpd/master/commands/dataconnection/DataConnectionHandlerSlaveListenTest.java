@@ -296,7 +296,7 @@ public class DataConnectionHandlerSlaveListenTest {
         assertCode(227, r);
         assertEquals("Entering Passive Mode (192,0,2,30,27,89).", r.getMessage());
         assertTrue(r.getComment().toString().contains("slave1"), r.getComment().toString());
-        assertEquals(List.of("false:false"), _slave.sent("listen"));
+        assertEquals(List.of("false:false:1"), _slave.sent("listen"));
         assertEquals(List.of(Transfer.TRANSFER_SENDING_DOWNLOAD), _directions);
         assertTrue(ts().isPasv());
         assertTrue(ts().isPASVDownload());
@@ -317,7 +317,7 @@ public class DataConnectionHandlerSlaveListenTest {
     public void cpsvAsksTheSlaveForClientModeAndClearsIt() {
         assertCode(200, send("PRET", "RETR file.bin"));
         assertCode(227, send("CPSV", null));
-        assertEquals(List.of("false:true"), _slave.sent("listen"));
+        assertEquals(List.of("false:true:1"), _slave.sent("listen"));
         assertFalse(ts().getSSLHandshakeClientMode());
     }
 
@@ -377,7 +377,7 @@ public class DataConnectionHandlerSlaveListenTest {
         CommandResponse r = send("EPSV", null);
         assertCode(229, r);
         assertEquals("Entering Extended Passive Mode (|1|192.0.2.30|7001|)", r.getMessage());
-        assertEquals(List.of("false:false"), _slave.sent("listen"));
+        assertEquals(List.of("false:false:1"), _slave.sent("listen"));
         assertEquals(List.of(Transfer.TRANSFER_SENDING_DOWNLOAD), _directions);
         assertTrue(ts().isPASVDownload());
         assertSame(_slave, ts().getTransferSlave());
@@ -527,6 +527,47 @@ public class DataConnectionHandlerSlaveListenTest {
         CommandResponse r = send("EPSV", null);
         assertCode(229, r);
         assertEquals("Entering Extended Passive Mode (|1|192.0.2.30|7001|)", r.getMessage());
+    }
+
+    // ---- the family sent with listen is the one of the announced address (RFC 0008 phase 3) ----
+
+    private List<String> listenAfter(ListeningSlave slave, String command, String argument) {
+        _selected = slave;
+        assertCode(200, send("PRET", "RETR file.bin"));
+        send(command, argument);
+        return slave.sent("listen");
+    }
+
+    @Test
+    public void listenGetsTheFamilyOfTheAnnouncedAddressNotOfTheClient() {
+        ipv6Control();
+        enableExtension();
+        assertEquals(List.of("false:false:2"), listenAfter(dualSlave(), "EPSV", null));
+        assertEquals(List.of("false:false:1"), listenAfter(dualSlave(), "EPSV", "1"));
+        // PASV can only name an IPv4 address, whatever the client's family (or its bouncer's)
+        assertEquals(List.of("false:false:1"), listenAfter(dualSlave(), "PASV", null));
+        assertEquals(List.of("false:true:1"), listenAfter(dualSlave(), "CPSV", null));
+        // an IPv6 client sent to the IPv4 address of a slave that has no other
+        assertEquals(List.of("false:false:1"),
+                listenAfter(new ListeningSlave("only4", "192.0.2.30"), "EPSV", null));
+    }
+
+    @Test
+    public void explicitEpsv2FromAnIpv4ClientListensOnIpv6() {
+        enableExtension();
+        assertEquals(List.of("false:false:2"), listenAfter(dualSlave(), "EPSV", "2"));
+    }
+
+    @Test
+    public void ipv4MappedPasvAddrListensOnIpv4() {
+        assertEquals(List.of("false:false:1"),
+                listenAfter(new ListeningSlave("mapped", "::ffff:192.0.2.30"), "PASV", null));
+    }
+
+    @Test
+    public void addressThatDoesNotResolveSendsNoFamily() {
+        // an invalid literal: refused by the JDK without a DNS lookup
+        assertEquals(List.of("false:false"), listenAfter(new ListeningSlave("noname", "[bad"), "PASV", null));
     }
 
     @Test
