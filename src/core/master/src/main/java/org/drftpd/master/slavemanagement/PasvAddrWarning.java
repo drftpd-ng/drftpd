@@ -19,6 +19,7 @@ package org.drftpd.master.slavemanagement;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.drftpd.common.network.InetAddressUtils;
 
 import java.net.Inet6Address;
 import java.net.InetAddress;
@@ -26,7 +27,8 @@ import java.net.UnknownHostException;
 import java.util.Arrays;
 
 /**
- * A slave without {@code pasv_addr} is advertised to clients at the address it connected to the master from
+ * A slave without {@code pasv_addr} is advertised to clients at an address of its bind.data.ip
+ * ({@link SlaveDataAddresses}), or at the address it connected to the master from
  * ({@link RemoteSlave#getPASVIP()}). When that address is private (for example because the slave link goes
  * over a VPN, see master.slave.ip), clients outside that network are told to connect to an address they
  * can't reach, and nothing else says why passive transfers fail.
@@ -48,6 +50,9 @@ public final class PasvAddrWarning {
 
     /** Source of the advertised address, as shown by SITE SLAVE: pasv_addr is unset. */
     public static final String SOURCE_CONNECTED_FROM = "address the slave connected from";
+
+    /** Source of the advertised address, as shown by SITE SLAVE: pasv_addr is unset, the slave sent its bind.data.ip. */
+    public static final String SOURCE_DATA_ADDRESS = "bind.data.ip of the slave";
 
     private PasvAddrWarning() {
     }
@@ -141,6 +146,26 @@ public final class PasvAddrWarning {
                 + " network can't connect to it. If they need to, set the slave's public address with: SITE SLAVE "
                 + slaveName + " SET " + PASV_ADDR + " <address>. If your clients are on that network, set "
                 + PASV_ADDR + " to " + advertised + " to silence this warning";
+    }
+
+    /**
+     * The same warning for an address that comes from the slave's bind.data.ip.
+     *
+     * @param advertised the address of bind.data.ip that clients are given
+     * @return the warning to log, or null when the address is public
+     */
+    static String dataAddressWarning(String slaveName, InetAddress advertised) {
+        String kind = nonPublicKind(advertised);
+        if (kind == null) {
+            return null;
+        }
+        String address = InetAddressUtils.toShortString(advertised);
+        String key = advertised instanceof Inet6Address ? PassiveAddresses.PASV_ADDR6 : PASV_ADDR;
+        return "Slave " + slaveName + " has no " + key + ": clients are given an address of its bind.data.ip, "
+                + address + ", for passive transfers. That is a " + kind + " address, clients outside that"
+                + " network can't connect to it. If they need to, set the slave's public address with: SITE SLAVE "
+                + slaveName + " SET " + key + " <address>. If your clients are on that network, set " + key + " to "
+                + address + " to silence this warning";
     }
 
     /**

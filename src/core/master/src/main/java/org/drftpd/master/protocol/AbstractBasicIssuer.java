@@ -23,6 +23,8 @@ import org.drftpd.common.slave.TransferIndex;
 import org.drftpd.master.exceptions.SlaveUnavailableException;
 import org.drftpd.master.slavemanagement.RemoteSlave;
 
+import java.net.InetAddress;
+
 /**
  * In order to Master be able to scope the BasicIssuer, this abstract class was need so
  * we could instead of referecing everything to the BasicIssuer, which is out of master's scope,
@@ -39,8 +41,16 @@ public abstract class AbstractBasicIssuer extends AbstractIssuer {
 
     public abstract String issueDeleteToSlave(RemoteSlave rslave, String sourceFile) throws SlaveUnavailableException;
 
-    public abstract String issueListenToSlave(RemoteSlave rslave, boolean isSecureTransfer,
-                                              boolean useSSLClientMode) throws SlaveUnavailableException, SSLUnavailableException;
+    /**
+     * Asks a slave to listen for a data connection.
+     *
+     * @param announced the address the other side will be told to connect to: the slave listens on an address of its
+     *                  family, or answers with an IOException when it has none. Null when it is unknown (it doesn't
+     *                  resolve); the slave then listens on its first address
+     * @return String index, needs to be used to fetch the response
+     */
+    public abstract String issueListenToSlave(RemoteSlave rslave, boolean isSecureTransfer, boolean useSSLClientMode,
+                                              InetAddress announced) throws SlaveUnavailableException, SSLUnavailableException;
 
     public abstract String issueMaxPathToSlave(RemoteSlave rslave) throws SlaveUnavailableException;
 

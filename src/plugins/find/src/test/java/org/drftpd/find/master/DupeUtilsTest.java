@@ -244,6 +244,10 @@ public class DupeUtilsTest {
             assertFalse(DupeUtils.isDatedDir("2026-60", weekly), locale.toString());
             assertFalse(DupeUtils.isDatedDir("2026-00", weekly), locale.toString());
             assertFalse(DupeUtils.isDatedDir("2026-1", weekly), locale.toString());
+            // A dir name anyone can make must not fail the command: the end of the range of java.util.Date
+            for (String dir : List.of("292278992-99", "292278993-60", "292278994-53", "292278994-60", "292278995-60")) {
+                assertFalse(DupeUtils.isDatedDir(dir, weekly), locale + " " + dir);
+            }
         }
         SectionInfo weeklySection = new SectionInfo("/TV", new SimpleDateFormat("yyyy-ww", Locale.US));
         assertTrue(DupeUtils.isReleaseDir("/TV/2026-01/Show.S01E01-GRP", weeklySection));

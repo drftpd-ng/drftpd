@@ -30,6 +30,7 @@ import org.drftpd.common.slave.LightRemoteInode;
 import org.drftpd.common.slave.SystemInfo;
 import org.drftpd.common.slave.TransferIndex;
 import org.drftpd.common.slave.TransferStatus;
+import org.drftpd.common.util.BindAddressList;
 import org.drftpd.slave.Slave;
 import org.drftpd.slave.network.*;
 import org.drftpd.slave.vfs.Root;
@@ -60,6 +61,7 @@ public class BasicHandler extends AbstractHandler {
     // map works these are run against separate object instances.
     private static final AtomicBoolean remergePaused = new AtomicBoolean(false);
     private static final AtomicBoolean _remerging = new AtomicBoolean(false);
+    private static final AtomicBoolean _warnedNoFamily = new AtomicBoolean(false);
     private static final Object remergeWaitObj = new Object();
 
     public BasicHandler(SlaveProtocolCentral central) {
@@ -137,8 +139,11 @@ public class BasicHandler extends AbstractHandler {
         PassiveConnection c;
 
         try {
+            // chosen before a port is taken, so a refused listen holds none. The IOException tells the master to use
+            // another slave, this one stays online
+            InetAddress bindIP = passiveBindIP(getSlaveObject().getDataBindIPs(), data.length > 2 ? data[2] : null);
             c = new PassiveConnection(encrypted ? getSlaveObject().getSSLContext() : null,
-                    getSlaveObject().getPortRange(), useSSLClientMode, getSlaveObject().getDataBindIPs().first());
+                    getSlaveObject().getPortRange(), useSSLClientMode, bindIP);
 
         } catch (IOException e) {
             return new AsyncResponseException(ac.getIndex(), e);
@@ -151,6 +156,38 @@ public class BasicHandler extends AbstractHandler {
         t.expireUnusedListenerAfter(getSlaveObject().getPassiveListenerTimeoutSeconds(), TimeUnit.SECONDS);
 
         return new AsyncResponseTransfer(ac.getIndex(), new ConnectInfo(c.getLocalPort(), t.getTransferIndex(), t.getTransferStatus()));
+    }
+
+    /**
+     * The local address of a passive listener (RFC 0008 phase 3): the first address of bind.data.ip in the family of
+     * the address that the master announces to the client.
+     * <p>
+     * One address in bind.ip with bind.data.ip unset is used whatever the family, as before the role keys existed: a
+     * relay in front of the slave may translate between IPv6 and IPv4.
+     *
+     * @param addresses the addresses of bind.data.ip, or of bind.ip when it is unset
+     * @param family    the third field of the listen command, "1" (IPv4) or "2" (IPv6); null when the master sent none:
+     *                  the first address is used then, as before
+     * @return the address to bind, null for all interfaces
+     * @throws IOException when there is no address of that family, or the field can't be read
+     */
+    static InetAddress passiveBindIP(BindAddressList addresses, String family) throws IOException {
+        if (!addresses.isList() && !"bind.data.ip".equals(addresses.getKey())) {
+            return addresses.first();
+        }
+        if (family == null) {
+            if (addresses.hasBothFamilies() && _warnedNoFamily.compareAndSet(false, true)) {
+                logger.warn("The master did not say if the client uses IPv4 or IPv6, so passive listeners use the"
+                        + " first address of {} ({}). The master is older than this slave, or the pasv_addr of this"
+                        + " slave does not resolve there. Logged once", addresses.getKey(), addresses.toText());
+            }
+            return addresses.first();
+        }
+        return switch (family) {
+            case "1" -> addresses.forFamily(InetAddressUtils.AF_INET);
+            case "2" -> addresses.forFamily(InetAddressUtils.AF_INET6);
+            default -> throw new IOException("Unknown address family in the listen command: " + family);
+        };
     }
 
     // MAXPATH

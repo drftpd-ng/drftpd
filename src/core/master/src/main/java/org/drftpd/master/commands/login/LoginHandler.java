@@ -29,6 +29,7 @@ import org.drftpd.master.commands.StandardCommandManager;
 import org.drftpd.master.commands.usermanagement.UserManagement;
 import org.drftpd.master.event.UserEvent;
 import org.drftpd.master.network.BaseFtpConnection;
+import org.drftpd.master.network.ClientName;
 import org.drftpd.master.network.FtpReply;
 import org.drftpd.master.usermanager.NoSuchUserException;
 import org.drftpd.master.usermanager.User;
@@ -187,6 +188,7 @@ public class LoginHandler extends CommandInterface {
      */
     private CommandResponse completeLogin(BaseFtpConnection conn, CommandRequest request, int code) {
         conn.setAuthenticated(true);
+        ClientName.loggedIn(conn);
         GlobalContext.getEventService().publishAsync(new UserEvent(conn.getUserNull(), "LOGIN", System.currentTimeMillis()));
 
         CommandResponse response = new CommandResponse(code, conn.jprintf(_bundle, "pass.success", conn.getUsername()));

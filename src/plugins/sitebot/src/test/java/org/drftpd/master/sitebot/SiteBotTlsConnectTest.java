@@ -251,7 +251,12 @@ public class SiteBotTlsConnectTest {
     private void installConfig() throws Exception {
         SiteBotTestSupport.installUserManager();
         _savedConfig = configField().get(GlobalContext.getGlobalContext());
-        ConfigInterface cfg = (ConfigInterface) Proxy.newProxyInstance(getClass().getClassLoader(),
+        configField().set(GlobalContext.getGlobalContext(), emptyConfig());
+        _configInstalled = true;
+    }
+
+    static ConfigInterface emptyConfig() {
+        return (ConfigInterface) Proxy.newProxyInstance(SiteBotTlsConnectTest.class.getClassLoader(),
                 new Class<?>[]{ConfigInterface.class}, (proxy, method, args) -> {
                     Class<?> type = method.getReturnType();
                     if (type == boolean.class) {
@@ -265,11 +270,9 @@ public class SiteBotTlsConnectTest {
                     }
                     return null;
                 });
-        configField().set(GlobalContext.getGlobalContext(), cfg);
-        _configInstalled = true;
     }
 
-    private static Field configField() throws Exception {
+    static Field configField() throws Exception {
         Field f = GlobalContext.class.getDeclaredField("_config");
         f.setAccessible(true);
         return f;

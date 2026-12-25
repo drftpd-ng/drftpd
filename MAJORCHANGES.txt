@@ -104,6 +104,10 @@
 * New SRR plugin: builds ReScene .srr files for RAR 4 releases on the master, outside the VFS, in the
   sections listed in config/plugins/srr.conf (none by default), plus SITE SRR <dir>. Every slave must
   run a build that contains the plugin. See UPGRADING.txt.
+* SRR plugin: can add an .srs file (ReSample) for each MKV, MP4 or AVI sample to the SRR. Off by default
+  (samples.enabled in srr.conf). See UPGRADING.txt.
+* Windows slaves: a rename that is refused because the file, or a file in the directory, is open is tried
+  again for about one second before it fails and the slave is set offline.
 * New release rules check plugin (#746, RFC 0011), phase 1: compares release names with rule sets you
   write, on MKD and SITE PRE, and reports what fails (stored result, logs/rulescheck.log, announce type
   rules.fail, FTP reply). Nothing is refused or nuked. Off by default. New commands SITE RULESET (!ruleset)
@@ -177,8 +181,17 @@
   first address of the peer's family. A bad entry, a duplicate, '*' in a list, an IPv6 zone id in a
   list, or an address of a new key that can't be bound stops the master or the slave at startup. One
   address, or none, works as before. See UPGRADING.txt. A wildcard address (0.0.0.0, ::) in a list
-  is refused too, and the slave warns at startup when bind.data.ip lists both families (its passive
-  listeners use only the first address for now).
+  is refused too.
+* Bind addresses per role, RFC 0008 phase 3 (#752): the master tells the slave if the address it gives
+  the client is IPv4 or IPv6, and the slave's passive listener uses the first address of bind.data.ip
+  (or of a list in bind.ip) in that family, so both can list IPv4 and IPv6 addresses. A slave without
+  one refuses that transfer and stays online, and the master tries another slave. No change with
+  bind.data.ip unset and one address, or none, in bind.ip. See UPGRADING.txt.
+* Bind addresses per role, RFC 0008 phase 2 (#752): a slave with bind.data.ip set sends these
+  addresses to the master, which gives them to clients when the slave has no pasv_addr, instead of
+  the address the slave connected from. So a slave linked over a VPN needs no pasv_addr any more. A
+  private address is not used when the slave connects from a public one (NAT). SITE SLAVE <name>
+  shows them. No change with bind.data.ip unset or pasv_addr set. See UPGRADING.txt.
 * Slave remerge (#441, by 17ggy6tf5d): the slave walks each root once and reads only the attributes
   of each entry, in one thread. The settings threadedremerge, threadedthreads, rootCollectionThreads
   and concurrent.root.iteration in slave.conf are no longer used. See UPGRADING.txt.
@@ -220,9 +233,34 @@
 * Windows: saving a user, group, slave, directory or .srr file is tried again for about one second when
   another program, such as a virus scanner, has the file open. It failed at once before ("Unable to write
   ... to disk", AccessDeniedException) and that save was lost until the next change.
+* Traffic: a Ban for a slow download (x.type=ban with x.dn=true) no longer deletes the downloaded file from
+  the site. It did with the shipped delete.upload.on.abort=false. The partial file of a slow upload is still
+  deleted. The Ban type also failed when someone was connected but not logged in yet.
+  The same goes for a Dual entry with x.action=ban.
 * Events (#601): DrFTPD has its own small event bus, the unmaintained org.bushe EventBus library is no
   longer shipped. Nothing changes for the plugins of DrFTPD. Plugins from elsewhere have to change their
   imports and be rebuilt, see "Plugins: what plugin authors must change" in UPGRADING.txt.
+* Dates and times use java.time (#598). Replies, directory names, date patterns (still SimpleDateFormat
+  syntax), resets and stored files do not change. A few Java methods that plugins could call changed, see
+  "Plugins: date and time methods" in UPGRADING.txt.
+* SITE PRE now stops the queued mirror jobs of the release: the release and section were read the wrong
+  way round. A release does not stop the jobs of another one whose name starts the same.
+* speedtest: a path in speedtest.conf no longer matches a directory whose name only starts the same, so
+  uploads to /SPEEDTEST2 are not deleted because of path.1=/SPEEDTEST. See UPGRADING.txt.
+* SITE FIND -delete takes back the uploader's credits and upload statistics, the same way as DELE. It
+  took back nothing before. See UPGRADING.txt.
+* The name and version an FTP client gives with CLNT are now kept for its session: logged once per login in
+  master.log, available as ${client} in the SITE WHO and SWHO themes only, and announced to the sysops on IRC
+  when CLIENT is turned on in sysop.conf (off by default). It is whatever the client claims. CLNT is now
+  accepted before the login too: your own core.conf refuses it there until its CLNT entry says "perms % *"
+  (a name sent after the login works anyway). An existing log4j2-master.xml needs one new logger. A value
+  in sysop.conf that is not 0-3 now logs a warning and counts as 1 (don't show). See UPGRADING.txt.
+* SiteBot: rate limits for the replies to CTCP requests, DH1080_INIT messages, unencrypted private messages,
+  private commands of users without a linked ftp user, and invites. Requests over the limit are ignored.
+  New ctcp.reply in irc.conf: false switches the CTCP replies off (default true). See UPGRADING.txt.
+* SiteBot: SASL EXTERNAL (TLS client certificate) and SCRAM-SHA-256 / SCRAM-SHA-512, next to PLAIN: new optional
+  server.N.sasl.mechanism and server.N.ssl.client_cert in irc.conf. Nothing changes without them. See
+  UPGRADING.txt.
 
 ==== 4.0.13
 * Going back from 5.0: directories whose .dirProperties were saved by 5.0 now load instead of being

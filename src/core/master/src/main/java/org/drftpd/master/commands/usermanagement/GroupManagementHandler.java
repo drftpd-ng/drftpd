@@ -28,10 +28,10 @@ import org.drftpd.master.commands.*;
 import org.drftpd.master.network.Session;
 import org.drftpd.master.usermanager.*;
 import org.drftpd.master.util.ReplacerUtils;
+import org.drftpd.master.util.SimpleDatePattern;
 import org.drftpd.slave.exceptions.FileExistsException;
 
 import java.text.ParseException;
-import java.text.SimpleDateFormat;
 import java.util.*;
 
 /**
@@ -407,7 +407,7 @@ public class GroupManagementHandler extends CommandInterface {
                     Date myDate;
                     if (commandArguments.length != 0) {
                         try {
-                            myDate = new SimpleDateFormat("yyyy-MM-dd").parse(commandArguments[0]);
+                            myDate = Date.from(SimpleDatePattern.of("yyyy-MM-dd").parse(commandArguments[0]));
                         } catch (ParseException e1) {
                             logger.log(Level.INFO, e1);
 
@@ -605,7 +605,7 @@ public class GroupManagementHandler extends CommandInterface {
         env.put("minratio", g.getMinRatio());
         env.put("maxratio", g.getMaxRatio());
         env.put("groupratio", g.getMinRatio()+"/"+g.getMaxRatio());
-        env.put("created", new SimpleDateFormat("d MMM yyyy HH:mm:ss").format(g.getCreated()));
+        env.put("created", SimpleDatePattern.of("d MMM yyyy HH:mm:ss").format(g.getCreated().toInstant()));
 
         String tail = _bundle.getString("ginfo.tail");
         try {

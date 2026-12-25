@@ -356,7 +356,8 @@ A link-local address (fe80::/10) is accepted, but a remote client can't use it w
 which the reply can't carry: only a client on the same link could. Then PASV and CPSV use the IPv4
 address as before, and EPSV with the extension uses the address of the family the client asks for
 ("EPSV 1" or "EPSV 2"), or of its control connection when it asks for none, else the other one. The
-slave must listen on both families: leave its bind.ip unset.
+slave must listen on both families: leave its bind.ip unset, or list an address of each family in
+bind.data.ip (see "Family of a slave's passive listener" below).
 Compatibility: without pasv_addr6 nothing changes. pasv_addr keeps its meaning, and a host name in
 it still gives its first address only, for every client: an IPv6 client is not sent to the AAAA
 record of a dual-stack name unless that address is set in pasv_addr6. Transfer logs and events
@@ -668,6 +669,27 @@ a slave without the srr jars. Upgrade the slaves together with the master.
 - Nuked releases are skipped. RAR 5 releases are skipped with one INFO line in the master log.
 - When a slave holding a volume is offline the build is retried (retry.delay.seconds=300,
   retry.max=12), then given up with a WARN line.
+- Samples (off by default): with samples.enabled=true in srr.conf an .srs file is built for each MKV, MP4
+  or AVI video in the Sample directory (at most 4 per release) and stored in the SRR as Sample/<name>.srs.
+  The slave that holds the sample reads all of it once: one sample at a time, at most 16 MiB per second and
+  45 seconds, up to samples.max_mb (200 by default). A broken or unsupported sample is left out with an
+  INFO line, the SRR is still written. When a sample cannot be read yet (its slave is offline or busy, or it
+  is still being uploaded) the SRR is written without it, and replaced once the sample could be read
+  (retry.delay.seconds, retry.max; not after a restart of the master, use SITE SRR then).
+  A build with samples can take up to about 3 minutes. SITE SRR answers after 30 seconds that the build is
+  still running: the result is then in the master log.
+  A disk that is too busy to read a sample in 45 seconds gives no .srs: about 10 MiB per second are needed for
+  200 MiB, about 27 for 512 MiB, because the slave closes the file half of the time so that renames work.
+  SITE SRR always rebuilds with what can be read at that moment: it can replace an .srr that has samples with
+  one without them, for example when their slave is offline. An automatic build never replaces an .srr that
+  is already there, other than its own.
+  A slave of an older build without this feature stays online: its samples are left out with one WARN line.
+  Not supported: WMV, VOB, TS and audio samples, fragmented MP4, MP4 files with
+  more than one mdat box, AVI files with more than one movi list, MKV clusters of unknown size.
+- The INFO lines need the logger org.drftpd.srr.master at level info. The shipped log4j2-master.xml has it; add
+  <Logger name="org.drftpd.srr.master" level="info"/> to your own copy of that file.
+- Windows slaves, also without this plugin: a rename refused because a file is open is tried again for about
+  one second. One that cannot work therefore fails about one second later than before.
 - Nothing is uploaded to or looked up on srrdb.com: there is no network code in this plugin.
 - Invalid values in srr.conf disable the plugin (ERROR line in the master log) until the file is fixed
   and the configuration reloaded.
@@ -1089,10 +1111,9 @@ addresses in every bind address setting. A site that sets none of the new keys a
   - With pasv_addr set in perms.conf, PASV answers with it, as before: the listener uses that address
     when it is in the list, else (behind a NAT) the first one of its family. EPSV is not refused behind
     a NAT: forward the pasv_ports range to the address the client logs in on, or to master.data.ip.
-  - A slave's passive listener uses the first address of bind.data.ip, whatever the client's family
-    (the slave isn't told the family yet). So for now list one family only in bind.data.ip (or in
-    bind.ip when bind.data.ip is unset): with both, passive transfers of the clients of the other
-    family fail. The slave logs a WARN at startup when the list has both families.
+  - A slave's passive listener uses the first address of bind.data.ip (or of a list in bind.ip) in the
+    family of the address that the master gives the client, see "Family of a slave's passive listener"
+    below. The list can hold both families.
   - A list is checked strictly: an empty entry (a,,b), '*' mixed with addresses, an IPv6 zone id
     (fe80::1%eth0), an entry that can't be resolved, or two entries giving the same address stop the
     master or the slave at startup, with an error naming the key, the entry and the file.
@@ -1114,9 +1135,59 @@ addresses in every bind address setting. A site that sets none of the new keys a
   separated by ", " (for example "127.0.0.1:2121, [::1]:2121"), and ${net.bindip} / ${net.slavebindip}
   the addresses. With one address the text is unchanged. New theme variable ${net.databindip}: the
   addresses of master.data.ip (or "all interfaces"); the default theme doesn't use it.
-- What clients are told to connect to doesn't change: the slave's pasv_addr (or pasv_addr6), else the
-  address it connected from. bind.data.ip is not sent to the master yet, so a slave whose link moves to
-  a VPN still needs pasv_addr (see the WARN described in the previous section).
+- What clients are told to connect to: the slave's pasv_addr (or pasv_addr6), else its bind.data.ip
+  when that is set, else the address it connected from as before. See "Default address of a slave for
+  passive transfers" below.
+
+### Family of a slave's passive listener (5.0)
+
+RFC 0008 phase 3. When the master asks a slave to listen (PASV, CPSV, EPSV with the EPSV ADDRESS
+extension, and transfers between slaves), it now says if the address it announces, the slave's
+pasv_addr or pasv_addr6, is IPv4 or IPv6. The family is the one of that address, not of the client:
+a bouncer or an IPv6 client sent to an IPv4 address gets an IPv4 listener.
+
+- Nothing changes on a slave with bind.data.ip unset and one address, or none, in bind.ip.
+- With bind.data.ip set, or a list in bind.ip, the listener uses the first address of that family. If
+  pasv_addr or pasv_addr6 is itself in the list, put it before the others of its family: the slave
+  is told the family, not the address.
+- When there is no address of that family, the slave refuses before it takes a port, and logs a WARN
+  naming the key. It stays online, and the master tries another slave; without another one, PASV
+  answers 450 and EPSV 425. Before, the slave listened on an address the client was not told, and the
+  transfer failed at the connection. So set pasv_addr6 only on slaves whose bind.data.ip has an IPv6
+  address (or is unset or '*').
+- Update the master and the slaves in any order. An older slave ignores the family, and a slave with an
+  older master uses the first address as before; it logs one WARN if its list has both families.
+- Plugins that call issueListenToSlave() must pass the announced address as a new last argument (null
+  when it is unknown).
+
+### Default address of a slave for passive transfers (5.0)
+
+RFC 0008 phase 2. A slave with bind.data.ip set (slave.conf) now sends these addresses to the master
+when it connects. When the slave has no pasv_addr, clients are told to connect to them instead of
+the address the slave connected from. A slave linked over a VPN no longer needs pasv_addr if
+bind.data.ip is its public address.
+
+- Nothing changes when bind.data.ip is unset, '*', 0.0.0.0 or ::, or when pasv_addr is set for the
+  slave: pasv_addr always wins, for IPv4 and IPv6. pasv_addr6 wins for IPv6. bind.ip is not sent.
+- For IPv4 and for IPv6, the first address of that family in bind.data.ip is used. It is the one the
+  slave listens on. When bind.data.ip has no address of a family, the slave can't listen there: an
+  IPv4 address it connected from is still used for PASV, which is refused as before (another slave
+  is tried), but an IPv6 one is no longer given to clients, they get the IPv4 address.
+- NAT: a private address in bind.data.ip (10/8, 172.16/12, 192.168/16, 100.64.0.0/10, fc00::/7,
+  link-local or loopback) is not used when the slave connects from a public address. Clients are
+  given that public address, as before, and the master logs an INFO line. A loopback address is only
+  used for a slave that connects from a loopback address.
+- Check this one: when the slave connects from a private address too, its private bind.data.ip is
+  now used. If a router or Docker translates addresses between that slave and the clients, set
+  pasv_addr to the address clients must use: SITE SLAVE <name> SET pasv_addr <address>
+- Transfers between slaves (jobs, archive) use the address of the family (IPv4 or IPv6) the slave
+  connected with, so the slaves must be able to reach each other there. Before, such a transfer to a
+  slave that listens only on bind.data.ip failed, unless pasv_addr was set.
+- The WARN about a slave without pasv_addr on a private address, and SITE DOCTOR, now look at the
+  address clients are given. SITE SLAVE <name> shows "from bind.data.ip of the slave" and the
+  addresses the slave sent (new FTP theme line slave.dataip, custom themes need no change).
+- Update the master and the slaves in any order. An older master ignores the addresses, and an older
+  slave sends none: the address the slave connected from is used then, as before.
 
 ### Slave without a free passive port stays online (5.0)
 
@@ -1183,6 +1254,86 @@ Optional, nothing changes without ssl.client_auth in master.conf (issue #136). T
   put its users in usercertrequired.
 - usercertrequired is for FTP logins. The IRC commands that take a user name and password don't ask for a
   certificate.
+
+### The name of the FTP client, CLNT (5.0)
+
+Many FTP clients say their name and version with the CLNT command. DrFTPD threw it away. It now keeps it
+for the session. The name is whatever the client claims: anybody can send any name, and many clients send
+none, so don't use it to allow or refuse anyone.
+
+Some clients send CLNT before the login. The shipped core.conf.dist now allows that; until now DrFTPD
+answered "500 You are not allowed to do this". If you keep your own config/commands/ftp/core.conf, CLNT is
+still refused before the login until you change the perms line of its CLNT entry:
+
+    perms % *
+
+A name sent after the login is kept with either line.
+
+The name is cut to 64 characters. Only printable ASCII is kept, and '$' is removed.
+
+Log: one line per login in logs/master.log, at login or when CLNT arrives later. A client that changes its
+name during a session gets at most three more lines per login. If you keep your own
+config/log4j2-master.xml, add this inside <Loggers>, otherwise nothing is logged (the root level is warn):
+
+    <Logger name="org.drftpd.master.network.ClientName" level="info" additivity="false">
+        <AppenderRef ref="root" />
+    </Logger>
+
+IRC: off by default. To announce it to the sysops, add CLIENT=0 to config/plugins/sysop.conf and run
+SITE RELOAD. It is one extra message per login. It goes where the other sysop messages go, which is the
+default destination unless sysop.destination is set in irc.announce.conf, so set it to a staff channel.
+The theme key is sysop.client (variables ${user} and ${client}). A theme without it gets a built-in text.
+
+SITE WHO and SWHO: the default lines did not change. To show the client, add ${client} to the who.* or
+swho.* lines of your usermanagement.handler theme. It is empty for a client that sent no CLNT. Only SITE WHO
+and SWHO fill it: !uploaders, !leechers and !idlers use the who.* lines too and are open to everybody, so
+${client} is always empty there, as in bw and speed.
+
+sysop.conf: a value that is not 0, 1, 2 or 3 (CLIENT=on for example) now logs a warning in logs/sitebot.log
+and counts as 1, don't show, for that line. Spaces after a value are ignored.
+
+### SiteBot: rate limits for replies (5.0)
+
+The sitebot limits how often it answers other IRC users. Nothing has to be configured, and normal use
+stays under the limits. Requests over a limit are ignored, not answered later; the log gets at most one
+WARN per minute for each kind ("Too many ..."). Each limit is for all senders together, with a lower one
+per host (per /64 prefix for an IPv6 address), whatever nick and user name are used. While others use up
+the limit for all senders, a user who is not linked to an ftp user can get no answer: try again later.
+
+- CTCP VERSION, PING, TIME and FINGER, sent to the bot or to a channel: 5 replies at once, then one every
+  3 seconds (one host: 4, then one every 10 seconds). Linked users count like all others here. A PING
+  argument is sent back up to 80 characters.
+- DH1080_INIT with a valid key and an enabled mode: 10 at once, then one every 5 seconds (one host: 3,
+  then one every 20 seconds). Exchanges started by the bot are not limited.
+- The hint to set a key, after an unencrypted private message: 5 at once, then one every 5 seconds (one
+  host: 3, then one every 20 seconds).
+- Users linked to an ftp user have their own limit for DH1080_INIT and the hint, 3 per host and then one
+  every 20 seconds, that others can't use up (100 at once for all linked users, then one every second).
+- Private commands of users who are not linked to an ftp user (!ident for example): 20 at once, then one
+  every second (one host: 5, then one every 5 seconds). Linked users and commands in a channel are not
+  limited.
+- Invites to a configured channel: 3 per channel at once, then one every 10 seconds, and 100 at once for
+  all channels together, then one every second.
+- New ctcp.reply in irc.conf, default true. false: the bot never answers CTCP requests. It applies after
+  SITE RELOAD. To hide only the DrFTPD version set ctcp.version, which needs a restart of the master.
+
+### SiteBot: SASL EXTERNAL and SCRAM (5.0)
+
+Optional, nothing changes without server.N.sasl.mechanism in irc.conf: the bot then uses SASL PLAIN as before.
+
+- SCRAM-SHA-256 or SCRAM-SHA-512: the bot proves that it knows the password without sending it. Use one the
+  network offers, for Libera.Chat that is SCRAM-SHA-512. Only printable ASCII in the username and password.
+- EXTERNAL: a TLS client certificate instead of a password. Set server.N.ssl.client_cert to a PEM file with
+  the certificate and its key. irc.conf.dist has the openssl command and the NickServ step.
+- The bot never falls back to PLAIN or another mechanism. A value that is not valid, a missing setting or an
+  unusable certificate file is logged as an ERROR: the server is skipped with sasl.required=true, otherwise
+  the bot connects without SASL.
+- A server that does not accept the client certificate ends the connection. With sasl.required=false the
+  next attempt goes without SASL and without the certificate, and a WARN says so. The one after that tries
+  the certificate again.
+- sasl.required=true without a username and password still has no effect, but a WARN at startup now says so.
+- A connection that ends before the login is complete now counts as a failed attempt (as a SASL failure while
+  SASL is running). Before, the log said "Logged onto server", or the bot stopped after a reset connection.
 
 ### Plugins: what plugin authors must change (5.0)
 
@@ -1257,3 +1408,29 @@ bus. Only the imports change:
   old @EventSubscriber, for example a command class (CommandInterface subscribes it), loads without any
   error but never gets an event.
 - Don't put eventbus-1.4.jar back in lib: old plugins would then load, but never get an event.
+
+### Plugins: date and time methods (5.0)
+
+Nothing to do for a site: dated directory names, date patterns in the configuration, replies and stored
+user files stay the same. TimeEventInterface still takes a java.util.Date. A third party plugin that
+calls one of these has to adapt:
+
+- TimeManager: the constructor, processHour and doReset take a ZonedDateTime instead of a Calendar,
+  processTimeEventsSinceDate and processTimeEventsBetweenDates take Instant instead of Date.
+- StatsManager.getPeriodsCountingUpload takes a ZonedDateTime and the first day of the week.
+- DatedSection.getDateFormat returns a copy: changing it no longer changes the section.
+- The old Calendar methods of org.drftpd.master.util.CalendarUtils are gone.
+
+### speedtest.conf: paths match whole directory names (5.0)
+
+path.N=/SPEEDTEST also matched /SPEEDTEST2, and files uploaded there were deleted. A path now only
+matches the directory itself and what is below it: give every speedtest directory its own path.N line.
+An empty path.N is now ignored, with a warning. It matched every directory.
+
+### SITE FIND -delete takes back credits and statistics (5.0)
+
+SITE FIND -delete now takes back from the uploader what DELE takes back for the same file: the credits
+(creditcheck lines of perms.conf, otherwise the user ratio) and the uploaded files, bytes and time (not
+on nostatsup paths). Before, it took back nothing: it read the file after deleting it. This needs the
+statistics plugin, as with DELE. Deleting other users' files with it now costs them credits. SITE WIPE
+and SITE FIND -wipe take back nothing, as before.

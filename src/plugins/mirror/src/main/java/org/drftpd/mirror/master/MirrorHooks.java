@@ -98,8 +98,9 @@ public class MirrorHooks {
         if (request.hasArgument()) { // Handled correctly in doSITE_PRE
             StringTokenizer st = new StringTokenizer(request.getArgument());
             if (st.countTokens() == 2) { // Handled correctly in doSITE_PRE
-                String sectionName = st.nextToken();
+                // Same order as doSITE_PRE: SITE PRE <release> <section>
                 String releaseName = st.nextToken();
+                String sectionName = st.nextToken();
                 SectionInterface section = GlobalContext.getGlobalContext().getSectionManager().getSection(sectionName);
                 if (!section.getName().equals("")) { // Handled correctly in doSITE_PRE
                     String path = VirtualFileSystem.fixPath(releaseName);
@@ -121,18 +122,20 @@ public class MirrorHooks {
                         logger.debug("JobManager is not loaded, no mirror jobs to stop for {}", releaseName);
                         return request;
                     }
-                    for (Job job : jobManager.getAllJobsFromQueue()) {
-                        // Make sure length wise we are correct here
-                        if (job.getFile().getPath().length() >= path.length()) {
-                            if (job.getFile().getPath().substring(0, path.length()).equalsIgnoreCase(path)) {
-                                if (job.isTransferring()) {
-                                    logger.warn("Cannot stop Job [{}] as it is already transferring", job.toString());
-                                    activeJobs++;
-                                } else {
-                                    logger.warn("Stopping Job [{}] as {} requested {} to be pre'd", job.toString(), request.getUser(), releaseName);
-                                    jobManager.stopJob(job);
-                                    stoppedJobs++;
-                                }
+                    // A copy of the queue: stopJob() removes from it
+                    List<Job> queuedJobs;
+                    synchronized (jobManager) {
+                        queuedJobs = new ArrayList<>(jobManager.getAllJobsFromQueue());
+                    }
+                    for (Job job : queuedJobs) {
+                        if (isInRelease(job.getFile().getPath(), path)) {
+                            if (job.isTransferring()) {
+                                logger.warn("Cannot stop Job [{}] as it is already transferring", job.toString());
+                                activeJobs++;
+                            } else {
+                                logger.warn("Stopping Job [{}] as {} requested {} to be pre'd", job.toString(), request.getUser(), releaseName);
+                                jobManager.stopJob(job);
+                                stoppedJobs++;
                             }
                         }
                     }
@@ -142,6 +145,14 @@ public class MirrorHooks {
         }
 
         return request;
+    }
+
+    /*
+     * Whether path is the release itself or something below it, ignoring case.
+     */
+    private static boolean isInRelease(String path, String releasePath) {
+        String releaseDir = releasePath + VirtualFileSystem.separator;
+        return path.equalsIgnoreCase(releasePath) || path.regionMatches(true, 0, releaseDir, 0, releaseDir.length());
     }
 
     @CommandHook(commands = "doSITE_PRE", type = HookType.POST)

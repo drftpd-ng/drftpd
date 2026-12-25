@@ -210,7 +210,8 @@ server only knows its container address (`172.30.77.x`), which the client cannot
 address that clients use to reach your host: your public IP or DNS name if you connect from the internet, or the LAN
 address of the NAS if you connect from the LAN.
 
-- Transfers from a slave: the master reports the address from which the slave connected to it. In the
+- Transfers from a slave: the master reports the address from which the slave connected to it (or
+  `bind.data.ip` of `slave.conf`, if you set it: inside Docker that is a container address too). In the
   example that is `172.30.77.3`. Set the real one on the master:
 
   ```

@@ -20,6 +20,7 @@ package org.drftpd.master.sections.conf;
 import org.drftpd.master.cron.TimeManager;
 import org.junit.jupiter.api.Test;
 
+import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Date;
@@ -66,9 +67,9 @@ public class DatedSectionRolloverTest {
 
     private static List<Date> rolls(String pattern, Date from, Date to) {
         RecordingSection section = new RecordingSection(pattern);
-        TimeManager tm = new TimeManager(Calendar.getInstance());
+        TimeManager tm = new TimeManager(ZonedDateTime.now());
         tm.addTimeEvent(section);
-        tm.processTimeEventsBetweenDates(from, to);
+        tm.processTimeEventsBetweenDates(from.toInstant(), to.toInstant());
         return section.rolls;
     }
 

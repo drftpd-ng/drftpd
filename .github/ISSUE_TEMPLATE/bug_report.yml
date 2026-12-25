@@ -1,0 +1,85 @@
+name: Bug report
+description: Something in DrFTPD does not work as it should
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Security problem?** Do not report it here. Use [Report a vulnerability](https://github.com/drftpd-ng/drftpd/security/advisories/new), only the maintainers can read that.
+
+        Everything in this form is public. Remove passwords, keys, IP addresses, hostnames and user names from logs and config files first.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happens?
+      description: What you see, and what you expected instead. Include the exact reply or error message.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we reproduce it?
+      placeholder: |
+        1. Log in on FTP, or use an IRC command
+        2. Run ...
+        3. The reply is ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: DrFTPD version
+      description: The reply of `SITE VERSION`, or the release, branch or commit you built.
+      placeholder: 4.0.15
+    validations:
+      required: true
+  - type: dropdown
+    id: side
+    attributes:
+      label: Where does it happen?
+      multiple: true
+      options:
+        - Master
+        - Slave
+        - IRC bot (sitebot)
+        - Build or installation
+        - Upgrade from an older version
+        - Docker
+        - I don't know
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Java and operating systems
+      description: DrFTPD 4.x needs Java 17, 5.x needs Java 25. `java -version` shows yours.
+      value: |
+        - Java on the master:
+        - Java on the slave(s):
+        - OS of the master:
+        - OS of the slave(s):
+    validations:
+      required: true
+  - type: input
+    id: client
+    attributes:
+      label: FTP client
+      description: Name and version, if an FTP client is involved.
+      placeholder: lftp 4.9.2
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: The lines around the problem from the `logs/` directory of the master or slave, with the whole stack trace if there is one.
+      render: text
+  - type: textarea
+    id: config
+    attributes:
+      label: Configuration
+      description: The lines you changed in the config files involved, with the file names.
+      render: text
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else?
+      description: For example, whether it worked in an earlier version, and which one.

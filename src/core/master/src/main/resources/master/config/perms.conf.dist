@@ -107,7 +107,9 @@ allow_connections        *
 # pasv_addr here is the master's own address (directory listings). The address a slave
 #  announces for passive transfers is set per slave, not in this file:
 #   SITE SLAVE <slavename> SET pasv_addr <address or host name>
-#     used by PASV and CPSV, and by EPSV with the EPSV ADDRESS extension
+#     used by PASV and CPSV, and by EPSV with the EPSV ADDRESS extension. Unset, it is
+#     the slave's bind.data.ip (slave.conf) when that is set, else the address the
+#     slave connects from
 #   SITE SLAVE <slavename> SET pasv_addr6 <IPv6 address>
 #     optional: the address EPSV with the EPSV ADDRESS extension announces to IPv6
 #     clients, while pasv_addr stays the IPv4 one for PASV. Deliberately stricter
