@@ -238,7 +238,7 @@ public class SiteBot implements ReplyConstants, Runnable {
 
         try {
             setEncoding(_config.getCharset());
-            connect();
+            keepConnecting(false);
         } catch (Exception e) {
             logger.warn("Error connecting to server", e);
         }
@@ -320,7 +320,13 @@ public class SiteBot implements ReplyConstants, Runnable {
         // Failed attempts are retried in this loop (next server in the list) instead of recursing
         // through reconnect(), so that repeated failures do not grow the stack.
         while (true) {
-            ConnectOutcome outcome = connectOnce();
+            ConnectOutcome outcome;
+            try {
+                outcome = connectOnce();
+            } catch (IOException | IrcException | RuntimeException e) {
+                dropFailedConnection();
+                throw e;
+            }
             if (outcome == ConnectOutcome.CONNECTED) {
                 return;
             }
@@ -343,6 +349,53 @@ public class SiteBot implements ReplyConstants, Runnable {
                     // do nothing
                 }
             }
+        }
+    }
+
+    /**
+     * Connects like {@link #connect()}, and tries again when the attempt ends in an error (the server resets the
+     * connection during the login, or refuses it, for example because the nick is not available). Each failure in a
+     * row doubles the delay, see {@link #saslRetryDelay}, so a server that has banned the bot is left alone.
+     * Returns when the bot is connected, by this or by SITE IRC connect, or must not be.
+     *
+     * @param lostConnection true to wait connect.delay before the first attempt
+     */
+    synchronized void keepConnecting(boolean lostConnection) {
+        int failures = 0;
+        long delay = lostConnection ? _config.getConnectDelay() : 0;
+        while (true) {
+            if (delay > 0) {
+                try {
+                    wait(delay);
+                } catch (InterruptedException e) {
+                    // do nothing
+                }
+            }
+            if (_isTerminated || _userDisconnected || isConnected()) {
+                return;
+            }
+            try {
+                connect();
+                return;
+            } catch (Exception e) {
+                failures++;
+                delay = saslRetryDelay(_config.getConnectDelay(), failures);
+                logger.warn("Error connecting to server, next attempt in {} seconds", delay / 1000, e);
+            }
+        }
+    }
+
+    /**
+     * Closes what a failed {@link #connectOnce()} left open, otherwise the bot looks connected.
+     */
+    private void dropFailedConnection() {
+        if (_inputThread != null) {
+            _inputThread.dispose();
+            _inputThread = null;
+        }
+        if (_outputThread != null) {
+            _outputThread.interrupt();
+            _outputThread = null;
         }
     }
 
@@ -1467,7 +1520,7 @@ public class SiteBot implements ReplyConstants, Runnable {
         }
         try {
             if (!_isTerminated && !_userDisconnected) {
-                reconnect();
+                keepConnecting(true);
             }
         } catch (Exception e) {
             logger.warn("Error connecting to server", e);
