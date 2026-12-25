@@ -45,6 +45,7 @@ import java.text.ParseException;
 import java.text.SimpleDateFormat;
 
 import java.util.*;
+import java.util.regex.PatternSyntaxException;
 
 /**
  * @author mog
@@ -106,6 +107,8 @@ public class UserManagementHandler extends CommandInterface {
                     logger.info("'{}' added ip '{}' to '{}'", currentUser.getName(), string, requestedUser.getName());
                 } catch (DuplicateElementException e) {
                     response.addComment(session.jprintf(_bundle, "addip.dupe", env, request.getUser()));
+                } catch (PatternSyntaxException e) {
+                    response.addComment("Invalid IP mask, not added: " + string);
                 }
             }
 
@@ -316,6 +319,8 @@ public class UserManagementHandler extends CommandInterface {
                 logger.info("'{}' added ip '{}' to '{}'", request.getUser(), string, newUser.getName());
             } catch (DuplicateElementException e1) {
                 response.addComment(session.jprintf(_bundle, "addip.dupe", env, request.getUser()));
+            } catch (PatternSyntaxException e1) {
+                response.addComment("Invalid IP mask, not added: " + string);
             }
         }
 

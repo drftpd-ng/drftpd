@@ -18,9 +18,13 @@
 package org.drftpd.common;
 
 import org.drftpd.common.util.HostMask;
+import org.drftpd.common.util.HostMaskCollection;
 import org.junit.jupiter.api.Test;
 
 import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.util.List;
 import java.util.regex.PatternSyntaxException;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -71,5 +75,34 @@ public class HostMaskTest {
         assertEquals(a, b);
         a = new HostMask("notequal@4.2.3.4");
         assertFalse(a.equals(b));
+    }
+
+    @Test
+    public void invalidMasksAreRefused() {
+        HostMaskCollection masks = new HostMaskCollection();
+        for (String mask : new String[]{"x@[.a.example", "[@127.0.0.*", "[z-a].example"}) {
+            assertThrows(PatternSyntaxException.class, () -> masks.addMask(mask), mask);
+        }
+        assertTrue(masks.isEmpty());
+        for (String mask : new String[]{"*@1.1.1.*", "user@[ab].example", "a(b)+{c}@host-1.example", "]@1.1.1.1"}) {
+            assertDoesNotThrow(() -> masks.addMask(mask), mask);
+        }
+        assertEquals(4, masks.size());
+    }
+
+    @Test
+    public void savedInvalidMasksMatchNothingAndDoNotBlockTheOthers() throws Exception {
+        // the constructor and add() take any mask, as reading a user file does
+        InetAddress loopback = InetAddress.getByName("127.0.0.1");
+        HostMaskCollection masks = new HostMaskCollection(List.of("x@[.a.example", "[@127.0.0.*"));
+        assertFalse(masks.check("", loopback));
+        masks.addMask("*@127.0.0.1");
+        assertTrue(masks.check("", loopback));
+
+        try (ServerSocket server = new ServerSocket(0, 1, loopback);
+             Socket socket = new Socket(loopback, server.getLocalPort())) {
+            assertEquals(List.of(new HostMask("*@127.0.0.1")), masks.getMatchingMasks(socket));
+        }
+        assertTrue(masks.removeMask("x@[.a.example"));
     }
 }

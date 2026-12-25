@@ -45,6 +45,7 @@ import org.drftpd.slave.network.Transfer;
 
 import java.io.IOException;
 import java.util.*;
+import java.util.regex.PatternSyntaxException;
 import java.util.Map.Entry;
 
 /**
@@ -491,6 +492,8 @@ public class SlaveManagement extends CommandInterface {
                 response = new CommandResponse(501, session.jprintf(_bundle,
                         "slave.addmask.dupe", env, request.getUser()));
                 return response;
+            } catch (PatternSyntaxException e) {
+                return new CommandResponse(501, "Invalid IP mask, not added: " + mask);
             }
         } else if (command.equalsIgnoreCase("delmask")) {
             if (arguments.countTokens() != 1) {
