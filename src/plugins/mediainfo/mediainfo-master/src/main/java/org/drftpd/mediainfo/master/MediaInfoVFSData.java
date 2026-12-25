@@ -46,6 +46,19 @@ public class MediaInfoVFSData {
     /** Slave name to the time of the last "sent no media info" warning. */
     private static final ConcurrentHashMap<String, Long> LAST_WARNING = new ConcurrentHashMap<>();
 
+    /** An answer without media info that took at least this long is remembered. A search for a missing MediaInfo is faster. */
+    static final long SLOW_MILLIS = 15_000L;
+
+    static final long SLOW_REMEMBERED_MILLIS = 600_000L;
+
+    static final int SLOW_MAX_FILES = 1000;
+
+    /**
+     * Files that MediaInfo worked on for long without a result, to the time of that. Without this a file that makes
+     * MediaInfo hang would make every listing of its directory wait for the time limit.
+     */
+    private static final ConcurrentHashMap<String, Long> SLOW_FILES = new ConcurrentHashMap<>();
+
     private final FileHandle _file;
 
     public MediaInfoVFSData(FileHandle file) {
@@ -101,13 +114,20 @@ public class MediaInfoVFSData {
             logger.debug("File xfertime is -1: {}", _file);
         }
         if (!_file.isUploading() && _file.getSize() > 0 && _file.getXfertime() != -1) {
+            String slowKey = _file.getPath() + " " + _file.getSize() + " " + _file.lastModified();
+            if (isSlow(slowKey, System.currentTimeMillis())) {
+                throw new NoMediaInfoFromSlaveException("MediaInfo took too long for " + _file.getPath()
+                        + " a short time ago, not asked again yet");
+            }
             try {
                 RemoteSlave rslave = _file.getASlaveForFunction();
                 logger.debug("Trying to retrieve MEDIAINFO from slave {} for file {}", rslave, _file);
+                long start = System.nanoTime();
                 mediainfo = requestMediaInfo(rslave);
                 logger.debug("Fetched MediaInfo from slave {} for file {}: {}", rslave, _file, mediainfo);
                 if (mediainfo == null) {
-                    // nothing is stored, so the slave is asked again next time
+                    // nothing is stored, so the slave is asked again next time, or in some minutes when it was slow
+                    rememberSlow(slowKey, (System.nanoTime() - start) / 1_000_000L, System.currentTimeMillis());
                     logNoMediaInfo(rslave.getName());
                     throw new NoMediaInfoFromSlaveException("Slave " + rslave.getName() + " sent no media info for " + _file.getPath());
                 }
@@ -173,6 +193,24 @@ public class MediaInfoVFSData {
             logger.warn("Slave {} sent no media info for a file: MediaInfo is missing there or can't read the file,"
                     + " the log of the slave tells. Not logged again for this slave for an hour", slave);
         }
+    }
+
+    static boolean isSlow(String key, long now) {
+        Long since = SLOW_FILES.get(key);
+        return since != null && now - since < SLOW_REMEMBERED_MILLIS;
+    }
+
+    static void rememberSlow(String key, long tookMillis, long now) {
+        if (tookMillis < SLOW_MILLIS) {
+            return;
+        }
+        if (SLOW_FILES.size() >= SLOW_MAX_FILES) {
+            SLOW_FILES.values().removeIf(since -> now - since >= SLOW_REMEMBERED_MILLIS);
+            if (SLOW_FILES.size() >= SLOW_MAX_FILES) {
+                SLOW_FILES.clear();
+            }
+        }
+        SLOW_FILES.put(key, now);
     }
 
     static boolean warnAgain(String slave, long now) {

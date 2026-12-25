@@ -59,6 +59,11 @@ public class MediaInfoVFSDataTest {
         }
 
         @Override
+        public long lastModified() {
+            return 5000L;
+        }
+
+        @Override
         public long getXfertime() {
             return 10L;
         }
@@ -126,5 +131,41 @@ public class MediaInfoVFSDataTest {
         assertFalse(MediaInfoVFSData.warnAgain("warn1", now + MediaInfoVFSData.WARN_INTERVAL_MILLIS - 1));
         assertTrue(MediaInfoVFSData.warnAgain("warn2", now), "each slave on its own");
         assertTrue(MediaInfoVFSData.warnAgain("warn1", now + MediaInfoVFSData.WARN_INTERVAL_MILLIS));
+    }
+
+    /** A file that makes MediaInfo hang: the listings after the first one must not wait for it again. */
+    @Test
+    public void aSlowFileIsNotAskedAgainForSomeTime() throws Exception {
+        List<String> asked = new ArrayList<>();
+        MediaInfoVFSData data = new MediaInfoVFSData(new FakeFile()) {
+            @Override
+            MediaInfo requestMediaInfo(RemoteSlave rslave) {
+                asked.add(rslave.getName());
+                return null;
+            }
+        };
+        assertThrows(NoMediaInfoFromSlaveException.class, data::getMediaInfo);
+        assertEquals(1, asked.size());
+        String key = "/TV/Some.Release/sample.mkv 1000 5000";
+        MediaInfoVFSData.rememberSlow(key, MediaInfoVFSData.SLOW_MILLIS,
+                System.currentTimeMillis() - MediaInfoVFSData.SLOW_REMEMBERED_MILLIS + 60_000L);
+        assertThrows(NoMediaInfoFromSlaveException.class, data::getMediaInfo);
+        assertEquals(1, asked.size(), "not asked");
+        MediaInfoVFSData.rememberSlow(key, MediaInfoVFSData.SLOW_MILLIS,
+                System.currentTimeMillis() - MediaInfoVFSData.SLOW_REMEMBERED_MILLIS);
+        assertThrows(NoMediaInfoFromSlaveException.class, data::getMediaInfo);
+        assertEquals(2, asked.size(), "asked again after that time");
+    }
+
+    @Test
+    public void onlySlowAnswersAreRememberedAndNotTooMany() {
+        long now = 1_000_000_000L;
+        MediaInfoVFSData.rememberSlow("quick", MediaInfoVFSData.SLOW_MILLIS - 1, now);
+        assertFalse(MediaInfoVFSData.isSlow("quick", now));
+        for (int i = 0; i <= MediaInfoVFSData.SLOW_MAX_FILES; i++) {
+            MediaInfoVFSData.rememberSlow("slow" + i, MediaInfoVFSData.SLOW_MILLIS, now);
+        }
+        assertFalse(MediaInfoVFSData.isSlow("slow0", now), "dropped when there were too many");
+        assertTrue(MediaInfoVFSData.isSlow("slow" + MediaInfoVFSData.SLOW_MAX_FILES, now));
     }
 }
