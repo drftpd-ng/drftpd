@@ -60,8 +60,12 @@ public class HostMaskCollection extends ArrayList<HostMask> {
         }
     }
 
-    public void addMask(String mask) throws DuplicateElementException {
+    /**
+     * @throws PatternSyntaxException when the mask can't be used to match, it is not added
+     */
+    public void addMask(String mask) throws DuplicateElementException, PatternSyntaxException {
         HostMask newMask = new HostMask(mask);
+        newMask.checkSyntax();
 
         for (HostMask hostMask : this) {
             if (hostMask.equals(newMask)) {
@@ -72,18 +76,35 @@ public class HostMaskCollection extends ArrayList<HostMask> {
         add(newMask);
     }
 
-    public List<HostMask> getMatchingMasks(Socket s) throws PatternSyntaxException {
+    /**
+     * Whether the host part of the mask matches. A mask that can't be used (saved before {@link #addMask(String)}
+     * refused them, or edited by hand) matches nothing: it must not keep the other masks from being checked.
+     */
+    private static boolean matchesHost(HostMask mask, InetAddress a) {
+        try {
+            if (!mask.matchesHost(a)) {
+                return false;
+            }
+            mask.checkSyntax(); // the ident part is matched later
+            return true;
+        } catch (PatternSyntaxException e) {
+            logger.warn("Ignoring the invalid IP mask '{}', remove it: {}", mask, e.getDescription());
+            return false;
+        }
+    }
+
+    public List<HostMask> getMatchingMasks(Socket s) {
         List<HostMask> matched = new ArrayList<>();
         InetAddress a = s.getInetAddress();
         for (HostMask mask : this) {
-            if (mask.matchesHost(a)) {
+            if (matchesHost(mask, a)) {
                 matched.add(mask);
             }
         }
         return matched;
     }
 
-    public boolean check(Socket s) throws PatternSyntaxException {
+    public boolean check(Socket s) {
         String ident = "";
         // Try to get an ident for the slave connection
         try {
@@ -92,7 +113,7 @@ public class HostMaskCollection extends ArrayList<HostMask> {
         return check(ident, s.getInetAddress());
     }
 
-    public boolean check(String ident, InetAddress a) throws PatternSyntaxException {
+    public boolean check(String ident, InetAddress a) {
         if (ident == null ) {
             logger.error("ident cannot be null!");
             throw new NullPointerException();
@@ -102,7 +123,7 @@ public class HostMaskCollection extends ArrayList<HostMask> {
             throw new NullPointerException();
         }
         for (HostMask mask : this) {
-            if (!mask.matchesHost(a)) {
+            if (!matchesHost(mask, a)) {
                 continue;
             }
 
