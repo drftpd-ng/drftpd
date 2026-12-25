@@ -443,10 +443,51 @@ public class Master {
             return new FtpReply(550, "The site is full, try again later.");
         }
 
+        FtpReply limitReached = checkLoginLimits(baseConnection, user);
+        if (limitReached != null) {
+            return limitReached;
+        }
+
+        Date banTime = user.getKeyedMap().getObject(UserManagement.BANTIME, new Date());
+        if (banTime.getTime() > System.currentTimeMillis()) {
+            return new FtpReply(530, "Sorry you are banned until " + banTime + "! (" + user.getKeyedMap().getObjectString(UserManagement.BANREASON) + ")");
+        }
+
+        if (!baseConnection.isSecure() && GlobalContext.getConfig().checkPermission("userrejectinsecure", user)) {
+            return new FtpReply(530, "USE SECURE CONNECTION");
+        } else if (baseConnection.isSecure() && GlobalContext.getConfig().checkPermission("userrejectsecure", user)) {
+            return new FtpReply(530, "USE INSECURE CONNECTION");
+        }
+
+        return null; // everything passed
+    }
+
+    /**
+     * Logs the user of the connection in, unless the user has reached max_logins or max_logins_ip. The limits are
+     * checked at USER too, but there only logins that are complete count: with several connections between USER and
+     * PASS all of them would pass. Synchronized, so that each login sees the ones before it.
+     *
+     * @return null when the connection is logged in, otherwise the reply refusing it
+     */
+    public synchronized FtpReply completeLogin(BaseFtpConnection baseConnection, User user) {
+        FtpReply limitReached = checkLoginLimits(baseConnection, user);
+        if (limitReached == null) {
+            baseConnection.setAuthenticated(true);
+        }
+        return limitReached;
+    }
+
+    /**
+     * @return the reply refusing the user, or null when the other connections leave room for this one
+     */
+    private FtpReply checkLoginLimits(BaseFtpConnection baseConnection, User user) {
         int userCount = 0;
         int ipCount = 0;
 
         for (BaseFtpConnection tempConnection : _conns) {
+            if (tempConnection == baseConnection) {
+                continue;
+            }
             try {
                 if (tempConnection.getUser().getName().equals(user.getName())) {
                     userCount++;
@@ -456,7 +497,7 @@ public class Master {
                 }
 
             } catch (NoSuchUserException ex) {
-                // do nothing, we found our current connection, baseConnection = tempConnection
+                // not logged in (yet)
             }
         }
 
@@ -474,18 +515,7 @@ public class Master {
             }
         }
 
-        Date banTime = user.getKeyedMap().getObject(UserManagement.BANTIME, new Date());
-        if (banTime.getTime() > System.currentTimeMillis()) {
-            return new FtpReply(530, "Sorry you are banned until " + banTime + "! (" + user.getKeyedMap().getObjectString(UserManagement.BANREASON) + ")");
-        }
-
-        if (!baseConnection.isSecure() && GlobalContext.getConfig().checkPermission("userrejectinsecure", user)) {
-            return new FtpReply(530, "USE SECURE CONNECTION");
-        } else if (baseConnection.isSecure() && GlobalContext.getConfig().checkPermission("userrejectsecure", user)) {
-            return new FtpReply(530, "USE INSECURE CONNECTION");
-        }
-
-        return null; // everything passed
+        return null;
     }
 
     private void initCommandManager() {
