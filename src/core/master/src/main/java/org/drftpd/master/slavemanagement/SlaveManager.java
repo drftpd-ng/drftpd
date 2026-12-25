@@ -626,8 +626,6 @@ public class SlaveManager implements Runnable, TimeEventInterface {
 
             // Only now that the mask and the pinned certificate are checked may the slave send other objects
             filter.authenticated();
-            PasvAddrWarning.logIfNeeded(rSlave.getName(), rSlave.getProperty(PasvAddrWarning.PASV_ADDR, null),
-                    socket.getInetAddress());
             rSlave.connect(socket, in, out);
         } catch (Exception e) {
             rSlave.setOffline(e);

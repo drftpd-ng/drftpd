@@ -43,7 +43,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 public class DoctorTest {
 
-    private static final class FakeSlave extends RemoteSlave {
+    private static class FakeSlave extends RemoteSlave {
         private final boolean _online;
         private final boolean _available;
         private final long _free;
@@ -137,6 +137,14 @@ public class DoctorTest {
         assertEquals(List.of(OK), levels(SlaveCheck.run(List.of(vpn))));
         vpn.setProperty("pasv_addr", "not a host");
         assertEquals(List.of(OK, FAIL), levels(SlaveCheck.run(List.of(vpn))));
+        // the slave sent a public bind.data.ip: clients are given that one
+        FakeSlave data = new FakeSlave(true, true, 5, 10, "10.8.0.5") {
+            @Override
+            public String getDefaultPassiveAddress() {
+                return "198.51.100.20";
+            }
+        };
+        assertEquals(List.of(OK), levels(SlaveCheck.run(List.of(data))));
         // went offline between two reads
         assertEquals(List.of(OK), levels(SlaveCheck.run(List.of(new FakeSlave(true, true, 5, 10, "N/A")))));
     }

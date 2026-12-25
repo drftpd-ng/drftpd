@@ -10,6 +10,7 @@ slave.addmask.dupe=${mask} failed to be added to ${slavename}, ${mask} already e
 slave.addmask.success=${mask} has successfully been added to ${slavename}.
 slave.data=${key,15} ${value,15}
 slave.data.header=            Key            Value
+slave.dataip=${slavename}: bind.data.ip of the slave is ${slavedataip}.
 slave.delmask.failed=${mask} failed to be removed from ${slavename}, check that the mask is in ${slavename}.
 slave.delmask.success=${mask} has successfully been removed from ${slavename}.
 slave.offline=${slavename}: OFFLINE.

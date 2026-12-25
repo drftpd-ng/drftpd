@@ -1077,9 +1077,9 @@ addresses in every bind address setting. A site that sets none of the new keys a
   separated by ", " (for example "127.0.0.1:2121, [::1]:2121"), and ${net.bindip} / ${net.slavebindip}
   the addresses. With one address the text is unchanged. New theme variable ${net.databindip}: the
   addresses of master.data.ip (or "all interfaces"); the default theme doesn't use it.
-- What clients are told to connect to doesn't change: the slave's pasv_addr (or pasv_addr6), else the
-  address it connected from. bind.data.ip is not sent to the master yet, so a slave whose link moves to
-  a VPN still needs pasv_addr (see the WARN described in the previous section).
+- What clients are told to connect to: the slave's pasv_addr (or pasv_addr6), else its bind.data.ip
+  when that is set, else the address it connected from as before. See "Default address of a slave for
+  passive transfers" below.
 
 ### Family of a slave's passive listener (5.0)
 
@@ -1101,6 +1101,35 @@ a bouncer or an IPv6 client sent to an IPv4 address gets an IPv4 listener.
   older master uses the first address as before; it logs one WARN if its list has both families.
 - Plugins that call issueListenToSlave() must pass the announced address as a new last argument (null
   when it is unknown).
+
+### Default address of a slave for passive transfers (5.0)
+
+RFC 0008 phase 2. A slave with bind.data.ip set (slave.conf) now sends these addresses to the master
+when it connects. When the slave has no pasv_addr, clients are told to connect to them instead of
+the address the slave connected from. A slave linked over a VPN no longer needs pasv_addr if
+bind.data.ip is its public address.
+
+- Nothing changes when bind.data.ip is unset, '*', 0.0.0.0 or ::, or when pasv_addr is set for the
+  slave: pasv_addr always wins, for IPv4 and IPv6. pasv_addr6 wins for IPv6. bind.ip is not sent.
+- For IPv4 and for IPv6, the first address of that family in bind.data.ip is used. It is the one the
+  slave listens on. When bind.data.ip has no address of a family, the slave can't listen there: an
+  IPv4 address it connected from is still used for PASV, which is refused as before (another slave
+  is tried), but an IPv6 one is no longer given to clients, they get the IPv4 address.
+- NAT: a private address in bind.data.ip (10/8, 172.16/12, 192.168/16, 100.64.0.0/10, fc00::/7,
+  link-local or loopback) is not used when the slave connects from a public address. Clients are
+  given that public address, as before, and the master logs an INFO line. A loopback address is only
+  used for a slave that connects from a loopback address.
+- Check this one: when the slave connects from a private address too, its private bind.data.ip is
+  now used. If a router or Docker translates addresses between that slave and the clients, set
+  pasv_addr to the address clients must use: SITE SLAVE <name> SET pasv_addr <address>
+- Transfers between slaves (jobs, archive) use the address of the family (IPv4 or IPv6) the slave
+  connected with, so the slaves must be able to reach each other there. Before, such a transfer to a
+  slave that listens only on bind.data.ip failed, unless pasv_addr was set.
+- The WARN about a slave without pasv_addr on a private address, and SITE DOCTOR, now look at the
+  address clients are given. SITE SLAVE <name> shows "from bind.data.ip of the slave" and the
+  addresses the slave sent (new FTP theme line slave.dataip, custom themes need no change).
+- Update the master and the slaves in any order. An older master ignores the addresses, and an older
+  slave sends none: the address the slave connected from is used then, as before.
 
 ### Slave without a free passive port stays online (5.0)
 

@@ -174,6 +174,11 @@
   (or of a list in bind.ip) in that family, so both can list IPv4 and IPv6 addresses. A slave without
   one refuses that transfer and stays online, and the master tries another slave. No change with
   bind.data.ip unset and one address, or none, in bind.ip. See UPGRADING.txt.
+* Bind addresses per role, RFC 0008 phase 2 (#752): a slave with bind.data.ip set sends these
+  addresses to the master, which gives them to clients when the slave has no pasv_addr, instead of
+  the address the slave connected from. So a slave linked over a VPN needs no pasv_addr any more. A
+  private address is not used when the slave connects from a public one (NAT). SITE SLAVE <name>
+  shows them. No change with bind.data.ip unset or pasv_addr set. See UPGRADING.txt.
 * Slave remerge (#441, by 17ggy6tf5d): the slave walks each root once and reads only the attributes
   of each entry, in one thread. The settings threadedremerge, threadedthreads, rootCollectionThreads
   and concurrent.root.iteration in slave.conf are no longer used. See UPGRADING.txt.
