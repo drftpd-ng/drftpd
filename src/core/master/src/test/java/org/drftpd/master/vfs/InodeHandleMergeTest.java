@@ -17,6 +17,7 @@
  */
 package org.drftpd.master.vfs;
 
+import org.drftpd.slave.exceptions.FileExistsException;
 import org.drftpd.master.slavemanagement.DummyRemoteSlave;
 import org.drftpd.master.slavemanagement.RemoteSlave;
 import org.drftpd.master.tests.DummyGlobalContext;
@@ -85,7 +86,7 @@ public class InodeHandleMergeTest {
 
     @AfterEach
     void tearDown() {
-        for (String name : new String[]{"MergeSrc", "MergeDst"}) {
+        for (String name : new String[]{"MergeSrc", "MergeSrc2", "MergeDst"}) {
             try {
                 new DirectoryHandle("/" + name).deleteUnchecked();
             } catch (FileNotFoundException ignored) {
@@ -110,5 +111,27 @@ public class InodeHandleMergeTest {
         assertTrue(moved.exists());
         assertEquals(2, moved.getSlaveNames().size());
         assertFalse(new DirectoryHandle("/MergeSrc").exists());
+    }
+
+    @Test
+    void aDirectoryCannotBeMovedIntoItself() throws Exception {
+        VirtualFileSystemDirectory root = VirtualFileSystem.getVirtualFileSystem().getRoot();
+        root.createDirectory("MergeSrc", "bob", "users");
+        VirtualFileSystemDirectory src = (VirtualFileSystemDirectory) root.getInodeByName("MergeSrc");
+        src.createFile("file.bin", "bob", "users", "slaveA");
+        src.createDirectory("sub", "bob", "users");
+
+        DirectoryHandle dir = new DirectoryHandle("/MergeSrc");
+        for (String target : new String[]{"/MergeSrc/new", "/MergeSrc/sub", "/MergeSrc/sub/MergeSrc", "/mergesrc/SUB/x"}) {
+            assertThrows(FileExistsException.class, () -> dir.renameToUnchecked(new DirectoryHandle(target)), target);
+        }
+
+        assertEquals(List.of(), _sm.slaves.get("slaveA").renames);
+        assertEquals("bob", dir.getUsername());
+        assertTrue(new FileHandle("/MergeSrc/file.bin").exists());
+
+        // a name that only starts the same is another directory
+        dir.renameToUnchecked(new DirectoryHandle("/MergeSrc2"));
+        assertTrue(new FileHandle("/MergeSrc2/file.bin").exists());
     }
 }

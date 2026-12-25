@@ -383,10 +383,18 @@ public abstract class InodeHandle implements InodeHandleInterface, Comparable<In
      * Renames the Inode.
      *
      * @param toInode
-     * @throws FileExistsException   if the destination inode already exists.
+     * @throws FileExistsException   if the destination inode already exists, or is inside this directory.
      * @throws FileNotFoundException if the source inode does not exist.
      */
     public void renameToUnchecked(InodeHandle toInode) throws FileExistsException, FileNotFoundException {
+        if (getInode().isDirectory()) {
+            // The slaves can't do this rename and go offline on it, and the VFS would lose the directory
+            String inside = getInode().getPath() + VirtualFileSystem.separator;
+            String target = DirectoryHandle.realPath(toInode.getPath());
+            if (target.regionMatches(true, 0, inside, 0, inside.length())) {
+                throw new FileExistsException("Cannot move " + getPath() + " into itself");
+            }
+        }
         if (toInode.exists() && toInode.isFile()) {
             /**
              * not relevant here, check is done in code below, maybe should refactor this slightly!
