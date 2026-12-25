@@ -47,6 +47,24 @@ public class FlacParser {
         }
     }
 
+    /**
+     * The track number of a tag, which is free text: "1/12" (track and total) is common.
+     *
+     * @return the number the text starts with, 0 (no track) if there is none
+     */
+    static int parseTrack(String track) {
+        String text = track.trim();
+        int end = 0;
+        while (end < text.length() && text.charAt(end) >= '0' && text.charAt(end) <= '9') {
+            end++;
+        }
+        try {
+            return Integer.parseInt(text.substring(0, end));
+        } catch (NumberFormatException e) {
+            return 0;
+        }
+    }
+
     public FlacInfo getFlacInfo() throws IOException {
         FileInputStream in = null;
         FLACDecoder decoder = null;
@@ -79,12 +97,7 @@ public class FlacParser {
                 vorbistag.setArtist(getVorbisTagByName(vorbisComment, "Artist"));
                 vorbistag.setAlbum(getVorbisTagByName(vorbisComment, "Album"));
                 vorbistag.setYear(getVorbisTagByName(vorbisComment, "Date"));
-                String s_track = getVorbisTagByName(vorbisComment, "Track");
-                int i_track = 0;
-                if (!s_track.equals("")) {
-                    i_track = Integer.parseInt(s_track);
-                }
-                vorbistag.setTrack(i_track);
+                vorbistag.setTrack(parseTrack(getVorbisTagByName(vorbisComment, "Track")));
                 vorbistag.setGenre(getVorbisTagByName(vorbisComment, "Genre"));
             }
         }
