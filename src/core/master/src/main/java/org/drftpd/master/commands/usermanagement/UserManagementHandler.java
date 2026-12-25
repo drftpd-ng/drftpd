@@ -31,6 +31,7 @@ import org.drftpd.master.commands.*;
 import org.drftpd.master.commands.login.ClientCertificate;
 import org.drftpd.master.commands.login.HomeDirectory;
 import org.drftpd.master.network.BaseFtpConnection;
+import org.drftpd.master.network.ClientName;
 import org.drftpd.master.network.Session;
 import org.drftpd.master.network.TransferState;
 import org.drftpd.master.permissions.Permission;
@@ -1731,7 +1732,8 @@ public class UserManagementHandler extends CommandInterface {
      * Lists currently connected users.
      */
     private CommandResponse doListConnections(CommandRequest request, String type, boolean up, boolean down,
-                                              boolean idle, boolean command, boolean statusUsers, boolean statusSpeed, boolean restrictUser) {
+                                              boolean idle, boolean command, boolean statusUsers, boolean statusSpeed, boolean restrictUser,
+                                              boolean showClient) {
         Session session = request.getSession();
         CommandResponse response = StandardCommandManager.genericResponse("RESPONSE_200_COMMAND_OK");
 
@@ -1750,6 +1752,9 @@ public class UserManagementHandler extends CommandInterface {
         }
 
         for (BaseFtpConnection conn : conns) {
+            // ${client} for SITE WHO and SWHO only, not shown by the default themes. The commands open to
+            // everybody (uploaders, leechers, idlers) use the who theme too and must not get the name
+            env.put("client", showClient && conn.isAuthenticated() ? ClientName.get(conn) : "");
             if (!conn.isAuthenticated()) {
                 if (!restrictUser) {
                     env.put("targetuser", "<new>");
@@ -1834,6 +1839,8 @@ public class UserManagementHandler extends CommandInterface {
             }
         }
 
+        // the status lines are about no connection in particular
+        env.put("client", "");
         env.put("currentusers", conns.size());
         env.put("maxusers", GlobalContext.getConfig().getMaxUsersTotal());
         env.put("totalupspeed", Bytes.formatBytes(speedup) + "/s");
@@ -1876,16 +1883,16 @@ public class UserManagementHandler extends CommandInterface {
     }
 
     public CommandResponse doSITE_SWHO(CommandRequest request) {
-        return doListConnections(request, "swho", true, true, true, true, true, true, false);
+        return doListConnections(request, "swho", true, true, true, true, true, true, false, true);
     }
 
     public CommandResponse doSITE_WHO(CommandRequest request) {
-        return doListConnections(request, "who", true, true, true, true, true, true, false);
+        return doListConnections(request, "who", true, true, true, true, true, true, false, true);
     }
 
     public CommandResponse doLeechers(CommandRequest request) {
         boolean returnresponse = true;
-        CommandResponse response = doListConnections(request, "who", false, true, false, false, false, false, false);
+        CommandResponse response = doListConnections(request, "who", false, true, false, false, false, false, false, false);
         if (response.getComment().size() == 0) {
             response.addComment(request.getSession().jprintf(_bundle, "download.empty", request.getUser()));
         }
@@ -1908,7 +1915,7 @@ public class UserManagementHandler extends CommandInterface {
 
     public CommandResponse doUploaders(CommandRequest request) {
         boolean returnresponse = true;
-        CommandResponse response = doListConnections(request, "who", true, false, false, false, false, false, false);
+        CommandResponse response = doListConnections(request, "who", true, false, false, false, false, false, false, false);
         if (response.getComment().size() == 0) {
             response.addComment(request.getSession().jprintf(_bundle, "upload.empty", request.getUser()));
         }
@@ -1930,7 +1937,7 @@ public class UserManagementHandler extends CommandInterface {
     }
 
     public CommandResponse doIdlers(CommandRequest request) {
-        CommandResponse response = doListConnections(request, "who", false, false, true, false, false, false, false);
+        CommandResponse response = doListConnections(request, "who", false, false, true, false, false, false, false, false);
         if (response.getComment().size() == 0) {
             response.addComment(request.getSession().jprintf(_bundle, "idle.empty", request.getUser()));
         }
@@ -1954,7 +1961,7 @@ public class UserManagementHandler extends CommandInterface {
 
         while (count-- > 0) {
             try {
-                CommandResponse currentResponse = doListConnections(request, "bw", false, false, false, false, false, true, false);
+                CommandResponse currentResponse = doListConnections(request, "bw", false, false, false, false, false, true, false, false);
                 if (response == null) {
                     response = currentResponse;
                 } else {
@@ -1988,7 +1995,7 @@ public class UserManagementHandler extends CommandInterface {
             return new CommandResponse(500, "User file corrupt: " + e.getMessage());
         }
 
-        return doListConnections(request, "speed", true, true, true, false, false, false, true);
+        return doListConnections(request, "speed", true, true, true, false, false, false, true, false);
     }
 
     public CommandResponse doSITE_BAN(CommandRequest request) throws ImproperUsageException {

@@ -19,12 +19,17 @@ package org.drftpd.master.commands.dummy;
 
 
 import org.drftpd.master.commands.*;
+import org.drftpd.master.network.BaseFtpConnection;
+import org.drftpd.master.network.ClientName;
 
 import java.util.ArrayList;
 import java.util.Map;
 
 /**
  * returns 200 Command OK on all commands
+ * <p>
+ * CLNT is mapped here: its argument is kept as the name of the client, see {@link ClientName}. It is done
+ * here so that the CLNT entry of an existing commands configuration keeps working.
  *
  * @author mog
  * @version $Id$
@@ -39,6 +44,9 @@ public class Dummy extends CommandInterface {
     }
 
     public CommandResponse doDUMMY(CommandRequest request) {
+        if ("CLNT".equalsIgnoreCase(request.getCommand()) && request.getSession() instanceof BaseFtpConnection conn) {
+            ClientName.received(conn, request.getArgument());
+        }
         return StandardCommandManager.genericResponse("RESPONSE_200_COMMAND_OK");
     }
 

@@ -24,13 +24,34 @@ public class SysopEvent {
     private final String _response;
     private final boolean _login;
     private final boolean _successful;
+    private final String _client;
 
     public SysopEvent(String username, String message, String response, boolean login, boolean successful) {
+        this(username, message, response, login, successful, null);
+    }
+
+    private SysopEvent(String username, String message, String response, boolean login, boolean successful,
+                       String client) {
         _username = username;
         _message = message;
         _response = response;
         _login = login;
         _successful = successful;
+        _client = client;
+    }
+
+    /**
+     * @param client the name the FTP client of the user gave with CLNT, already cleaned
+     */
+    public static SysopEvent client(String username, String client) {
+        return new SysopEvent(username, null, null, false, true, client);
+    }
+
+    /**
+     * @return the client name if this event announces one, else null
+     */
+    public String getClient() {
+        return _client;
     }
 
     public String getUsername() {

@@ -240,6 +240,12 @@
   uploads to /SPEEDTEST2 are not deleted because of path.1=/SPEEDTEST. See UPGRADING.txt.
 * SITE FIND -delete takes back the uploader's credits and upload statistics, the same way as DELE. It
   took back nothing before. See UPGRADING.txt.
+* The name and version an FTP client gives with CLNT are now kept for its session: logged once per login in
+  master.log, available as ${client} in the SITE WHO and SWHO themes only, and announced to the sysops on IRC
+  when CLIENT is turned on in sysop.conf (off by default). It is whatever the client claims. CLNT is now
+  accepted before the login too: your own core.conf refuses it there until its CLNT entry says "perms % *"
+  (a name sent after the login works anyway). An existing log4j2-master.xml needs one new logger. A value
+  in sysop.conf that is not 0-3 now logs a warning and counts as 1 (don't show). See UPGRADING.txt.
 
 ==== 4.0.13
 * Going back from 5.0: directories whose .dirProperties were saved by 5.0 now load instead of being
