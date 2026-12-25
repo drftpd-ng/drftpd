@@ -21,10 +21,10 @@ import org.drftpd.master.vfs.DirectoryHandle;
 
 /**
  * Published when the site removes an already uploaded file on the uploader's behalf (for example
- * zipscript deleting a file that doesn't match an .sfv uploaded after it), so that plugins which
+ * zipscript deleting a file that doesn't match an .sfv uploaded after it, or SITE FIND -delete), so that plugins which
  * awarded something for the upload, such as credits and upload stats, can take it back.
  * <p>
- * Publish it before deleting the file; all details are captured in the event, so subscribers
+ * Read the details before deleting the file; all of them are captured in the event, so subscribers
  * don't need the file to still exist.
  */
 public class UploadRevokedEvent extends Event {

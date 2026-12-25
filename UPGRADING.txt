@@ -1253,3 +1253,17 @@ calls one of these has to adapt:
 - StatsManager.getPeriodsCountingUpload takes a ZonedDateTime and the first day of the week.
 - DatedSection.getDateFormat returns a copy: changing it no longer changes the section.
 - The old Calendar methods of org.drftpd.master.util.CalendarUtils are gone.
+
+### speedtest.conf: paths match whole directory names (5.0)
+
+path.N=/SPEEDTEST also matched /SPEEDTEST2, and files uploaded there were deleted. A path now only
+matches the directory itself and what is below it: give every speedtest directory its own path.N line.
+An empty path.N is now ignored, with a warning. It matched every directory.
+
+### SITE FIND -delete takes back credits and statistics (5.0)
+
+SITE FIND -delete now takes back from the uploader what DELE takes back for the same file: the credits
+(creditcheck lines of perms.conf, otherwise the user ratio) and the uploaded files, bytes and time (not
+on nostatsup paths). Before, it took back nothing: it read the file after deleting it. This needs the
+statistics plugin, as with DELE. Deleting other users' files with it now costs them credits. SITE WIPE
+and SITE FIND -wipe take back nothing, as before.
