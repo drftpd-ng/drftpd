@@ -1,0 +1,132 @@
+/*
+ * This file is part of DrFTPD, Distributed FTP Daemon.
+ *
+ * DrFTPD is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU General Public License
+ * as published by the Free Software Foundation; either version 2
+ * of the License, or (at your option) any later version.
+ *
+ * DrFTPD is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with DrFTPD; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
+ */
+#include <fstream>
+#include <iostream>
+#include <iterator>
+
+#include "check.h"
+#include "javastream.h"
+#include "messages.h"
+#include "util.h"
+
+using namespace drftpd;
+
+/**
+ * The C++ half of the check against the Java classes, see Interop.java.
+ * "write FILE" writes one of every message of the slave; "read FILE NAMES" reads what Java wrote.
+ */
+namespace {
+
+int writeMessages(const char *file) {
+    const std::string name = "stra\xC3\x9F" "e \xF0\x90\x90\x80.r00";
+    const TransferStatus status{7, 0xCBF43926, 1500, 5000000000, true};
+    std::ofstream out(file, std::ios::binary);
+    out << java::STREAM_HEADER << message::slaveName(name)
+        << message::handshake(true, "", "6.0.0", "abc1234", "C++ 20", "192.0.2.1,2001:db8:0:0:0:0:0:1")
+        << message::handshake(false, "no such protocol", "6.0.0", "", "C++ 20", std::nullopt)
+        << message::done("01");
+    for (ErrorKind kind : {ErrorKind::IO, ErrorKind::FileNotFound, ErrorKind::PermissionDenied, ErrorKind::FileExists,
+                           ErrorKind::TransferFailed, ErrorKind::TransferSlow, ErrorKind::TransferDenied,
+                           ErrorKind::Protocol, ErrorKind::Other}) {
+        out << message::error("02", SlaveError(kind, "problem with " + name));
+    }
+    out << message::maxPath("03", 4096) << message::checksum("04", 0xFFFFFFFF) << message::sslCheck("05", true)
+        << message::siteBot("hello") << message::diskStatus({123, 456789012345})
+        << message::transferStarted("06", 54321, status) << message::transferStatus(status)
+        << message::transferError(status, SlaveError(ErrorKind::TransferSlow, "too slow"))
+        << message::remerge("/dir/" + name, {{"a", false, 1700000000000, 5000000000}, {name, true, 1, 0}}, 1600000000000)
+        << message::remerge("/empty", {}, 5);
+    SystemInfo info;
+    info.osName = "Linux";
+    info.osVersion = "6";
+    info.osArch = "amd64";
+    info.runtime = "C++";
+    info.version = "6.0.0";
+    info.processors = 4;
+    info.loadAverage = 0.5;
+    info.totalMemory = 16;
+    info.uptime = 99;
+    info.roots = {{"/site", 1, 2, "8:1"}, {"/site2", 3, 4, "8:2"}};
+    out << message::systemInfo("07", info);
+    SfvInfo sfv;
+    sfv.fileName = "x.sfv";
+    sfv.checksum = 5;
+    for (int i = 0; i < 20; ++i) {
+        sfv.entries["file.R" + std::to_string(i)] = 0xFFFFFFFF - i;
+    }
+    out << message::sfv("08", sfv) << message::zipCrc("09", true) << message::diz("0a", {true, 12, "ZGl6"});
+    return out.flush() ? 0 : 1;
+}
+
+int readMessages(const char *file, const char *names) {
+    std::ifstream in(file, std::ios::binary);
+    java::Reader reader([&](char *to, size_t n) {
+        if (!in.read(to, std::streamsize(n))) {
+            throw java::ProtocolError("end of the file");
+        }
+    });
+    reader.header();
+    const std::vector<std::string> protocols = asStringList(reader.message());
+    CHECK_EQUAL(protocols.size(), size_t(2));
+    CHECK_EQUAL(protocols.at(1), std::string("ZipscriptProtocol"));
+    std::optional<Command> none = asCommand(reader.message());
+    CHECK(!none);
+    std::optional<Command> plain = asCommand(reader.message());
+    CHECK(plain && plain->name == "ping" && plain->index == "00" && plain->args.size() == 1 && plain->arg(0).empty());
+    std::optional<Command> one = asCommand(reader.message());
+    CHECK(one && one->args.size() == 1 && one->arg(0) == "/a \xF0\x90\x90\x80 \xC3\xA9");
+    for (int i = 0; i < 1000; ++i) { // the references of one message must not reach the next one
+        std::optional<Command> many = asCommand(reader.message());
+        CHECK(many && many->name == "receive" && many->args.size() == 3 && many->arg(0) == std::to_string(i)
+              && many->arg(1).size() == 70000 && many->arg(2) == many->name);
+    }
+
+    // the names are sorted with String.CASE_INSENSITIVE_ORDER
+    std::ifstream list(names);
+    std::string previous, line;
+    std::getline(list, previous);
+    int count = 1;
+    while (std::getline(list, line)) {
+        const int sign = line[0] == '=' ? 0 : -1;
+        line.erase(0, 1);
+        if (count == 1) {
+            previous.erase(0, 1);
+        }
+        const int order = compareIgnoreCase(previous, line);
+        CHECK_EQUAL(order < 0 ? -1 : order > 0 ? 1 : 0, sign);
+        previous = line;
+        ++count;
+    }
+    CHECK(count > 60000);
+    std::cout << checks << " checks, " << failures << " failed\n";
+    return failures ? 1 : 0;
+}
+
+} // namespace
+
+int main(int argc, char **argv) {
+    const std::string mode = argc > 1 ? argv[1] : "";
+    if (mode == "write" && argc == 3) {
+        return writeMessages(argv[2]);
+    }
+    if (mode == "read" && argc == 4) {
+        return readMessages(argv[2], argv[3]);
+    }
+    std::cerr << "usage: interop write FILE | read FILE NAMES\n";
+    return 2;
+}

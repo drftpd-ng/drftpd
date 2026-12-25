@@ -1,0 +1,64 @@
+# The C++ part of DrFTPD 6.0. See README.md.
+cmake_minimum_required(VERSION 3.16)
+project(drftpd CXX)
+
+set(DRFTPD_VERSION "6.0.0-SNAPSHOT" CACHE STRING "Version that the slave reports")
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+    set(CMAKE_BUILD_TYPE RelWithDebInfo CACHE STRING "" FORCE)
+endif()
+
+find_package(OpenSSL 3.0 REQUIRED)
+find_package(ZLIB REQUIRED)
+find_package(Threads REQUIRED)
+find_package(Git QUIET)
+
+set(DRFTPD_COMMIT "")
+if(Git_FOUND)
+    execute_process(COMMAND ${GIT_EXECUTABLE} rev-parse --short HEAD WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+            OUTPUT_VARIABLE DRFTPD_COMMIT OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+endif()
+configure_file(src/version.h.in generated/version.h @ONLY)
+
+add_compile_options(-Wall -Wextra)
+option(DRFTPD_SANITIZE "Build with the address and undefined behaviour sanitizers" OFF)
+if(DRFTPD_SANITIZE)
+    add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer)
+    add_link_options(-fsanitize=address,undefined)
+endif()
+option(DRFTPD_TSAN "Build with the thread sanitizer" OFF)
+if(DRFTPD_TSAN)
+    add_compile_options(-fsanitize=thread)
+    add_link_options(-fsanitize=thread)
+endif()
+
+add_library(slavecore STATIC src/crc32.cpp src/diskselection.cpp src/javastream.cpp src/messages.cpp src/net.cpp
+        src/slave.cpp src/storage.cpp src/systeminfo.cpp src/tls.cpp src/transfer.cpp src/util.cpp src/zipscript.cpp)
+target_include_directories(slavecore PUBLIC src ${CMAKE_CURRENT_BINARY_DIR}/generated)
+target_link_libraries(slavecore PUBLIC OpenSSL::SSL OpenSSL::Crypto ZLIB::ZLIB Threads::Threads)
+
+add_executable(drftpd-slave src/main.cpp)
+target_link_libraries(drftpd-slave PRIVATE slavecore)
+install(TARGETS drftpd-slave RUNTIME DESTINATION bin)
+
+include(CTest)
+if(BUILD_TESTING)
+    add_executable(unit_test tests/unit_test.cpp)
+    target_link_libraries(unit_test PRIVATE slavecore)
+    add_test(NAME unit COMMAND unit_test)
+
+    # Needs a Java 25 on the PATH and a build of the Java part.
+    set(DRFTPD_RUNTIME "${CMAKE_CURRENT_SOURCE_DIR}/../runtime" CACHE PATH "The runtime directory of a Java build")
+    find_program(JAVA_PROGRAM java)
+    if(JAVA_PROGRAM AND EXISTS "${DRFTPD_RUNTIME}/slave/build")
+        add_executable(interop tests/interop.cpp)
+        target_link_libraries(interop PRIVATE slavecore)
+        add_test(NAME interop COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/interop.sh $<TARGET_FILE:interop>
+                ${DRFTPD_RUNTIME} ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+    else()
+        message(STATUS "No Java build found: the check against the Java classes is left out")
+    endif()
+endif()

@@ -29,3 +29,4 @@ Sections used so far: Summary (Status, Addresses, Scope), Motivation, Background
 | [0009](0009-operations-tooling.md) | Operations tooling: SITE DOCTOR, management API, event feed (instead of exec hooks), slow transfers, release stats, glftpd migration | [#747](https://github.com/drftpd-ng/drftpd/issues/747) | Draft |
 | [0010](0010-signed-slave-update.md) | Signed slave updates, distributed by the master, with zero-touch provisioning | - | Draft |
 | [0011](0011-release-rules-check.md) | Release rules check (scene rule sets per section) | [#746](https://github.com/drftpd-ng/drftpd/issues/746) | Draft (phase 1 implemented) |
+| [0013](0013-native-drftpd.md) | DrFTPD 6.0 in C++ | - | Draft (slave: first version in [`native/`](../../native/README.md)) |

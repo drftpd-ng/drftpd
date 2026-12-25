@@ -1,0 +1,635 @@
+/*
+ * This file is part of DrFTPD, Distributed FTP Daemon.
+ *
+ * DrFTPD is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU General Public License
+ * as published by the Free Software Foundation; either version 2
+ * of the License, or (at your option) any later version.
+ *
+ * DrFTPD is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with DrFTPD; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
+ */
+#include "net.h"
+
+#include <algorithm>
+#include <cerrno>
+#include <cstring>
+#include <openssl/err.h>
+#include <openssl/pem.h>
+#include <openssl/pkcs12.h>
+#include <openssl/ssl.h>
+#include <openssl/x509v3.h>
+#include <poll.h>
+#include <regex>
+
+namespace drftpd {
+
+std::string opensslError() {
+    unsigned long code = ERR_get_error(); // the first one names the cause
+    ERR_clear_error();
+    std::string text;
+    if (code) {
+        char buffer[256];
+        ERR_error_string_n(code, buffer, sizeof buffer);
+        text = buffer;
+    }
+    return text.empty() ? "unknown TLS error" : text;
+}
+
+TlsContext::TlsContext() : _ctx(SSL_CTX_new(TLS_method())) {
+    if (!_ctx) {
+        throw NetError("Unable to create a TLS context: " + opensslError());
+    }
+    // An FTP client that just closes its connection ends its upload that way: no error, as with the Java slave
+    SSL_CTX_set_options(_ctx, SSL_OP_IGNORE_UNEXPECTED_EOF | SSL_OP_CIPHER_SERVER_PREFERENCE | SSL_OP_NO_RENEGOTIATION
+            | SSL_OP_NO_COMPRESSION);
+    SSL_CTX_set_mode(_ctx, SSL_MODE_ENABLE_PARTIAL_WRITE | SSL_MODE_ACCEPT_MOVING_WRITE_BUFFER);
+    // Nobody resumes a session here: the control connection of the client is with the master. A ticket that the
+    // client does not read before it closes would make the kernel reset the connection, and cut the upload short
+    SSL_CTX_set_session_cache_mode(_ctx, SSL_SESS_CACHE_OFF);
+    SSL_CTX_set_num_tickets(_ctx, 0);
+    SSL_CTX_set_options(_ctx, SSL_OP_NO_TICKET);
+    SSL_CTX_set_verify(_ctx, SSL_VERIFY_NONE, nullptr); // checkPeer() does it after the handshake
+}
+
+TlsContext::~TlsContext() {
+    X509_STORE_free(_authorities);
+    SSL_CTX_free(_ctx);
+}
+
+void TlsContext::setProtocols(const std::vector<std::string> &names) {
+    static const std::pair<const char *, uint64_t> known[] = {{"TLSv1", SSL_OP_NO_TLSv1},
+            {"TLSv1.1", SSL_OP_NO_TLSv1_1}, {"TLSv1.2", SSL_OP_NO_TLSv1_2}, {"TLSv1.3", SSL_OP_NO_TLSv1_3}};
+    uint64_t off = 0;
+    bool any = false;
+    for (const auto &[name, option] : known) {
+        bool on = std::find(names.begin(), names.end(), name) != names.end();
+        any = any || on;
+        off |= on ? 0 : option;
+    }
+    for (const std::string &name : names) {
+        if (std::none_of(std::begin(known), std::end(known), [&](auto &k) { return name == k.first; })) {
+            logWarn("Unsupported TLS protocol in slave.conf: " + name);
+        }
+    }
+    if (any) {
+        SSL_CTX_set_min_proto_version(_ctx, 0);
+        SSL_CTX_set_options(_ctx, off);
+    } else {
+        SSL_CTX_set_min_proto_version(_ctx, TLS1_2_VERSION);
+    }
+}
+
+/** The names of all cipher suites that can be used, as in the TLS standards and in Java, best first. */
+static std::vector<std::string> supportedCiphers() {
+    std::vector<std::string> names;
+    SSL_CTX *ctx = SSL_CTX_new(TLS_method());
+    if (ctx) {
+        SSL_CTX_set_cipher_list(ctx, "ALL:!aNULL:!eNULL:!PSK:!SRP");
+        STACK_OF(SSL_CIPHER) *all = SSL_CTX_get_ciphers(ctx);
+        for (int i = 0; i < sk_SSL_CIPHER_num(all); i++) {
+            names.emplace_back(SSL_CIPHER_standard_name(sk_SSL_CIPHER_value(all, i)));
+        }
+        SSL_CTX_free(ctx);
+    }
+    return names;
+}
+
+void TlsContext::setCiphers(const std::vector<std::string> &names) {
+    std::string tls13, older;
+    std::vector<std::string> supported = supportedCiphers();
+    for (const std::string &name : names) {
+        if (std::find(supported.begin(), supported.end(), name) == supported.end()) {
+            logWarn("Unsupported cipher suite in slave.conf: " + name);
+            continue;
+        }
+        const char *opensslName = OPENSSL_cipher_name(name.c_str());
+        bool is13 = name.find("_WITH_") == std::string::npos;
+        std::string &list = is13 ? tls13 : older;
+        list += (list.empty() ? "" : ":") + std::string(is13 ? name.c_str() : opensslName);
+    }
+    if (tls13.empty() && older.empty()) {
+        throw NetError("None of the cipher suites in slave.conf is supported");
+    }
+    if (!SSL_CTX_set_ciphersuites(_ctx, tls13.c_str())) {
+        throw NetError("Unable to set the TLS 1.3 cipher suites: " + opensslError());
+    }
+    if (older.empty()) {
+        SSL_CTX_set_options(_ctx, SSL_OP_NO_TLSv1 | SSL_OP_NO_TLSv1_1 | SSL_OP_NO_TLSv1_2);
+    } else if (!SSL_CTX_set_cipher_list(_ctx, older.c_str())) {
+        throw NetError("Unable to set the cipher suites: " + opensslError());
+    }
+    if (tls13.empty()) {
+        SSL_CTX_set_options(_ctx, SSL_OP_NO_TLSv1_3);
+    }
+}
+
+void TlsContext::loadKeystore(const std::string &path, const std::string &password, const std::string &passwordKey) {
+    BIO *in = BIO_new_file(path.c_str(), "rb");
+    if (!in) {
+        ERR_clear_error();
+        throw NetError("Keystore '" + path + "' cannot be opened, run genkey.sh or check the path: "
+                + errnoText(errno));
+    }
+    PKCS12 *store = d2i_PKCS12_bio(in, nullptr);
+    BIO_free(in);
+    if (!store) {
+        ERR_clear_error();
+        throw NetError("Keystore '" + path + "' is not a PKCS12 file. Convert an old JKS file with: keytool "
+                "-importkeystore -srckeystore " + path + " -destkeystore new.key -deststoretype PKCS12");
+    }
+    EVP_PKEY *key = nullptr;
+    X509 *certificate = nullptr;
+    STACK_OF(X509) *chain = nullptr;
+    int ok = PKCS12_parse(store, password.c_str(), &key, &certificate, &chain);
+    PKCS12_free(store);
+    ok = ok && key && certificate && SSL_CTX_use_certificate(_ctx, certificate) && SSL_CTX_use_PrivateKey(_ctx, key)
+            && SSL_CTX_check_private_key(_ctx);
+    for (int i = 0; ok && i < sk_X509_num(chain); i++) {
+        ok = SSL_CTX_add1_chain_cert(_ctx, sk_X509_value(chain, i));
+    }
+    EVP_PKEY_free(key);
+    X509_free(certificate);
+    sk_X509_pop_free(chain, X509_free);
+    if (!ok) {
+        throw NetError("Unable to open keystore '" + path + "', is " + passwordKey + " correct? (" + opensslError()
+                + ")");
+    }
+}
+
+void TlsContext::addAuthorities(const std::vector<std::string> &files, const std::string &key) {
+    if (!_authorities) {
+        _authorities = X509_STORE_new();
+        // a certificate in the list is trusted as it is, it does not have to be a CA
+        X509_STORE_set_flags(_authorities, X509_V_FLAG_PARTIAL_CHAIN);
+    }
+    for (size_t i = 0; i < files.size(); i++) {
+        std::string file = trim(files[i]), name = key + "." + std::to_string(i + 1);
+        BIO *in = BIO_new_file(file.c_str(), "r");
+        if (!in) {
+            ERR_clear_error();
+            throw std::runtime_error(name + " in slave.conf: cannot read '" + file + "' (" + errnoText(errno) + ")");
+        }
+        int count = 0;
+        while (X509 *certificate = PEM_read_bio_X509(in, nullptr, nullptr, nullptr)) {
+            X509_STORE_add_cert(_authorities, certificate);
+            X509_free(certificate);
+            count++;
+        }
+        BIO_free(in);
+        ERR_clear_error();
+        if (!count) {
+            throw std::runtime_error(name + " in slave.conf: '" + file + "' holds no PEM certificate");
+        }
+    }
+}
+
+// ---- data connections ----
+
+static const std::string DATA_MODE = "ssl.data.verification_mode";
+static const std::string DATA_PINS = "ssl.data.fingerprint";
+static const std::string DATA_CAS = "ssl.data.certificate_authorities";
+
+/** 64 hex digits in upper case, or empty when the text is not a SHA-256 fingerprint. */
+static std::string canonicalFingerprint(const std::string &text) {
+    std::string f;
+    for (char c : trim(text)) {
+        f += char(toupper(static_cast<unsigned char>(c)));
+    }
+    for (const char *prefix : {"SHA256:", "SHA-256:"}) {
+        if (f.rfind(prefix, 0) == 0) {
+            f.erase(0, strlen(prefix));
+            break;
+        }
+    }
+    std::erase_if(f, [](char c) { return c == ':' || c == ' '; });
+    return f.size() == 64 && f.find_first_not_of("0123456789ABCDEF") == std::string::npos ? f : "";
+}
+
+struct DataCheck {
+    bool on = false;
+    std::vector<std::string> pins, authorities;
+};
+
+static DataCheck readDataCheck(const Properties &p) {
+    size_t pinKeys = 0, caKeys = 0;
+    for (const auto &[key, value] : p.all()) {
+        if (key.rfind("ssl.data.", 0) != 0 || key == DATA_MODE) {
+            continue;
+        }
+        if (key.rfind(DATA_PINS + ".", 0) == 0) {
+            pinKeys++;
+        } else if (key.rfind(DATA_CAS + ".", 0) == 0) {
+            caKeys++;
+        } else {
+            throw std::runtime_error("Unknown key " + key + " in slave.conf: the known ssl.data.* keys are "
+                    + DATA_MODE + ", " + DATA_PINS + ".N and " + DATA_CAS + ".N (N = 1, 2, ...)");
+        }
+        if (trim(value).empty()) {
+            throw std::runtime_error(key + " in slave.conf is empty");
+        }
+    }
+    DataCheck check;
+    std::vector<std::string> pins = p.list(DATA_PINS);
+    check.authorities = p.list(DATA_CAS);
+    if (pins.size() != pinKeys || check.authorities.size() != caKeys) {
+        throw std::runtime_error("The ssl.data.*.N keys in slave.conf must be numbered 1, 2, 3 without gaps");
+    }
+    const std::string *setting = p.find(DATA_MODE);
+    std::string mode = setting ? trim(*setting) : "";
+    bool lists = pinKeys + caKeys > 0;
+    if (!setting && lists) {
+        throw std::runtime_error(DATA_MODE + " is not set in slave.conf but ssl.data.* lists are: set " + DATA_MODE
+                + "=certificate to check the certificate of the other site, or remove them");
+    }
+    if (!setting || equalsIgnoreCase(mode, "none")) {
+        if (lists) {
+            logWarn(DATA_MODE + "=none in slave.conf: the lists are ignored, the certificate of the other site on "
+                    "SSCN / CPSV data connections is not checked");
+        }
+        return {};
+    }
+    if (!equalsIgnoreCase(mode, "certificate")) {
+        throw std::runtime_error(DATA_MODE + " in slave.conf is '" + mode + "', expected none or certificate");
+    }
+    if (!lists) {
+        throw std::runtime_error(DATA_MODE + "=certificate in slave.conf needs " + DATA_PINS + ".1 or " + DATA_CAS
+                + ".1");
+    }
+    check.on = true;
+    for (size_t i = 0; i < pins.size(); i++) {
+        std::string pin = canonicalFingerprint(pins[i]);
+        if (pin.empty()) {
+            throw std::runtime_error(DATA_PINS + "." + std::to_string(i + 1) + " in slave.conf is '" + pins[i]
+                    + "', expected a SHA-256 fingerprint (64 hex digits, optionally SHA256: and colons)");
+        }
+        check.pins.push_back(pin);
+    }
+    return check;
+}
+
+void TlsContext::checkDataSettings(const Properties &p) {
+    DataCheck check = readDataCheck(p);
+    if (!check.authorities.empty()) {
+        std::unique_ptr<TlsContext> context(new TlsContext());
+        context->addAuthorities(check.authorities, DATA_CAS);
+    }
+}
+
+std::shared_ptr<TlsContext> TlsContext::forData(const Properties &p) {
+    std::shared_ptr<TlsContext> context(new TlsContext());
+    std::vector<std::string> protocols = p.list("protocol");
+    for (std::string &name : protocols) {
+        name = trim(name);
+    }
+    context->setProtocols(protocols);
+
+    std::vector<std::string> supported = supportedCiphers(), chosen;
+    auto matching = [&](const std::string &key, auto &&use) {
+        for (const std::string &pattern : p.list(key)) {
+            if (trim(pattern).empty()) {
+                continue;
+            }
+            try {
+                std::regex regex(pattern);
+                bool found = false;
+                for (const std::string &name : supported) {
+                    if (std::regex_match(name, regex)) {
+                        found = true;
+                        use(name);
+                    }
+                }
+                if (!found) {
+                    logWarn("No supported cipher suite matches " + key + " " + pattern);
+                }
+            } catch (const std::regex_error &e) {
+                throw std::runtime_error("Invalid pattern in " + key + " of slave.conf: " + pattern);
+            }
+        }
+    };
+    matching("cipher.whitelist", [&](const std::string &name) {
+        if (std::find(chosen.begin(), chosen.end(), name) == chosen.end()) {
+            chosen.push_back(name);
+        }
+    });
+    bool changed = !chosen.empty();
+    if (chosen.empty()) {
+        chosen = supported;
+    }
+    matching("cipher.blacklist", [&](const std::string &name) {
+        changed = std::erase(chosen, name) > 0 || changed;
+    });
+    if (changed) {
+        context->setCiphers(chosen);
+    }
+
+    std::string path = trim(p.get("ssl.keystore.path", ""));
+    context->loadKeystore(path.empty() ? "config/drftpd.key" : path, p.get("ssl.keystore.password", "drftpd"),
+            "ssl.keystore.password");
+    DataCheck check = readDataCheck(p);
+    context->_check = check.on;
+    context->_pins = check.pins;
+    if (!check.authorities.empty()) {
+        context->addAuthorities(check.authorities, DATA_CAS);
+    }
+    return context;
+}
+
+// ---- the master link ----
+
+std::shared_ptr<TlsContext> TlsContext::forMasterLink(const Properties &p, const std::string &masterHost) {
+    static const std::string prefix = "master.ssl.";
+    auto get = [&](const std::string &key) { return p.get(prefix + key, ""); };
+    std::shared_ptr<TlsContext> context(new TlsContext());
+    std::vector<std::string> protocols = p.list(prefix + "supported_protocols");
+    context->setProtocols(protocols.empty() ? std::vector<std::string>{"TLSv1.3", "TLSv1.2"} : protocols);
+    std::vector<std::string> ciphers = p.list(prefix + "cipher_suites");
+    if (!ciphers.empty()) {
+        context->setCiphers(ciphers);
+    }
+
+    std::string mode = get("verification_mode");
+    std::vector<std::string> authorities = p.list(prefix + "certificate_authorities");
+    if (equalsIgnoreCase(mode, "none")) {
+        logWarn("master.ssl.verification_mode is none: the slave does not check the TLS certificate of the master. "
+                "See master.ssl.verification_mode in slave.conf.dist to check it");
+    } else if (mode.empty() || equalsIgnoreCase(mode, "full") || equalsIgnoreCase(mode, "certificate")) {
+        context->_check = true;
+        context->_hostToCheck = equalsIgnoreCase(mode, "certificate") ? "" : masterHost;
+        if (!get("truststore.path").empty()) {
+            throw std::runtime_error("master.ssl.truststore.path is not supported by this slave: export the "
+                    "certificate as PEM and use master.ssl.certificate_authorities.1");
+        }
+        if (!authorities.empty()) {
+            context->addAuthorities(authorities, prefix + "certificate_authorities");
+        } else {
+            context->_authorities = X509_STORE_new();
+            X509_STORE_set_default_paths(context->_authorities); // the CAs of the system
+        }
+    } else {
+        throw std::runtime_error("master.ssl.verification_mode in slave.conf is '" + mode
+                + "', expected none, certificate or full");
+    }
+
+    std::string certificate = get("certificate"), key = get("key"), store = get("keystore.path");
+    if (!store.empty() && !certificate.empty()) {
+        throw std::runtime_error("cannot specify both [master.ssl.certificate] and [master.ssl.keystore.path]");
+    }
+    if (certificate.empty() != key.empty()) {
+        throw std::runtime_error("[master.ssl.certificate] and [master.ssl.key] need each other");
+    }
+    if (!certificate.empty()) {
+        std::string passphrase = get("key_passphrase");
+        SSL_CTX_set_default_passwd_cb_userdata(context->_ctx, passphrase.data());
+        bool ok = SSL_CTX_use_certificate_chain_file(context->_ctx, certificate.c_str()) == 1
+                && SSL_CTX_use_PrivateKey_file(context->_ctx, key.c_str(), SSL_FILETYPE_PEM) == 1
+                && SSL_CTX_check_private_key(context->_ctx) == 1;
+        SSL_CTX_set_default_passwd_cb_userdata(context->_ctx, nullptr);
+        if (!ok) {
+            throw NetError("Unable to load master.ssl.certificate and master.ssl.key: " + opensslError());
+        }
+    } else if (!store.empty()) {
+        context->loadKeystore(store, get("keystore.password"), prefix + "keystore.password");
+    }
+    return context;
+}
+
+// ---- use ----
+
+SSL *TlsContext::open(int fd, bool client) const {
+    SSL *ssl = SSL_new(_ctx);
+    if (!ssl || !SSL_set_fd(ssl, fd)) {
+        SSL_free(ssl);
+        throw NetError("Unable to create a TLS connection: " + opensslError());
+    }
+    if (client) {
+        SSL_set_connect_state(ssl);
+        if (!_hostToCheck.empty() && !Address::parse(_hostToCheck)) {
+            SSL_set_tlsext_host_name(ssl, _hostToCheck.c_str());
+        }
+    } else {
+        SSL_set_accept_state(ssl);
+    }
+    return ssl;
+}
+
+static std::string fingerprint(X509 *certificate) {
+    unsigned char hash[EVP_MAX_MD_SIZE];
+    unsigned length = 0;
+    X509_digest(certificate, EVP_sha256(), hash, &length);
+    std::string text;
+    for (unsigned i = 0; i < length; i++) {
+        char hex[4];
+        snprintf(hex, sizeof hex, "%02X", hash[i]);
+        text += hex;
+    }
+    return text;
+}
+
+void TlsContext::checkPeer(SSL *ssl, const std::string &peer) const {
+    if (!_check) {
+        return;
+    }
+    X509 *certificate = SSL_get0_peer_certificate(ssl);
+    if (!certificate) {
+        throw NetError("TLS connection to " + peer + " refused: the other side sent no certificate");
+    }
+    std::string actual = fingerprint(certificate);
+    if (std::find(_pins.begin(), _pins.end(), actual) != _pins.end()) {
+        return;
+    }
+    std::string reason = "it is not one of the pinned certificates";
+    if (_authorities) {
+        X509_STORE_CTX *check = X509_STORE_CTX_new();
+        X509_STORE_CTX_init(check, _authorities, certificate, SSL_get_peer_cert_chain(ssl));
+        X509_STORE_CTX_set_purpose(check, X509_PURPOSE_SSL_SERVER);
+        X509_VERIFY_PARAM *param = X509_STORE_CTX_get0_param(check);
+        if (!_hostToCheck.empty()) {
+            if (Address::parse(_hostToCheck)) {
+                X509_VERIFY_PARAM_set1_ip_asc(param, _hostToCheck.c_str());
+            } else {
+                X509_VERIFY_PARAM_set1_host(param, _hostToCheck.c_str(), 0);
+            }
+        }
+        bool ok = X509_verify_cert(check) == 1;
+        reason = X509_verify_cert_error_string(X509_STORE_CTX_get_error(check));
+        X509_STORE_CTX_free(check);
+        ERR_clear_error();
+        if (ok) {
+            return;
+        }
+    }
+    throw NetError("TLS connection to " + peer + " refused, certificate SHA256:" + actual + " is not accepted: "
+            + reason);
+}
+
+bool TlsContext::sharesKeyWithPeer(SSL *ssl) const {
+    X509 *own = SSL_CTX_get0_certificate(_ctx), *peer = SSL_get0_peer_certificate(ssl);
+    return own && peer && EVP_PKEY_eq(X509_get0_pubkey(own), X509_get0_pubkey(peer)) == 1;
+}
+
+// ---- DataStream ----
+
+DataStream::DataStream(Fd fd, std::shared_ptr<TlsContext> tls, bool tlsClient, const std::atomic<bool> &stop)
+    : _fd(std::move(fd)), _tls(std::move(tls)), _client(tlsClient), _stop(stop) {
+    if (_tls) {
+        _ssl = _tls->open(_fd.get(), _client);
+    }
+}
+
+DataStream::~DataStream() {
+    SSL_free(_ssl);
+}
+
+void DataStream::handshake(int timeoutMillis) {
+    if (!_ssl) {
+        return;
+    }
+    auto end = Clock::now() + std::chrono::milliseconds(timeoutMillis);
+    for (;;) {
+        ERR_clear_error();
+        int rc = SSL_do_handshake(_ssl);
+        if (rc == 1) {
+            break;
+        }
+        int error = SSL_get_error(_ssl, rc);
+        if (error != SSL_ERROR_WANT_READ && error != SSL_ERROR_WANT_WRITE) {
+            throw NetError("TLS handshake failed: " + (error == SSL_ERROR_SYSCALL && errno ? errnoText(errno)
+                    : opensslError()));
+        }
+        waitFor(_fd.get(), error == SSL_ERROR_WANT_READ ? POLLIN : POLLOUT, 100);
+        if (_stop) {
+            throw NetError("Transfer was aborted");
+        }
+        if (Clock::now() >= end) {
+            throw NetError("TLS handshake timed out");
+        }
+    }
+    if (_client) {
+        try {
+            _tls->checkPeer(_ssl, peer().text());
+        } catch (const NetError &e) {
+            logWarn(e.what());
+            throw;
+        }
+    }
+}
+
+long DataStream::read(char *buffer, size_t size, int timeoutMillis) {
+    for (int attempt = 0; attempt < 2; attempt++) {
+        short events = POLLIN;
+        if (_ssl) {
+            // several records at once: a record holds at most 16 KB
+            size_t done = 0;
+            for (;;) {
+                size_t n = 0;
+                ERR_clear_error();
+                int rc = SSL_read_ex(_ssl, buffer + done, size - done, &n);
+                if (rc == 1) {
+                    done += n;
+                    if (done < size) {
+                        continue;
+                    }
+                    return long(done);
+                }
+                int error = SSL_get_error(_ssl, rc);
+                if (done && (error == SSL_ERROR_WANT_READ || error == SSL_ERROR_WANT_WRITE
+                             || error == SSL_ERROR_ZERO_RETURN)) {
+                    return long(done); // the end of the stream is found again by the next call
+                }
+                if (error == SSL_ERROR_ZERO_RETURN) {
+                    return 0;
+                }
+                if (error != SSL_ERROR_WANT_READ && error != SSL_ERROR_WANT_WRITE) {
+                    throw NetError(error == SSL_ERROR_SYSCALL && errno ? errnoText(errno) : opensslError());
+                }
+                events = error == SSL_ERROR_WANT_WRITE ? POLLOUT : POLLIN;
+                break;
+            }
+        } else {
+            ssize_t n = recv(_fd.get(), buffer, size, 0);
+            if (n >= 0) {
+                return n;
+            }
+            if (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) {
+                throw NetError(errnoText(errno));
+            }
+        }
+        if (attempt == 0 && !waitFor(_fd.get(), events, timeoutMillis)) {
+            break;
+        }
+    }
+    return -1;
+}
+
+size_t DataStream::write(const char *data, size_t size, int timeoutMillis) {
+    for (int attempt = 0; attempt < 2; attempt++) {
+        short events = POLLOUT;
+        if (_ssl) {
+            size_t n = 0;
+            ERR_clear_error();
+            int rc = SSL_write_ex(_ssl, data, size, &n);
+            if (rc == 1) {
+                return n;
+            }
+            int error = SSL_get_error(_ssl, rc);
+            if (error != SSL_ERROR_WANT_READ && error != SSL_ERROR_WANT_WRITE) {
+                throw NetError(error == SSL_ERROR_SYSCALL && errno ? errnoText(errno) : opensslError());
+            }
+            events = error == SSL_ERROR_WANT_READ ? POLLIN : POLLOUT;
+        } else {
+            ssize_t n = send(_fd.get(), data, size, 0);
+            if (n >= 0) {
+                return size_t(n);
+            }
+            if (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) {
+                throw NetError(errnoText(errno));
+            }
+        }
+        if (attempt == 0 && !waitFor(_fd.get(), events, timeoutMillis)) {
+            break;
+        }
+    }
+    return 0;
+}
+
+void DataStream::finish() {
+    if (_ssl) {
+        ERR_clear_error();
+        while (SSL_shutdown(_ssl) < 0 && !_stop) { // sends close_notify
+            if (SSL_get_error(_ssl, -1) != SSL_ERROR_WANT_WRITE || !waitFor(_fd.get(), POLLOUT, 1000)) {
+                break;
+            }
+        }
+        ERR_clear_error();
+    }
+    shutdown(_fd.get(), SHUT_WR);
+    // Closing with unread data resets the connection, and the other side may lose the end of the file
+    char rest[4096];
+    auto end = Clock::now() + std::chrono::seconds(1);
+    while (!_stop && Clock::now() < end) {
+        ssize_t n = recv(_fd.get(), rest, sizeof rest, 0);
+        if (n == 0 || (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK)) {
+            break;
+        }
+        if (n < 0) {
+            waitFor(_fd.get(), POLLIN, 100);
+        }
+    }
+}
+
+std::string DataStream::tlsText() const {
+    if (!_ssl) {
+        return "";
+    }
+    return std::string(" SSL: Protocol=") + SSL_get_version(_ssl) + " Cipher="
+            + SSL_CIPHER_standard_name(SSL_get_current_cipher(_ssl));
+}
+
+} // namespace drftpd
