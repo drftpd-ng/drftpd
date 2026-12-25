@@ -51,7 +51,7 @@ public class SiteBotSaslConnectTest {
 
     private static final String PASSWORD = "s3cret";
 
-    enum Mode { SASL_OK, SASL_FAIL, NO_CAP, BARE_451 }
+    enum Mode { SASL_OK, SASL_FAIL, NO_CAP, BARE_451, RESET, CLOSE, NICK_UNAVAILABLE }
 
     private ServerSocket _serverSocket;
     private Thread _serverThread;
@@ -208,6 +208,37 @@ public class SiteBotSaslConnectTest {
         assertEquals(1, _connections.size());
     }
 
+    @Test
+    @Timeout(20)
+    public void errorsDuringTheLoginAreRetried() throws Exception {
+        // reset, closed, nick refused, and then it works
+        startServer(Mode.RESET, Mode.CLOSE, Mode.NICK_UNAVAILABLE, Mode.NO_CAP);
+        Properties p = baseProperties(_serverSocket.getLocalPort(), false);
+        p.setProperty("server.1.sasl.allow_plaintext", "true");
+        _bot = new SiteBot("unused/");
+        setField(_bot, "_config", new SiteBotConfig(p));
+        _bot.setEncoding("UTF-8");
+
+        _bot.keepConnecting(false);
+
+        assertEquals(4, _connections.size());
+        assertTrue(_bot.isConnected());
+        assertEquals("drftpd!drftpd@test.host", _bot.getHostMask());
+        // connected: nothing to do
+        _bot.keepConnecting(false);
+        assertEquals(4, _connections.size());
+    }
+
+    @Test
+    @Timeout(20)
+    public void connectReportsAFailedLoginAndLeavesTheBotDisconnected() throws Exception {
+        startServer(Mode.NICK_UNAVAILABLE, Mode.RESET);
+        assertThrows(IrcException.class, () -> connectBot(false));
+        assertFalse(_bot.isConnected());
+        assertThrows(IOException.class, () -> _bot.connect());
+        assertFalse(_bot.isConnected());
+    }
+
     private void connectBot(boolean required) throws Exception {
         Properties p = baseProperties(_serverSocket.getLocalPort(), required);
         // the fake server is not TLS
@@ -304,6 +335,18 @@ public class SiteBotSaslConnectTest {
             String line;
             while ((line = in.readLine()) != null) {
                 received.add(line);
+                if (mode == Mode.CLOSE && line.startsWith("USER ")) {
+                    return; // everything is read, so close() sends no reset
+                }
+                if (mode == Mode.RESET) {
+                    s.setSoLinger(true, 0); // close() sends a reset
+                    return;
+                }
+                if (mode == Mode.NICK_UNAVAILABLE && line.startsWith("USER ")) {
+                    out.write(":fake.ircd 437 * drftpd :Nick/channel is temporarily unavailable\r\n");
+                    out.flush();
+                    continue;
+                }
                 List<String> reply = new ArrayList<>();
                 if (line.startsWith("CAP LS")) {
                     if (mode == Mode.NO_CAP) {
