@@ -20,6 +20,7 @@ package org.drftpd.slave.protocol;
 import org.drftpd.common.network.AsyncCommandArgument;
 import org.drftpd.common.network.AsyncResponse;
 import org.drftpd.common.protocol.HandshakeWrapper;
+import org.drftpd.common.util.BindAddressList;
 import org.drftpd.slave.Slave;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -118,6 +119,11 @@ public class SlaveProtocolCentralHandlersTest {
         @Override
         public Object readFromMaster() {
             return _protocols;
+        }
+
+        @Override
+        public BindAddressList getDataBindIPs() {
+            return BindAddressList.of("bind.ip");
         }
 
         @Override
