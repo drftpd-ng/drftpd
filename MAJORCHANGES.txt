@@ -246,6 +246,9 @@
   accepted before the login too: your own core.conf refuses it there until its CLNT entry says "perms % *"
   (a name sent after the login works anyway). An existing log4j2-master.xml needs one new logger. A value
   in sysop.conf that is not 0-3 now logs a warning and counts as 1 (don't show). See UPGRADING.txt.
+* SiteBot: rate limits for the replies to CTCP requests, DH1080_INIT messages, unencrypted private messages,
+  private commands of users without a linked ftp user, and invites. Requests over the limit are ignored.
+  New ctcp.reply in irc.conf: false switches the CTCP replies off (default true). See UPGRADING.txt.
 
 ==== 4.0.13
 * Going back from 5.0: directories whose .dirProperties were saved by 5.0 now load instead of being

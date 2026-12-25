@@ -33,11 +33,14 @@ import org.drftpd.master.commands.CommandResponseInterface;
 import org.drftpd.master.event.ReloadEvent;
 import org.drftpd.master.exceptions.FatalException;
 import org.drftpd.master.sitebot.blowfish.DecryptedText;
+import org.drftpd.master.sitebot.commands.UserHandler;
 import org.drftpd.master.sitebot.config.AnnounceConfig;
 import org.drftpd.master.sitebot.config.ChannelConfig;
 import org.drftpd.master.sitebot.config.ServerConfig;
 import org.drftpd.master.sitebot.config.SiteBotConfig;
 import org.drftpd.master.sitebot.event.InviteEvent;
+import org.drftpd.master.usermanager.NoSuchUserException;
+import org.drftpd.master.usermanager.User;
 import org.drftpd.master.util.LogMasker;
 import org.drftpd.master.vfs.DirectoryHandle;
 
@@ -119,6 +122,29 @@ public class SiteBot implements ReplyConstants, Runnable {
      * response. Used from the IRC input thread and from command threads.
      */
     private final DH1080Exchanges _dh1080 = new DH1080Exchanges();
+    /** Longest argument of a CTCP PING that is sent back, clients use a short time stamp */
+    static final int MAX_CTCP_PING_LENGTH = 80;
+    /*
+     * Limits for what other IRC users can make the bot do, requests over the limit are dropped.
+     * The senders are told apart by host: nick and user are free to choose. A single host never uses
+     * up a limit for all senders, neither at once nor in the long run. Users linked to an ftp user
+     * don't share a limit with strangers, except for the CTCP replies: the ircd counts all of them.
+     */
+    // CTCP replies do not go through the output queue, so they must stay well below what an ircd
+    // accepts from a client next to the queue (a few lines at once, then about one per 2 seconds)
+    RateLimiter _ctcpLimiter = new RateLimiter(5, 3_000L, 4, 10_000L, RateLimiter::monotonicMillis);
+    // DH1080_INIT: a key computation and a reply each
+    RateLimiter _dh1080InitLimiter = new RateLimiter(10, 5_000L, 3, 20_000L, RateLimiter::monotonicMillis);
+    // The same from users linked to an ftp user
+    RateLimiter _linkedDh1080InitLimiter = new RateLimiter(100, 1_000L, 3, 20_000L, RateLimiter::monotonicMillis);
+    // The hint to set a key, sent to users who write to the bot unencrypted
+    RateLimiter _keyHintLimiter = new RateLimiter(5, 5_000L, 3, 20_000L, RateLimiter::monotonicMillis);
+    RateLimiter _linkedKeyHintLimiter = new RateLimiter(100, 1_000L, 3, 20_000L, RateLimiter::monotonicMillis);
+    // Private commands from users who are not linked to an ftp user
+    RateLimiter _unlinkedCommandLimiter = new RateLimiter(20, 1_000L, 5, 5_000L, RateLimiter::monotonicMillis);
+    // JOIN after an invite. Counted per channel, whoever invites: ChanServ may invite the bot to
+    // all its channels at once
+    RateLimiter _inviteLimiter = new RateLimiter(100, 1_000L, 3, 10_000L, RateLimiter::monotonicMillis);
     // Command Manager to use for executing commands
     private HashMap<String, Properties> _cmds;
     private CommandManagerInterface _commandManager;
@@ -1616,7 +1642,9 @@ public class SiteBot implements ReplyConstants, Runnable {
                 message = removeLineBreaks(decrypted.text());
                 cut = decrypted.cut();
             } else {
-                if (knowsNick(sender)) {
+                if (knowsNick(sender) && isWithinLimit(isKnownLinkedUser(sender, sender + "!" + login + "@" + hostname)
+                        ? _linkedKeyHintLimiter : _keyHintLimiter,
+                        "private messages without encryption", limitKey(hostname), sender)) {
                     StringBuilder reply = new StringBuilder("Use site command ");
                     if (_config.getDH1080Enabled()) {
                         reply.append("or DH1080 key-exchange ");
@@ -1711,11 +1739,15 @@ public class SiteBot implements ReplyConstants, Runnable {
                         _config.getDH1080CBCEnabled(), _config.getDH1080ECBEnabled());
                 return;
             }
-            exchange = new DH1080();
-            if (exchange.isNotAValidPublicKey(exchangeKey)) {
+            if (DH1080.isNotAValidPublicKey(exchangeKey)) {
                 logger.warn("Received malformed public key");
                 return;
             }
+            // Only a request that would be answered counts, and it counts before the key computation
+            if (!isDH1080InitWithinLimit(sourceNick, sourceLogin, sourceHostname)) {
+                return;
+            }
+            exchange = new DH1080();
             // The key from their exchange replaces ours: drop the exchange we may have started,
             // otherwise its reply (if they still send one) would store a different key
             _dh1080.cancel(sourceNick);
@@ -2546,6 +2578,9 @@ public class SiteBot implements ReplyConstants, Runnable {
         if (_config.getChannelAutoJoin()) {
             for (ChannelConfig chan : _config.getChannels()) {
                 if (chan.getName().equalsIgnoreCase(channel)) {
+                    if (!isWithinLimit(_inviteLimiter, "invites", chan.getName(), sourceNick)) {
+                        return;
+                    }
                     BlowfishManager cipher = null;
                     joinChannel(chan);
                     if (_config.getBlowfishEnabled()) {
@@ -2557,6 +2592,132 @@ public class SiteBot implements ReplyConstants, Runnable {
                 }
             }
         }
+    }
+
+    /**
+     * Answers a CTCP request, unless ctcp.reply=false or there were too many requests. The reply
+     * is sent at once, so that a PING gives a useful time, and never waits in the output queue:
+     * a dropped reply does no harm and the announces are not delayed.
+     */
+    private void sendCTCPReply(String nick, String hostname, String reply) {
+        if (_config.getCTCPReply() && isWithinLimit(_ctcpLimiter, "CTCP requests", limitKey(hostname), nick)) {
+            this.sendRawLine("NOTICE " + nick + " :\u0001" + reply + "\u0001");
+        }
+    }
+
+    /**
+     * @param what what is limited, for the log
+     * @param key  who (or what) the request is counted for
+     * @param nick the nick that sent the request, for the log
+     * @return false if the request is over the limit and must be dropped, this is logged at most
+     * once per {@link RateLimiter#LOG_INTERVAL_MILLIS}
+     */
+    private static boolean isWithinLimit(RateLimiter limiter, String what, String key, String nick) {
+        if (limiter.accept(key)) {
+            return true;
+        }
+        logRefused(limiter, what, key, nick);
+        return false;
+    }
+
+    private static void logRefused(RateLimiter limiter, String what, String key, String nick) {
+        long refused = limiter.takeRefusedReport();
+        if (refused > 0) {
+            logger.warn("Too many {}: {} ignored since the last such line, the latest from {} ({})",
+                    what, refused, nick, key);
+        }
+    }
+
+    /**
+     * @return what the requests from hostname are counted for: the host, for an IPv6 address its
+     * /64 prefix (one customer usually has all of it)
+     */
+    static String limitKey(String hostname) {
+        String host = hostname.toLowerCase(Locale.ROOT);
+        String prefix = UserHandler.ipv6Prefix64(host);
+        return prefix != null ? prefix + "/64" : host;
+    }
+
+    private boolean isDH1080InitWithinLimit(String nick, String login, String hostname) {
+        String what = DH1080.INIT + " messages";
+        String ident = nick + "!" + login + "@" + hostname;
+        String key = limitKey(hostname);
+        boolean linked = isKnownLinkedUser(nick, ident);
+        if (!linked) {
+            if (_dh1080InitLimiter.refusesSender(key)) {
+                logRefused(_dh1080InitLimiter, what, key, nick);
+                return false;
+            }
+            linked = isLinkedUser(nick, ident);
+        }
+        return isWithinLimit(linked ? _linkedDh1080InitLimiter : _dh1080InitLimiter, what, key, nick);
+    }
+
+    /**
+     * Limits what users unknown to the site can send in private: every command gets a reply.
+     * Commands of linked users are not limited.
+     */
+    private boolean isPrivateCommandWithinLimit(String nick, String ident) {
+        if (isKnownLinkedUser(nick, ident)) {
+            return true;
+        }
+        String what = "private commands from users without a linked ftp user";
+        String key = limitKey(ident.substring(ident.lastIndexOf('@') + 1));
+        if (_unlinkedCommandLimiter.refusesSender(key)) {
+            logRefused(_unlinkedCommandLimiter, what, key, nick);
+            return false;
+        }
+        // Searches the ftp user of a new sender, the command needs these details anyway
+        getUserDetails(nick, ident);
+        return isLinkedUser(nick, ident) || isWithinLimit(_unlinkedCommandLimiter, what, key, nick);
+    }
+
+    /**
+     * @return the details kept for nick if they belong to nick!user@host, otherwise null
+     */
+    private UserDetails knownDetails(String nick, String ident) {
+        synchronized (_users) {
+            UserDetails user = _users.get(nick);
+            return user != null && user.isIdent(ident) ? user : null;
+        }
+    }
+
+    /**
+     * @return true if nick!user@host is known to be linked to an active ftp user, without searching
+     * all users for the ident
+     */
+    private boolean isKnownLinkedUser(String nick, String ident) {
+        UserDetails user = knownDetails(nick, ident);
+        return user != null && user.getKnownFtpUser() != null && user.getFtpUser() != null;
+    }
+
+    /**
+     * Like {@link #isKnownLinkedUser}, but searches all users if needed: not more than once per
+     * {@link UserDetails#LOOKUP_INTERVAL_MILLIS} for a sender whose details are kept. Creates no
+     * details, that could start a DH1080 exchange.
+     */
+    private boolean isLinkedUser(String nick, String ident) {
+        UserDetails user = knownDetails(nick, ident);
+        if (user != null) {
+            if (user.getKnownFtpUser() != null) {
+                return user.getFtpUser() != null;
+            }
+            if (!user.isLookupDue()) {
+                return false;
+            }
+        }
+        try {
+            User ftpUser = GlobalContext.getGlobalContext().getUserManager().getUserByIdent(ident, getBotName());
+            if (!ftpUser.isDeleted() && !UserDetails.isExpired(ftpUser)) {
+                return true;
+            }
+        } catch (NoSuchUserException e) {
+            // not linked
+        }
+        if (user != null) {
+            user.setLookedUp();
+        }
+        return false;
     }
 
     /**
@@ -2572,7 +2733,7 @@ public class SiteBot implements ReplyConstants, Runnable {
      *                       channel name.
      */
     protected void onVersion(String sourceNick, String sourceLogin, String sourceHostname, String target) {
-        this.sendRawLine("NOTICE " + sourceNick + " :\u0001VERSION " + _ctcpVersion + "\u0001");
+        this.sendCTCPReply(sourceNick, sourceHostname, "VERSION " + _ctcpVersion);
     }
 
     /**
@@ -2593,7 +2754,10 @@ public class SiteBot implements ReplyConstants, Runnable {
      */
     protected void onPing(String sourceNick, String sourceLogin, String sourceHostname, String target,
             String pingValue) {
-        this.sendRawLine("NOTICE " + sourceNick + " :\u0001PING " + pingValue + "\u0001");
+        if (pingValue.length() > MAX_CTCP_PING_LENGTH) {
+            pingValue = pingValue.substring(0, MAX_CTCP_PING_LENGTH);
+        }
+        this.sendCTCPReply(sourceNick, sourceHostname, "PING " + pingValue);
     }
 
     /**
@@ -2623,7 +2787,7 @@ public class SiteBot implements ReplyConstants, Runnable {
      *                       channel name.
      */
     protected void onTime(String sourceNick, String sourceLogin, String sourceHostname, String target) {
-        this.sendRawLine("NOTICE " + sourceNick + " :\u0001TIME " + new Date().toString() + "\u0001");
+        this.sendCTCPReply(sourceNick, sourceHostname, "TIME " + new Date());
     }
 
     /**
@@ -2640,7 +2804,7 @@ public class SiteBot implements ReplyConstants, Runnable {
      *                       channel name.
      */
     protected void onFinger(String sourceNick, String sourceLogin, String sourceHostname, String target) {
-        this.sendRawLine("NOTICE " + sourceNick + " :\u0001FINGER " + _finger + "\u0001");
+        this.sendCTCPReply(sourceNick, sourceHostname, "FINGER " + _finger);
     }
 
     /**
@@ -3211,6 +3375,10 @@ public class SiteBot implements ReplyConstants, Runnable {
         // If we have not found valid inputs, bail out
         if (!proceed) {
             logger.debug("No valid input combination found for command {}", request.getCommand());
+            return;
+        }
+
+        if (!isPublic && !isPrivateCommandWithinLimit(sender, ident)) {
             return;
         }
 

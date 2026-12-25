@@ -77,6 +77,8 @@ public class SiteBotConfig {
 
     private String _ctcpVersion;
 
+    private boolean _ctcpReply;
+
     private boolean _dh1080Enabled;
 
     private boolean _dh1080EcbEnabled;
@@ -180,6 +182,7 @@ public class SiteBotConfig {
         }
         _ctcpFinger = cfg.getProperty("ctcp.finger");
         _ctcpVersion = cfg.getProperty("ctcp.version");
+        _ctcpReply = parseCTCPReply(cfg.getProperty("ctcp.reply"));
         for (int i = 1; ; i++) {
             String chanName = cfg.getProperty("channel." + i);
             if (chanName == null) {
@@ -246,6 +249,21 @@ public class SiteBotConfig {
         }
         logger.warn("Invalid value [{}] for {}, expected true or false: verifying the certificate", v, key);
         return Boolean.TRUE;
+    }
+
+    /**
+     * Parses ctcp.reply: true when not set, true or false, and false (with a warning) for any
+     * other value so that a typo never makes the bot answer.
+     */
+    private static boolean parseCTCPReply(String value) {
+        if (value == null || value.isBlank() || value.trim().equalsIgnoreCase("true")) {
+            return true;
+        }
+        if (!value.trim().equalsIgnoreCase("false")) {
+            logger.warn("Invalid value [{}] for ctcp.reply, expected true or false: not answering CTCP requests",
+                    value.trim());
+        }
+        return false;
     }
 
     /**
@@ -457,6 +475,10 @@ public class SiteBotConfig {
 
     public String getCTCPFinger() {
         return _ctcpFinger;
+    }
+
+    public boolean getCTCPReply() {
+        return _ctcpReply;
     }
 
     public String getCTCPVersion() {
