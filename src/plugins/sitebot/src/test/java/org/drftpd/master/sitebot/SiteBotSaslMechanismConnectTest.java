@@ -490,7 +490,9 @@ public class SiteBotSaslMechanismConnectTest {
             }
 
             @Override
-            public void checkServerTrusted(X509Certificate[] chain, String authType) {
+            public void checkServerTrusted(X509Certificate[] chain, String authType)
+                    throws java.security.cert.CertificateException {
+                throw new java.security.cert.CertificateException("only the server side uses this");
             }
 
             @Override
