@@ -51,7 +51,7 @@ import java.util.Map;
  * <p>
  * The Java runtime only reads PKCS#8, so the older formats are wrapped in it.
  */
-final class PemPrivateKey {
+public final class PemPrivateKey {
 
     private static final String BEGIN = "-----BEGIN ";
     private static final String DASHES = "-----";
@@ -80,7 +80,23 @@ final class PemPrivateKey {
     static PrivateKey read(Path path, char[] passphrase) {
         String file = path.toAbsolutePath().toString();
         try {
-            List<String> lines = Files.readAllLines(path, StandardCharsets.UTF_8).stream().map(String::trim).toList();
+            return parse(Files.readAllLines(path, StandardCharsets.UTF_8).stream().map(String::trim).toList(), file,
+                    passphrase);
+        } catch (NoSuchFileException e) {
+            throw new TlsConfigException("private key file [" + file + "] does not exist", e);
+        } catch (IOException e) {
+            throw new TlsConfigException("private key file [" + file + "] cannot be parsed", e);
+        }
+    }
+
+    /**
+     * @param lines      the content of the file, without white space around the lines
+     * @param file       the name of the file, for the messages
+     * @param passphrase used when the key is encrypted, may be empty
+     * @throws TlsConfigException if the lines hold no key this class can read
+     */
+    public static PrivateKey parse(List<String> lines, String file, char[] passphrase) {
+        try {
             int begin = nextBlock(lines, 0);
             // OpenSSL can write the parameters of an EC or DSA key before the key, which holds them as well
             while (begin >= 0 && lines.get(begin).endsWith(" PARAMETERS" + DASHES)) {
@@ -105,8 +121,6 @@ final class PemPrivateKey {
                 default -> throw new TlsConfigException("error parsing Private Key [" + file
                         + "], file does not contain a supported key format");
             };
-        } catch (NoSuchFileException e) {
-            throw new TlsConfigException("private key file [" + file + "] does not exist", e);
         } catch (IOException | GeneralSecurityException e) {
             throw new TlsConfigException("private key file [" + file + "] cannot be parsed", e);
         }

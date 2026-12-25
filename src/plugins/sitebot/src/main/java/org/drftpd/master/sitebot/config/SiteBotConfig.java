@@ -22,6 +22,7 @@ import org.apache.logging.log4j.Logger;
 import org.drftpd.master.network.BlindTrustManager;
 import org.drftpd.master.sitebot.PartialTrustManager;
 import org.drftpd.master.sitebot.PinnedCertificateTrustManager;
+import org.drftpd.master.sitebot.SaslMechanism;
 
 import javax.net.ssl.X509TrustManager;
 import java.util.ArrayList;
@@ -145,9 +146,11 @@ public class SiteBotConfig {
                 logger.error("server.{}.ssl.fingerprint [{}] is not a SHA-256 fingerprint: the bot will refuse"
                         + " every certificate of {}:{}", i, fingerprint, hostName, port);
             }
+            String saslMechanism = cfg.getProperty("server." + i + ".sasl.mechanism", "").trim();
+            String clientCert = cfg.getProperty("server." + i + ".ssl.client_cert", "").trim();
             _servers.add(new ServerConfig(i, hostName, port, password, ssl, trustManager,
                     saslUsername, saslPassword, saslRequired, saslAllowPlaintext, saslAllowInsecureTls,
-                    verify, fingerprint));
+                    verify, fingerprint, saslMechanism, clientCert));
         }
         _connectDelay = Long.parseLong(cfg.getProperty("connect.delay", "30").trim()) * 1000;
         _messageDelay = Long.parseLong(cfg.getProperty("message.sendDelay", "300").trim());
@@ -279,6 +282,15 @@ public class SiteBotConfig {
                 warnings.add(key + ".ssl.verify=false is ignored for " + server.describe() + ": " + key
                         + ".ssl.fingerprint is set, so only the pinned certificate is accepted");
             }
+            if (server.isSaslRequired() && !server.isSaslEnabled()) {
+                warnings.add(key + ".sasl.required=true has no effect for " + server.describe() + ": SASL is not set up,"
+                        + " it needs " + key + ".sasl.username and " + key + ".sasl.password, or " + key
+                        + ".sasl.mechanism");
+            }
+            if (server.hasClientCert() && server.getSaslMechanism() != SaslMechanism.EXTERNAL) {
+                warnings.add(key + ".ssl.client_cert is ignored for " + server.describe() + ": it is only used with "
+                        + key + ".sasl.mechanism=EXTERNAL");
+            }
             if (trust == ServerConfig.TlsTrust.VERIFIED && server.isSaslEnabled()) {
                 if (Boolean.FALSE.equals(server.getVerify())) {
                     warnings.add(key + ".ssl.verify=false is ignored for " + server.describe() + ": SASL is"
@@ -304,8 +316,10 @@ public class SiteBotConfig {
                 secrets.add("the server password (" + key + ".password)");
             }
             // without TLS the SASL password is only sent with sasl.allow_plaintext=true (refused otherwise)
-            if (server.isSaslEnabled() && (!plain || server.isSaslPlaintextAllowed())) {
-                secrets.add("the SASL password (" + key + ".sasl.password)");
+            if (server.isSaslEnabled() && server.getSaslRefusal() == null
+                    && server.getSaslMechanism() != SaslMechanism.EXTERNAL) {
+                secrets.add((server.getSaslMechanism().isScram() ? "a proof of the SASL password that allows guessing it ("
+                        : "the SASL password (") + key + ".sasl.password)");
             }
             if (_nickservEnabled && _nickservRegPassword != null && !_nickservRegPassword.isEmpty()) {
                 secrets.add("the NickServ password (services.nickserv.register.password)");

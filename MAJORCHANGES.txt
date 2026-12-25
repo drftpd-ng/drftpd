@@ -249,6 +249,9 @@
 * SiteBot: rate limits for the replies to CTCP requests, DH1080_INIT messages, unencrypted private messages,
   private commands of users without a linked ftp user, and invites. Requests over the limit are ignored.
   New ctcp.reply in irc.conf: false switches the CTCP replies off (default true). See UPGRADING.txt.
+* SiteBot: SASL EXTERNAL (TLS client certificate) and SCRAM-SHA-256 / SCRAM-SHA-512, next to PLAIN: new optional
+  server.N.sasl.mechanism and server.N.ssl.client_cert in irc.conf. Nothing changes without them. See
+  UPGRADING.txt.
 
 ==== 4.0.13
 * Going back from 5.0: directories whose .dirProperties were saved by 5.0 now load instead of being

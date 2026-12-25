@@ -1254,6 +1254,7 @@ ${client} is always empty there, as in bw and speed.
 
 sysop.conf: a value that is not 0, 1, 2 or 3 (CLIENT=on for example) now logs a warning in logs/sitebot.log
 and counts as 1, don't show, for that line. Spaces after a value are ignored.
+
 ### SiteBot: rate limits for replies (5.0)
 
 The sitebot limits how often it answers other IRC users. Nothing has to be configured, and normal use
@@ -1278,6 +1279,24 @@ the limit for all senders, a user who is not linked to an ftp user can get no an
   all channels together, then one every second.
 - New ctcp.reply in irc.conf, default true. false: the bot never answers CTCP requests. It applies after
   SITE RELOAD. To hide only the DrFTPD version set ctcp.version, which needs a restart of the master.
+
+### SiteBot: SASL EXTERNAL and SCRAM (5.0)
+
+Optional, nothing changes without server.N.sasl.mechanism in irc.conf: the bot then uses SASL PLAIN as before.
+
+- SCRAM-SHA-256 or SCRAM-SHA-512: the bot proves that it knows the password without sending it. Use one the
+  network offers, for Libera.Chat that is SCRAM-SHA-512. Only printable ASCII in the username and password.
+- EXTERNAL: a TLS client certificate instead of a password. Set server.N.ssl.client_cert to a PEM file with
+  the certificate and its key. irc.conf.dist has the openssl command and the NickServ step.
+- The bot never falls back to PLAIN or another mechanism. A value that is not valid, a missing setting or an
+  unusable certificate file is logged as an ERROR: the server is skipped with sasl.required=true, otherwise
+  the bot connects without SASL.
+- A server that does not accept the client certificate ends the connection. With sasl.required=false the
+  next attempt goes without SASL and without the certificate, and a WARN says so. The one after that tries
+  the certificate again.
+- sasl.required=true without a username and password still has no effect, but a WARN at startup now says so.
+- A connection that ends before the login is complete now counts as a failed attempt (as a SASL failure while
+  SASL is running). Before, the log said "Logged onto server", or the bot stopped after a reset connection.
 
 ### Plugins: what plugin authors must change (5.0)
 
