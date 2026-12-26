@@ -233,6 +233,36 @@ std::optional<Section> Sections::of(const std::string &directory) const {
     return best ? std::optional(today(*best)) : std::nullopt;
 }
 
+std::set<std::string> Sections::dates(const Section &section) const {
+    std::set<std::string> dates;
+    time_t now = time(nullptr);
+    tm last{};
+    localtime_r(&now, &last);
+    last.tm_year += 1;
+    time_t end = mktime(&last);
+    for (const Configured &configured : _sections) {
+        if (configured.section.name != section.name || !configured.date) {
+            continue;
+        }
+        auto textAt = [&](int day, int hour) {
+            tm time{};
+            time.tm_year = 90;
+            time.tm_mday = 1 + day;
+            time.tm_hour = hour;
+            time.tm_isdst = -1;
+            return mktime(&time) > end ? "" : configured.date->format(time);
+        };
+        bool hasHours = textAt(0, 1) != textAt(0, 2) || textAt(0, 1) != textAt(0, 13);
+        for (int day = 0; !textAt(day, 12).empty(); day++) {
+            for (int hour = hasHours ? 0 : 12; hour < (hasHours ? 24 : 13); hour++) {
+                dates.insert(textAt(day, hour));
+            }
+        }
+    }
+    dates.erase("");
+    return dates;
+}
+
 void Sections::makeDirectories(Vfs &vfs) const {
     std::lock_guard lock(_mutex);
     for (Configured &configured : _sections) {

@@ -18,6 +18,7 @@
 #pragma once
 
 #include "files.h"
+#include "media.h"
 #include "slaves.h"
 
 #include <condition_variable>
@@ -115,8 +116,16 @@ public:
     std::optional<AudioInfo> audio(Audio kind, const std::string &directory);
     std::optional<AudioInfo> audio(Audio kind, const Entry &file);
 
+    /** What mediainfo tells about a video. Kept, unless it says that the file is not valid. */
+    std::optional<MediaInfo> media(const Entry &file);
+    std::optional<MediaInfo> knownMedia(const Entry &file);
+
     /** The known one, or else from a slave; 0 for an empty file. */
     int64_t checksum(const Entry &file);
+
+    // What is kept with the directory, without asking a slave or a look at whether it is still right
+    std::optional<ReleaseStatus> knownStatus(const std::string &directory);
+    std::optional<AudioInfo> knownAudio(Audio kind, const std::string &path);
 
     void forgetSfv(const std::string &directory);
     void forgetDiz(const std::string &directory);
@@ -131,7 +140,6 @@ private:
     java::ValuePtr ask(const Entry &file, const std::string &command, std::vector<std::string> more = {});
     std::vector<Entry> finished(const std::string &directory, const char *extension);
     std::optional<Diz> readDiz(const std::string &directory);
-    std::optional<AudioInfo> stored(Audio kind, const std::string &path);
     std::optional<AudioInfo> readAudio(Audio kind, const Entry &file);
 
     /** Whether these files had nothing to tell the last time, so that a listing does not ask for it again. */

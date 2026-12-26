@@ -134,6 +134,12 @@ std::vector<Jobs::Job> Jobs::all() const {
     return jobs;
 }
 
+size_t Jobs::count(const std::set<int64_t> &indexes) const {
+    std::lock_guard lock(_mutex);
+    return size_t(std::count_if(_jobs.begin(), _jobs.end(),
+                                [&](const JobPtr &job) { return indexes.count(job->index) != 0; }));
+}
+
 void Jobs::stop(int64_t index) {
     std::shared_ptr<SlaveTransfer> sending, receiving;
     {

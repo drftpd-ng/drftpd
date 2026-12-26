@@ -495,6 +495,131 @@ void testLinks(Client &ftp) {
     CHECK_EQUAL(ftp.command("CWD /").substr(0, 3), "250");
 }
 
+void testArchive(Client &ftp) {
+    std::string content(1000, 'a');
+    CHECK_EQUAL(ftp.command("MKD /ARC").substr(0, 3), "257");
+    CHECK_EQUAL(ftp.command("MKD /AR").substr(0, 3), "257");
+    for (const char *path : {"/AR/Some.Show.S02E03-GRP", "/AR/other"}) {
+        CHECK_EQUAL(ftp.command(std::string("MKD ") + path).substr(0, 3), "257");
+        CHECK_EQUAL(ftp.transfer(std::string("STOR ") + path + "/f", content, true).substr(0, 3), "226");
+    }
+    CHECK(waitFor([&] {
+        return ftp.command("SIZE /ARC/Some.Show/Some.Show.Season.02/Some.Show.S02E03-GRP/f") == "213 1000";
+    }));
+    CHECK(ftp.command("CWD /AR/Some.Show.S02E03-GRP").starts_with("550"));
+    CHECK_EQUAL(ftp.command("SIZE /AR/other/f"), "213 1000");
+
+    CHECK(contains(ftp.command("SITE LISTARCHIVETYPES"), "ConstantMirroring"));
+    CHECK_EQUAL(ftp.command("SITE ARCHIVE").substr(0, 3), "501");
+    CHECK(contains(ftp.command("SITE ARCHIVE /AR/none MoveReleaseToSpecificFolder todirectory=/ARC"), "unable to be found"));
+    CHECK_EQUAL(ftp.command("SITE ARCHIVE /AR/other MoveReleaseToSpecificFolder todirectory=/ARC/by.hand")
+                        .substr(0, 3), "200");
+    CHECK(waitFor([&] { return ftp.command("SIZE /ARC/by.hand/other/f") == "213 1000"; }));
+    CHECK(waitFor([&] { return contains(ftp.command("SITE LISTARCHIVEQUEUE"), "Queue 0."); }));
+}
+
+std::string rarBlock(char type, const std::string &rest) {
+    return std::string("cc") + type + std::string(2, '\0') + char(7 + rest.size()) + '\0' + rest;
+}
+
+void testSrr(Client &ftp, const fs::path &master) {
+    const std::string mark("Rar!\x1a\x07\0", 7), end = rarBlock(0x7b, "");
+    std::string first = mark + rarBlock(0x73, "main01") + end, second = mark + rarBlock(0x73, "main02") + end;
+    std::string info = "info", junk = "junk";
+    std::string sfv = sfvLine("r.r00", second) + sfvLine("r.rar", first);
+    CHECK_EQUAL(ftp.command("MKD /SR").substr(0, 3), "257");
+    CHECK_EQUAL(ftp.command("MKD /SR/con.rel").substr(0, 3), "257");
+    CHECK_EQUAL(ftp.command("MKD /SR/con.rel/Sample").substr(0, 3), "257");
+    CHECK_EQUAL(ftp.transfer("STOR /SR/con.rel/Sample/s.mkv", junk, true).substr(0, 3), "226");
+    CHECK_EQUAL(ftp.transfer("STOR /SR/con.rel/r.sfv", sfv, true).substr(0, 3), "226");
+    CHECK(contains(ftp.command("SITE SRR /SR/con.rel"), "550 SRR /SR/con.rel: FAILED: volume r.rar listed in the SFV is missing"));
+    CHECK_EQUAL(ftp.transfer("STOR /SR/con.rel/r.r00", second, true).substr(0, 3), "226");
+    CHECK_EQUAL(ftp.transfer("STOR /SR/con.rel/r.rar", first, true).substr(0, 3), "226");
+    const fs::path file = master / "srr/SR/%63on.rel.srr";
+    CHECK(waitFor([&] { return fs::exists(file); }));
+    auto content = [&] {
+        std::ifstream in(file, std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(in), {});
+    };
+    auto ends = [](const std::string &text, const std::string &end) { return text.size() > 7 && text.ends_with(end); };
+    const std::string volumes = std::string("qqq\0\0\x0e\0\x05\0r.rar", 14) + first
+            + std::string("qqq\0\0\x0e\0\x05\0r.r00", 14) + second;
+    CHECK(content().starts_with(std::string("iii\1\0", 5)) && ends(content(), "r.sfv" + sfv + volumes));
+
+    CHECK_EQUAL(ftp.transfer("STOR /SR/con.rel/a.nfo", info, true).substr(0, 3), "226");
+    CHECK(contains(ftp.command("SITE SRR /SR/con.rel"), "200 SRR /SR/con.rel: BUILT: 2 volumes, 2 stored files, written to "));
+    CHECK(contains(content(), "a.nfo" + info) && ends(content(), volumes));
+    CHECK(contains(ftp.command("SITE SRR /SR/con.rel/Sample"), "550 SRR /SR/con.rel/Sample: NO_SFV: "));
+    CHECK_EQUAL(ftp.command("SITE SRR /SR/none").substr(0, 3), "550");
+}
+
+const std::string FILM_RULES = "name=films\nversion=1\nbind.1=/RC/*\nanchor=year\n"
+        "vocab.resolution=720p, 1080p\nvocab.source=WEB, WEB-DL\nvocab.codec=x264\n"
+        "rule.1.id=F1\nrule.1.check=name.required\nrule.1.classes=resolution, source, codec\n"
+        "rule.2.id=F2\nrule.2.check=name.group\nrule.2.pattern=^[A-Za-z0-9]{2,20}$\nrule.2.action=warn\n"
+        "rule.2.message=No group\nrule.3.id=F3\nrule.3.check=name.order\nrule.3.classes=resolution, source, codec\n";
+
+std::string videoWith(const std::vector<std::string> &languages, const std::string &general = "") {
+    std::string text = "General\nFormat : Matroska\n" + general + "\nVideo\nWidth : 1 280 pixels\nBit rate : 1 Mb/s\n";
+    for (size_t i = 0; i < languages.size(); i++) {
+        text += "\nAudio #" + std::to_string(i + 1) + "\nFormat : AC-3\n";
+        text += languages[i].empty() ? "" : "Language : " + languages[i] + "\n";
+    }
+    return text + "\nText\nLanguage : English\n";
+}
+
+void testMediaInfo(Client &ftp, const fs::path &slave) {
+    auto upload = [&](const std::string &directory, std::string content) {
+        CHECK_EQUAL(ftp.command("MKD " + directory).substr(0, 3), "257");
+        return ftp.transfer("STOR " + directory + "/v.mkv", content, true);
+    };
+    std::string listing;
+    CHECK_EQUAL(ftp.command("MKD /ME").substr(0, 3), "257");
+    CHECK_EQUAL(upload("/ME/two", videoWith({"English (US)", "fre"})).substr(0, 3), "226");
+    ftp.transfer("LIST /ME/two", listing, false);
+    CHECK(contains(listing, "[VIDEO]-[Unknown]_1280x[Unknown]@1Mb-s_"));
+    CHECK(contains(listing, "[AUDIO]-fre_AC-3@") && contains(listing, "[SUB]-English-[SUB]"));
+    CHECK(waitFor([&] { return ftp.command("SIZE /BYLANG/French/two/v.mkv").starts_with("213"); }));
+    CHECK_EQUAL(ftp.command("SIZE /BYLANG/English/two/v.mkv").substr(0, 3), "213");
+
+    CHECK_EQUAL(upload("/ME/dutch", videoWith({"Dutch"})).substr(0, 3), "226");
+    CHECK_EQUAL(upload("/ME/none", videoWith({""})).substr(0, 3), "226");
+    CHECK_EQUAL(upload("/ME/dutch-OK", videoWith({"Dutch"})).substr(0, 3), "226");
+    CHECK_EQUAL(ftp.command("MKD /ME/deep").substr(0, 3), "257");
+    CHECK_EQUAL(upload("/ME/deep/Sample", videoWith({"nl"})).substr(0, 3), "226");
+    ftp.transfer("LIST /ME", listing, false);
+    CHECK(contains(listing, "[NUKED]-dutch\r") && contains(listing, "[NUKED]-none") && contains(listing, " dutch-OK"));
+    CHECK(contains(listing, "[NUKED]-deep") && contains(listing, " two"));
+    CHECK(contains(ftp.command("SITE NUKES"), "Audio language not allowed (found: [Dutch], allowed: [german, eng])"));
+
+    std::string cut = videoWith({"German"}, "General compliance : File size 5 is less than expected size at least 9\n");
+    CHECK(contains(upload("/ME/cut", cut), "226- mediainfo: v.mkv is not valid, it was deleted"));
+    CHECK_EQUAL(ftp.command("SIZE /ME/cut/v.mkv").substr(0, 3), "550");
+    CHECK(!fs::exists(slave / "site/ME/cut/v.mkv"));
+}
+
+void testRulesCheck(Client &ftp, const fs::path &file) {
+    const std::string good = "A.Film.2020.1080p.WEB-DL.x264-GRP";
+    CHECK_EQUAL(ftp.command("MKD /RC").substr(0, 3), "257");
+    CHECK_EQUAL(ftp.command("MKD /RC/" + good), "257 \"/RC/" + good + "\" created.");
+    CHECK(ftp.command("MKD /RC/A.Film.2020.x264").starts_with("257- Rules films/1 F2 [warn] No group ("));
+    CHECK_EQUAL(ftp.command("MKD /RC/A.Film.2020.x264/CD1"), "257 \"/RC/A.Film.2020.x264/CD1\" created.");
+    CHECK(contains(ftp.command("SITE RULESET /RC"), "F2 [warn] name.group: No group"));
+    CHECK(contains(ftp.command("SITE RULESET /none"), "No rule set applies to /none"));
+    CHECK(contains(ftp.command("SITE RULESCHECK -name " + good + " /RC"), "version 1: name pass"));
+    CHECK(contains(ftp.command("SITE RULESCHECK -name A.Film.2020.WEB.720p.x264-GRP /RC"),
+                   "F3 [info] name.order (resolution (720p) must come before source (WEB))"));
+    CHECK(contains(ftp.command("SITE RULESCHECK /RC/A.Film.2020.x264"), "F1 [info] name.required (missing: "));
+    CHECK_EQUAL(ftp.command("SITE RULESCHECK /RC").substr(0, 3), "550");
+    CHECK_EQUAL(ftp.command("SITE RULESCHECK -name").substr(0, 3), "501");
+
+    write(file, FILM_RULES + "rule.4.id=F1\n"); // the version before stays
+    CHECK_EQUAL(ftp.command("SITE RELOAD").substr(0, 3), "200");
+    std::string status = ftp.command("SITE RULESET -status");
+    CHECK(contains(status, "films.rules: films, version 1, 3 rules, NEWER FILE REJECTED - "));
+    CHECK(contains(status, "gone.rules: DISABLED - "));
+}
+
 void testRequests(Client &ftp, int port) {
     CHECK_EQUAL(ftp.command("SITE ADDUSER wisher ABcd1efgh! *@127.0.0.1").substr(0, 3), "200");
     CHECK_EQUAL(ftp.command("SITE ADDGROUP request").substr(0, 3), "200");
@@ -657,7 +782,7 @@ void testStatus(Client &ftp) {
 }
 
 /** With a second slave. */
-void testMirror(Client &ftp, const std::string &slaveProgram, const fs::path &directory) {
+void testMirror(Client &ftp, const std::string &slaveProgram, const fs::path &directory, const fs::path &archiveConf) {
     std::string content(200000, 'm'), more(1000, 'n'), listing;
     CHECK_EQUAL(ftp.command("SITE ADDSLAVE s2").substr(0, 3), "200");
     CHECK_EQUAL(ftp.command("SITE SLAVE s2 ADDMASK *@127.0.0.1").substr(0, 3), "200");
@@ -715,7 +840,69 @@ void testMirror(Client &ftp, const std::string &slaveProgram, const fs::path &di
     CHECK_EQUAL(ftp.transfer("RETR /DONE/rel/b", listing, false).substr(0, 3), "226");
     CHECK(listing == content);
     CHECK_EQUAL(ftp.command("SITE WIPE -r /DONE").substr(0, 3), "200");
+
+    CHECK_EQUAL(ftp.command("MKD /AR/slave.rel").substr(0, 3), "257");
+    CHECK_EQUAL(ftp.transfer("STOR /AR/slave.rel/f", content, true).substr(0, 3), "226");
+    CHECK(waitFor([&] { return contains(ftp.command("MLST /ARC/slave.rel/f"), "x.slaves=s2;"); }));
+    CHECK(fileOnSecond("ARC/slave.rel/f") == content);
+    CHECK_EQUAL(ftp.command("SITE WIPE -r /ARC").substr(0, 3), "200");
+    CHECK(contains(ftp.command("SITE DELSLAVE s2"), "550 ")); // a rule of the archive needs it
+    write(archiveConf, "cycletime=1s\n");
+    CHECK_EQUAL(ftp.command("SITE RELOAD").substr(0, 3), "200");
     CHECK_EQUAL(ftp.command("SITE DELSLAVE s2").substr(0, 3), "200");
+}
+
+void testFind(Client &ftp, int port) {
+    std::string content(3000, 'f'), listing;
+    for (const char *path : {"/FD", "/FD/Some.Show.S01-GRP", "/FD/other_dir", "/FE", "/FE/some.show.s01-grp"}) {
+        CHECK_EQUAL(ftp.command(std::string("MKD ") + path).substr(0, 3), "257");
+    }
+    CHECK_EQUAL(ftp.command("SITE ADDUSER finder ABcd1efgh! *@127.0.0.1").substr(0, 3), "200");
+    Client finder(port);
+    finder.secure();
+    CHECK(finder.login("finder", "ABcd1efgh!"));
+    const std::string file = "/FD/other_dir/a file.bin", other = "/FD/other_dir/b.bin";
+    CHECK_EQUAL(finder.transfer("STOR " + file, content, true).substr(0, 3), "226");
+    CHECK_EQUAL(ftp.transfer("STOR " + other, content, true).substr(0, 3), "226");
+
+    auto found = [](Client &client, const std::string &what) { // the paths
+        std::string answer = client.command("SITE FIND " + what + " -print"), paths;
+        for (size_t at = 0; (at = answer.find("200- /", at)) != std::string::npos; at++) {
+            paths += answer.substr(at + 5, answer.find_first_of("\r\n", at) - at - 5) + " ";
+        }
+        return paths;
+    };
+    const std::string show = "/FD/Some.Show.S01-GRP ", second = "/FE/some.show.s01-grp ";
+    CHECK_EQUAL(found(ftp, "-name \"show some\" -section FD"), show);
+    CHECK_EQUAL(found(ftp, "-name show* -regex /F.*"), show + second);
+    CHECK_EQUAL(found(ftp, "-exact Some.Show.S01-GRP -sort \"size desc\""), show);
+    CHECK_EQUAL(found(ftp, "-endswith bin -size 2KB:3KB -section FD"), file + " " + other + " ");
+    CHECK_EQUAL(found(ftp, "-user finder -f -slaves s1 -age 2020.01.01:"), file + " ");
+    CHECK_EQUAL(found(ftp, "-user finder -age :2020.01.01"), "");
+    CHECK_EQUAL(found(ftp, "-d -section FD -limit 1"), show);
+    CHECK_EQUAL(found(ftp, "-limit 5"), ""); // not everything
+    CHECK(contains(ftp.command("SITE FIND -exact b.bin -printf \"#f in #H, ##\""), "200- b.bin in other_dir, ##"));
+    CHECK(contains(ftp.command("SITE FIND -name sh* -print"), "550 Wildcards"));
+    CHECK_EQUAL(ftp.command("SITE FIND -name").substr(0, 3), "501");
+    CHECK_EQUAL(ftp.command("SITE FIND -size 3:2 -print").substr(0, 3), "501");
+    CHECK_EQUAL(ftp.command("SITE FIND -exact b.bin").substr(0, 3), "501"); // nothing to do
+    CHECK(contains(ftp.command("SITE FIND options limit"), "200 <amount> # "));
+    CHECK(contains(ftp.command("SITE FIND actions"), "-delete, -deletefromslaves, -nuke, "));
+    CHECK(contains(ftp.command("SITE SEARCH other dir"), "200- /FD/other_dir"));
+    CHECK(contains(ftp.command("SITE DUPE a file.bin"), "200- " + file));
+
+    std::string dupes = ftp.command("SITE FIND -dupe -name show");
+    CHECK(contains(dupes, "KEEP /FD/Some.Show.S01-GRP (created ") && contains(dupes, "SKIP (active) /FE/some.show.s01-grp"));
+    CHECK(contains(ftp.command("SITE FIND -exact b.bin -deletefromslaves s1"), "last copy"));
+    CHECK(contains(finder.command("SITE FIND -exact b.bin -wipe"), "You do not have the proper permissions for -wipe"));
+    CHECK(contains(finder.command("SITE FIND -exact b.bin -delete"), "Access denied for " + other));
+    CHECK(contains(finder.command("SITE FIND -exact \"a file.bin\" -delete"), "Deleted " + file));
+    CHECK_EQUAL(ftp.command("SIZE " + file).substr(0, 3), "550");
+    CHECK(contains(ftp.command("SITE FIND -exact other_dir -nuke \"2 not good\""), "Successfully nuked /FD/other_dir"));
+    CHECK(contains(ftp.command("SITE FIND -exact [NUKED]-other_dir -unnuke good"), "Successfully unnuked /FD/other_dir"));
+    CHECK(contains(ftp.command("SITE FIND -section FD -wipe"), "Wiped /FD/Some.Show.S01-GRP"));
+    CHECK_EQUAL(ftp.transfer("LIST /FD", listing, false).substr(0, 3), "226");
+    CHECK(!contains(listing, "other_dir"));
 }
 
 void testAccountRules(Client &ftp, int port) {
@@ -852,11 +1039,23 @@ void test(const fs::path &programs, const fs::path &source, const fs::path &site
     fs::copy(zipscript, master / "config", fs::copy_options::recursive);
     configure(zipscript / "plugins/zipscript.conf.dist", master / "config/plugins/zipscript.conf",
             {{"sfvfirst.pathcheck", "/REL/*"}});
-    for (const char *plugin : {"autofreespace", "autonuke", "jobs", "mirror", "nukefilter", "request", "statistics",
-                               "traffic", "trial"}) {
+    for (const char *plugin : {"archive", "autofreespace", "autonuke", "find", "jobs", "mirror", "nukefilter", "request",
+                               "rulescheck", "statistics", "traffic", "trial"}) {
         fs::copy(source / "src/plugins" / plugin / "src/main/resources/master/config", master / "config",
                  fs::copy_options::recursive | fs::copy_options::skip_existing);
     }
+    fs::copy(source / "src/plugins/srr/srr-master/src/main/resources/master/config", master / "config",
+             fs::copy_options::recursive | fs::copy_options::skip_existing);
+    write(master / "config/plugins/srr.conf", "section.1=SR\nbuild.delay.seconds=0\nsamples.enabled=true\n");
+    fs::copy(source / "src/plugins/mediainfo/mediainfo-master/src/main/resources/master/config", master / "config",
+             fs::copy_options::recursive | fs::copy_options::skip_existing);
+    write(master / "config/plugins/mediainfo.conf", "extensions=mkv\nmediabar.enabled=true\n"
+            "ME.audio.lang.allowed=German;eng\nME.audio.lang.unknown=nuke\naudio.lang.exempt.dirnames.regex=.*-OK\n");
+    // A mediainfo whose answer is the file itself
+    fs::create_directories(site / "bin");
+    write(site / "bin/mediainfo", "#!/bin/sh\n[ \"$1\" = --version ] || cat \"$1\"\n");
+    fs::permissions(site / "bin/mediainfo", fs::perms::owner_all);
+    setenv("PATH", ((site / "bin").string() + ":" + getenv("PATH")).c_str(), 1);
     write(master / "config/plugins/autonuke.conf", "debug=false\ninterval=1\nexclude.sections=NEW\n"
             "1.type=Incomplete\n1.section=AN\n1.minage=0\n1.nuke.delay=0\n1.subdirs=^CD.$\n1.nuke.mult=3\n"
             "2.type=Empty\n2.section=AN\n2.minage=0\n");
@@ -869,9 +1068,16 @@ void test(const fs::path &programs, const fs::path &source, const fs::path &site
     write(master / "config/plugins/links.conf", "1.type=NFOMissing\n1.dirname=/NONFO\n1.linkname=${section}-${dirname}\n"
             "1.section=LK\n1.addparentdir=^CD\\\\d$\n1.exclude=.*/CD\\\\d\n2.type=SFVIncomplete\n2.dirname=%\n2.section=LK\n"
             "2.linkname=(incomplete)-${dirname}\n2.addparentdir=^CD\\\\d$\n3.type=LatestDir\n3.dirname=/LATEST\n"
-            "3.section=LK\n3.linkname=${dirname}\n3.exclude=CD\\\\d\n");
+            "3.section=LK\n3.linkname=${dirname}\n3.exclude=CD\\\\d\n"
+            "4.type=SORTED\n4.sortby=language\n4.dirname=/BYLANG\n4.section=ME\n4.linkname=${dirname}\n");
     write(master / "config/plugins/request.conf", "request.dirpath=/REQUESTS\nrequest.createpath=true\nrequest.weekmax=2\n"
             "request.deny.1=^not\\\\.\nreqfilled.minsize=1KB\n");
+    write(master / "config/plugins/archive.conf", "cycletime=1s\n1.type=MoveReleaseToSpecificFolder\n1.section=AR\n"
+            "1.archiveregex=(?i).*S\\\\d+E\\\\d+.*\n1.repeat=5\n1.todirectory=/ARC\n"
+            "1.todirectorytype=rls:${rls}/${rls}.Season.${season}\n2.type=MoveReleaseToSpecificSlaves\n2.section=AR\n"
+            "2.archiveregex=^slave.*\n2.numofslaves=1\n2.slavename.1=s2\n2.todirectory=/ARC\n");
+    write(master / "config/plugins/rulescheck.conf", "enabled=true\nruleset.1=films.rules\nruleset.2=gone.rules\n");
+    write(master / "config/plugins/rulescheck/films.rules", FILM_RULES);
     write(master / "config/plugins/latestdir.conf", "maxcount=2\n");
     write(master / "config/plugins/traffic.conf", "1.type=Ban\n1.name=ban\n1.reason=Be faster\n1.minspeed=50\n1.up=true\n"
             "1.include=/TR/ban\n1.perms=*\n2.type=Default\n2.name=limit\n2.maxspeed=100\n2.up=true\n2.include=/TR\n"
@@ -947,10 +1153,15 @@ void test(const fs::path &programs, const fs::path &source, const fs::path &site
         testAutoFreeSpace(ftp);
         testLinks(ftp);
         testRequests(ftp, port);
+        testArchive(ftp);
+        testSrr(ftp, master);
+        testMediaInfo(ftp, slave);
+        testRulesCheck(ftp, master / "config/plugins/rulescheck/films.rules");
         testTraffic(ftp, port);
         testTrial(ftp);
         testStatus(ftp);
-        testMirror(ftp, slaveProgram, second);
+        testMirror(ftp, slaveProgram, second, master / "config/plugins/archive.conf");
+        testFind(ftp, port);
         testAccountRules(ftp, port);
         testPlugin(ftp, master / "config");
         testZipscript(ftp);

@@ -39,8 +39,10 @@ inline void logError(const std::string &m) { logWrite(LogLevel::Error, m); }
 
 // ---- text ----
 std::string trim(std::string_view s);
+std::string join(const std::vector<std::string> &items, const std::string &separator);
 bool equalsIgnoreCase(std::string_view a, std::string_view b); // ASCII only
 std::vector<std::string> split(std::string_view s, char separator);
+std::string replaced(std::string text, const std::string &from, const std::string &to); // every one of them
 int64_t parseLong(const std::string &s); // the whole text, throws std::invalid_argument
 std::string errnoText(int error);
 std::string displayVersion(); // DrFTPD 6.0.0 (commit)
@@ -63,6 +65,8 @@ struct IgnoreCaseLess {
 int64_t parseBytes(const std::string &s);
 /** Milliseconds from "500ms", "10s", "5m" or a plain number of them. Throws std::invalid_argument. */
 int64_t parseDuration(const std::string &s);
+/** The same, but a plain number is in minutes. */
+int64_t parseMinutes(const std::string &s);
 
 // ---- time ----
 int64_t nowMillis(); // wall clock, as sent between master and slave

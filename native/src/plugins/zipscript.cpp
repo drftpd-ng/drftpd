@@ -31,14 +31,6 @@ bool isSfv(const std::string &name) {
     return hasExtension(name, ".sfv");
 }
 
-std::string join(const std::vector<std::string> &items, const std::string &separator) {
-    std::string text;
-    for (const std::string &item : items) {
-        text += (text.empty() ? "" : separator) + item;
-    }
-    return text;
-}
-
 std::string pathOf(const Call &call) {
     return call.master.files.place(call.session.directory(), call.argument);
 }
@@ -73,6 +65,7 @@ void Zipscript::load(Host &host) {
     commands.after("CWD", 10, [this](Call &call, Reply &reply) { afterDirectoryChange(call, reply); });
     commands.after("DELE", 10, [this](Call &call, Reply &) { afterDelete(call); });
     commands.after("SITE WIPE", 10, [this](Call &call, Reply &) { afterDelete(call); });
+    commands.after("SITE FIND", 10, [this](Call &call, Reply &) { afterDelete(call); });
     commands.add("ZipscriptCommands.doSITE_RESCAN", [this](Call &call) { return rescan(call); });
     host.addToListings([this](const std::string &path, const std::vector<plugin::File> &) { return listing(path); });
 }

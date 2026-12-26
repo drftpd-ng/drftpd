@@ -53,9 +53,10 @@ add_library(mastercore STATIC src/master/accountrules.cpp src/master/accounts.cp
         src/master/selection.cpp src/master/session.cpp src/master/sitecommands.cpp src/master/slavecommands.cpp src/master/slaves.cpp
         src/master/statscommands.cpp src/master/statuscommands.cpp
         src/master/text.cpp src/master/transfercommands.cpp src/master/usercommands.cpp src/master/vfs.cpp
-        src/plugins/audiorules.cpp src/plugins/autofreespace.cpp src/plugins/autonuke.cpp
-        src/plugins/bundled.cpp src/plugins/jobs.cpp src/plugins/links.cpp src/plugins/mirror.cpp
-        src/plugins/nukefilter.cpp src/plugins/releases.cpp src/plugins/requests.cpp src/plugins/rescan.cpp src/plugins/traffic.cpp src/plugins/trial.cpp
+        src/plugins/archive.cpp src/plugins/audiorules.cpp src/plugins/autofreespace.cpp src/plugins/autonuke.cpp
+        src/plugins/bundled.cpp src/plugins/find.cpp src/plugins/finddupes.cpp src/plugins/findoptions.cpp src/plugins/jobs.cpp src/plugins/languages.cpp src/plugins/links.cpp src/plugins/mediabar.cpp src/plugins/mirror.cpp
+        src/plugins/nukefilter.cpp src/plugins/releases.cpp src/plugins/requests.cpp src/plugins/rescan.cpp
+        src/plugins/rulescheck.cpp src/plugins/ruleset.cpp src/plugins/srrbuilder.cpp src/plugins/srrfile.cpp src/plugins/traffic.cpp src/plugins/trial.cpp
         src/plugins/zipscript.cpp src/plugins/zipscriptsettings.cpp)
 target_include_directories(mastercore PUBLIC src/master include)
 target_link_libraries(mastercore PUBLIC common ${CMAKE_DL_LIBS})

@@ -62,9 +62,7 @@ void AutoFreeSpace::reload() {
     }
     settings.onlyAnnounces = config.isTrue("announce.only", false);
     settings.keepFree = parseBytes(trim(config.get("keepFree", "100GB")));
-    std::string cycle = trim(config.get("cycleTime", "1440")); // minutes, or with a unit: 30s
-    bool isPlain = std::all_of(cycle.begin(), cycle.end(), [](char c) { return c >= '0' && c <= '9'; });
-    settings.cycle = parseDuration(cycle) * (isPlain ? 60000 : 1);
+    settings.cycle = parseMinutes(trim(config.get("cycleTime", "1440")));
     settings.maxIterations = int(parseLong(trim(config.get("max.iterations", "5"))));
     if (settings.cycle <= 0) {
         throw std::runtime_error("autofreespace.conf: cycleTime must be at least 1");

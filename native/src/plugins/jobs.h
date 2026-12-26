@@ -57,6 +57,8 @@ public:
      */
     int64_t add(const std::string &path, const std::set<std::string> &destinations, int priority, int copies);
     std::vector<Job> all() const; // sorted by index
+    /** How many of these are not done yet. */
+    size_t count(const std::set<int64_t> &indexes) const;
     /** Ends a transfer that is running, too. */
     void stop(int64_t index);
 

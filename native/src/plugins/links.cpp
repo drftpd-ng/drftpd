@@ -18,6 +18,8 @@
 
 #include "links.h"
 
+#include "languages.h"
+
 #include <algorithm>
 
 namespace drftpd {
@@ -33,13 +35,6 @@ bool isBelow(const std::string &path, const std::string &directory) { // or the 
 
 bool isNuked(const std::string &path) {
     return path.find("/" + Nukes::PREFIX) != std::string::npos;
-}
-
-std::string replaced(std::string text, const std::string &from, const std::string &to) {
-    for (size_t pos = 0; (pos = text.find(from, pos)) != std::string::npos; pos += to.size()) {
-        text.replace(pos, from.size(), to);
-    }
-    return text;
 }
 
 std::string yearIn(const std::string &text) {
@@ -120,6 +115,11 @@ void Links::load(Host &host) {
             check(parentOf(event.path));
         } else if (event.type == plugin::Event::Uploaded) {
             check(parentOf(event.path));
+        }
+    });
+    _master.commands.after("STOR", 300, [this](Call &call, Reply &) { // now mediainfo has looked at it, too
+        if (call.transfer) {
+            check(parentOf(call.transfer->path));
         }
     });
     _master.commands.add("LinkManagerCommands.doSITE_FIXLINKS", [this](Call &call) {
@@ -219,10 +219,11 @@ Links::Rule Links::ruleFrom(const Properties &config, const std::string &number)
 void Links::makeSorted(Rule &rule, const Properties &config, const std::string &number) {
     auto text = [&](const char *key, const char *fallback) { return trim(config.get(number + key, fallback)); };
     const std::map<std::string, SortBy, IgnoreCaseLess> values{
-            {"genre", SortBy::Genre}, {"year", SortBy::Year}, {"artist", SortBy::Artist}};
+            {"genre", SortBy::Genre}, {"year", SortBy::Year}, {"artist", SortBy::Artist},
+            {"language", SortBy::Language}};
     auto sortBy = values.find(text("sortby", ""));
     if (sortBy == values.end()) {
-        throw std::runtime_error("sortby must be genre, year or artist");
+        throw std::runtime_error("sortby must be genre, year, artist or language");
     }
     rule.sortBy = sortBy->second;
     if (!rule.directory.starts_with("/") || resolvePath("/", rule.directory) == "/") {
@@ -564,25 +565,44 @@ void Links::addLatest(const Rule &rule, const std::string &directory, int64_t cr
     }
 }
 
-// ---- by genre, year or artist ----
+// ---- by genre, year, artist or language ----
 
 std::string Links::releaseOf(const Rule &rule, const std::string &directory) const {
     std::string above = parentOf(directory);
     return above != "/" && rule.parts->matches(nameOf(directory)) ? above : directory;
 }
 
-std::optional<std::string> Links::tagOf(const Rule &rule, const std::string &release) {
+std::optional<std::vector<std::string>> Links::valuesOf(const Rule &rule, const std::string &release) {
     std::vector<std::string> directories{release};
     for (const Entry &entry : _master.vfs.list(release)) {
         if (entry.isDirectory() && rule.parts->matches(entry.name)) {
             directories.push_back(entry.path);
         }
     }
+    if (rule.sortBy == SortBy::Language) {
+        std::optional<std::vector<std::string>> languages;
+        for (const std::string &directory : directories) {
+            for (const Entry &file : _master.vfs.list(directory)) {
+                std::optional<MediaInfo> info = file.isFile() ? _releases.knownMedia(file) : std::nullopt;
+                if (!info) {
+                    continue;
+                }
+                languages = languages ? languages : std::vector<std::string>();
+                for (const MediaInfo::Section &stream : info->audio) {
+                    auto language = stream.find("Language");
+                    if (language != stream.end() && !trim(language->second).empty()) {
+                        languages->push_back(languageName(language->second));
+                    }
+                }
+            }
+        }
+        return languages;
+    }
     for (const std::string &directory : directories) {
         for (Audio kind : {Audio::Mp3, Audio::Flac}) {
             if (std::optional<AudioInfo> audio = _releases.audio(kind, directory)) {
-                return !audio->hasTag ? "" : rule.sortBy == SortBy::Genre ? audio->genre
-                        : rule.sortBy == SortBy::Artist ? audio->artist : yearIn(audio->year);
+                return std::vector{!audio->hasTag ? "" : rule.sortBy == SortBy::Genre ? audio->genre
+                        : rule.sortBy == SortBy::Artist ? audio->artist : yearIn(audio->year)};
             }
         }
     }
@@ -618,40 +638,53 @@ void Links::updateSorted(const Rule &rule, const std::string &release) {
     if (isBelow(release, rule.directory)) {
         return;
     }
-    std::optional<std::string> tag;
+    std::optional<std::vector<std::string>> values;
     std::optional<std::string> section = sectionFor(rule, release);
     if (section) {
         try {
-            tag = tagOf(rule, release);
+            values = valuesOf(rule, release);
         } catch (const SlaveUnavailable &) {
         } catch (const SlaveFailure &) {
         }
-        if (!tag) {
+        if (!values) {
             return;
         }
     }
-    std::string wanted;
+    std::set<std::string> names;
     if (section) {
-        std::string value = directoryNameOf(*tag);
-        std::string directory = joinPath(rule.directory, value.empty() ? rule.unknown : value);
+        for (const std::string &value : *values) {
+            names.insert(directoryNameOf(value));
+        }
+        names.erase("");
+        if (names.empty()) {
+            names.insert(rule.unknown);
+        }
+    }
+    std::set<std::string> wanted;
+    for (const std::string &name : names) {
+        std::string directory = joinPath(rule.directory, name);
         std::optional<Entry> existing = _master.vfs.find(directory); // maybe in another case
-        wanted = joinPath(existing ? existing->path : directory, replaced(
-                replaced(rule.linkName, "${dirname}", nameOf(release)), "${section}", *section));
+        wanted.insert(joinPath(existing ? existing->path : directory, replaced(
+                replaced(rule.linkName, "${dirname}", nameOf(release)), "${section}", *section)));
     }
     std::vector<std::string> old;
+    std::set<std::string> known;
     auto &links = sortedLinks(rule);
     for (auto [link, end] = links.equal_range(release); link != end; ++link) {
-        if (link->second != wanted) {
+        if (wanted.count(link->second)) {
+            known.insert(link->second);
+        } else {
             old.push_back(link->second);
         }
     }
-    bool isKnown = size_t(std::distance(links.lower_bound(release), links.upper_bound(release))) > old.size();
     for (const std::string &link : old) {
         removeSorted(rule, link);
     }
-    if (!wanted.empty() && makeLink(wanted, release) && !isKnown) {
-        std::erase_if(links, [&](const auto &known) { return known.second == wanted; }); // of another release
-        links.emplace(release, wanted);
+    for (const std::string &path : wanted) {
+        if (makeLink(path, release) && !known.count(path)) {
+            std::erase_if(links, [&](const auto &link) { return link.second == path; }); // of another release
+            links.emplace(release, path);
+        }
     }
 }
 

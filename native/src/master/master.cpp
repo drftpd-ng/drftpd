@@ -122,13 +122,13 @@ Master::~Master() {
     vfs.flush();
 }
 
-std::vector<std::string> Master::loadSettings(bool all) {
+std::vector<std::string> Master::loadSettings(Part part, bool isStart) {
     std::vector<std::string> errors;
     auto attempt = [&](const std::string &what, const std::function<void()> &load) {
         try {
             load();
         } catch (const std::exception &e) {
-            if (all) {
+            if (isStart) {
                 throw;
             }
             logError(what + " stays as it was: " + e.what());
@@ -139,6 +139,18 @@ std::vector<std::string> Master::loadSettings(bool all) {
         std::lock_guard lock(_mutex);
         _settings.*part = value;
     };
+    if (part == Part::AfterPlugins) {
+        attempt("The choice of a slave", [&] {
+            std::map<std::string, std::shared_ptr<const Selection>> selections;
+            for (const char *name : {"up", "down", "jobup", "jobdown"}) {
+                selections[name] = std::make_shared<Selection>(
+                        Properties::loadConfig("slaveselection-" + std::string(name) + ".conf"), selectionFilters);
+            }
+            store(&Settings::selections, selections);
+        });
+        attempt("The commands", [&] { commands.configure(loadCommandBlocks(configPath("commands/ftp"))); });
+        return errors;
+    }
     attempt("master.conf", [&] {
         store(&Settings::config, std::make_shared<Properties>(Properties::loadConfig("master.conf")));
     });
@@ -146,28 +158,16 @@ std::vector<std::string> Master::loadSettings(bool all) {
     attempt("The rules for accounts", [&] { store(&Settings::accountRules, AccountRules::load()); });
     attempt("The theme", [&] { store(&Settings::theme, std::make_shared<Theme>(configPath("themes/ftp"))); });
     attempt("sections.conf", [&] { store(&Settings::sections, Sections::load(*config())); });
-    attempt("The choice of a slave", [&] {
-        Selection::Factories factories = Selection::builtIn();
-        std::map<std::string, std::shared_ptr<const Selection>> selections;
-        for (const char *name : {"up", "down", "jobup", "jobdown"}) {
-            selections[name] = std::make_shared<Selection>(
-                    Properties::loadConfig("slaveselection-" + std::string(name) + ".conf"), factories);
-        }
-        store(&Settings::selections, selections);
-    });
-    if (!all) { // at the start the plugins come first
-        attempt("The commands", [&] { commands.configure(loadCommandBlocks(configPath("commands/ftp"))); });
-    }
     attempt("encryptedbeanuser.conf", [&] { accounts.setPasswordFormat(configuredFormat()); });
     return errors;
 }
 
 void Master::start() {
-    loadSettings(true);
+    loadSettings(Part::BeforePlugins, true);
     addBundledPlugins(*this);
     plugins.load(std::filesystem::exists(configPath("plugins.conf"))
             ? Properties::loadConfig("plugins.conf").list("plugin") : std::vector<std::string>());
-    commands.configure(loadCommandBlocks(configPath("commands/ftp"))); // with those of the plugins
+    loadSettings(Part::AfterPlugins, true);
     if (accounts.users().empty()) { // a new site: the same account as always
         logWarn("There are no users yet: creating drftpd, with the password drftpd, for 127.0.0.1");
         if (!accounts.group("siteop")) {
@@ -215,9 +215,11 @@ void Master::shutdown(const std::string &message) {
 }
 
 std::vector<std::string> Master::reload() {
-    std::vector<std::string> errors = loadSettings(false);
-    std::vector<std::string> more = plugins.reload();
-    errors.insert(errors.end(), more.begin(), more.end());
+    std::vector<std::string> errors;
+    for (const auto &more : {loadSettings(Part::BeforePlugins, false), plugins.reload(),
+                             loadSettings(Part::AfterPlugins, false)}) {
+        errors.insert(errors.end(), more.begin(), more.end());
+    }
     publish({plugin::Event::Reload});
     return errors;
 }

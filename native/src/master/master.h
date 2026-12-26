@@ -73,6 +73,8 @@ public:
     Nukes nukes;
     Commands commands;
     Plugins plugins;
+    /** For slaveselection-*.conf; plugins add theirs while they load. */
+    Selection::Factories selectionFilters = Selection::builtIn();
     /** For control connections and listings; null without a keystore. */
     std::shared_ptr<TlsContext> controlTls, dataTls;
     bool asksForCertificates = false;
@@ -99,7 +101,9 @@ private:
         std::function<void()> task;
         Clock::time_point next;
     };
-    std::vector<std::string> loadSettings(bool all);
+    /** What plugins need to load, and what needs the plugins. */
+    enum class Part { BeforePlugins, AfterPlugins };
+    std::vector<std::string> loadSettings(Part part, bool isStart); // the errors; throws at the start
     void welcome(Fd fd, const Address &from);
     void eventLoop();
     void checkHour();

@@ -18,9 +18,11 @@
 #pragma once
 
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace drftpd {
 
@@ -41,6 +43,8 @@ public:
     /** Both throw PatternError when the pattern is far too slow for this text. */
     bool matches(std::string_view text) const; // all of it
     bool find(std::string_view text) const;
+    /** For a match of all of the text: the match, and then what each group matched, empty when it did not take part. */
+    std::optional<std::vector<std::string>> groups(std::string_view text) const;
     const std::string &text() const { return _text; }
 
     struct Node;

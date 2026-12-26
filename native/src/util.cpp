@@ -135,6 +135,13 @@ std::vector<std::string> split(std::string_view s, char separator) {
     }
 }
 
+std::string replaced(std::string text, const std::string &from, const std::string &to) {
+    for (size_t pos = 0; (pos = text.find(from, pos)) != std::string::npos; pos += to.size()) {
+        text.replace(pos, from.size(), to);
+    }
+    return text;
+}
+
 int64_t parseLong(const std::string &s) {
     size_t digits = !s.empty() && (s[0] == '-' || s[0] == '+') ? 1 : 0;
     if (s.size() == digits || s.find_first_not_of("0123456789", digits) != std::string::npos) {
@@ -243,6 +250,14 @@ static uint32_t foldCase(uint32_t c) {
     return c;
 }
 
+std::string join(const std::vector<std::string> &items, const std::string &separator) {
+    std::string text;
+    for (const std::string &item : items) {
+        text += (&item == &items.front() ? "" : separator) + item;
+    }
+    return text;
+}
+
 std::string lowerCase(std::string_view text) {
     std::string result;
     for (size_t pos = 0; pos < text.size();) {
@@ -298,6 +313,11 @@ int64_t parseBytes(const std::string &text) {
         return INT64_MAX;
     }
     return value <= -9223372036854775808.0L ? INT64_MIN : int64_t(value);
+}
+
+int64_t parseMinutes(const std::string &text) {
+    bool isPlain = std::all_of(text.begin(), text.end(), [](char c) { return c >= '0' && c <= '9'; });
+    return parseDuration(text) * (isPlain ? 60000 : 1);
 }
 
 int64_t parseDuration(const std::string &text) {

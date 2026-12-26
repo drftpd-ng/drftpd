@@ -18,14 +18,19 @@
 
 #include "bundled.h"
 
+#include "archive.h"
 #include "autofreespace.h"
 #include "autonuke.h"
+#include "find.h"
 #include "jobs.h"
 #include "links.h"
 #include "master.h"
+#include "mediabar.h"
 #include "mirror.h"
 #include "nukefilter.h"
 #include "requests.h"
+#include "rulescheck.h"
+#include "srrbuilder.h"
 #include "traffic.h"
 #include "trial.h"
 #include "zipscript.h"
@@ -57,15 +62,23 @@ void addBundledPlugins(Master &master) {
     add(std::make_unique<AutoFreeSpace>(master), "autofreespace");
     add(std::make_unique<AutoNuke>(master), "autonuke");
     add(std::make_unique<Links>(master), "links");
+    add(std::make_unique<MediaBar>(master), "mediainfo");
     add(std::make_unique<NukeFilter>(master), "nukefilter");
     add(std::make_unique<Requests>(master), "request");
+    add(std::make_unique<RulesCheck>(master), "rulescheck");
+    add(std::make_unique<SrrBuilder>(master), "srr");
     add(std::make_unique<Traffic>(master), "traffic");
     add(std::make_unique<Trial>(master), "trial");
     add(std::make_unique<Zipscript>(master), "zipscript");
     auto jobs = std::make_unique<Jobs>(master);
     Jobs &queue = *jobs;
-    if (add(std::move(jobs), "jobs")) {
+    bool hasJobs = add(std::move(jobs), "jobs");
+    if (hasJobs) {
         add(std::make_unique<Mirror>(master, queue), "mirror");
+        add(std::make_unique<Archive>(master, queue), "archive");
+    }
+    if (!disabled.count("find")) { // it has no .conf of its own
+        master.plugins.add(std::make_unique<Find>(master, hasJobs ? &queue : nullptr), "find");
     }
 }
 

@@ -36,6 +36,7 @@ struct Place {
 constexpr Place SFV{"org.drftpd.zipscript.common.sfv.SFVInfo", "sfv"};
 constexpr Place DIZ{"org.drftpd.zipscript.common.zip.DizInfo", "diz"};
 constexpr Place MP3{"org.drftpd.zipscript.common.mp3.MP3Info", "mp3"};
+constexpr Place MEDIA{"org.drftpd.mediainfo.common.MediaInfo", "mediainfo"};
 constexpr Place FLAC{"org.drftpd.zipscript.common.flac.FlacInfo", "flac"};
 
 const Place &placeOf(Audio kind) {
@@ -222,6 +223,93 @@ AudioInfo audioOf(Audio kind, const Json &json) {
     info.sampleRate = json.at("_samplerate").text();
     info.stereoMode = json.string("_stereoMode");
     info.channels = int(json.at("_channels").number());
+    return info;
+}
+
+std::vector<MediaInfo::Section> sectionsIn(const java::ValuePtr &info, const char *field) {
+    std::vector<MediaInfo::Section> sections;
+    java::ValuePtr list = objectIn(info, field);
+    for (const java::ValuePtr &map : list ? list->items : std::vector<java::ValuePtr>()) {
+        MediaInfo::Section &section = sections.emplace_back();
+        for (size_t i = 0; map && i + 1 < map->items.size(); i += 2) { // names and values in turn
+            if (map->items[i] && map->items[i + 1]) {
+                section[map->items[i]->text] = map->items[i + 1]->text;
+            }
+        }
+    }
+    return sections;
+}
+
+std::optional<MediaInfo> mediaOf(const java::ValuePtr &answer) {
+    java::ValuePtr value = objectIn(answer, "_mediaInfo");
+    if (!value) {
+        return std::nullopt;
+    }
+    MediaInfo info;
+    info.sampleOk = numberIn(value, "_sampleOk") != 0;
+    info.fileSize = numberIn(value, "_actFileSize");
+    info.calculatedSize = numberIn(value, "_calFileSize");
+    info.realFormat = textIn(value, "_realFormat");
+    info.uploadedFormat = textIn(value, "_uploadedFormat");
+    info.video = sectionsIn(value, "_videoInfos");
+    info.audio = sectionsIn(value, "_audioInfos");
+    info.subtitles = sectionsIn(value, "_subInfos");
+    return info;
+}
+
+Json toJson(const std::vector<MediaInfo::Section> &sections) {
+    std::vector<Json> items;
+    for (const MediaInfo::Section &section : sections) {
+        Json map = Json::object("java.util.HashMap");
+        for (const auto &[key, value] : section) {
+            if (!key.starts_with("@")) { // for the reader these are not names
+                map.members().emplace_back(key, value);
+            }
+        }
+        items.push_back(std::move(map));
+    }
+    return Json::collection("java.util.ArrayList", std::move(items));
+}
+
+/** The general information is not kept: nothing uses it, and it has the path on the slave. */
+Json toJson(const MediaInfo &info, const Entry &file) {
+    Json json = Json::object(MEDIA.type);
+    json.set("_fileName", file.name);
+    json.set("_checksum", file.checksum);
+    json.set("_sampleOk", info.sampleOk);
+    json.set("_actFileSize", info.fileSize);
+    json.set("_calFileSize", info.calculatedSize);
+    json.set("_realFormat", info.realFormat);
+    json.set("_uploadedFormat", info.uploadedFormat);
+    json.set("_generalInfo", Json());
+    json.set("_videoInfos", toJson(info.video));
+    json.set("_audioInfos", toJson(info.audio));
+    json.set("_subInfos", toJson(info.subtitles));
+    return json;
+}
+
+MediaInfo mediaOf(const Json &json) {
+    auto sections = [&](const char *field) {
+        std::vector<MediaInfo::Section> sections;
+        for (const Json &map : json.at(field).items()) {
+            MediaInfo::Section &section = sections.emplace_back();
+            for (const auto &[key, value] : map.members()) {
+                if (!key.starts_with("@")) {
+                    section[key] = value.text();
+                }
+            }
+        }
+        return sections;
+    };
+    MediaInfo info;
+    info.sampleOk = json.at("_sampleOk").isTrue();
+    info.fileSize = json.at("_actFileSize").number();
+    info.calculatedSize = json.at("_calFileSize").number();
+    info.realFormat = json.string("_realFormat");
+    info.uploadedFormat = json.string("_uploadedFormat");
+    info.video = sections("_videoInfos");
+    info.audio = sections("_audioInfos");
+    info.subtitles = sections("_subInfos");
     return info;
 }
 
@@ -448,6 +536,28 @@ bool Releases::createFile(const std::string &path, const std::string &content, c
     return true;
 }
 
+std::optional<ReleaseStatus> Releases::knownStatus(const std::string &directory) {
+    ReleaseStatus status;
+    std::function<bool(const std::string &)> isPart;
+    if (std::optional<Json> json = _master.vfs.metadata(directory, SFV.type, SFV.key)) {
+        Sfv sfv = sfvOf(*json);
+        status.total = sfv.total();
+        isPart = [sfv](const std::string &name) { return sfv.entries.count(name) != 0; };
+    } else if ((json = _master.vfs.metadata(directory, DIZ.type, DIZ.key))) {
+        status.total = int(json->at("_dizTotal").number());
+        isPart = [](const std::string &name) { return hasExtension(name, ".zip"); };
+    } else {
+        return std::nullopt;
+    }
+    for (const Entry &file : _master.vfs.list(directory)) {
+        if (file.isFile() && isPart(file.name)) {
+            status.present += !file.uploading;
+            status.offline += _master.slaves.available(file.slaves).empty();
+        }
+    }
+    return status;
+}
+
 void Releases::forgetSfv(const std::string &directory) {
     _master.vfs.setMetadata(directory, SFV.type, SFV.key, std::nullopt);
 }
@@ -524,7 +634,7 @@ void Releases::forgetDiz(const std::string &directory) {
 
 // ---- audio ----
 
-std::optional<AudioInfo> Releases::stored(Audio kind, const std::string &path) {
+std::optional<AudioInfo> Releases::knownAudio(Audio kind, const std::string &path) {
     std::optional<Json> json = _master.vfs.metadata(path, placeOf(kind).type, placeOf(kind).key);
     return json ? std::optional(audioOf(kind, *json)) : std::nullopt;
 }
@@ -533,7 +643,7 @@ std::optional<AudioInfo> Releases::readAudio(Audio kind, const Entry &file) {
     std::optional<AudioInfo> info = audioOf(kind, ask(file, kind == Audio::Mp3 ? "mP3File" : "flacFile"));
     if (info && info->isUseful()) {
         std::string directory = parentOf(file.path);
-        std::optional<AudioInfo> ofAll = stored(kind, directory);
+        std::optional<AudioInfo> ofAll = knownAudio(kind, directory);
         for (const std::string &path : {file.path, directory}) {
             if (path == file.path || !ofAll || !ofAll->isUseful()) {
                 _master.vfs.setMetadata(path, placeOf(kind).type, placeOf(kind).key, toJson(kind, *info));
@@ -544,7 +654,7 @@ std::optional<AudioInfo> Releases::readAudio(Audio kind, const Entry &file) {
 }
 
 std::optional<AudioInfo> Releases::audio(Audio kind, const std::string &directory) {
-    std::optional<AudioInfo> known = stored(kind, directory);
+    std::optional<AudioInfo> known = knownAudio(kind, directory);
     if (known && known->isUseful()) {
         return known;
     }
@@ -556,7 +666,7 @@ std::optional<AudioInfo> Releases::audio(Audio kind, const std::string &director
     bool isComplete = true;
     for (const Entry &file : files) {
         try {
-            std::optional<AudioInfo> info = stored(kind, file.path);
+            std::optional<AudioInfo> info = knownAudio(kind, file.path);
             info = info ? info : readAudio(kind, file);
             known = info ? info : known;
         } catch (const std::runtime_error &e) {
@@ -577,12 +687,34 @@ std::optional<AudioInfo> Releases::audio(Audio kind, const std::string &director
 }
 
 std::optional<AudioInfo> Releases::audio(Audio kind, const Entry &file) {
-    std::optional<AudioInfo> known = stored(kind, file.path);
+    std::optional<AudioInfo> known = knownAudio(kind, file.path);
     return known ? known : file.size > 0 ? readAudio(kind, file) : std::nullopt;
 }
 
 void Releases::forgetAudio(Audio kind, const std::string &directory) {
     _master.vfs.setMetadata(directory, placeOf(kind).type, placeOf(kind).key, std::nullopt);
+}
+
+// ---- videos ----
+
+std::optional<MediaInfo> Releases::knownMedia(const Entry &file) {
+    std::optional<Json> json = _master.vfs.metadata(file.path, MEDIA.type, MEDIA.key);
+    bool isSame = json && json->at("_checksum").number() == file.checksum;
+    return isSame ? std::optional(mediaOf(*json)) : std::nullopt;
+}
+
+std::optional<MediaInfo> Releases::media(const Entry &file) {
+    std::optional<MediaInfo> info = knownMedia(file);
+    if (info || isKnownEmpty("media " + file.path, {file})) {
+        return info;
+    }
+    info = mediaOf(ask(file, "mediaInfo"));
+    if (!info) {
+        setKnownEmpty("media " + file.path, {file});
+    } else if (info->sampleOk) {
+        _master.vfs.setMetadata(file.path, MEDIA.type, MEDIA.key, toJson(*info, file));
+    }
+    return info;
 }
 
 // ---- who uploaded it ----

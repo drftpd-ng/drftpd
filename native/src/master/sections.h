@@ -22,6 +22,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -62,6 +63,9 @@ public:
     std::optional<Section> named(const std::string &name, Vfs &vfs) const;
     /** The section that a directory belongs to. */
     std::optional<Section> of(const std::string &directory) const;
+
+    /** The directories that a dated section has had or will have from 1990 to next year, relative to its path. */
+    std::set<std::string> dates(const Section &section) const;
 
     /** Makes the directories and links of dated sections for today, and at first all directories if configured. */
     void makeDirectories(Vfs &vfs) const;

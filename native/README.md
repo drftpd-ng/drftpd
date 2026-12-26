@@ -69,7 +69,7 @@ They are part of `drftpd-master`, and use the configuration, themes and data of 
 
 - **zipscript**: checks uploads against the `.sfv`, zip files and the audio rules; status bar, missing files, race
   results, MP3, FLAC and DIZ information, the `.m3u` and race files, and `SITE RESCAN`. Still missing: the messages
-  for IRC, which come with the sitebot, and the fields for the search index.
+  for IRC, which come with the sitebot.
 - **statistics**: `SITE ALUP`, `GALUP`, `STATS`, `TRAFFIC` and the like, and the credit limits. Part of the master, always on.
 - **jobs**: copies files from slave to slave (`SITE ADDJOB`, `LISTJOBS` and so on). After one file the next one starts
   at once; `sleepSeconds` in `jobs.conf` is the time between two looks for work, and after an error. A job follows its
@@ -84,9 +84,23 @@ They are part of `drftpd-master`, and use the configuration, themes and data of 
 - **traffic**: minimum and maximum speeds, kicks and bans. The rules look at the directory of the file.
 - **links**: makes and deletes links to incomplete releases, to those without `.nfo`, `.sfv` or sample, to the latest
   ones, and to all by genre, year or artist; `SITE FIXLINKS`. They are made in the background, a moment after what
-  changed. `sortby=language` is still missing, it comes with mediainfo.
+  changed. `sortby=language` needs mediainfo.
 - **request**: `SITE REQUEST`, `REQUESTS`, `REQFILLED`, `REQDEL` and `FIXREQUESTS`, with the limit per week.
 - **autofreespace**: deletes the oldest releases. `cycleTime` can also have a unit, such as `30s`.
+- **archive**: moves or copies releases to other slaves or directories by the rules of `archive.conf`; `SITE ARCHIVE`,
+  `LISTARCHIVETYPES` and `LISTARCHIVEQUEUE`. `cycletime` can have a unit, too. A rule that can not work, such as one
+  with too few slaves, is left out with an error in the log, and the others stay on.
+- **rulescheck**: checks the names of new releases against rules; `SITE RULESET` and `RULESCHECK`. There is no time
+  limit for a regular expression to set (`limits.regex.millis`), it stops by itself after too many steps.
+- **srr**: writes SRR files with the samples; `SITE SRR`. The file for a release does not only come after its last RAR
+  volume, but also after an `.sfv` that was uploaded last.
+- **mediainfo**: asks the slaves for what the program `mediainfo` tells about new videos, deletes those that are not
+  valid (the uploader is told), shows media bars, and nukes releases with audio in other languages. A `/` in a value of
+  the bar, as in `kb/s`, is a `-` there: a name can not have it. The messages for IRC come with the sitebot.
+- **find**: `SITE FIND`, `SEARCH` and `DUPE`. There is no index to build or to repair: they look at the files that the
+  master has in memory. An option with a value that makes no sense, such as a date with a month 13 or a slave that does
+  not exist, is an error, and `-deletefromslaves` keeps the last copy of a file. The options for IMDB and TvMaze come
+  with those plugins. It has no `.conf` in `config/plugins`, and is on unless `disabled=` names it.
 
 ## Plugins
 
@@ -162,7 +176,11 @@ The interface can still change until 6.0 is released.
 | --- | --- |
 | `bundled` | which of these plugins are on |
 | `releases` | what `.sfv`, zip and audio files tell about a release |
-| `autofreespace`, `autonuke`, `links`, `nukefilter`, `requests`, `traffic`, `trial` | the plugins of these names |
+| `ruleset`, `rulescheck` | rules for the names of releases |
+| `srrbuilder`, `srrfile` | SRR files |
+| `mediabar`, `languages` | mediainfo |
+| `find`, `findoptions`, `finddupes` | `SITE FIND` |
+| `archive`, `autofreespace`, `autonuke`, `links`, `nukefilter`, `requests`, `traffic`, `trial` | the plugins of these names |
 | `zipscript`, `zipscriptsettings`, `audiorules`, `rescan` | zipscript |
 
 `casetable.inc` is written by `tools/GenCaseTable.java`: file names must sort as they do in the Java master.

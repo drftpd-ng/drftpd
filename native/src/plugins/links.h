@@ -31,7 +31,7 @@ namespace drftpd {
 
 /**
  * Keeps directories with links to releases: incomplete ones, those without .nfo, .sfv or sample, the latest ones, and
- * all of them by genre, year or artist. config/plugins/links.conf and latestdir.conf
+ * all of them by genre, year, artist or language. config/plugins/links.conf and latestdir.conf
  */
 class Links : public plugin::Plugin {
 public:
@@ -44,7 +44,7 @@ public:
 
 private:
     enum class Type { LatestDir, NfoMissing, NoSample, SfvIncomplete, SfvMissing, ZipIncomplete, Sorted };
-    enum class SortBy { Genre, Year, Artist };
+    enum class SortBy { Genre, Year, Artist, Language };
     struct Rule { // the numbered lines
         Type type;
         std::string directory; // of the links; "%" for the one that the release is in
@@ -90,8 +90,8 @@ private:
     std::string linkPath(const Rule &rule, const std::string &directory, const std::string &section) const;
     static std::string linkDirectory(const Rule &rule, const std::string &directory);
     std::string releaseOf(const Rule &rule, const std::string &directory) const;
-    /** The value of the tag; nothing without any audio. */
-    std::optional<std::string> tagOf(const Rule &rule, const std::string &release);
+    /** The tag, or the languages of the videos; nothing without any audio or video. */
+    std::optional<std::vector<std::string>> valuesOf(const Rule &rule, const std::string &release);
     bool makeLink(const std::string &path, const std::string &target);
     std::vector<Entry> linksIn(const std::string &directory) const;
     /** By target, of a rule of the type Sorted. */

@@ -446,6 +446,8 @@ public:
 
     Matcher(const Text &text, int groups) : _t(text), _groups(size_t(groups), {std::u32string::npos, 0}) {}
 
+    const std::vector<std::pair<size_t, size_t>> &groups() const { return _groups; }
+
     bool match(const Node &node, size_t at, const Next &next) {
         if (++_steps > 2000000 || ++_depth > 3000) {
             throw PatternError("The pattern is too slow for this text");
@@ -666,6 +668,25 @@ bool Pattern::matches(std::string_view text) const {
     Text decoded = decode(text);
     Matcher matcher(decoded, _groups);
     return matcher.match(*_root, 0, [&](size_t end) { return end == decoded.size(); });
+}
+
+std::optional<std::vector<std::string>> Pattern::groups(std::string_view text) const {
+    Text decoded = decode(text);
+    Matcher matcher(decoded, _groups);
+    std::vector<std::string> groups{std::string(text)};
+    auto isEnd = [&](size_t end) {
+        if (end != decoded.size()) {
+            return false;
+        }
+        for (const auto &[from, to] : matcher.groups()) {
+            groups.emplace_back();
+            for (size_t i = from; i < to && i < decoded.size(); i++) {
+                appendUtf8(groups.back(), uint32_t(decoded[i]));
+            }
+        }
+        return true;
+    };
+    return matcher.match(*_root, 0, isEnd) ? std::optional(groups) : std::nullopt;
 }
 
 bool Pattern::find(std::string_view text) const {
