@@ -79,7 +79,7 @@ A 6.0.0 release comes after step 4. Until then the versions from this branch are
 
 ### Plugins
 
-The bundled plugins become part of the program and are turned on and off in the configuration, as today. Java plugins from third parties cannot run in a C++ master. See question 1.
+The bundled plugins become part of the program and are turned on and off in the configuration, as today. Java plugins from third parties cannot run in a C++ master. For them there will be a small, versioned interface for plugins as shared libraries, which authors can port their plugins to (decided 2026-12-26). A plugin that was built for another version of the interface is refused at start. The interface is designed together with the master core, in step 3.
 
 ### Checks
 
@@ -112,6 +112,6 @@ See "Checks". Before the first test release: a slave on a real site for some wee
 
 ## Open questions
 
-1. What happens to third-party plugins? (a) A small, versioned interface for plugins as shared libraries, which authors port to; (b) no plugins from outside, features are contributed to DrFTPD; (c) a script language such as Lua inside the master.
+1. ~~What happens to third-party plugins?~~ Decided: a C++ plugin interface, see [Plugins](#plugins). The other choices were no plugins from outside, and a script language such as Lua; Lua can still be added on top of the interface.
 2. Is Windows support needed? The Java version has `.bat` files. A Windows port means another set of code for files and sockets, and testing on it.
 3. When does 5.x stop getting new features? As long as it gets them, they must be written twice.
