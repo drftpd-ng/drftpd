@@ -2,7 +2,7 @@
 cmake_minimum_required(VERSION 3.16)
 project(drftpd CXX)
 
-set(DRFTPD_VERSION "6.0.0-SNAPSHOT" CACHE STRING "Version that the slave reports")
+set(DRFTPD_VERSION "6.0.0-SNAPSHOT" CACHE STRING "Version that master and slave report")
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -35,12 +35,20 @@ if(DRFTPD_TSAN)
     add_link_options(-fsanitize=thread)
 endif()
 
-add_library(slavecore STATIC src/crc32.cpp src/diskselection.cpp src/http.cpp src/javastream.cpp src/media.cpp
-        src/mediainfo.cpp src/messages.cpp src/net.cpp
-        src/slave.cpp src/speedtest.cpp src/srr.cpp src/srs.cpp src/storage.cpp src/systeminfo.cpp src/tls.cpp
-        src/transfer.cpp src/util.cpp src/zipscript.cpp)
-target_include_directories(slavecore PUBLIC src ${CMAKE_CURRENT_BINARY_DIR}/generated)
-target_link_libraries(slavecore PUBLIC OpenSSL::SSL OpenSSL::Crypto ZLIB::ZLIB Threads::Threads)
+# What the slave and the master both need
+add_library(common STATIC src/crc32.cpp src/javastream.cpp src/link.cpp src/net.cpp src/tls.cpp src/util.cpp)
+target_include_directories(common PUBLIC src ${CMAKE_CURRENT_BINARY_DIR}/generated)
+target_link_libraries(common PUBLIC OpenSSL::SSL OpenSSL::Crypto ZLIB::ZLIB Threads::Threads)
+
+add_library(slavecore STATIC src/diskselection.cpp src/http.cpp src/media.cpp src/mediainfo.cpp src/messages.cpp
+        src/slave.cpp src/speedtest.cpp src/srr.cpp src/srs.cpp src/storage.cpp src/systeminfo.cpp src/transfer.cpp
+        src/zipscript.cpp)
+target_link_libraries(slavecore PUBLIC common)
+
+add_library(mastercore STATIC src/master/accounts.cpp src/master/json.cpp src/master/metadata.cpp
+        src/master/passwords.cpp src/master/pattern.cpp src/master/permissions.cpp src/master/vfs.cpp)
+target_include_directories(mastercore PUBLIC src/master)
+target_link_libraries(mastercore PUBLIC common)
 
 add_executable(drftpd-slave src/main.cpp)
 target_link_libraries(drftpd-slave PRIVATE slavecore)
@@ -51,6 +59,10 @@ if(BUILD_TESTING)
     add_executable(unit_test tests/unit_test.cpp tests/http_test.cpp tests/srr_test.cpp)
     target_link_libraries(unit_test PRIVATE slavecore)
     add_test(NAME unit COMMAND unit_test)
+
+    add_executable(master_test tests/master_test.cpp)
+    target_link_libraries(master_test PRIVATE mastercore)
+    add_test(NAME master COMMAND master_test)
 
     # Needs a Java 25 on the PATH and a build of the Java part.
     set(DRFTPD_RUNTIME "${CMAKE_CURRENT_SOURCE_DIR}/../runtime" CACHE PATH "The runtime directory of a Java build")

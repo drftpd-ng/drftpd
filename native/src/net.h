@@ -128,6 +128,7 @@ class TlsContext {
 public:
     static std::shared_ptr<TlsContext> forData(const Properties &p);
     static std::shared_ptr<TlsContext> forMasterLink(const Properties &p, const std::string &masterHost);
+    static std::shared_ptr<TlsContext> forSlaveLinks(const Properties &p); // slavemanager.ssl.*, on the master
     static std::shared_ptr<TlsContext> forWebServer(const std::string &host); // checked with the CAs of the system
     /** Checks the ssl.data.* keys; throws when one is wrong. */
     static void checkDataSettings(const Properties &p);
@@ -138,9 +139,12 @@ public:
     void checkPeer(SSL *ssl, const std::string &peer) const;
     bool sharesKeyWithPeer(SSL *ssl) const;
     bool checksPeer() const { return _check; }
+    /** Asks TLS clients for a certificate. Which one it is does not matter to the handshake. */
+    void askForCertificate(bool required);
 
 private:
-    TlsContext();
+    explicit TlsContext(const std::string &file);
+    void configureLink(const Properties &p, const std::string &prefix, const std::string &defaultMode);
     void setProtocols(const std::vector<std::string> &names);
     void setCiphers(const std::vector<std::string> &standardNames);
     void loadKeystore(const std::string &path, const std::string &password, const std::string &passwordKey);
@@ -148,7 +152,8 @@ private:
 
     SSL_CTX *_ctx;
     X509_STORE *_authorities = nullptr;
-    bool _check = false;
+    std::string _file; // the .conf file, for error texts
+    bool _check = false, _peerIsClient = false;
     std::vector<std::string> _pins;
     std::string _hostToCheck;
 };
@@ -179,5 +184,9 @@ private:
 };
 
 std::string opensslError();
+/** "SHA256:" and 64 hex digits for the certificate of the other side, empty without one. */
+std::string certificateFingerprint(SSL *ssl);
+/** 64 hex digits in upper case, or empty when the text is not a SHA-256 fingerprint. */
+std::string canonicalFingerprint(const std::string &text);
 
 } // namespace drftpd

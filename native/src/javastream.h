@@ -99,27 +99,37 @@ struct Value;
 using ValuePtr = std::shared_ptr<Value>;
 
 struct Value {
-    enum Kind { String, Object, Array, Class } kind = Object;
-    std::string text;                      // String: the text; otherwise the name of the class
+    enum Kind { String, Object, Array, Enum } kind = Object;
+    std::string text;                      // String: the text; Enum: its name; otherwise the name of the class
+    std::string data;                      // Array of bytes: its content
     std::map<std::string, ValuePtr> fields; // Object: the fields that hold objects (null when they are null)
-    std::map<std::string, int64_t> numbers; // Object: the primitive fields
-    std::vector<ValuePtr> items;           // Array: the elements; Object: what a writeObject method wrote
+    std::map<std::string, int64_t> numbers; // Object: the primitive fields, the bits of a float or double
+    std::vector<ValuePtr> items;           // Array of objects: the elements; Object: what a writeObject method wrote
 };
 
 struct ProtocolError : std::runtime_error {
     using std::runtime_error::runtime_error;
 };
 
-/**
- * Reads the messages of the master. Only the classes that the protocol uses are accepted, and nesting depth, array
- * lengths and the number of objects in one message are limited, with the limits of the Java slave.
- */
+/** Who writes the stream, and what one message of it may hold. */
+struct Peer {
+    const char *name; // for error texts
+    bool (*allows)(const std::string &className);
+    int maxDepth;
+    int32_t maxArrayLength;
+    int64_t maxObjects;
+    uint64_t maxBytes;
+};
+extern const Peer FROM_MASTER; // only the classes that the protocol uses, with the limits of the Java slave
+extern const Peer FROM_SLAVE;  // any class: nothing is created from it but a Value
+
+/** Reads messages. */
 class Reader {
 public:
     /** Fills the whole buffer, or throws. */
     using Source = std::function<void(char *, size_t)>;
 
-    explicit Reader(Source source) : _source(std::move(source)) {}
+    Reader(const Peer &peer, Source source) : _peer(peer), _source(std::move(source)) {}
 
     void header();
     ValuePtr message();
@@ -152,9 +162,13 @@ private:
     Handle &handle(uint32_t id);
     void count(int depth);
 
+    [[noreturn]] void refuse(const std::string &what) const;
+
+    const Peer &_peer;
     Source _source;
     std::vector<Handle> _handles;
     int64_t _objects = 0;
+    uint64_t _bytes = 0;
 };
 
 } // namespace drftpd::java

@@ -31,12 +31,6 @@ enum Tag : uint8_t {
 };
 constexpr uint32_t BASE_HANDLE = 0x7E0000;
 
-// Same limits as MasterStreamFilter
-constexpr int MAX_DEPTH = 8;
-constexpr int32_t MAX_ARRAY_LENGTH = 10000;
-constexpr int64_t MAX_OBJECTS = 20000;
-constexpr uint64_t MAX_STRING_BYTES = 64 << 20; // writeSfv sends the text of a file
-
 bool isAllowed(const std::string &name) {
     static const char *allowed[] = {
             "java.lang.String", "[Ljava.lang.String;", "[Ljava.lang.Object;", "java.util.ArrayList",
@@ -51,6 +45,9 @@ bool isAllowed(const std::string &name) {
     return false;
 }
 } // namespace
+
+const Peer FROM_MASTER{"the master", isAllowed, 8, 10000, 20000, 128 << 20}; // as MasterStreamFilter; writeSfv has a file
+const Peer FROM_SLAVE{"the slave", [](const std::string &) { return true; }, 64, 16 << 20, 64 << 20, 1 << 30};
 
 const std::string STREAM_HEADER("\xAC\xED\x00\x05", 4);
 
@@ -96,7 +93,7 @@ std::string fromModifiedUtf8(std::string_view s) {
         uint32_t unit;
         auto next = [&](size_t n) {
             if (i + n >= s.size() || (s[i + n] & 0xC0) != 0x80) {
-                throw ProtocolError("Malformed string from the master");
+                throw ProtocolError("Malformed string in a Java object stream");
             }
             return uint32_t(s[i + n] & 0x3F);
         };
@@ -110,7 +107,7 @@ std::string fromModifiedUtf8(std::string_view s) {
             unit = uint32_t(c & 0x0F) << 12 | next(1) << 6 | next(2);
             i += 3;
         } else {
-            throw ProtocolError("Malformed string from the master");
+            throw ProtocolError("Malformed string in a Java object stream");
         }
         if (unit >= 0xDC00 && unit <= 0xDFFF && high) {
             appendUtf8(out, 0x10000 + ((high - 0xD800) << 10) + (unit - 0xDC00));
@@ -253,7 +250,15 @@ std::string Writer::finish() {
 
 // ---- Reader ----
 
+void Reader::refuse(const std::string &what) const {
+    throw ProtocolError(std::string("Refused a message of ") + _peer.name + ": " + what);
+}
+
 std::string Reader::bytes(size_t n) {
+    _bytes += n;
+    if (_bytes > _peer.maxBytes) {
+        refuse("too large");
+    }
     std::string s(n, '\0');
     if (n) {
         _source(s.data(), n);
@@ -284,12 +289,13 @@ int64_t Reader::i64() {
 
 void Reader::header() {
     if (bytes(4) != STREAM_HEADER) {
-        throw ProtocolError("The master did not answer with a Java object stream");
+        throw ProtocolError(std::string("No Java object stream came from ") + _peer.name);
     }
 }
 
 ValuePtr Reader::message() {
     _objects = 0;
+    _bytes = 0;
     uint8_t tag;
     while ((tag = u8()) == TC_RESET) {
         _handles.clear();
@@ -298,17 +304,17 @@ ValuePtr Reader::message() {
 }
 
 void Reader::count(int depth) {
-    if (depth > MAX_DEPTH) {
-        throw ProtocolError("Refused a message of the master: nested too deep");
+    if (depth > _peer.maxDepth) {
+        refuse("nested too deep");
     }
-    if (++_objects > MAX_OBJECTS) {
-        throw ProtocolError("Refused a message of the master: too many objects");
+    if (++_objects > _peer.maxObjects) {
+        refuse("too many objects");
     }
 }
 
 Reader::Handle &Reader::handle(uint32_t id) {
     if (id < BASE_HANDLE || id - BASE_HANDLE >= _handles.size()) {
-        throw ProtocolError("Invalid reference in a message of the master");
+        refuse("Invalid reference");
     }
     return _handles[id - BASE_HANDLE];
 }
@@ -333,7 +339,7 @@ ValuePtr Reader::contentOf(uint8_t tag, int depth) {
         case TC_REFERENCE: {
             ValuePtr value = handle(uint32_t(i32())).value;
             if (!value) {
-                throw ProtocolError("Unexpected reference to a class in a message of the master");
+                refuse("Unexpected reference to a class");
             }
             return value;
         }
@@ -341,15 +347,15 @@ ValuePtr Reader::contentOf(uint8_t tag, int depth) {
             return string(u16());
         case TC_LONGSTRING: {
             uint64_t length = uint64_t(i64());
-            if (length > MAX_STRING_BYTES) {
-                throw ProtocolError("Refused a message of the master: string of " + std::to_string(length) + " bytes");
+            if (length > _peer.maxBytes) {
+                refuse("string of " + std::to_string(length) + " bytes");
             }
             return string(length);
         }
         case TC_OBJECT: {
             DescPtr desc = classDesc(depth);
             if (!desc) {
-                throw ProtocolError("Object without a class in a message of the master");
+                refuse("Object without a class");
             }
             auto value = std::make_shared<Value>();
             value->kind = Value::Object;
@@ -365,20 +371,41 @@ ValuePtr Reader::contentOf(uint8_t tag, int depth) {
             value->text = desc ? desc->name : "";
             _handles.push_back({value, nullptr});
             int32_t length = i32();
-            if (length < 0 || length > MAX_ARRAY_LENGTH) {
-                throw ProtocolError("Refused a message of the master: array of " + std::to_string(length)
-                        + " elements");
+            if (length < 0 || length > _peer.maxArrayLength) {
+                refuse("array of " + std::to_string(length) + " elements");
             }
-            if (value->text.rfind("[L", 0) != 0) {
-                throw ProtocolError("Unexpected array in a message of the master");
+            char type = value->text.size() > 1 ? value->text[1] : 0;
+            if (type == 'B') {
+                value->data = bytes(size_t(length));
+                return value;
+            }
+            if (type != 'L' && type != '[') {
+                for (int32_t i = 0; i < length; i++) {
+                    primitive(type); // no message needs them
+                }
+                return value;
             }
             for (int32_t i = 0; i < length; i++) {
                 value->items.push_back(content(depth + 1));
             }
             return value;
         }
+        case TC_ENUM: {
+            if (!classDesc(depth)) {
+                refuse("Enum without a class");
+            }
+            auto value = std::make_shared<Value>();
+            value->kind = Value::Enum;
+            _handles.push_back({value, nullptr});
+            ValuePtr name = content(depth + 1);
+            if (!name || name->kind != Value::String) {
+                refuse("Enum without a name");
+            }
+            value->text = name->text;
+            return value;
+        }
         default:
-            throw ProtocolError("Unexpected data (" + std::to_string(tag) + ") in a message of the master");
+            refuse("Unexpected data (" + std::to_string(tag) + ")");
     }
 }
 
@@ -391,18 +418,17 @@ Reader::DescPtr Reader::classDesc(int depth) {
     if (tag == TC_REFERENCE) {
         DescPtr desc = handle(uint32_t(i32())).desc;
         if (!desc) {
-            throw ProtocolError("Invalid class reference in a message of the master");
+            refuse("Invalid class reference");
         }
         return desc;
     }
     if (tag != TC_CLASSDESC) {
-        throw ProtocolError("Unexpected class description in a message of the master");
+        refuse("Unexpected class description");
     }
     auto desc = std::make_shared<Desc>();
     desc->name = fromModifiedUtf8(bytes(u16()));
-    if (!isAllowed(desc->name)) {
-        throw ProtocolError("Refused class " + desc->name
-                + " from the master connection: not part of the master/slave protocol");
+    if (!_peer.allows(desc->name)) {
+        refuse("class " + desc->name + " is not part of the master/slave protocol");
     }
     i64(); // serialVersionUID
     _handles.push_back({nullptr, desc});
@@ -417,7 +443,7 @@ Reader::DescPtr Reader::classDesc(int depth) {
         desc->fields.emplace_back(type, name);
     }
     if (u8() != TC_ENDBLOCKDATA) {
-        throw ProtocolError("Unexpected class annotation in a message of the master");
+        refuse("Unexpected class annotation");
     }
     desc->super = classDesc(depth + 1);
     return desc;
@@ -431,7 +457,7 @@ int64_t Reader::primitive(char type) {
         case 'S': return int16_t(u16());
         case 'I': case 'F': return i32();
         case 'J': case 'D': return i64();
-        default: throw ProtocolError("Unknown field type in a message of the master");
+        default: refuse("Unknown field type");
     }
 }
 
@@ -440,7 +466,7 @@ void Reader::classData(const DescPtr &desc, Value &object, int depth) {
         classData(desc->super, object, depth);
     }
     if (!(desc->flags & SERIALIZABLE)) {
-        throw ProtocolError("Unsupported class " + desc->name + " in a message of the master");
+        refuse("Unsupported class " + desc->name);
     }
     for (const auto &[type, name] : desc->fields) {
         if (type == 'L' || type == '[') {

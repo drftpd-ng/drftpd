@@ -249,7 +249,7 @@ void testMessageLimits() {
     // each input is a broken or a hostile stream: the reader must refuse it and not crash or allocate much
     auto read = [](std::string bytes) {
         size_t pos = 0;
-        java::Reader reader([&](char *to, size_t n) {
+        java::Reader reader(java::FROM_MASTER, [&](char *to, size_t n) {
             if (bytes.size() - pos < n) {
                 throw java::ProtocolError("end of the stream");
             }

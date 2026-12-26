@@ -392,11 +392,12 @@ Properties Properties::loadFile(const std::string &path) {
 Properties Properties::loadConfig(const std::string &name) {
     const char *base = getenv("DRFTPD_CONFIG_PATH");
     std::string path = (base ? std::string(base) + "/" : std::string()) + "config/" + name;
-    if (std::ifstream(path)) {
-        return loadFile(path);
-    }
-    if (std::ifstream(path + ".dist")) {
-        return loadFile(path + ".dist");
+    for (const std::string &file : {path, path + ".dist"}) {
+        if (std::ifstream(file)) {
+            Properties p = loadFile(file);
+            p._name = name;
+            return p;
+        }
     }
     throw std::runtime_error("Can't find config file " + path + " or " + path + ".dist");
 }

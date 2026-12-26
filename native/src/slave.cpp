@@ -25,9 +25,6 @@
 #include <cerrno>
 #include <cstring>
 #include <fcntl.h>
-#include <openssl/err.h>
-#include <openssl/ssl.h>
-#include <poll.h>
 #include <sys/resource.h>
 #include <thread>
 #include <unistd.h>
@@ -68,8 +65,7 @@ static int64_t parseArgument(const Command &c, size_t i) {
 // ---- MasterLink ----
 
 MasterLink::MasterLink(const Properties &p, const BindAddresses &bind)
-    : _timeout(parseInt(p, "slave.timeout", "60000")),
-      _reader([this](char *data, size_t size) { readFully(data, size); }) {
+    : ObjectLink(java::FROM_MASTER, parseInt(p, "slave.timeout", "60000")) {
     std::string host = trim(p.require("master.host"));
     int port = parseInt(p, "master.bindport", "");
     _tls = TlsContext::forMasterLink(p, host);
@@ -77,95 +73,12 @@ MasterLink::MasterLink(const Properties &p, const BindAddresses &bind)
     static const std::atomic<bool> never{false};
     _fd = connectTo(address, uint16_t(port), bind.forFamily(address.family()), 0, 10000, never);
     _ssl = _tls->open(_fd.get(), true);
-    auto end = Clock::now() + std::chrono::seconds(10);
-    for (;;) {
-        ERR_clear_error();
-        int rc = SSL_do_handshake(_ssl);
-        if (rc == 1) {
-            break;
-        }
-        int error = SSL_get_error(_ssl, rc);
-        if (error != SSL_ERROR_WANT_READ && error != SSL_ERROR_WANT_WRITE) {
-            throw NetError("Handshake failure, maybe the master isn't SSL ready or SSL is disabled (" + opensslError()
-                    + ")");
-        }
-        if (Clock::now() >= end) {
-            throw NetError("The TLS handshake with the master timed out");
-        }
-        waitFor(_fd.get(), error == SSL_ERROR_WANT_READ ? POLLIN : POLLOUT, 1000);
-    }
+    handshake("the master, maybe the master isn't SSL ready or SSL is disabled", 10000);
     _tls->checkPeer(_ssl, "the master");
     if (_tls->sharesKeyWithPeer(_ssl)) {
         logWarn("This slave uses the same TLS key as the master (a copy of the master's keystore): anyone with this "
                 "slave's files can pose as the master. Run genkey on the slave to give it its own key. See "
                 "UPGRADING.txt");
-    }
-}
-
-MasterLink::~MasterLink() {
-    SSL_free(_ssl);
-}
-
-void MasterLink::readFully(char *data, size_t size) {
-    auto last = Clock::now();
-    while (size > 0) {
-        if (_position == _length) {
-            int rc, error;
-            size_t n = 0;
-            {
-                std::lock_guard lock(_sslMutex);
-                ERR_clear_error();
-                errno = 0;
-                rc = SSL_read_ex(_ssl, _buffer, sizeof _buffer, &n);
-                error = rc == 1 ? 0 : SSL_get_error(_ssl, rc);
-                if (error == SSL_ERROR_ZERO_RETURN || error == SSL_ERROR_SYSCALL || error == SSL_ERROR_SSL) {
-                    throw NetError("Lost connection to the master, may have been kicked offline");
-                }
-            }
-            if (rc != 1) {
-                if (Clock::now() - last > std::chrono::milliseconds(_timeout)) {
-                    throw NetError("Slave is going offline as it hasn't received any communication from the master in "
-                            + std::to_string(_timeout) + " milliseconds");
-                }
-                waitFor(_fd.get(), error == SSL_ERROR_WANT_WRITE ? POLLOUT : POLLIN, 1000);
-                continue;
-            }
-            _position = 0;
-            _length = n;
-            last = Clock::now();
-        }
-        size_t n = std::min(size, _length - _position);
-        memcpy(data, _buffer + _position, n);
-        _position += n;
-        data += n;
-        size -= n;
-    }
-}
-
-void MasterLink::send(const std::string &message) {
-    std::lock_guard sending(_sendMutex);
-    auto last = Clock::now();
-    for (size_t done = 0; done < message.size();) {
-        int rc, error;
-        size_t n = 0;
-        {
-            std::lock_guard lock(_sslMutex);
-            ERR_clear_error();
-            rc = SSL_write_ex(_ssl, message.data() + done, message.size() - done, &n);
-            error = rc == 1 ? 0 : SSL_get_error(_ssl, rc);
-        }
-        if (rc == 1) {
-            done += n;
-            last = Clock::now();
-            continue;
-        }
-        if (error != SSL_ERROR_WANT_READ && error != SSL_ERROR_WANT_WRITE) {
-            throw NetError("Lost connection to the master");
-        }
-        if (Clock::now() - last > std::chrono::milliseconds(_timeout)) {
-            throw NetError("The master does not read what the slave sends");
-        }
-        waitFor(_fd.get(), error == SSL_ERROR_WANT_READ ? POLLIN : POLLOUT, 1000);
     }
 }
 

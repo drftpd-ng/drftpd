@@ -17,6 +17,7 @@
  */
 #pragma once
 
+#include "link.h"
 #include "messages.h"
 #include "net.h"
 #include "storage.h"
@@ -32,28 +33,9 @@
 
 namespace drftpd {
 
-/** The TLS connection to the master. One thread reads, any thread sends. */
-class MasterLink {
+class MasterLink : public ObjectLink {
 public:
     MasterLink(const Properties &p, const BindAddresses &bind);
-    ~MasterLink();
-
-    java::ValuePtr read() { return _reader.message(); }
-    void send(const std::string &message);
-    void readHeader() { _reader.header(); }
-
-private:
-    void readFully(char *data, size_t size);
-
-    std::shared_ptr<TlsContext> _tls;
-    Fd _fd;
-    SSL *_ssl = nullptr;
-    int64_t _timeout;
-    std::mutex _sslMutex;  // OpenSSL: one call at a time for a connection
-    std::mutex _sendMutex; // one message at a time
-    char _buffer[16384];
-    size_t _position = 0, _length = 0;
-    java::Reader _reader;
 };
 
 class Slave {

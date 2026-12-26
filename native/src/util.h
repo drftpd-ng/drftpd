@@ -26,7 +26,7 @@
 
 namespace drftpd {
 
-// ---- logging: one line per event to logs/slave.log and stdout ----
+// ---- logging: one line per event to a file in logs and stdout ----
 enum class LogLevel { Debug, Info, Warn, Error };
 void logOpen(const std::string &file, LogLevel level);
 void logReopen(); // after logrotate moved the file (SIGHUP)
@@ -60,7 +60,7 @@ struct IgnoreCaseLess {
 int64_t parseBytes(const std::string &s);
 
 // ---- time ----
-int64_t nowMillis(); // wall clock, as sent to the master
+int64_t nowMillis(); // wall clock, as sent between master and slave
 using Clock = std::chrono::steady_clock;
 
 // ---- .conf files: the java.util.Properties format ----
@@ -78,8 +78,10 @@ public:
     bool isTrue(const std::string &key, bool fallback) const;
     void set(const std::string &key, const std::string &value) { _values[key] = value; }
     const std::map<std::string, std::string> &all() const { return _values; }
+    const std::string &name() const { return _name; }
 
 private:
+    std::string _name = "the configuration"; // slave.conf or master.conf, for messages
     std::map<std::string, std::string> _values;
 };
 

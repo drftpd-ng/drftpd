@@ -113,7 +113,7 @@ int writeMessages(const char *file) {
 
 int readMessages(const char *file, const char *names) {
     std::ifstream in(file, std::ios::binary);
-    java::Reader reader([&](char *to, size_t n) {
+    java::Reader reader(java::FROM_MASTER, [&](char *to, size_t n) {
         if (!in.read(to, std::streamsize(n))) {
             throw java::ProtocolError("end of the file");
         }
