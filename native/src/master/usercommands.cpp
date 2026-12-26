@@ -31,11 +31,6 @@ struct Refusal {
     Reply reply;
 };
 
-std::string lower(std::string text) {
-    std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return char(tolower(c)); });
-    return text;
-}
-
 Commands::Handler guarded(Reply (*command)(Call &)) {
     return [command](Call &call) -> std::optional<Reply> {
         try {
@@ -430,7 +425,7 @@ std::string changeUser(Call &call, const User &user, const std::string &what, co
     }
     if (what == "cert") {
         need(2, SIZE_MAX);
-        changeCertificate(call, user, lower(values[0]), joined(values, 1));
+        changeCertificate(call, user, lowerCase(values[0]), joined(values, 1));
         return "";
     }
     throw ImproperUsage();
@@ -443,7 +438,7 @@ Reply changeUsers(Call &call) {
         throw ImproperUsage();
     }
     const std::string &target = words[0];
-    std::string what = lower(words[1]);
+    std::string what = lowerCase(words[1]);
     User self = call.account();
     if (!self.isAdmin() && (what != "ratio" || !call.master.accounts.isGroupAdmin(self))) {
         return replies::denied();
@@ -560,7 +555,7 @@ Reply resetStatistics(Call &call) {
     using C = TransferCounts;
     static const std::map<std::string, std::vector<C::Period>> periods = {{"day", {C::Day}}, {"week", {C::Week}},
             {"month", {C::Month}}, {"all", {C::Day, C::Week, C::Month, C::All}}};
-    auto period = periods.find(lower(words[0]));
+    auto period = periods.find(lowerCase(words[0]));
     if (period == periods.end()) {
         return {501, "Unknown period '" + words[0] + "', use day, week, month or all"};
     }
@@ -961,7 +956,7 @@ Reply changeGroup(Call &call) {
     } else {
         groups.push_back(findGroup(call, words[0], {550, "Group " + words[0] + " not found"}));
     }
-    std::string what = lower(words[1]);
+    std::string what = lowerCase(words[1]);
     Values values;
     std::function<void(Group &)> change;
     auto need = [&](size_t least, size_t most) {

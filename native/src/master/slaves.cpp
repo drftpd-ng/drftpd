@@ -418,8 +418,9 @@ private:
             bool missing = isA(error, "java.io.FileNotFoundException") || isA(error, "java.nio.file.NoSuchFileException");
             throw SlaveFailure(missing ? SlaveFailure::NotFound : SlaveFailure::Failed, message);
         }
-        if (keepOnline && isA(error, "java.lang.UnsupportedOperationException")) {
-            throw SlaveFailure(SlaveFailure::Unsupported, message);
+        if (keepOnline) {
+            throw SlaveFailure(isA(error, "java.lang.UnsupportedOperationException") ? SlaveFailure::Unsupported
+                                                                                     : SlaveFailure::Failed, message);
         }
         end("Error on the slave: " + simpleName(error) + ": " + message);
         throw gone();

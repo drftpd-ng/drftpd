@@ -58,9 +58,9 @@ public:
                    bool isDirectory) const;
     /** Whether privpath hides the path, or a directory that it is in. */
     bool isHidden(const User *user, const Accounts &accounts, const std::string &path, bool isDirectory) const;
-    /** hideinwho, nostatsup and the like: the first line for the path decides, false without one. */
+    /** hideinwho, nostatsup and the like: the first line for the path decides. */
     bool checkPath(const std::string &directive, const User *user, const Accounts &accounts,
-                   const std::string &directory) const;
+                   const std::string &directory, bool withoutLine = false) const;
     /** userrejectsecure, denydiruncrypted and the like: false when it is not in the file. */
     bool checkUser(const std::string &directive, const User *user, const Accounts &accounts) const;
 

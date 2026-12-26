@@ -17,6 +17,8 @@
  */
 #include "master.h"
 
+#include "../plugins/bundled.h"
+
 #include <algorithm>
 #include <ctime>
 #include <filesystem>
@@ -134,6 +136,7 @@ std::vector<std::string> Master::loadSettings(bool all) {
     });
     attempt("perms.conf", [&] { store(&Settings::permissions, Permissions::load()); });
     attempt("The theme", [&] { store(&Settings::theme, std::make_shared<Theme>(configPath("themes/ftp"))); });
+    attempt("sections.conf", [&] { store(&Settings::sections, Sections::load(*config())); });
     attempt("The choice of a slave", [&] {
         Selection::Factories factories = Selection::builtIn();
         std::map<std::string, std::shared_ptr<const Selection>> selections;
@@ -149,6 +152,7 @@ std::vector<std::string> Master::loadSettings(bool all) {
 }
 
 void Master::start() {
+    addBundledPlugins(*this);
     plugins.load(std::filesystem::exists(configPath("plugins.conf"))
             ? Properties::loadConfig("plugins.conf").list("plugin") : std::vector<std::string>());
     loadSettings(true);
@@ -162,6 +166,8 @@ void Master::start() {
             u.masks = {HostMask::parse("*@127.0.0.1"), HostMask::parse("*@::1")};
         });
     }
+    sections()->makeDirectories(vfs);
+    every(std::chrono::seconds(1), [this] { sections()->makeDirectories(vfs); });
     _eventThread = std::thread([this] { eventLoop(); });
     slaves.start();
     auto config = this->config();
@@ -213,6 +219,11 @@ std::shared_ptr<const Properties> Master::config() const {
 std::shared_ptr<const Permissions> Master::permissions() const {
     std::lock_guard lock(_mutex);
     return _settings.permissions;
+}
+
+std::shared_ptr<const Sections> Master::sections() const {
+    std::lock_guard lock(_mutex);
+    return _settings.sections;
 }
 
 std::shared_ptr<const Theme> Master::theme() const {
@@ -332,7 +343,7 @@ void Master::eventLoop() {
                 try {
                     timer.task();
                 } catch (const std::exception &e) {
-                    logError(std::string("A regular task of a plugin failed: ") + e.what());
+                    logError(std::string("A regular task failed: ") + e.what());
                 }
                 timer.next = Clock::now() + timer.interval;
             }

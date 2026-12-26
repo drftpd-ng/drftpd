@@ -21,6 +21,8 @@
 #include "vfs.h"
 
 #include <functional>
+#include <mutex>
+#include <set>
 
 /** The files of the site as users may see and change them: perms.conf decides, and the slaves follow. */
 namespace drftpd {
@@ -59,6 +61,7 @@ public:
     void checkWipe(const User &user, const Entry &entry) const; // and all that is in it
 
     // Without a look at the permissions.
+    /** Not a newer one that has its name now: then this throws VfsError::NotFound. */
     void remove(const Entry &entry) const;
     void move(const Entry &from, const std::string &to) const;
     /** The entry, and all that is below it. */
@@ -68,6 +71,8 @@ private:
     void merge(const Entry &from, const Entry &to) const;
 
     Master &_master;
+    mutable std::mutex _mutex;
+    mutable std::set<std::string> _removing; // paths
 };
 
 } // namespace drftpd

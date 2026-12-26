@@ -37,13 +37,6 @@ static std::vector<std::string> words(std::istream &in) {
     return list;
 }
 
-static std::string lower(std::string text) {
-    for (char &c : text) {
-        c = char(tolower(static_cast<unsigned char>(c)));
-    }
-    return text;
-}
-
 Permission::Permission(const std::string &text) {
     std::istringstream in(text);
     _tokens = words(in);
@@ -79,7 +72,7 @@ bool Permission::allows(const User *user, const Accounts &accounts) const {
 static const std::set<std::string> VFS_DIRECTIVES = {"upload", "makedir", "delete", "deleteown", "rename",
         "renameown", "privpath", "download", "wipe"};
 static const std::set<std::string> PATH_DIRECTIVES = {"hideinwho", "pre", "nostatsup", "nostatsdn", "deny_upfxp",
-        "deny_dnfxp", "denydownload"};
+        "deny_dnfxp", "denydownload", "downloadinc", "deletecomplete"};
 static const std::set<std::string> USER_DIRECTIVES = {"userrejectsecure", "userrejectinsecure", "denydiruncrypted",
         "denydatauncrypted", "usercertrequired", "usercertlogin"};
 
@@ -87,7 +80,7 @@ static const std::set<std::string> USER_DIRECTIVES = {"userrejectsecure", "userr
 static Permission readAcl(std::vector<std::string> tokens, std::string &reason) {
     static const std::string prefix = "reason=";
     for (size_t i = 0; i < tokens.size(); i++) {
-        if (lower(tokens[i]).rfind(prefix, 0) != 0) {
+        if (lowerCase(tokens[i]).rfind(prefix, 0) != 0) {
             continue;
         }
         std::string text = tokens[i].substr(prefix.size());
@@ -117,7 +110,7 @@ void Permissions::readLine(const std::string &line) {
     std::string name;
     in >> name;
     std::string rest = trim(line.substr(line.find(name) + name.size()));
-    name = lower(name);
+    name = lowerCase(name);
     auto next = [&](const char *what) {
         std::string word;
         if (!(in >> word)) {
@@ -195,7 +188,7 @@ void Permissions::readLine(const std::string &line) {
         _rules[name].push_back(rule);
     } else if (name == "creditlimit") {
         Rule rule{Pattern::glob(next("the path")), {}, ""};
-        std::string direction = lower(next("up or dn")), period = lower(next("the period"));
+        std::string direction = lowerCase(next("up or dn")), period = lowerCase(next("the period"));
         static const std::map<std::string, TransferCounts::Period> periods = {{"all", TransferCounts::All},
                 {"month", TransferCounts::Month}, {"week", TransferCounts::Week}, {"day", TransferCounts::Day}};
         if ((direction != "up" && direction != "dn") || !periods.count(period)) {
@@ -329,9 +322,9 @@ bool Permissions::isHidden(const User *user, const Accounts &accounts, const std
 }
 
 bool Permissions::checkPath(const std::string &directive, const User *user, const Accounts &accounts,
-                            const std::string &directory) const {
+                            const std::string &directory, bool withoutLine) const {
     const Rule *rule = findRule(directive, withSlash(directory));
-    return rule && rule->permission.allows(user, accounts);
+    return rule ? rule->permission.allows(user, accounts) : withoutLine;
 }
 
 bool Permissions::checkUser(const std::string &directive, const User *user, const Accounts &accounts) const {

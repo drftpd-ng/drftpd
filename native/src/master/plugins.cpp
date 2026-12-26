@@ -87,7 +87,7 @@ template<typename F> auto translated(F f) {
 
 } // namespace
 
-class Plugins::HostOf : public plugin::Host {
+class Plugins::HostOf final : public plugin::Host {
 public:
     HostOf(Master &master, std::string name) : _master(master), _name(std::move(name)) {}
 

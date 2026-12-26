@@ -23,6 +23,7 @@
 #include "files.h"
 #include "permissions.h"
 #include "plugins.h"
+#include "sections.h"
 #include "selection.h"
 #include "session.h"
 #include "slaves.h"
@@ -55,6 +56,7 @@ public:
     std::shared_ptr<const Properties> config() const;
     std::shared_ptr<const Permissions> permissions() const;
     std::shared_ptr<const Theme> theme() const;
+    std::shared_ptr<const Sections> sections() const;
     /** up, down, jobup or jobdown */
     std::shared_ptr<const Selection> selection(const std::string &name) const;
     bool weekStartsOnMonday() const;
@@ -81,6 +83,7 @@ private:
         std::shared_ptr<const Properties> config;
         std::shared_ptr<const Permissions> permissions;
         std::shared_ptr<const Theme> theme;
+        std::shared_ptr<const Sections> sections;
         std::map<std::string, std::shared_ptr<const Selection>> selections;
     };
     struct Timer {

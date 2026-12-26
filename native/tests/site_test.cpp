@@ -33,6 +33,7 @@
 #include <openssl/evp.h>
 #include <openssl/pkcs12.h>
 #include <openssl/ssl.h>
+#include <zlib.h>
 #include <openssl/x509.h>
 #include <stdexcept>
 #include <sys/socket.h>
@@ -373,6 +374,92 @@ void testPlugin(Client &ftp, const fs::path &config) {
     CHECK_EQUAL(ftp.transfer("STOR c.exe", data, true).substr(0, 3), "226");
 }
 
+std::string sfvLine(const std::string &name, const std::string &content) {
+    char line[100];
+    auto bytes = reinterpret_cast<const Bytef *>(content.data());
+    snprintf(line, sizeof line, "%s %08lx\r\n", name.c_str(), crc32(0, bytes, static_cast<uInt>(content.size())));
+    return line;
+}
+
+/** A zip file with one file in it, not compressed. */
+std::string zipOf(const std::string &name, const std::string &content) {
+    std::string zip;
+    auto number = [&zip](unsigned long value, int bytes) {
+        for (; bytes > 0; bytes--, value >>= 8) {
+            zip += static_cast<char>(value & 0xFF);
+        }
+    };
+    auto common = [&] { // of both headers: version, flags, method, time, date, checksum, sizes, lengths
+        number(20, 2), number(0, 2), number(0, 2), number(0, 2), number(0x21, 2);
+        number(crc32(0, reinterpret_cast<const Bytef *>(content.data()), static_cast<uInt>(content.size())), 4);
+        number(content.size(), 4), number(content.size(), 4), number(name.size(), 2), number(0, 2);
+    };
+    number(0x04034B50, 4), common();
+    zip += name + content;
+    const size_t directory = zip.size();
+    number(0x02014B50, 4), number(20, 2), common();
+    number(0, 2), number(0, 2), number(0, 2), number(0, 4), number(0, 4);
+    zip += name;
+    const size_t end = zip.size();
+    number(0x06054B50, 4), number(0, 4), number(1, 2), number(1, 2);
+    number(end - directory, 4), number(directory, 4), number(0, 2);
+    return zip;
+}
+
+void testZipscript(Client &ftp) {
+    const std::string first(3000, 'a'), second(70000, 'b');
+    const std::string sfv = "; made for a test\r\n" + sfvLine("1.r00", first) + sfvLine("1.r01", second);
+    std::string listing;
+    auto upload = [&ftp](const std::string &name, std::string content) {
+        return ftp.transfer("STOR " + name, content, true);
+    };
+    auto list = [&] {
+        CHECK(ftp.transfer("LIST", listing, false).starts_with("226"));
+        return listing;
+    };
+    ftp.command("MKD /REL");
+    ftp.command("MKD /REL/one");
+    ftp.command("CWD /REL/one");
+    CHECK_EQUAL(upload("1.r00", first).substr(0, 3), "533"); // the .sfv comes first
+    CHECK_EQUAL(upload("some.nfo", "text").substr(0, 3), "226");
+    CHECK_EQUAL(upload("1.sfv", sfv).substr(0, 3), "226");
+    CHECK(contains(list(), "1.r00-MISSING") && contains(listing, "1.r01-MISSING") && contains(listing, "0 of 2 files"));
+    CHECK_EQUAL(upload("2.sfv", sfv).substr(0, 3), "533");
+    CHECK_EQUAL(upload("other.rar", first).substr(0, 3), "533"); // not in the .sfv
+
+    std::string reply = upload("1.r00", first);
+    CHECK(reply.starts_with("226") && contains(reply, "checksum match") && contains(reply, "drftpd"));
+    CHECK(contains(list(), "1 of 2 files") && !contains(listing, "1.r00-MISSING"));
+    CHECK(contains(upload("1.r01", "damaged"), "checksum mismatch"));
+    CHECK_EQUAL(ftp.command("SIZE 1.r01").substr(0, 3), "550"); // it was deleted
+    CHECK(contains(ftp.command("SITE RESCAN"), "1.r01") && contains(ftp.command("SITE RESCAN"), "MISSING"));
+    CHECK(contains(upload("1.r01", second), "checksum match"));
+    CHECK(contains(list(), "2 of 2 files") && !contains(listing, "MISSING"));
+    reply = ftp.command("SITE RESCAN noforce");
+    CHECK(contains(reply, "1.r00(OK)") && contains(reply, "1.r01(OK)"));
+    CHECK(contains(ftp.command("CWD /REL/one"), "drftpd")); // the race results
+
+    // What is there before the .sfv is checked with it
+    ftp.command("MKD /early");
+    ftp.command("CWD /early");
+    CHECK_EQUAL(upload("1.r00", first).substr(0, 3), "226");
+    CHECK_EQUAL(upload("1.r01", "damaged").substr(0, 3), "226");
+    CHECK_EQUAL(upload("1.sfv", sfv).substr(0, 3), "226");
+    CHECK(contains(list(), "1.r01-MISSING") && contains(listing, "1 of 2 files"));
+    ftp.command("DELE 1.sfv");
+    CHECK(!contains(list(), "MISSING"));
+
+    ftp.command("MKD /zips");
+    ftp.command("CWD /zips");
+    CHECK_EQUAL(upload("a.zip", zipOf("file_id.diz", "A release [01/02]")).substr(0, 3), "226");
+    CHECK(contains(list(), "1 of 2 zip files"));
+    CHECK(contains(ftp.command("CWD /zips"), "A release"));
+    upload("b.zip", "PK\x03\x04, but damaged");
+    CHECK_EQUAL(ftp.command("SIZE b.zip").substr(0, 3), "550");
+    CHECK(contains(ftp.command("SITE RESCAN"), "a.zip - Zip integrity check OK"));
+    CHECK(contains(ftp.command("SITE SECTIONS"), "REL"));
+}
+
 void test(const fs::path &programs, const fs::path &source, const fs::path &site) {
     const fs::path master = site / "master", slave = site / "slave";
     const fs::path masterConfig = source / "src/core/master/src/main/resources/master/config";
@@ -381,6 +468,10 @@ void test(const fs::path &programs, const fs::path &source, const fs::path &site
     fs::create_directories(slave / "site");
     fs::copy(masterConfig, master / "config", fs::copy_options::recursive);
     fs::copy(slaveConfig, slave / "config", fs::copy_options::recursive);
+    const fs::path zipscript = source / "src/plugins/zipscript/zipscript-master/src/main/resources/master/config";
+    fs::copy(zipscript, master / "config", fs::copy_options::recursive);
+    configure(zipscript / "plugins/zipscript.conf.dist", master / "config/plugins/zipscript.conf",
+            {{"sfvfirst.pathcheck", "/REL/*"}});
     writeKeystore(master / "config/drftpd.key");
     writeKeystore(slave / "config/drftpd.key");
     const std::string slavePort = std::to_string(freePort());
@@ -436,6 +527,7 @@ void test(const fs::path &programs, const fs::path &source, const fs::path &site
         testFiles(ftp);
         testUsers(ftp, port);
         testPlugin(ftp, master / "config");
+        testZipscript(ftp);
         CHECK_EQUAL(running.end(SIGTERM), 0);
     }
     { // all of it is still there
@@ -447,6 +539,9 @@ void test(const fs::path &programs, const fs::path &source, const fs::path &site
         CHECK(ftp.login("bob", "ABcd1efgh!"));
         CHECK_EQUAL(ftp.command("SIZE /dir/renamed"), "213 300000");
         CHECK_EQUAL(ftp.command("SITE UPLOADS /dir"), "200 /dir: 4 uploads");
+        std::string listing;
+        CHECK(ftp.transfer("LIST /REL/one", listing, false).starts_with("226")); // the slave is not there yet
+        CHECK(contains(listing, "2 of 2 files") && contains(listing, "1.r00"));
         Program slaveRunning(slaveProgram, slave);
         CHECK(waitFor([&] { return ftp.command("SIZE /dir/new") == "213 5"; }));
         CHECK(waitFor([&] { return online(ftp); }));

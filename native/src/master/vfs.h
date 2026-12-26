@@ -96,6 +96,9 @@ public:
     void createDirectory(const std::string &path, const std::string &user, const std::string &group);
     void createFile(const std::string &path, const std::string &user, const std::string &group,
                     const std::string &slave, int64_t size = 0);
+    /** An empty file that counts as being uploaded, although the transfer starts later. */
+    Ref createUpload(const std::string &path, const std::string &user, const std::string &group,
+                     const std::string &slave);
     void createLink(const std::string &path, const std::string &target, const std::string &user,
                     const std::string &group);
     void remove(const std::string &path);
@@ -120,11 +123,14 @@ public:
     /** The same for the counters that the master itself keeps. */
     void countDownload(const std::string &path, int64_t millis);
 
+    Ref fileAt(const std::string &path);
     /** The transfer belongs to the file until transferEnded(). */
-    Ref transferStarted(const std::string &path, const std::shared_ptr<ActiveTransfer> &transfer);
+    void transferStarted(const Ref &file, const std::shared_ptr<ActiveTransfer> &transfer);
     void transferEnded(const Ref &file, const std::shared_ptr<ActiveTransfer> &transfer);
     /** Where the file is now; empty when it was deleted. */
     std::string pathOf(const Ref &file);
+    /** The same file, wherever it is now; nothing when it was deleted, even if a new one has its name. */
+    std::optional<Entry> find(const Ref &file);
     /** The end of a complete upload. */
     void uploadCompleted(const Ref &file, int64_t size, int64_t checksum, int64_t transferTime);
 

@@ -157,6 +157,18 @@ Reply reload(Call &call) {
     return all.empty() ? replies::ok() : Reply(200, all);
 }
 
+Reply siteSections(Call &call) {
+    Reply reply = replies::ok();
+    for (const Section &section : call.master.sections()->all(call.master.vfs)) {
+        if (call.master.files.isHidden(call.account(), section.path, true)) {
+            continue;
+        }
+        reply.add(call.session.text("section", {{"section", section.name}, {"sectioncolor", section.name},
+                                                {"path", section.current}}));
+    }
+    return reply;
+}
+
 Reply shutdown(Call &call) {
     call.master.shutdown(call.argument.empty() ? "Service shutdown issued by " + call.user : call.argument);
     return replies::ok();
@@ -179,6 +191,7 @@ void addSiteCommands(Commands &commands) {
     });
     commands.add("Misc.doSITE_VERS", [](Call &) { return Reply(200, displayVersion()); });
     commands.add("Textoutput.doTEXT_OUTPUT", textFile);
+    commands.add("Sections.doSITE_SECTIONS", siteSections);
     commands.add("SiteManagementHandler.doSITE_LIST", siteList);
     commands.add("SiteManagementHandler.doSITE_RELOAD", reload);
     commands.add("SiteManagementHandler.doSITE_SHUTDOWN", shutdown);

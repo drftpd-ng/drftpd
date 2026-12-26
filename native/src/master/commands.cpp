@@ -196,6 +196,9 @@ std::optional<Reply> Commands::run(Call &call) const {
                 }
             }
         }
+    } catch (const VfsError &e) { // deleted by somebody else during the check
+        logDebug("A check before " + call.name + " ended early: " + e.what());
+        return replies::unavailable();
     } catch (const std::exception &e) {
         logError("A check before " + call.name + " failed: " + e.what());
         return Reply(550, "Request denied: a server check failed, see the server log");
@@ -217,6 +220,8 @@ std::optional<Reply> Commands::run(Call &call) const {
         if (hook.isFor(call.name)) {
             try {
                 hook.hook(call, reply ? *reply : none);
+            } catch (const VfsError &e) {
+                logDebug("What runs after " + call.name + " ended early: " + e.what());
             } catch (const std::exception &e) {
                 logError("What runs after " + call.name + " failed: " + e.what());
             }

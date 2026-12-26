@@ -337,6 +337,26 @@ std::optional<std::string> Session::nextLine() {
     return std::nullopt;
 }
 
+bool Session::takeAbort() {
+    auto abort = std::find_if(_lines.begin(), _lines.end(),
+                              [](const std::string &line) { return equalsIgnoreCase(cleanLine(line), "ABOR"); });
+    if (abort == _lines.end()) {
+        return false;
+    }
+    _lines.erase(abort);
+    return true;
+}
+
+bool Session::shouldStop() {
+    waitForInput(0);
+    if (!_aborted && takeAbort()) {
+        _aborted = true;
+        print({426, "Command aborted."});
+        print({226, "ABOR command successful"});
+    }
+    return _aborted || _closed || _stopping;
+}
+
 void Session::waitFor(const std::shared_ptr<SlaveTransfer> &transfer, const std::string &path,
                       const std::function<void()> &update) {
     {
@@ -344,7 +364,6 @@ void Session::waitFor(const std::shared_ptr<SlaveTransfer> &transfer, const std:
         _transfer = transfer;
         _transferPath = path;
     }
-    auto isAbort = [](const std::string &line) { return equalsIgnoreCase(cleanLine(line), "ABOR"); };
     bool stopped = false;
     auto nextUpdate = Clock::now() + std::chrono::milliseconds(500);
     while (!transfer->status().finished) {
@@ -354,9 +373,7 @@ void Session::waitFor(const std::shared_ptr<SlaveTransfer> &transfer, const std:
             stopped = true;
             transfer->abort(_stopping ? "Your connection is being shutdown" : "The client closed its connection");
         }
-        auto abort = std::find_if(_lines.begin(), _lines.end(), isAbort);
-        if (abort != _lines.end()) {
-            _lines.erase(abort);
+        if (takeAbort()) {
             _aborted = true;
             transfer->abort("Transfer aborted");
             print({426, "Connection closed; transfer aborted."});

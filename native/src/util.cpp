@@ -243,6 +243,14 @@ static uint32_t foldCase(uint32_t c) {
     return c;
 }
 
+std::string lowerCase(std::string_view text) {
+    std::string result;
+    for (size_t pos = 0; pos < text.size();) {
+        appendUtf8(result, foldCase(nextCodePoint(text, pos)));
+    }
+    return result;
+}
+
 int compareIgnoreCase(std::string_view a, std::string_view b) {
     size_t i = 0, j = 0;
     while (i < a.size() && j < b.size()) {

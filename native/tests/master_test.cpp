@@ -22,6 +22,10 @@
 #include "text.h"
 #include "vfs.h"
 
+#include "../src/plugins/audiorules.h"
+#include "../src/plugins/zipscript.h"
+#include "sections.h"
+
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -128,8 +132,9 @@ void testVfs() {
         CHECK(!vfs.find("/a/two"));
 
         auto transfer = std::make_shared<TestTransfer>(true, "s1");
-        vfs.createFile("/up", "u", "g", "s1");
-        Vfs::Ref file = vfs.transferStarted("/up", transfer);
+        Vfs::Ref file = vfs.createUpload("/up", "u", "g", "s1");
+        CHECK(vfs.get("/up").uploading);
+        vfs.transferStarted(file, transfer);
         CHECK(vfs.get("/up").uploading);
         vfs.rename("/up", "/a/up2");
         CHECK_EQUAL(vfs.pathOf(file), std::string("/a/up2"));
@@ -515,6 +520,68 @@ void testSiteData() {
     printf("%d files and %d entries of a site compared\n", files, entries);
 }
 
+void testSections() {
+    tm time{};
+    time.tm_year = 126, time.tm_mon = 0, time.tm_mday = 4, time.tm_wday = 0, time.tm_yday = 3; // a Sunday
+    time.tm_hour = 15;
+    CHECK_EQUAL(DatePattern("MMdd", false).format(time), "0104");
+    CHECK_EQUAL(DatePattern("yyyy-MM-dd'T'HH", false).format(time), "2026-01-04T15");
+    CHECK_EQUAL(DatePattern("yy.M.d EEE MMMM", false).format(time), "26.1.4 Sun January");
+    CHECK_EQUAL(DatePattern("YYYY-ww", false).format(time), "2026-02");
+    CHECK_EQUAL(DatePattern("YYYY-ww", true).format(time), "2026-01");
+    CHECK_THROWS(DatePattern("yyyy-bb", false), std::runtime_error);
+
+    TemporaryDirectory directory;
+    fs::create_directory(directory.path + "/config");
+    std::ofstream(directory.path + "/config/sections.conf")
+            << "make.section.dirs=true\n1.name=APPS\n1.path=/APPS\n1.color=4\n2.name=MP3\n2.path=/APPS/MP3\n"
+               "2.type=dated\n2.dated=yyyy\n2.now=-today\n";
+    setenv("DRFTPD_CONFIG_PATH", directory.path.c_str(), 1);
+    auto sections = Sections::load(Properties::parse("sectionmanager=org.drftpd.master.sections.conf.SectionManager"));
+    CHECK_EQUAL(sections->of("/APPS/x/y")->name, "APPS");
+    CHECK_EQUAL(sections->of("/APPS/MP3/2026/x")->name, "MP3");
+    CHECK_EQUAL(sections->of("/APPS/MP3s")->name, "APPS");
+    CHECK(sections->of("/APPS/MP3")->current.starts_with("/APPS/MP3/20"));
+    CHECK(!sections->of("/other"));
+    std::ofstream(directory.path + "/config/sections.conf") << "1.name=A\n1.path=/A\n1.type=wrong\n";
+    CHECK_THROWS(Sections::load(Properties::parse("sectionmanager=org.drftpd.master.sections.conf.SectionManager")),
+                 std::runtime_error);
+    unsetenv("DRFTPD_CONFIG_PATH");
+    auto topDirectories = Sections::load(Properties());
+    CHECK_EQUAL(topDirectories->of("/TV/a/b")->path, "/TV");
+    CHECK(!topDirectories->of("/"));
+}
+
+void testZipscript() {
+    const Properties config = Properties::parse(
+            "MP3.audio.enabled=true\nMP3.audio.action=delete\nMP3.audio.banned.genres=Pop, Rock\n"
+            "MP3.audio.allowed.years=1990-1999, 2005, wrong\nMP3.audio.allowed.bitrates=192, 320\n"
+            "hideuser.enabled=true\nhideuser.users=bob\nhideuser.groups=staff\nhideuser.sections=TV MP3\n");
+    CHECK(!AudioRules::load(config, "TV"));
+    CHECK(!AudioRules::load(config, ""));
+    auto rules = AudioRules::load(config, "MP3");
+    CHECK(rules && rules->deletes());
+    CHECK_EQUAL(rules->problems("Metal", "1995-03-01", 320).size(), 0u);
+    CHECK_EQUAL(rules->problems("Metal", "2005", 0).size(), 0u);
+    CHECK_EQUAL(rules->problems("rock", "2000", 128).size(), 3u);
+    CHECK_EQUAL(rules->problems("", "", 192).size(), 1u);
+    CHECK_EQUAL(AudioRules::releaseOf("/MP3/rel/CD1/a.mp3", "/MP3"), "/MP3/rel");
+    CHECK_EQUAL(AudioRules::releaseOf("/MP3/a.mp3", "/MP3"), "");
+
+    RaceNames names(config);
+    CHECK_EQUAL(names.user("Bob", "x", "TV"), "Anonymous");
+    CHECK_EQUAL(names.user("ann", "Staff", "tv"), "Anonymous");
+    CHECK_EQUAL(names.user("bob", "x", "APPS"), "bob");
+    CHECK_EQUAL(names.group("x", "TV"), "x");
+    CHECK_EQUAL(names.groupOf("bob", "x", "TV"), "Anonymous");
+
+    CHECK_EQUAL((Diz{2, "UmVsIOkgWzEvMl0="}).text(), "Rel é [1/2]");
+    CHECK_EQUAL(percentOf(1, 3), 33);
+    CHECK_EQUAL(percentOf(1, 0), 0);
+    CHECK(hasExtension("a.SFV", ".sfv") && !hasExtension("sfv", ".sfv"));
+    CHECK_EQUAL((Racer{"a", 1, 3000, 1500}).speed(), 2000);
+}
+
 } // namespace
 
 int main() {
@@ -528,6 +595,8 @@ int main() {
     testPermissions();
     testText();
     testSelection();
+    testSections();
+    testZipscript();
     testSiteData();
     std::cout << checks << " checks, " << failures << " failed\n";
     return failures ? 1 : 0;

@@ -50,6 +50,8 @@ uint32_t nextCodePoint(std::string_view s, size_t &pos);
 void appendUtf8(std::string &out, uint32_t codePoint);
 bool isValidUtf8(std::string_view s);
 
+/** All letters, not only those of ASCII. */
+std::string lowerCase(std::string_view text);
 /** String.CASE_INSENSITIVE_ORDER of Java: negative, 0 or positive. */
 int compareIgnoreCase(std::string_view a, std::string_view b);
 struct IgnoreCaseLess {

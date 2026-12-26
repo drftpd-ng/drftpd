@@ -49,9 +49,11 @@ target_link_libraries(slavecore PUBLIC common)
 add_library(mastercore STATIC src/master/accounts.cpp src/master/commands.cpp src/master/connections.cpp
         src/master/filecommands.cpp src/master/files.cpp src/master/json.cpp src/master/listcommands.cpp
         src/master/logincommands.cpp src/master/master.cpp src/master/metadata.cpp src/master/passwords.cpp
-        src/master/pattern.cpp src/master/permissions.cpp src/master/plugins.cpp src/master/selection.cpp
-        src/master/session.cpp src/master/sitecommands.cpp src/master/slavecommands.cpp src/master/slaves.cpp
-        src/master/text.cpp src/master/transfercommands.cpp src/master/usercommands.cpp src/master/vfs.cpp)
+        src/master/pattern.cpp src/master/permissions.cpp src/master/plugins.cpp src/master/sections.cpp
+        src/master/selection.cpp src/master/session.cpp src/master/sitecommands.cpp src/master/slavecommands.cpp src/master/slaves.cpp
+        src/master/text.cpp src/master/transfercommands.cpp src/master/usercommands.cpp src/master/vfs.cpp
+        src/plugins/audiorules.cpp src/plugins/bundled.cpp src/plugins/releases.cpp src/plugins/rescan.cpp
+        src/plugins/zipscript.cpp src/plugins/zipscriptsettings.cpp)
 target_include_directories(mastercore PUBLIC src/master include)
 target_link_libraries(mastercore PUBLIC common ${CMAKE_DL_LIBS})
 
@@ -79,7 +81,7 @@ if(BUILD_TESTING)
     add_test(NAME master COMMAND master_test)
 
     add_executable(site_test tests/site_test.cpp)
-    target_link_libraries(site_test PRIVATE OpenSSL::SSL OpenSSL::Crypto Threads::Threads)
+    target_link_libraries(site_test PRIVATE OpenSSL::SSL OpenSSL::Crypto ZLIB::ZLIB Threads::Threads)
     add_dependencies(site_test drftpd-master drftpd-slave example)
     add_test(NAME site COMMAND site_test ${CMAKE_CURRENT_BINARY_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/..)
 

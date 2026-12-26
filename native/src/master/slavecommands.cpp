@@ -24,11 +24,6 @@ namespace drftpd {
 
 namespace {
 
-std::string lower(std::string text) {
-    std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return char(tolower(c)); });
-    return text;
-}
-
 std::string percent(int64_t part, int64_t total) {
     return total == 0 ? "n/a" : std::to_string(int64_t(double(part) * 100 / double(total))) + "%";
 }
@@ -75,10 +70,10 @@ void addStatus(Call &call, Reply &reply, const Slave &slave, bool more) {
 
 /** The slaves whose names start with the argument, or with default.slave.output. */
 std::vector<SlavePtr> chosen(Call &call, bool more) {
-    std::string start = lower(call.argument.empty() || more ? call.master.config()->get("default.slave.output", "all")
+    std::string start = lowerCase(call.argument.empty() || more ? call.master.config()->get("default.slave.output", "all")
                                                             : call.argument);
     std::vector<SlavePtr> slaves = call.master.slaves.all();
-    std::erase_if(slaves, [&](const SlavePtr &s) { return start != "all" && lower(s->name()).rfind(start, 0) != 0; });
+    std::erase_if(slaves, [&](const SlavePtr &s) { return start != "all" && lowerCase(s->name()).rfind(start, 0) != 0; });
     return slaves;
 }
 
@@ -94,7 +89,7 @@ Reply slaves(Call &call) {
 Reply oneSlave(Call &call) {
     call.required();
     std::vector<std::string> words = call.words();
-    std::string option = words.size() > 1 ? lower(words[1]) : "";
+    std::string option = words.size() > 1 ? lowerCase(words[1]) : "";
     SlavePtr slave = call.master.slaves.find(words[0]);
     Reply reply = replies::ok();
     if (!slave) {
@@ -194,7 +189,7 @@ Reply slaveSettings(Call &call) {
     if (words.size() == 1) {
         return showSettings(call, *slave);
     }
-    std::string command = lower(words[1]), first = words.size() > 2 ? words[2] : "";
+    std::string command = lowerCase(words[1]), first = words.size() > 2 ? words[2] : "";
     if (command == "set" && words.size() == 4) {
         return set(call, *slave, first, words[3]);
     }
@@ -305,7 +300,7 @@ Reply diskFree(Call &call) {
 Reply slaveSelect(Call &call) {
     call.required();
     std::vector<std::string> words = call.words();
-    std::string type = lower(words[0]);
+    std::string type = lowerCase(words[0]);
     if (words.size() < 2 || words[1][0] != '/' || (type != "up" && type != "down" && type != "jobup"
             && type != "jobdown")) {
         throw ImproperUsage();

@@ -18,6 +18,7 @@
 #pragma once
 
 #include "util.h"
+#include "vfs.h"
 
 #include "drftpd/plugin.h"
 
@@ -44,6 +45,16 @@ using CommandBlocks = std::map<std::string, std::map<std::string, std::string>>;
 /** From each .conf of the directory, or its .dist. Throws std::runtime_error. */
 CommandBlocks loadCommandBlocks(const std::string &directory);
 
+/** A transfer that has ended, well or not. */
+struct FinishedTransfer {
+    std::string path; // the file may be deleted by now
+    std::string slave;
+    int64_t bytes = 0, millis = 0;
+    int64_t checksum = 0; // of what was transferred; 0 when it is not known
+    bool resumed = false; // that is only a part of the file then
+    Vfs::Ref file = nullptr;
+};
+
 struct Call {
     Master &master;
     Session &session;
@@ -52,6 +63,9 @@ struct Call {
     std::string user;     // who is logged in, or empty
     std::map<std::string, std::string> settings = {};
     int64_t minSpeed = 0, maxSpeed = 0; // of a transfer, bytes per second
+    // For what runs after the command:
+    std::optional<FinishedTransfer> transfer = {}; // STOR and RETR, when it has started
+    std::vector<Entry> removed = {};               // DELE and SITE WIPE
 
     const std::string &required() const; // the argument; throws ImproperUsage without one
     std::vector<std::string> words() const;
@@ -111,6 +125,9 @@ Reply badName();      // 553
 Reply exists();       // 553
 Reply noSlave();      // 450
 }
+
+/** Takes the credits and the statistics of the upload back; false when there is no such user any more. */
+bool revokeUpload(Master &master, const Entry &file);
 
 void addFileCommands(Commands &commands);
 void addTransferCommands(Commands &commands);

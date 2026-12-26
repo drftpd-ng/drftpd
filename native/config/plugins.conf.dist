@@ -5,3 +5,8 @@
 # A plugin is a program that the master trusts: it can do everything that the master can do.
 #
 # plugin.1=example
+
+# The plugins that are part of the master are on when their file in config/plugins (or its .dist) exists. To turn
+# some of them off: disabled=zipscript
+#
+# disabled=

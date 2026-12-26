@@ -1,0 +1,46 @@
+/*
+ * This file is part of DrFTPD, Distributed FTP Daemon.
+ *
+ * DrFTPD is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU General Public License
+ * as published by the Free Software Foundation; either version 2
+ * of the License, or (at your option) any later version.
+ *
+ * DrFTPD is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with DrFTPD; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
+ */
+
+#include "bundled.h"
+
+#include "master.h"
+#include "zipscript.h"
+
+#include <filesystem>
+#include <set>
+#include <sstream>
+
+namespace drftpd {
+
+void addBundledPlugins(Master &master) {
+    auto exists = [](const std::string &name) {
+        return std::filesystem::exists(configPath(name)) || std::filesystem::exists(configPath(name) + ".dist");
+    };
+    std::set<std::string> disabled;
+    if (exists("plugins.conf")) {
+        std::istringstream names(Properties::loadConfig("plugins.conf").get("disabled", ""));
+        for (std::string name; names >> name;) {
+            disabled.insert(name);
+        }
+    }
+    if (!disabled.count("zipscript") && exists("plugins/zipscript.conf")) {
+        master.plugins.add(std::make_unique<Zipscript>(master), "zipscript");
+    }
+}
+
+} // namespace drftpd

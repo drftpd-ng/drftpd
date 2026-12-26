@@ -94,12 +94,12 @@ Reply pwd(Call &call) {
     return {257, "\"" + call.session.directory() + "\" is current directory"};
 }
 
-/** Takes the credits and the statistics of the upload back. */
-void revokeUpload(Master &master, const Entry &file, Reply &reply) {
+} // namespace
+
+bool revokeUpload(Master &master, const Entry &file) {
     std::optional<User> owner = master.accounts.user(file.user);
     if (!owner || owner->isDeleted()) {
-        reply.add("User " + file.user + " does not exist, cannot remove credits on deletion");
-        return;
+        return false;
     }
     auto permissions = master.permissions();
     std::string directory = parentOf(file.path);
@@ -126,7 +126,10 @@ void revokeUpload(Master &master, const Entry &file, Reply &reply) {
             }
         }
     });
+    return true;
 }
+
+namespace {
 
 Reply dele(Call &call) {
     if (call.argument.empty()) {
@@ -141,8 +144,9 @@ Reply dele(Call &call) {
         }
         call.master.files.checkDelete(user, entry);
         call.master.files.remove(entry);
-        if (entry.isFile()) {
-            revokeUpload(call.master, entry, reply);
+        call.removed = {entry};
+        if (entry.isFile() && !revokeUpload(call.master, entry)) {
+            reply.add("User " + entry.user + " does not exist, cannot remove credits on deletion");
         }
         publish(call, entry.isDirectory() ? plugin::Event::DirectoryRemoved : plugin::Event::FileRemoved, entry.path);
     } catch (const VfsError &e) {
@@ -205,7 +209,7 @@ Reply rnto(Call &call) {
     if (call.session.renameFrom.empty()) {
         return replies::badSequence();
     }
-    Files files = call.master.files;
+    const Files &files = call.master.files;
     User user = call.account();
     Entry from = files.get(user, std::exchange(call.session.renameFrom, ""));
     std::string wanted = pathOf(call, call.argument), name = nameOf(wanted);
@@ -325,7 +329,7 @@ Reply siteWipe(Call &call) {
     if (name.empty()) {
         return replies::syntaxError();
     }
-    Files files = call.master.files;
+    const Files &files = call.master.files;
     User user = call.account();
     try {
         Entry entry = files.get(user, pathOf(call, name));
@@ -346,6 +350,7 @@ Reply siteWipe(Call &call) {
         }
         for (const Entry &victim : victims) {
             files.remove(victim);
+            call.removed.push_back(victim);
             publish(call, victim.isDirectory() ? plugin::Event::DirectoryRemoved : plugin::Event::FileRemoved,
                     victim.path);
         }

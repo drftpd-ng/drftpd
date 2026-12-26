@@ -18,6 +18,7 @@
 #include "text.h"
 
 #include "json.h"
+#include "passwords.h"
 
 #include <algorithm>
 #include <charconv>
@@ -183,7 +184,8 @@ Theme::Theme(const std::string &directory) {
         std::string own = file.substr(0, file.size() - suffix.size());
         for (const std::string &name : {own, file}) {
             if (std::filesystem::exists(name)) {
-                Properties properties = Properties::loadFile(name);
+                std::string content = readFile(name);
+                Properties properties = Properties::parse(isValidUtf8(content) ? content : fromLatin1(content));
                 _texts.insert(properties.all().begin(), properties.all().end()); // the first one counts
             }
         }

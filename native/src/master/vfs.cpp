@@ -84,6 +84,7 @@ struct FileNode : Vfs::Node {
     struct Transient {
         std::vector<std::shared_ptr<ActiveTransfer>> transfers;
         std::map<Name, int64_t> receivedAt;
+        bool awaitsUpload = false;
     };
     FileNode() : Node(Entry::File) {}
     std::vector<Name> slaves;
@@ -135,6 +136,7 @@ Entry entryOf(const Vfs::Node &node) {
         std::sort(e.slaves.begin(), e.slaves.end());
         e.checksum = file.checksum;
         e.transferTime = file.transferTime;
+        e.uploading = file.now && file.now->awaitsUpload;
         for (const auto &transfer : file.now ? file.now->transfers : std::vector<std::shared_ptr<ActiveTransfer>>()) {
             (transfer->isUpload() ? e.uploading : e.downloading) = true;
         }
@@ -860,15 +862,36 @@ void Vfs::countDownload(const std::string &path, int64_t millis) {
 
 // ---- transfers ----
 
-Vfs::Ref Vfs::transferStarted(const std::string &path, const std::shared_ptr<ActiveTransfer> &transfer) {
+Vfs::Ref Vfs::createUpload(const std::string &path, const std::string &user, const std::string &group,
+                           const std::string &slave) {
+    checkName(nameOf(path));
+    Lock lock(_mutex);
+    makeFile(*directory(parentOf(path)), nameOf(path), user, group, slave, 0, nowMillis());
+    Ref node = lookup(path);
+    FileNode &file = asFile(*node);
+    file.now = std::make_unique<FileNode::Transient>();
+    file.now->awaitsUpload = true;
+    return node;
+}
+
+Vfs::Ref Vfs::fileAt(const std::string &path) {
     Lock lock(_mutex);
     Ref node = lookup(path);
-    FileNode &file = requireFile(node, path);
+    requireFile(node, path);
+    return node;
+}
+
+void Vfs::transferStarted(const Ref &node, const std::shared_ptr<ActiveTransfer> &transfer) {
+    Lock lock(_mutex);
+    if (node->deleted) {
+        throw VfsError(VfsError::NotFound, "The file was deleted before the transfer started");
+    }
+    FileNode &file = asFile(*node);
     if (!file.now) {
         file.now = std::make_unique<FileNode::Transient>();
     }
     file.now->transfers.push_back(transfer);
-    return node;
+    file.now->awaitsUpload = false;
 }
 
 void Vfs::transferEnded(const Ref &node, const std::shared_ptr<ActiveTransfer> &transfer) {
@@ -884,6 +907,11 @@ void Vfs::transferEnded(const Ref &node, const std::shared_ptr<ActiveTransfer> &
     if (file.now->transfers.empty() && file.now->receivedAt.empty()) {
         file.now.reset();
     }
+}
+
+std::optional<Entry> Vfs::find(const Ref &node) {
+    Lock lock(_mutex);
+    return !node || node->deleted ? std::nullopt : std::optional(entryOf(*node));
 }
 
 std::string Vfs::pathOf(const Ref &node) {

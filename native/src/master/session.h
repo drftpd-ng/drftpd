@@ -111,6 +111,8 @@ public:
                  const std::function<void()> &update);
     /** The command that is running gets no reply of its own then. */
     bool isAborted() const { return _aborted; }
+    /** For commands that take long: whether to stop, because of an ABOR or the end of the connection. */
+    bool shouldStop();
 
     /** The values that the texts of the theme can use, about a user and in general. */
     static Values values(const std::optional<User> &user);
@@ -125,6 +127,7 @@ private:
     /** Waits for something from the client, stop() or the other descriptor. */
     void waitForInput(int timeoutMillis, int otherFd = -1);
     void readInput();
+    bool takeAbort(); // from the lines that have arrived
     void send(const std::string &bytes);
 
     DataStream _stream;

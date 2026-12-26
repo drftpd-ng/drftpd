@@ -138,6 +138,24 @@ void Files::walk(const Entry &entry, const std::function<void(const Entry &)> &v
 }
 
 void Files::remove(const Entry &entry) const {
+    struct Removing { // until this is over, nobody can make a new file with the name
+        const Files &files;
+        const std::string &path;
+        Removing(const Files &f, const std::string &p) : files(f), path(p) {
+            std::lock_guard lock(files._mutex);
+            if (!files._removing.insert(path).second) {
+                throw VfsError(VfsError::NotFound, path + " does not exist");
+            }
+        }
+        ~Removing() {
+            std::lock_guard lock(files._mutex);
+            files._removing.erase(path);
+        }
+    } removing(*this, entry.path);
+    std::optional<Entry> now = _master.vfs.find(entry.path);
+    if (!now || now->type != entry.type || now->created != entry.created) { // somebody else was faster
+        throw VfsError(VfsError::NotFound, entry.path + " does not exist");
+    }
     if (entry.isFile()) {
         _master.slaves.deleteFile(entry.path, entry.slaves);
     } else if (entry.isDirectory()) {

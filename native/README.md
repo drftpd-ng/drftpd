@@ -5,8 +5,8 @@ This is where DrFTPD 6.0 is written. The plan and the open questions are in
 
 - `drftpd-slave` connects to the unchanged Java master of 5.0, or to the C++ master, in place of a Java slave.
 - `drftpd-master` has the core of the master: users and groups, permissions, the file system, slaves, FTP with TLS,
-  and the `SITE` commands of the core. It works on the data of a 5.0 site, with slaves in C++ or Java. The bundled
-  plugins (zipscript, sitebot, statistics, nukes and so on) are not converted yet.
+  and the `SITE` commands of the core. It works on the data of a 5.0 site, with slaves in C++ or Java. Of the bundled
+  plugins it has zipscript; the others (sitebot, statistics, nukes and so on) are not converted yet.
 
 Both are development versions: try them on a test site, the master on a copy of the site.
 
@@ -23,7 +23,7 @@ Built and tested on Linux x86-64 with GCC and Clang. The code is meant for macOS
 there yet. Windows is not supported.
 
 `-DDRFTPD_SANITIZE=ON` builds with the address and undefined behaviour sanitizers, `-DDRFTPD_TSAN=ON` with the thread
-sanitizer. The test `site` starts a master and a slave with the example plugin and uses them through FTP. The test
+sanitizer. The test `site` starts a master and a slave with zipscript and the example plugin and uses them through FTP. The test
 `interop` reads every message of the slave and of the master with the real Java classes. It runs when there is a
 Java 25 on the PATH and `mvn install` has filled `runtime/`.
 
@@ -62,6 +62,15 @@ The commands come from `config/commands/ftp/*.conf`, as before. At the start the
 have yet in one warning, and answers them with `502`. `SITE RELOAD` reads the configuration again. `SIGTERM` and
 `SITE SHUTDOWN` write everything to disk and end it.
 
+## Bundled plugins
+
+They are part of `drftpd-master`, and use the configuration, themes and data of 5.0. One is on when its file in
+`config/plugins` (or its `.dist`) exists, unless `disabled=` in `config/plugins.conf` names it.
+
+- **zipscript**: checks uploads against the `.sfv`, zip files and the audio rules; status bar, missing files, race
+  results, MP3, FLAC and DIZ information, the `.m3u` and race files, and `SITE RESCAN`. Still missing: the messages
+  for IRC, which come with the sitebot, and the fields for the search index.
+
 ## Plugins
 
 A plugin is a shared library that uses only the header [`drftpd/plugin.h`](include/drftpd/plugin.h) and the C++
@@ -94,6 +103,10 @@ The interface can still change until 6.0 is released.
   listings and Latin-1 in replies.
 - Texts are read as UTF-8, whatever the locale is.
 - `SITE HELP` also finds the commands of `SITE` when `SITE` is part of the search.
+- After an upload, zipscript shows the tags of that MP3 or FLAC file, not those of the first one of the release.
+- After a resumed upload, zipscript checks the whole file.
+- `SITE RESCAN` leaves out files that are still being uploaded, also checks directories that have only zip files, and
+  stops with `ABOR`.
 
 ## Layout
 
@@ -119,7 +132,14 @@ The interface can still change until 6.0 is released.
 | `vfs`, `files`, `metadata`, `json` | the file system and what is stored of it |
 | `accounts`, `passwords`, `permissions`, `pattern` | users, groups, `perms.conf` |
 | `slaves`, `selection` | the slaves, and which one gets a transfer |
+| `sections` | `sections.conf` and the directories of dated sections |
 | `plugins` | loads plugins and does what they ask for |
 | `text` | themes, sizes, times |
+
+| Files in `src/plugins/` | |
+| --- | --- |
+| `bundled` | which of these plugins are on |
+| `releases` | what `.sfv`, zip and audio files tell about a release |
+| `zipscript`, `zipscriptsettings`, `audiorules`, `rescan` | zipscript |
 
 `casetable.inc` is written by `tools/GenCaseTable.java`: file names must sort as they do in the Java master.

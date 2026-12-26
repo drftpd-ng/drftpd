@@ -537,7 +537,25 @@ Reply replyOf(Call &call, const SlaveTransfer::Status &status, bool isUpload, bo
     return Reply(426, text + (isUpload && isDeleted ? ", deleting file" : "")).add(status.error);
 }
 
-void countTransfer(Call &call, const SlaveTransfer::Status &status, bool isUpload, const std::string &directory) {
+/** After the plugins: what they delete does not count, and nobody hears of it. */
+void countTransfer(Call &call, const Reply &reply, bool isUpload) {
+    if (!call.transfer || (isUpload && !call.master.vfs.find(call.transfer->file))) {
+        return;
+    }
+    const FinishedTransfer &transfer = *call.transfer;
+    if (reply.code == 226) {
+        plugin::Event event{isUpload ? plugin::Event::Uploaded : plugin::Event::Downloaded};
+        event.user = call.user;
+        event.path = transfer.path;
+        event.slave = transfer.slave;
+        event.bytes = transfer.bytes;
+        event.millis = transfer.millis;
+        call.master.publish(event);
+    }
+    if (transfer.bytes <= 0) {
+        return;
+    }
+    std::string directory = parentOf(transfer.path);
     Master &master = call.master;
     User user = call.account();
     auto permissions = master.permissions();
@@ -545,9 +563,9 @@ void countTransfer(Call &call, const SlaveTransfer::Status &status, bool isUploa
                              : -permissions->creditLoss(user, master.accounts, directory);
     bool counts = !permissions->checkPath(isUpload ? "nostatsup" : "nostatsdn", &user, master.accounts, directory);
     master.accounts.update(user.name, [&](User &u) {
-        u.credits += int64_t(factor * double(status.transferred));
+        u.credits += int64_t(factor * double(transfer.bytes));
         if (counts) {
-            (isUpload ? u.uploaded : u.downloaded).add(status.transferred, 1, status.elapsed);
+            (isUpload ? u.uploaded : u.downloaded).add(transfer.bytes, 1, transfer.millis);
         }
     });
 }
@@ -565,29 +583,26 @@ Reply runTransfer(Call &call, const User &user, bool isUpload) {
         }
     }
     bool started = false;
+    Vfs::Ref file;
     if (isUpload) {
-        master.vfs.createFile(plan.path, user.name, user.group, plan.slave->name());
+        file = master.vfs.createUpload(plan.path, user.name, user.group, plan.slave->name());
     }
-    auto deleteEmpty = [&] {
-        std::optional<Entry> file = isUpload ? master.vfs.find(plan.path) : std::nullopt;
-        if (file && !started) {
-            master.vfs.remove(plan.path);
-        }
-    };
     if (plan.mode == TransferPlan::Active) {
         try {
             plan.transfer = plan.slave->connect(plan.target->first, plan.target->second, session.encryptData,
                                                 session.tlsClient);
         } catch (const std::exception &e) {
-            deleteEmpty();
+            if (master.vfs.find(file)) {
+                master.vfs.remove(plan.path);
+            }
             return replies::noSlave().add(e.what());
         }
     }
     std::shared_ptr<SlaveTransfer> transfer = plan.transfer;
-    Vfs::Ref file;
     SlaveTransfer::Status status;
     try {
-        file = master.vfs.transferStarted(plan.path, transfer);
+        file = file ? file : master.vfs.fileAt(plan.path);
+        master.vfs.transferStarted(file, transfer);
         session.print({150, "File status okay; about to open data connection " + std::string(isUpload ? "to " : "from ")
                 + plan.slave->name() + "."});
         transfer->start(isUpload ? Direction::Upload : Direction::Download, plan.path, session.type, plan.position,
@@ -607,14 +622,14 @@ Reply runTransfer(Call &call, const User &user, bool isUpload) {
         status.error = e.what();
     }
 
-    std::string path = file ? master.vfs.pathOf(file) : plan.path, directory = parentOf(path.empty() ? plan.path : path);
+    std::string path = file ? master.vfs.pathOf(file) : "";
     if (isUpload && !path.empty()) {
         try {
             bool deletes = status.transferred == 0
                     || (session.isAborted() && master.config()->isTrue("delete.upload.on.abort", false));
             if (deletes) {
                 master.vfs.transferEnded(file, transfer);
-                std::optional<Entry> entry = master.vfs.find(path);
+                std::optional<Entry> entry = master.vfs.find(file);
                 if (entry && status.transferred == 0 && !started) {
                     master.vfs.remove(path);
                 } else if (entry) {
@@ -641,17 +656,14 @@ Reply runTransfer(Call &call, const User &user, bool isUpload) {
         }
     }
 
-    if (started && status.transferred > 0 && (!isUpload || !path.empty())) {
-        countTransfer(call, status, isUpload, directory);
+    if (isUpload && path.empty() && started && !master.vfs.find(plan.path)) {
+        // Deleted meanwhile, maybe before the slave made the file
+        master.slaves.deleteFile(plan.path, {plan.slave->name()});
     }
-    if (!status.failed) {
-        plugin::Event event{isUpload ? plugin::Event::Uploaded : plugin::Event::Downloaded};
-        event.user = user.name;
-        event.path = path;
-        event.slave = plan.slave->name();
-        event.bytes = status.transferred;
-        event.millis = status.elapsed;
-        master.publish(event);
+
+    if (started) {
+        call.transfer = {path.empty() ? plan.path : path, plan.slave->name(), status.transferred, status.elapsed,
+                status.checksum, plan.position > 0, file};
     }
     return replyOf(call, status, isUpload, path.empty());
 }
@@ -682,6 +694,9 @@ void addTransferCommands(Commands &commands) {
     for (const auto &[name, command] : all) {
         commands.add(std::string("DataConnectionHandler.do") + name, command);
     }
+    constexpr int AFTER_PLUGINS = 1000000;
+    commands.after("RETR", AFTER_PLUGINS, [](Call &call, Reply &reply) { countTransfer(call, reply, false); });
+    commands.after("STOR", AFTER_PLUGINS, [](Call &call, Reply &reply) { countTransfer(call, reply, true); });
 }
 
 } // namespace drftpd
