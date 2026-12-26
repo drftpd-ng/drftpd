@@ -70,6 +70,8 @@ They are part of `drftpd-master`, and use the configuration, themes and data of 
 - **zipscript**: checks uploads against the `.sfv`, zip files and the audio rules; status bar, missing files, race
   results, MP3, FLAC and DIZ information, the `.m3u` and race files, and `SITE RESCAN`. Still missing: the messages
   for IRC, which come with the sitebot, and the fields for the search index.
+- **autonuke**: nukes incomplete and empty releases, and those without a file that they need. Without the messages for
+  IRC, too. `interval` in `autonuke.conf` is the time between two checks in seconds (default 60).
 
 ## Plugins
 
@@ -144,6 +146,7 @@ The interface can still change until 6.0 is released.
 | --- | --- |
 | `bundled` | which of these plugins are on |
 | `releases` | what `.sfv`, zip and audio files tell about a release |
+| `autonuke` | autonuke |
 | `zipscript`, `zipscriptsettings`, `audiorules`, `rescan` | zipscript |
 
 `casetable.inc` is written by `tools/GenCaseTable.java`: file names must sort as they do in the Java master.

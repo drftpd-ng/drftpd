@@ -52,7 +52,7 @@ add_library(mastercore STATIC src/master/accountrules.cpp src/master/accounts.cp
         src/master/nukes.cpp src/master/pattern.cpp src/master/permissions.cpp src/master/plugins.cpp src/master/sections.cpp
         src/master/selection.cpp src/master/session.cpp src/master/sitecommands.cpp src/master/slavecommands.cpp src/master/slaves.cpp
         src/master/text.cpp src/master/transfercommands.cpp src/master/usercommands.cpp src/master/vfs.cpp
-        src/plugins/audiorules.cpp src/plugins/bundled.cpp src/plugins/releases.cpp src/plugins/rescan.cpp
+        src/plugins/audiorules.cpp src/plugins/autonuke.cpp src/plugins/bundled.cpp src/plugins/releases.cpp src/plugins/rescan.cpp
         src/plugins/zipscript.cpp src/plugins/zipscriptsettings.cpp)
 target_include_directories(mastercore PUBLIC src/master include)
 target_link_libraries(mastercore PUBLIC common ${CMAKE_DL_LIBS})

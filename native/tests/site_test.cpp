@@ -387,6 +387,30 @@ void testNukes(Client &ftp) {
     ftp.command("SITE CHANGE bob credits 0B");
 }
 
+void testAutoNuke(Client &ftp) {
+    std::string content = "x", sfv = "a.txt 00000000\r\n";
+    for (const char *path : {"/AN", "/NEW", "/NEW/good", "/NEW/bad", "/NEW/bad/CD1", "/NEW/approved"}) {
+        CHECK_EQUAL(ftp.command(std::string("MKD ") + path).substr(0, 3), "257");
+    }
+    CHECK_EQUAL(ftp.transfer("STOR /NEW/good/x.nfo", content, true).substr(0, 3), "226");
+    CHECK_EQUAL(ftp.transfer("STOR /NEW/bad/x.nfo", content, true).substr(0, 3), "226");
+    CHECK_EQUAL(ftp.transfer("STOR /NEW/bad/CD1/x.sfv", sfv, true).substr(0, 3), "226");
+    for (const char *name : {"good", "bad", "approved"}) {
+        ftp.command(std::string("RNFR /NEW/") + name);
+        CHECK_EQUAL(ftp.command(std::string("RNTO /AN/") + name).substr(0, 3), "250");
+    }
+    CHECK_EQUAL(ftp.command("SITE APPROVE /AN/approved").substr(0, 3), "200");
+    CHECK_EQUAL(ftp.command("SITE AUTONUKESCAN NEW").substr(0, 3), "500"); // which is excluded
+    CHECK(contains(ftp.command("SITE AUTONUKESCAN AN"), "200 Finished"));
+    CHECK_EQUAL(ftp.command("MKD /AN/empty").substr(0, 3), "257");
+    CHECK(waitFor([&] { return contains(ftp.command("SITE NUKES AN"), "/AN/bad - Multiplier: 3"); }));
+    CHECK(waitFor([&] { return contains(ftp.command("SITE AUTONUKES"), "/AN/empty [ AutoNuke: "); }));
+    CHECK_EQUAL(ftp.command("SITE DELQUEUE /AN/good").substr(0, 3), "500");
+    CHECK_EQUAL(ftp.command("SITE DELQUEUE /AN/empty").substr(0, 3), "200");
+    CHECK(contains(ftp.command("SITE AUTONUKES"), "Queue empty"));
+    CHECK(!contains(ftp.command("SITE NUKES"), "/AN/good") && !contains(ftp.command("SITE NUKES"), "/AN/approved"));
+}
+
 void testAccountRules(Client &ftp, int port) {
     CHECK(contains(ftp.command("SITE ADDUSER eve abc"), "Unable to add PASSWORD"));
     CHECK(contains(ftp.command("SITE CHPASS bob abc"), "Unable to add PASSWORD"));
@@ -529,6 +553,11 @@ void test(const fs::path &programs, const fs::path &source, const fs::path &site
     fs::copy(zipscript, master / "config", fs::copy_options::recursive);
     configure(zipscript / "plugins/zipscript.conf.dist", master / "config/plugins/zipscript.conf",
             {{"sfvfirst.pathcheck", "/REL/*"}});
+    fs::copy(source / "src/plugins/autonuke/src/main/resources/master/config", master / "config",
+             fs::copy_options::recursive);
+    write(master / "config/plugins/autonuke.conf", "debug=false\ninterval=1\nexclude.sections=NEW\n"
+            "1.type=Incomplete\n1.section=AN\n1.minage=0\n1.nuke.delay=0\n1.subdirs=^CD.$\n1.nuke.mult=3\n"
+            "2.type=Empty\n2.section=AN\n2.minage=0\n");
     writeKeystore(master / "config/drftpd.key");
     writeKeystore(slave / "config/drftpd.key");
     const std::string slavePort = std::to_string(freePort());
@@ -584,6 +613,7 @@ void test(const fs::path &programs, const fs::path &source, const fs::path &site
         testFiles(ftp);
         testUsers(ftp, port);
         testNukes(ftp);
+        testAutoNuke(ftp);
         testAccountRules(ftp, port);
         testPlugin(ftp, master / "config");
         testZipscript(ftp);

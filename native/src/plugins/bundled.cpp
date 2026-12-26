@@ -18,6 +18,7 @@
 
 #include "bundled.h"
 
+#include "autonuke.h"
 #include "master.h"
 #include "zipscript.h"
 
@@ -43,6 +44,7 @@ void addBundledPlugins(Master &master) {
             master.plugins.add(std::move(plugin), name);
         }
     };
+    add(std::make_unique<AutoNuke>(master), "autonuke");
     add(std::make_unique<Zipscript>(master), "zipscript");
 }
 
