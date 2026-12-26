@@ -55,7 +55,7 @@ Sending the list of 100,000 existing files at slave start took about two minutes
 
 1. **Slave core.** Done as a first version in `native/`: transfers, TLS, disk selection, the file list at start, SFV and zip checks. It works with the Java 5.0 master.
 2. **The rest of the slave**: the slave halves of zipscript (FLAC, MP3), mediainfo, imdb, srr and speedtest-net. Done: a site can replace its slaves without losing a feature.
-3. **Master core**: file system and its storage, users and groups, slave manager, FTP commands, `perms.conf`, sections, events. It speaks the same slave protocol, so it can be tested with Java and C++ slaves. Done as a first version, with the interface for plugins; without `SITE FAIRNESS` and most searches, which follow with the plugins that use them.
+3. **Master core**: file system and its storage, users and groups, slave manager, FTP commands, `perms.conf`, sections, events. It speaks the same slave protocol, so it can be tested with Java and C++ slaves. Done as a first version, with the interface for plugins.
 4. **Plugins**, the most used first: zipscript, dupecheck, autonuke, jobs and mirror, statistics, sitebot; then the others. They are part of the master program. Done, all but dupecheck.
 5. **A new wire format.** Once no Java part is left on the connection, a small binary format replaces Java serialization. Master and slave of different versions then agree on a protocol version when they connect.
 
@@ -75,7 +75,7 @@ A 6.0.0 release comes after step 4. Until then the versions from this branch are
 
 ### Site data
 
-6.0 reads the files of a 5.0 site as they are: `.conf` files, users and groups with their password hashes, slaves and the file system in `userdata/`. The JSON there holds Java class names, but no more than a reader can handle. The Lucene index is neither read nor changed. The first start of a release will make a backup; the test versions do not do that yet. Upgrading from 4.x goes through 5.0.
+6.0 reads the files of a 5.0 site as they are: `.conf` files, users and groups with their password hashes, slaves and the file system in `userdata/`. The JSON there holds Java class names, but no more than a reader can handle. The Lucene index is neither read nor changed. The first start copies `userdata/`, without that index, to a directory in it. Upgrading from 4.x goes through 5.0.
 
 ### Plugins
 

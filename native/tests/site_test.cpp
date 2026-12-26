@@ -1129,6 +1129,24 @@ void testMirror(Client &ftp, const std::string &slaveProgram, const fs::path &di
     CHECK_EQUAL(ftp.command("SITE DELSLAVE s2").substr(0, 3), "200");
 }
 
+void testDoctor(Client &ftp) {
+    std::string reply = ftp.command("SITE DOCTOR");
+    CHECK(contains(reply, " definitions in commands/irc") && contains(reply, "OK   network: master.ip: all interfaces"));
+    CHECK(contains(reply, " tls: certificate for FTP clients (config/drftpd.key) "));
+    CHECK(contains(reply, "s1 is online, ") && contains(reply, "s1 has no pasv_addr, clients are given 127.0.0.1 (loopback)"));
+    CHECK(contains(reply, " OK, ") && contains(reply, " 0 FAIL"));
+    reply = ftp.command("SITE DOCTOR Slaves");
+    CHECK(contains(reply, "s1 is online, ") && !contains(reply, "tls"));
+    CHECK_EQUAL(ftp.command("SITE DOCTOR nothing").substr(0, 3), "501");
+
+    CHECK(contains(ftp.command("SITE FAIRNESS"), "[user] drftpd ["));
+    CHECK(contains(ftp.command("SITE FAIRNESS drftpd"), "[Fairness-Ratio: "));
+    CHECK(contains(ftp.command("SITE FAIRNESS =siteop"), "[user] drftpd ["));
+    CHECK_EQUAL(ftp.command("SITE FAIRNESS nobody").substr(0, 3), "550");
+    CHECK_EQUAL(ftp.command("SITE FAIRNESS =nothing").substr(0, 3), "550");
+    CHECK_EQUAL(ftp.command("SITE FAIRNESS a b").substr(0, 3), "501");
+}
+
 void testFind(Client &ftp, int port) {
     std::string content(3000, 'f'), listing;
     for (const char *path : {"/FD", "/FD/Some.Show.S01-GRP", "/FD/other_dir", "/FE", "/FE/some.show.s01-grp"}) {
@@ -1458,6 +1476,7 @@ void test(const fs::path &programs, const fs::path &source, const fs::path &site
         testTraffic(ftp, port);
         testTrial(ftp);
         testStatus(ftp);
+        testDoctor(ftp);
         testMirror(ftp, slaveProgram, second, master / "config/plugins/archive.conf");
         testFind(ftp, port);
         testAccountRules(ftp, port);
@@ -1470,6 +1489,8 @@ void test(const fs::path &programs, const fs::path &source, const fs::path &site
         write(slave / "site/dir/new", "12345");
         Program running(masterProgram, master);
         CHECK(waitFor(listens));
+        CHECK(fs::exists(master / "userdata/backup-6.0.txt")); // of the first start, which had nothing to copy
+        CHECK(!contains(running.output(), "First start with this data"));
         Client ftp(port);
         ftp.secure();
         CHECK(ftp.login("bob", "ABcd1efgh!"));

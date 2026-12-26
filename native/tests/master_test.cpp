@@ -19,6 +19,8 @@
 #include "json.h"
 #include "permissions.h"
 #include "selection.h"
+#include "backup.h"
+#include "doctor.h"
 #include "text.h"
 #include "vfs.h"
 
@@ -47,6 +49,38 @@ struct TemporaryDirectory {
     ~TemporaryDirectory() { fs::remove_all(path); }
     std::string path;
 };
+
+void testBackup() {
+    TemporaryDirectory directory;
+    const fs::path data = fs::path(directory.path) / "userdata";
+    CHECK_EQUAL(backupBeforeFirstStart(data.string()), std::string()); // a new site
+    CHECK(fs::exists(data / "backup-6.0.txt"));
+    fs::create_directories(data / "users/javabeans");
+    fs::create_directories(data / "index");
+    std::ofstream(data / "users/javabeans/bob.json") << "bob";
+    std::ofstream(data / "nukebeans.json") << "nukes";
+    CHECK_EQUAL(backupBeforeFirstStart(data.string()), std::string()); // not the first start
+
+    fs::remove(data / "backup-6.0.txt");
+    fs::create_directories(data / "backup-part/users"); // of a start that was interrupted
+    fs::path copy = backupBeforeFirstStart(data.string());
+    CHECK(copy.parent_path() == data && copy.filename().string().starts_with("backup-before-6.0-"));
+    CHECK_EQUAL(fs::file_size(copy / "users/javabeans/bob.json"), size_t(3));
+    CHECK(fs::exists(copy / "nukebeans.json") && !fs::exists(copy / "index") && !fs::exists(data / "backup-part"));
+    CHECK((fs::status(copy).permissions() & (fs::perms::group_all | fs::perms::others_all)) == fs::perms::none);
+    CHECK_EQUAL(backupBeforeFirstStart(data.string()), std::string());
+    CHECK_THROWS(backupBeforeFirstStart((data / "nukebeans.json").string()), std::runtime_error);
+}
+
+void testDoctor() {
+    const int64_t day = 24 * 60 * 60 * 1000;
+    auto line = [&](int64_t now) { return checkValidity("x", {10 * day, 100 * day}, now * day).line(); };
+    CHECK_EQUAL(line(9), std::string("FAIL tls: x is only valid from 1970-01-11, is the clock right?"));
+    CHECK_EQUAL(line(10), std::string("OK   tls: x is valid until 1970-04-11"));
+    CHECK_EQUAL(line(70), std::string("WARN tls: x expires on 1970-04-11"));
+    CHECK_EQUAL(line(100), std::string("FAIL tls: x expired on 1970-04-11"));
+    CHECK_EQUAL((Finding{Finding::Warn, "slaves", "a\r\nb"}).line(), std::string("WARN slaves: a  b"));
+}
 
 void testJson() {
     std::string text = "{\n  \"@type\": \"org.x.Y\",\n  \"a\": \"\\\"\\\\\\n\\u0001é\",\n  \"b\": -5,\n  \"c\": [\n    true,\n"
@@ -611,6 +645,8 @@ void testZipscript() {
 int main() {
     testLookup();
     testSitebot();
+    testBackup();
+    testDoctor();
     testJson();
     testPaths();
     testVfs();

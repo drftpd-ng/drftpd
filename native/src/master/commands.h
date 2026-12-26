@@ -92,6 +92,8 @@ public:
     /** Uses these blocks from now on. */
     void configure(CommandBlocks blocks);
     std::shared_ptr<const CommandBlocks> blocks() const;
+    /** What a block lacks, or nothing. */
+    static std::string problemOf(const std::map<std::string, std::string> &block);
     /** Whether there is code for the command. */
     bool isAvailable(const std::map<std::string, std::string> &block) const;
 

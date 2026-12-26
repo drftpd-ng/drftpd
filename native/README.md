@@ -54,9 +54,16 @@ Start it in a copy of a master directory of 5.0. It reads the same `config/` (or
     cd runtime/master
     /path/to/drftpd-master
 
+At the first start it copies `userdata/`, without the search index, to `userdata/backup-before-6.0-<time>` and leaves a
+note in `userdata/backup-6.0.txt`. It does not start when that fails. Delete the copy when you no longer need it, but
+keep the note: without it the next start makes another copy.
+
 It writes the users, groups, slaves and files in the format of 5.0, so the Java master can read them again. Before going
 back to Java, remove the files that you added to `config/commands/` for C++ plugins; afterwards run
 `SITE REBUILDINDEX`, because the C++ master leaves the search index alone.
+
+`SITE DOCTOR` checks the commands, addresses, certificates and slaves. `SITE REBUILDINDEX` and `REFRESHINDEX` have
+nothing to do here, because there is no index.
 
 The commands come from `config/commands/ftp/*.conf`, as before. At the start the master names the ones it does not
 have yet in one warning, and answers them with `502`. `SITE RELOAD` reads the configuration again. `SIGTERM` and
@@ -182,6 +189,8 @@ The interface can still change until 6.0 is released.
 | `nukes` | `SITE NUKE` and what belongs to it, `SITE APPROVE` |
 | `sections` | `sections.conf` and the directories of dated sections |
 | `plugins` | loads plugins and does what they ask for |
+| `backup` | copies the data before the first start |
+| `doctor` | `SITE DOCTOR` |
 | `text` | themes, sizes, times |
 
 | Files in `src/plugins/` | |

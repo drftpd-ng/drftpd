@@ -17,6 +17,8 @@
  */
 #include "master.h"
 
+#include "doctor.h"
+
 #include "../plugins/bundled.h"
 
 #include <algorithm>
@@ -66,6 +68,7 @@ Master::Master(const Properties &config)
     addStatsCommands(commands);
     addStatusCommands(commands);
     addAccountRuleCommands(commands);
+    addDoctorCommands(commands);
     selectionFilters["monthlytraffic"] = Selection::monthlyTraffic(
             [this](const std::string &slave, bool isReached, const std::string &message) {
         announce("slavequota", "", [=](Announcer &to) {
@@ -241,6 +244,26 @@ std::vector<std::string> Master::reload() {
 std::shared_ptr<const Properties> Master::config() const {
     std::lock_guard lock(_mutex);
     return _settings.config;
+}
+
+std::vector<std::string> Master::settingsForRestart() const {
+    auto config = this->config();
+    std::vector<std::string> changed;
+    try {
+        BindAddresses own = BindAddresses::resolve(*config, "master.ip");
+        if (own.text() != _addresses.text()) {
+            changed.push_back("master.ip");
+        }
+        if (BindAddresses::resolveRole(*config, "master.slave.ip", own).text() != slaves.addresses().text()) {
+            changed.push_back("master.slave.ip");
+        }
+        if (BindAddresses::resolveRole(*config, "master.data.ip", own).text() != _dataAddresses.text()) {
+            changed.push_back("master.data.ip");
+        }
+    } catch (const std::runtime_error &e) {
+        logDebug(std::string("The addresses can not be compared: ") + e.what());
+    }
+    return changed;
 }
 
 std::shared_ptr<const AccountRules> Master::accountRules() const {

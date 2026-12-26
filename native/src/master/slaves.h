@@ -94,6 +94,9 @@ private:
     Fd _ended[2];
 };
 
+/** "private", "loopback" and so on, or null for a public address. */
+const char *nonPublicKind(const Address &address);
+
 struct SlaveStatus {
     int64_t free = 0, total = 0;
     int uploads = 0, downloads = 0;

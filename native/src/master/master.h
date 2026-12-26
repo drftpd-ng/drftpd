@@ -72,6 +72,8 @@ public:
 
     // ---- settings; what is returned stays valid after a reload ----
     std::shared_ptr<const Properties> config() const;
+    /** The addresses in master.conf that are not those in use: they need a new start. */
+    std::vector<std::string> settingsForRestart() const;
     std::shared_ptr<const Permissions> permissions() const;
     std::shared_ptr<const AccountRules> accountRules() const;
     std::shared_ptr<const Theme> theme() const;

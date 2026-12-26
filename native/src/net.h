@@ -132,6 +132,15 @@ Fd acceptOne(int listener, int timeoutMillis, const std::atomic<bool> &stop);
 /** poll() for one descriptor; false when nothing happened in time. */
 bool waitFor(int fd, short events, int timeoutMillis);
 
+/** In milliseconds since 1970. */
+struct CertificateValidity {
+    int64_t from, until;
+};
+/** Of the certificate that a PKCS12 file has for its key. Throws NetError, which names the key of the password. */
+CertificateValidity validityInKeystore(const std::string &path, const std::string &password, const std::string &passwordKey);
+/** Of the first certificate in a PEM file. Throws NetError. */
+CertificateValidity validityInPem(const std::string &path);
+
 /** TLS settings and key of the data connections (ssl.*, protocol.N, cipher.*) or of the master link (master.ssl.*). */
 class TlsContext {
 public:
@@ -162,6 +171,7 @@ public:
     void askForCertificate(bool required);
 
 private:
+    friend CertificateValidity validityInKeystore(const std::string &, const std::string &, const std::string &);
     explicit TlsContext(const std::string &file);
     void configureLink(const Properties &p, const std::string &prefix, const std::string &defaultMode);
     void useProtocolsAndCiphers(const Properties &p); // protocol.N and cipher.*

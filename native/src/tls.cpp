@@ -165,6 +165,34 @@ void TlsContext::loadKeystore(const std::string &path, const std::string &passwo
     }
 }
 
+static CertificateValidity validityOf(const X509 *certificate) {
+    auto millis = [](const ASN1_TIME *time) {
+        tm utc{};
+        return ASN1_TIME_to_tm(time, &utc) == 1 ? int64_t(timegm(&utc)) * 1000 : 0;
+    };
+    return {millis(X509_get0_notBefore(certificate)), millis(X509_get0_notAfter(certificate))};
+}
+
+CertificateValidity validityInKeystore(const std::string &path, const std::string &password,
+                                       const std::string &passwordKey) {
+    TlsContext context("");
+    context.loadKeystore(path, password, passwordKey);
+    return validityOf(SSL_CTX_get0_certificate(context._ctx));
+}
+
+CertificateValidity validityInPem(const std::string &path) {
+    BIO *in = BIO_new_file(path.c_str(), "r");
+    X509 *certificate = in ? PEM_read_bio_X509(in, nullptr, nullptr, nullptr) : nullptr;
+    BIO_free(in);
+    if (!certificate) {
+        ERR_clear_error();
+        throw NetError(path + " is not a PEM file with a certificate");
+    }
+    CertificateValidity validity = validityOf(certificate);
+    X509_free(certificate);
+    return validity;
+}
+
 void TlsContext::addAuthorities(const std::vector<std::string> &files, const std::string &key) {
     if (!_authorities) {
         _authorities = X509_STORE_new();

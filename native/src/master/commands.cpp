@@ -148,11 +148,15 @@ std::string Commands::handlerOf(const std::map<std::string, std::string> &block)
             ? type->second.substr(type->second.rfind('.') + 1) + "." + method->second : ""; // npos + 1 is 0
 }
 
+std::string Commands::problemOf(const std::map<std::string, std::string> &block) {
+    return handlerOf(block).empty() ? "no handler (or a class and a method)" : block.count("perms") ? "" : "no perms";
+}
+
 void Commands::configure(CommandBlocks blocks) {
     std::string missing;
     for (const auto &[name, block] : blocks) {
-        if (handlerOf(block).empty() || !block.count("perms")) {
-            throw std::runtime_error("The command " + name + " needs a handler (or a class and a method) and perms");
+        if (std::string problem = problemOf(block); !problem.empty()) {
+            throw std::runtime_error("The command " + name + " has " + problem);
         }
         if (!_handlers.count(handlerOf(block))) {
             missing += (missing.empty() ? "" : ", ") + name;

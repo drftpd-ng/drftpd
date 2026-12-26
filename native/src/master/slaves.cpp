@@ -33,6 +33,19 @@ namespace fs = std::filesystem;
 
 namespace drftpd {
 
+const char *nonPublicKind(const Address &a) {
+    static const std::pair<const char *, const char *> ranges[] = {{"127.0.0.0/8", "loopback"}, {"::1/128", "loopback"},
+            {"169.254.0.0/16", "link-local"}, {"fe80::/10", "link-local"}, {"10.0.0.0/8", "private"},
+            {"172.16.0.0/12", "private"}, {"192.168.0.0/16", "private"}, {"fc00::/7", "private"},
+            {"fec0::/10", "private"}, {"100.64.0.0/10", "shared"}};
+    for (const auto &[range, kind] : ranges) {
+        if (a.inNetwork(range)) {
+            return kind;
+        }
+    }
+    return nullptr;
+}
+
 namespace {
 
 using java::ValuePtr;
@@ -89,20 +102,6 @@ std::string cleaned(const std::string &text) {
 }
 
 // ---- addresses ----
-
-/** "private", "loopback" and so on, or null for a public address. */
-const char *nonPublicKind(const Address &a) {
-    static const std::pair<const char *, const char *> ranges[] = {{"127.0.0.0/8", "loopback"}, {"::1/128", "loopback"},
-            {"169.254.0.0/16", "link-local"}, {"fe80::/10", "link-local"}, {"10.0.0.0/8", "private"},
-            {"172.16.0.0/12", "private"}, {"192.168.0.0/16", "private"}, {"fc00::/7", "private"},
-            {"fec0::/10", "private"}, {"100.64.0.0/10", "shared"}};
-    for (const auto &[range, kind] : ranges) {
-        if (a.inNetwork(range)) {
-            return kind;
-        }
-    }
-    return nullptr;
-}
 
 bool isLoopback(const Address &a) {
     return a.inNetwork("127.0.0.0/8") || a.inNetwork("::1/128");

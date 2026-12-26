@@ -47,13 +47,14 @@ add_library(slavecore STATIC src/diskselection.cpp src/media.cpp src/mediainfo.c
 target_link_libraries(slavecore PUBLIC common)
 
 add_library(mastercore STATIC
-        src/master/accountrules.cpp src/master/accounts.cpp src/master/commands.cpp src/master/connections.cpp
-        src/master/filecommands.cpp src/master/files.cpp src/master/json.cpp src/master/listcommands.cpp
-        src/master/logincommands.cpp src/master/master.cpp src/master/metadata.cpp src/master/nukes.cpp
-        src/master/passwords.cpp src/master/pattern.cpp src/master/permissions.cpp src/master/plugins.cpp
-        src/master/sections.cpp src/master/selection.cpp src/master/session.cpp src/master/sitecommands.cpp
-        src/master/slavecommands.cpp src/master/slaves.cpp src/master/statscommands.cpp src/master/statuscommands.cpp
-        src/master/text.cpp src/master/transfercommands.cpp src/master/usercommands.cpp src/master/vfs.cpp
+        src/master/accountrules.cpp src/master/accounts.cpp src/master/backup.cpp src/master/commands.cpp
+        src/master/connections.cpp src/master/doctor.cpp src/master/filecommands.cpp src/master/files.cpp
+        src/master/json.cpp src/master/listcommands.cpp src/master/logincommands.cpp src/master/master.cpp
+        src/master/metadata.cpp src/master/nukes.cpp src/master/passwords.cpp src/master/pattern.cpp
+        src/master/permissions.cpp src/master/plugins.cpp src/master/sections.cpp src/master/selection.cpp
+        src/master/session.cpp src/master/sitecommands.cpp src/master/slavecommands.cpp src/master/slaves.cpp
+        src/master/statscommands.cpp src/master/statuscommands.cpp src/master/text.cpp src/master/transfercommands.cpp
+        src/master/usercommands.cpp src/master/vfs.cpp
         src/plugins/archive.cpp src/plugins/audiorules.cpp src/plugins/autofreespace.cpp src/plugins/autonuke.cpp
         src/plugins/bundled.cpp src/plugins/dailystats.cpp src/plugins/find.cpp src/plugins/finddupes.cpp
         src/plugins/findoptions.cpp src/plugins/imdb.cpp src/plugins/jobs.cpp src/plugins/languages.cpp

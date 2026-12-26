@@ -627,6 +627,60 @@ Reply listUsers(Call &call) {
     return reply.add("Ok, " + std::to_string(users.size()) + " users listed.");
 }
 
+/** How much users give for what they take. */
+Reply fairness(Call &call) {
+    std::vector<std::string> words = call.words();
+    if (words.size() > 1 || (words.size() == 1 && words[0] == "=")) {
+        return replies::syntaxError();
+    }
+    std::vector<User> users;
+    if (words.empty()) {
+        users = call.master.accounts.users();
+    } else if (words[0][0] == '=') {
+        std::string group = words[0].substr(1);
+        users = members(call, findGroup(call, group, Reply(550, "Requested group " + group + " does not exist")).name);
+    } else if (std::optional<User> user = call.master.accounts.user(words[0])) {
+        users.push_back(*user);
+    } else {
+        return {550, "Requested user " + words[0] + " does not exist"};
+    }
+    if (words.empty() || words[0][0] == '=') {
+        std::erase_if(users, [](const User &u) { return u.isDeleted(); });
+    }
+    sortByName(users);
+    Properties config = Properties::loadConfig("fairness.conf");
+    auto least = [&](const std::string &level, double fallback) {
+        const std::string text = trim(config.get("fairness." + level, ""));
+        try {
+            size_t end = 0;
+            double value = text.empty() ? fallback : std::stod(text, &end);
+            if (end == text.size() && !std::isnan(value)) {
+                return value;
+            }
+        } catch (const std::logic_error &) { // not a number, or one that is too big
+        }
+        logWarn("fairness.conf: fairness." + level + "=" + text + " is not a number, using "
+                    + std::to_string(fallback));
+        return fallback;
+    };
+    const double ok = least("ok", 0.5), good = least("good", 1), awesome = least("awesome", 2);
+    Reply reply = replies::ok();
+    for (const User &user : users) {
+        int64_t up = user.uploaded.bytes[TransferCounts::All], down = user.downloaded.bytes[TransferCounts::All];
+        Values values{{"username", user.name}, {"bytesup", formatBytes(up)}, {"bytesdn", formatBytes(down)}};
+        std::string level = "noratio";
+        if (up > 0 && down > 0) {
+            double ratio = double(up) / double(down);
+            char text[64];
+            snprintf(text, sizeof text, "%.2f", ratio);
+            values["fairnessratio"] = text;
+            level = ratio < ok ? "bad" : ratio < good ? "ok" : ratio < awesome ? "good" : "awesome";
+        }
+        reply.add(call.session.text("fairness." + level, values));
+    }
+    return reply;
+}
+
 // ---- credits ----
 
 Reply giveCredits(Call &call) {
@@ -1132,6 +1186,7 @@ void addUserCommands(Commands &commands) {
             {"SITE_DELPURGE", [](Call &call) { return deleteUser(call, true); }}, {"SITE_PURGE", purge},
             {"SITE_READD", readd}, {"SITE_RENUSER", renameUser}, {"SITE_RESET", resetStatistics}, {"SITE_SEEN", seen},
             {"SITE_TAGLINE", tagline}, {"SITE_DEBUG", debug}, {"SITE_USER", showUser}, {"SITE_USERS", listUsers},
+            {"SITE_FAIRNESS", fairness},
             {"SITE_GIVE", giveCredits}, {"SITE_TAKE", takeCredits}, {"SITE_SWAP", swapCredits},
             {"Credits", showCredits}, {"SITE_BAN", banUser}, {"SITE_BANALL", banAll}, {"SITE_UNBAN", unban},
             {"SITE_UNBANALL", unbanAll}, {"SITE_BANS", bans},

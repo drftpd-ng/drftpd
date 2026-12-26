@@ -228,7 +228,8 @@ socklen_t Address::toSockaddr(sockaddr_storage &sa, uint16_t port) const {
 // ---- BindAddresses ----
 
 static std::runtime_error invalidBind(const std::string &key, const std::string &value, const std::string &why) {
-    return std::runtime_error("Invalid " + key + "='" + value + "' in slave.conf: " + why + ". Refusing to start");
+    const char *file = key.starts_with("master.") ? "master.conf" : "slave.conf";
+    return std::runtime_error("Invalid " + key + "='" + value + "' in " + file + ": " + why);
 }
 
 static Address resolveBind(const std::string &key, const std::string &value, const std::string &entry) {

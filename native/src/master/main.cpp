@@ -15,6 +15,7 @@
  * along with DrFTPD; if not, write to the Free Software
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
+#include "backup.h"
 #include "master.h"
 #include "systeminfo.h"
 
@@ -51,6 +52,7 @@ int main(int argc, char **argv) {
         logOpen("logs/master.log", p.isTrue("log.debug", false) ? LogLevel::Debug : LogLevel::Info);
         logInfo(displayVersion() + " master starting (C++)");
         primeSystemInfo();
+        backupBeforeFirstStart("userdata");
         Master master(p);
         master.start();
         std::thread waiting([&master, endSignals] {

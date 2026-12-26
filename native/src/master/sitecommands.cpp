@@ -182,6 +182,10 @@ Reply indexStatus(Call &call) {
     return reply;
 }
 
+Reply noIndex(Call &) {
+    return replies::ok().add("There is nothing to do: searches look at the file system in memory, not at an index");
+}
+
 } // namespace
 
 void addSiteCommands(Commands &commands) {
@@ -209,6 +213,8 @@ void addSiteCommands(Commands &commands) {
     commands.add("Textoutput.doTEXT_OUTPUT", textFile);
     commands.add("Sections.doSITE_SECTIONS", siteSections);
     commands.add("IndexManager.doIndexStatus", indexStatus);
+    commands.add("IndexManager.doRebuildIndex", noIndex);
+    commands.add("IndexManager.doRefreshIndex", noIndex);
     commands.add("SiteManagementHandler.doSITE_LIST", siteList);
     commands.add("SiteManagementHandler.doSITE_RELOAD", reload);
     commands.add("SiteManagementHandler.doSITE_SHUTDOWN", shutdown);
