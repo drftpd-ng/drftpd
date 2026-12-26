@@ -45,8 +45,8 @@ Extra settings of this slave: `log.debug=true` for more log lines. `SIGHUP` reop
 - `.conf` files are read as UTF-8, and file names on disk are always UTF-8, whatever the locale is. A name that is not
   valid UTF-8, or that has a backslash, is reported in the log and left out.
 - ID3v1 tags of an MP3 are read as UTF-8 or Latin-1. The Java slave gets the fields after an accented letter wrong.
-- The speed test does not send `User-Agent: Apache-HttpClient`, and stops at once with
-  an upload size that the server refuses. An `https` server is checked with the certificate authorities of the system.
+- The speed test stops at once with an upload size that the server refuses. An `https` server is checked with the
+  certificate authorities of the system.
 - An MP3 with a damaged header for its length gives 0, not a negative length.
 - Slave and master must be from the same line: the messages match those of the 5.0 master.
 
