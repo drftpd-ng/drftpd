@@ -54,7 +54,7 @@ Sending the list of 100,000 existing files at slave start took about two minutes
 ### Order
 
 1. **Slave core.** Done as a first version in `native/`: transfers, TLS, disk selection, the file list at start, SFV and zip checks. It works with the Java 5.0 master.
-2. **The rest of the slave**: the slave halves of zipscript (FLAC, MP3), mediainfo and imdb (done), and of srr and speedtest-net. After this a site can replace its slaves without losing a feature.
+2. **The rest of the slave**: the slave halves of zipscript (FLAC, MP3), mediainfo, imdb, srr and speedtest-net. Done: a site can replace its slaves without losing a feature.
 3. **Master core**: file system and its storage, users and groups, slave manager, FTP commands, `perms.conf`, sections, events. It speaks the same slave protocol, so it can be tested with Java and C++ slaves.
 4. **Plugins**, the most used first: zipscript, dupecheck, autonuke, jobs and mirror, statistics, sitebot; then the others.
 5. **A new wire format.** Once no Java part is left on the connection, a small binary format replaces Java serialization. Master and slave of different versions then agree on a protocol version when they connect.
@@ -68,7 +68,7 @@ A 6.0.0 release comes after step 4. Until then the versions from this branch are
 | Java 25 runtime | none |
 | JSSE, Bouncy Castle, Spring Security Crypto | OpenSSL 3 |
 | log4j, commons-*, guava and similar | own code or the standard library |
-| Apache HttpClient | libcurl, only for the plugins that use the web |
+| Apache HttpClient | own small HTTP client on OpenSSL (`native/src/http.cpp`) |
 | json-io, gson | own small JSON reader and writer |
 | Lucene (file index) | SQLite or an own index, decided in step 3 |
 | jflac, isoparser | own readers of the few fields that are used |

@@ -44,6 +44,7 @@ class Address {
 public:
     static std::optional<Address> parse(const std::string &literal);
     static Address resolve(const std::string &hostOrLiteral); // IPv4 first; throws NetError
+    static std::vector<Address> resolveAll(const std::string &hostOrLiteral);
     static Address of(const sockaddr_storage &sa);
     static Address peerOf(int fd);
 
@@ -127,6 +128,7 @@ class TlsContext {
 public:
     static std::shared_ptr<TlsContext> forData(const Properties &p);
     static std::shared_ptr<TlsContext> forMasterLink(const Properties &p, const std::string &masterHost);
+    static std::shared_ptr<TlsContext> forWebServer(const std::string &host); // checked with the CAs of the system
     /** Checks the ssl.data.* keys; throws when one is wrong. */
     static void checkDataSettings(const Properties &p);
     ~TlsContext();

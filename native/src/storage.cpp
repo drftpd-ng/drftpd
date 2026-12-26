@@ -155,6 +155,37 @@ std::string Storage::find(const std::string &path) const {
     throw SlaveError(ErrorKind::FileNotFound, path + " wasn't found in any root");
 }
 
+static std::string realPath(const std::string &path) { // empty when there is none
+    const std::unique_ptr<char, decltype(&free)> real(realpath(path.c_str(), nullptr), &free);
+    return real ? real.get() : "";
+}
+
+std::string Storage::findRegular(const std::string &path) const {
+    const SlaveError refused(ErrorKind::FileNotFound, "Refused path: " + path);
+    if (path.size() < 2 || path[0] != '/' || path.find_first_of(std::string("\\\0", 2)) != std::string::npos) {
+        throw refused;
+    }
+    for (const std::string &part : split(path.substr(1), '/')) {
+        if (part.empty() || part == "." || part == "..") {
+            throw refused;
+        }
+    }
+    for (const RootPtr &root : _roots) {
+        const std::string base = realPath(root->path()), file = realPath(root->file(path));
+        if (base.empty() || file.empty()) {
+            continue;
+        }
+        if (file.rfind(base == "/" ? base : base + "/", 0) != 0) {
+            throw refused;
+        }
+        struct stat s;
+        if (stat(file.c_str(), &s) == 0 && S_ISREG(s.st_mode)) {
+            return file;
+        }
+    }
+    throw SlaveError(ErrorKind::FileNotFound, path + " wasn't found in any root");
+}
+
 bool Storage::exists(const std::string &path) const {
     checkPath(path);
     return std::any_of(_roots.begin(), _roots.end(),

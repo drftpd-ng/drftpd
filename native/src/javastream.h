@@ -49,6 +49,7 @@ struct ClassDesc {
 
 constexpr uint8_t SERIALIZABLE = 0x02;
 constexpr uint8_t WRITE_METHOD = 0x01;
+constexpr uint8_t ENUM = 0x10; // with SERIALIZABLE, for an enum and for java.lang.Enum
 
 /** What a new stream starts with. */
 extern const std::string STREAM_HEADER;
@@ -64,6 +65,8 @@ public:
     Handle object(const ClassDesc &desc); // starts an object
     void array(const ClassDesc &desc, int32_t length);
     void string(std::string_view utf8);
+    void bytes(std::string_view data); // a byte[]
+    void enumValue(const ClassDesc &desc, const char *name);
     void null() { byte(0x70); }
     void reference(Handle handle);
     void endBlockData() { byte(0x78); } // ends the data of a class that has WRITE_METHOD

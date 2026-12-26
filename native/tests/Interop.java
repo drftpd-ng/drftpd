@@ -31,6 +31,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
@@ -63,8 +64,11 @@ public class Interop {
     }
 
     private static String print(Object o, int depth) throws IllegalAccessException {
-        if (o == null || o instanceof String || o instanceof Number || o instanceof Boolean) {
+        if (o == null || o instanceof String || o instanceof Number || o instanceof Boolean || o instanceof Enum<?>) {
             return String.valueOf(o);
+        }
+        if (o instanceof byte[] bytes) {
+            return bytes.length + " bytes " + HexFormat.of().formatHex(bytes);
         }
         if (o instanceof Throwable t) {
             return t.getClass().getName() + "(" + t.getMessage() + ", " + t.getStackTrace().length + " frames, "

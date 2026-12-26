@@ -215,6 +215,21 @@ Writer::Handle Writer::object(const ClassDesc &desc) {
     return _next++;
 }
 
+void Writer::bytes(std::string_view data) {
+    static const ClassDesc BYTES{"[B", -5984413125824719648LL, SERIALIZABLE, {}, nullptr};
+    array(BYTES, int32_t(data.size()));
+    _out += data;
+}
+
+void Writer::enumValue(const ClassDesc &desc, const char *name) {
+    byte(TC_ENUM);
+    classDesc(&desc);
+    _next += 2; // the constant and its name, which Java does not accept as a reference to an earlier string
+    byte(TC_STRING);
+    int16(uint16_t(strlen(name)));
+    _out += name;
+}
+
 void Writer::array(const ClassDesc &desc, int32_t length) {
     byte(TC_ARRAY);
     classDesc(&desc);

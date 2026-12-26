@@ -85,6 +85,8 @@ public:
     DiskStatus diskStatus() const;
 
     std::string find(const std::string &path) const; // the file on disk; throws FileNotFound
+    /** The real path of a regular file, which has to be below its root also when links are followed. */
+    std::string findRegular(const std::string &path) const;
     bool exists(const std::string &path) const;
     /** Creates a file for writing, and its directory, on the root that the disk selection gives. */
     int create(const std::string &path, std::string &physicalPath);

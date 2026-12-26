@@ -96,7 +96,18 @@ int writeMessages(const char *file) {
     media.video = {{{"Format", "AVC"}}};
     media.audio = {{{"Format", "AAC"}}, {{"Format", "AC-3"}}};
     media.subtitles = {{}};
-    out << message::mediaInfo("13", media);
+    out << message::mediaInfo("13", media)
+        << message::rarHeaders("14", {RarHeaders::Ok, name, 5000000000, std::string("Rar!\0\xFF", 6), true})
+        << message::rarHeaders("15", {RarHeaders::Rar5, "OK", 1, "", false})
+        << message::rarHeaders("16", {RarHeaders::NotRar, "x", 0, "", false})
+        << message::storedFile("17", std::string("\0\x01", 2)) << message::storedFile("18", "")
+        << message::sample("19", {SampleResult::Ok, "", "srs"})
+        << message::sample("1a", {SampleResult::NoData, "too small", ""})
+        << message::sample("1b", {SampleResult::Busy, "BUSY", ""})
+        << message::speedTest("1c", {93.5f, 250.25f, 12, "http://192.0.2.1/upload.php"})
+        << message::speedTest("1d", {0, 0, 2147483647, std::nullopt})
+        << message::speedTestServers("1e", "[{\"name\":\"Z\xC3\xBCrich\"}]")
+        << message::speedTestServers("1f", std::nullopt);
     return out.flush() ? 0 : 1;
 }
 

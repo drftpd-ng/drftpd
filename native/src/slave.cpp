@@ -212,6 +212,8 @@ Slave::Slave(const Properties &p)
     registerBasic();
     registerZipscript();
     registerMedia();
+    registerSrr();
+    registerSpeedTest();
 }
 
 void Slave::send(const std::string &message) {
@@ -451,6 +453,58 @@ void Slave::registerMedia() {
     } else {
         logWarn("The program mediainfo is missing or does not work: videos can't be checked");
     }
+}
+
+static int64_t sizeLimitOf(const Command &c) { // the arguments are a path and a maximum size
+    if (c.args.size() != 2) {
+        throw SlaveError(ErrorKind::IO, "Expected a path and a maximum size");
+    }
+    try {
+        return parseLong(c.args[1]);
+    } catch (const std::invalid_argument &) {
+        throw SlaveError(ErrorKind::IO, "Invalid maximum size: " + c.args[1]);
+    }
+}
+
+void Slave::registerSrr() {
+    _protocols.push_back("SrrProtocol");
+    add("srrRarHeaders", [this](const Command &c) {
+        send(message::rarHeaders(c.index, readRarHeaders(_storage.findRegular(c.arg(0)))));
+    });
+    add("srrStoredFile", [this](const Command &c) {
+        const int64_t limit = std::min<int64_t>(sizeLimitOf(c), 8 << 20);
+        if (limit <= 0) {
+            throw SlaveError(ErrorKind::IO, "Invalid maximum size: " + c.args[1]);
+        }
+        send(message::storedFile(c.index, readWholeFile(_storage.findRegular(c.args[0]), size_t(limit))));
+    });
+    add("srrSample", [this](const Command &c) {
+        const int64_t limit = sizeLimitOf(c);
+        send(message::sample(c.index, readSample(_storage.findRegular(c.args[0]), limit)));
+    });
+}
+
+void Slave::registerSpeedTest() {
+    Properties config;
+    try {
+        config = Properties::loadConfig("plugins/speedtest.net.slave.conf");
+    } catch (const std::exception &e) {
+        logInfo(std::string("Speed tests use their default settings: ") + e.what());
+    }
+    _protocols.push_back("SpeedTestProtocol");
+    add("speedTest", [this, test = SpeedTest(config)](const Command &c) {
+        std::vector<std::string> servers = split(c.arg(0), ' ');
+        std::erase(servers, "");
+        send(message::speedTest(c.index, test.run(servers)));
+    });
+    add("speedTestServers", [this](const Command &c) {
+        int64_t limit = 5;
+        try {
+            limit = parseLong(trim(c.arg(0)));
+        } catch (const std::invalid_argument &) {
+        }
+        send(message::speedTestServers(c.index, SpeedTest::nearestServers(limit)));
+    });
 }
 
 // ---- transfers ----

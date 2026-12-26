@@ -171,6 +171,32 @@ const ClassDesc MediaInfoClass{"org.drftpd.mediainfo.common.MediaInfo", -8980285
 const ClassDesc AsyncResponseMediaInfo{"org.drftpd.mediainfo.common.AsyncResponseMediaInfo", -2926343057392624429LL,
         PLAIN, {{'L', "_mediaInfo", "Lorg/drftpd/mediainfo/common/MediaInfo;"}}, &AsyncResponse};
 
+constexpr uint8_t ENUM = java::SERIALIZABLE | java::ENUM;
+const ClassDesc Enum{"java.lang.Enum", 0, ENUM, {}, nullptr};
+const ClassDesc RarStatus{"org.drftpd.srr.common.RarVolumeHeaders$Status", 0, ENUM, {}, &Enum};
+const ClassDesc RarVolumeHeaders{"org.drftpd.srr.common.RarVolumeHeaders", 1, PLAIN,
+        {{'Z', "_recoveryRemoved", nullptr}, {'J', "_size", nullptr}, {'[', "_blocks", "[B"}, {'L', "_name", STRING},
+         {'L', "_status", "Lorg/drftpd/srr/common/RarVolumeHeaders$Status;"}}, nullptr};
+const ClassDesc AsyncResponseRarHeaders{"org.drftpd.srr.common.AsyncResponseRarHeaders", 4325398769792380417LL, PLAIN,
+        {{'L', "_headers", "Lorg/drftpd/srr/common/RarVolumeHeaders;"}}, &AsyncResponse};
+const ClassDesc AsyncResponseStoredFile{"org.drftpd.srr.common.AsyncResponseStoredFile", 1499275888702564140LL, PLAIN,
+        {{'[', "_data", "[B"}}, &AsyncResponse};
+const ClassDesc SampleStatus{"org.drftpd.srr.common.SampleResult$Status", 0, ENUM, {}, &Enum};
+const ClassDesc SampleResultClass{"org.drftpd.srr.common.SampleResult", 1, PLAIN,
+        {{'L', "_reason", STRING}, {'[', "_srs", "[B"},
+         {'L', "_status", "Lorg/drftpd/srr/common/SampleResult$Status;"}}, nullptr};
+const ClassDesc AsyncResponseSample{"org.drftpd.srr.common.AsyncResponseSample", -5825539425679409356LL, PLAIN,
+        {{'L', "_result", "Lorg/drftpd/srr/common/SampleResult;"}}, &AsyncResponse};
+
+const ClassDesc SpeedTestInfo{"org.drftpd.speedtestnet.common.SpeedTestInfo", -1760877603606731390LL, PLAIN,
+        {{'F', "down", nullptr}, {'I', "latency", nullptr}, {'F', "up", nullptr}, {'L', "slaveName", STRING},
+         {'L', "url", STRING}}, nullptr};
+const ClassDesc AsyncResponseSpeedTestInfo{"org.drftpd.speedtestnet.common.AsyncResponseSpeedTestInfo",
+        -958613140720042661LL, PLAIN, {{'L', "_speedtest", "Lorg/drftpd/speedtestnet/common/SpeedTestInfo;"}},
+        &AsyncResponse};
+const ClassDesc AsyncResponseSpeedTestServers{"org.drftpd.speedtestnet.common.AsyncResponseSpeedTestServers",
+        7094147136538329494LL, PLAIN, {{'L', "_json", STRING}}, &AsyncResponse};
+
 const ClassDesc &classOf(ErrorKind kind) {
     switch (kind) {
         case ErrorKind::IO: return IOException;
@@ -578,6 +604,63 @@ std::string mediaInfo(const std::string &index, const std::optional<MediaInfo> &
     writeSections(w, info->subtitles);
     w.string(info->uploadedFormat);
     writeSections(w, info->video);
+    return w.finish();
+}
+
+std::string rarHeaders(const std::string &index, const RarHeaders &headers) {
+    static const char *NAMES[] = {"OK", "RAR5", "NOT_RAR"};
+    Writer w = response(AsyncResponseRarHeaders, index);
+    w.object(RarVolumeHeaders);
+    w.boolean(headers.recoveryRemoved);
+    w.int64(headers.size);
+    w.bytes(headers.blocks);
+    w.string(headers.name);
+    w.enumValue(RarStatus, NAMES[headers.status]);
+    return w.finish();
+}
+
+std::string storedFile(const std::string &index, const std::string &data) {
+    Writer w = response(AsyncResponseStoredFile, index);
+    w.bytes(data);
+    return w.finish();
+}
+
+std::string sample(const std::string &index, const SampleResult &result) {
+    static const char *NAMES[] = {"OK", "NO_DATA", "BUSY"};
+    Writer w = response(AsyncResponseSample, index);
+    w.object(SampleResultClass);
+    w.string(result.reason);
+    if (result.status == SampleResult::Ok) {
+        w.bytes(result.srs);
+    } else {
+        w.null();
+    }
+    w.enumValue(SampleStatus, NAMES[result.status]);
+    return w.finish();
+}
+
+std::string speedTest(const std::string &index, const SpeedTestResult &result) {
+    Writer w = response(AsyncResponseSpeedTestInfo, index);
+    w.object(SpeedTestInfo);
+    w.float32(result.down);
+    w.int32(result.latency);
+    w.float32(result.up);
+    w.null(); // the master fills in the name of the slave
+    if (result.url) {
+        w.string(*result.url);
+    } else {
+        w.null();
+    }
+    return w.finish();
+}
+
+std::string speedTestServers(const std::string &index, const std::optional<std::string> &json) {
+    Writer w = response(AsyncResponseSpeedTestServers, index);
+    if (json) {
+        w.string(*json);
+    } else {
+        w.null();
+    }
     return w.finish();
 }
 

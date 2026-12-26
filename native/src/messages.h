@@ -19,6 +19,8 @@
 
 #include "javastream.h"
 #include "media.h"
+#include "speedtest.h"
+#include "srr.h"
 
 #include <cstdint>
 #include <map>
@@ -139,6 +141,11 @@ std::string flac(const std::string &index, const FlacInfo &info);
 std::string imdb(const std::string &index, const std::string &nfo, int64_t checksum,
                  const std::optional<std::string> &url);
 std::string mediaInfo(const std::string &index, const std::optional<MediaInfo> &info);
+std::string rarHeaders(const std::string &index, const RarHeaders &headers);
+std::string storedFile(const std::string &index, const std::string &data);
+std::string sample(const std::string &index, const SampleResult &result);
+std::string speedTest(const std::string &index, const SpeedTestResult &result);
+std::string speedTestServers(const std::string &index, const std::optional<std::string> &json);
 } // namespace message
 
 } // namespace drftpd

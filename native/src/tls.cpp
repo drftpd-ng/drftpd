@@ -343,6 +343,17 @@ std::shared_ptr<TlsContext> TlsContext::forData(const Properties &p) {
 
 // ---- the master link ----
 
+std::shared_ptr<TlsContext> TlsContext::forWebServer(const std::string &host) {
+    std::shared_ptr<TlsContext> context(new TlsContext());
+    context->setProtocols({"TLSv1.3", "TLSv1.2"});
+    SSL_CTX_clear_options(context->_ctx, SSL_OP_IGNORE_UNEXPECTED_EOF); // an answer that is cut short is an error
+    context->_check = true;
+    context->_hostToCheck = host;
+    context->_authorities = X509_STORE_new();
+    X509_STORE_set_default_paths(context->_authorities);
+    return context;
+}
+
 std::shared_ptr<TlsContext> TlsContext::forMasterLink(const Properties &p, const std::string &masterHost) {
     static const std::string prefix = "master.ssl.";
     auto get = [&](const std::string &key) { return p.get(prefix + key, ""); };

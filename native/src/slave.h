@@ -81,6 +81,8 @@ private:
     void registerBasic();
     void registerZipscript();
     void registerMedia();
+    void registerSrr();
+    void registerSpeedTest();
     void add(const std::string &command, Handler handler) { _handlers[command] = std::move(handler); }
     std::optional<std::string> announcedAddresses() const;
 

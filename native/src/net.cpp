@@ -84,15 +84,19 @@ static std::vector<Address> lookup(const std::string &host, std::string &error) 
 }
 
 Address Address::resolve(const std::string &host) {
+    return resolveAll(host)[0];
+}
+
+std::vector<Address> Address::resolveAll(const std::string &host) {
     if (auto literal = parse(host)) {
-        return *literal;
+        return {*literal};
     }
     std::string error = "no address";
     std::vector<Address> addresses = lookup(host, error);
     if (addresses.empty()) {
         throw NetError(host + ": " + error);
     }
-    return addresses[0];
+    return addresses;
 }
 
 Address Address::peerOf(int fd) {

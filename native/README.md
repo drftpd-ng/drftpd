@@ -29,9 +29,9 @@ Start it in a slave directory of 5.0 in place of `slave.sh`. It reads the same `
     /path/to/drftpd-slave
 
 The master asks every slave for the extensions that its plugins need, and refuses a slave that lacks one. This slave
-has the ones of the zipscript (SFV, zip, MP3 and FLAC), IMDB and MediaInfo plugins. MediaInfo needs the program
-`mediainfo`, as with the Java slave. SRR and the speed test (`speedtest-net`) are not there yet. With one of those
-plugins on the master, either remove the plugin, or set this in `slave.conf`:
+has the ones of all plugins of DrFTPD: zipscript (SFV, zip, MP3 and FLAC), IMDB, MediaInfo, SRR and the speed test
+(`speedtest-net`). MediaInfo needs the program `mediainfo`, as with the Java slave. With a plugin from somewhere else
+on the master that has a part for the slave, set this in `slave.conf`:
 
     slave.allow_missing_protocols=true
 
@@ -45,6 +45,8 @@ Extra settings of this slave: `log.debug=true` for more log lines. `SIGHUP` reop
 - `.conf` files are read as UTF-8, and file names on disk are always UTF-8, whatever the locale is. A name that is not
   valid UTF-8, or that has a backslash, is reported in the log and left out.
 - ID3v1 tags of an MP3 are read as UTF-8 or Latin-1. The Java slave gets the fields after an accented letter wrong.
+- The speed test does not send `User-Agent: Apache-HttpClient`, and stops at once with
+  an upload size that the server refuses. An `https` server is checked with the certificate authorities of the system.
 - An MP3 with a damaged header for its length gives 0, not a negative length.
 - Slave and master must be from the same line: the messages match those of the 5.0 master.
 
@@ -58,6 +60,8 @@ Extra settings of this slave: `log.debug=true` for more log lines. `SIGHUP` reop
 | `storage`, `diskselection` | the disks |
 | `zipscript`, `crc32` | SFV and zip checks |
 | `media`, `mediainfo` | MP3, FLAC, NFO and video files |
+| `srr`, `srs` | RAR headers and samples for SRR files |
+| `speedtest`, `http` | the speed test, and a small HTTP client |
 | `util` | log, text, `.conf` files |
 
 `casetable.inc` is written by `tools/GenCaseTable.java`: file names must sort as they do in the Java master.

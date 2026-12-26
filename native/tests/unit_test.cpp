@@ -38,6 +38,9 @@
 using namespace drftpd;
 namespace fs = std::filesystem;
 
+void testSrr(const fs::path &dir); // srr_test.cpp
+void testHttp();                   // http_test.cpp
+
 namespace {
 
 void writeFile(const fs::path &file, const std::string &text) {
@@ -312,6 +315,16 @@ void testStorage(const fs::path &base) {
     close(fd);
     CHECK(kindOf([&] { storage.create("/new/file", physical); }) == ErrorKind::FileExists);
 
+    const std::string file = fs::canonical(physical).string();
+    CHECK_EQUAL(storage.findRegular("/new/file"), file);
+    fs::create_symlink("file", fs::path(file).parent_path() / "inside");
+    fs::create_symlink(base / "outside", fs::path(file).parent_path() / "out");
+    CHECK_EQUAL(storage.findRegular("/new/inside"), file);
+    for (const char *path : {"/new/out", "/dir", "/none", "new/file", "/", "", "/new//file", "/new/./file", "/new/../new/file",
+                             "/new\\file"}) {
+        CHECK(kindOf([&] { storage.findRegular(path); }) == ErrorKind::FileNotFound);
+    }
+
     storage.rename("/dir/sub", "/moved", "inner");
     CHECK(storage.exists("/moved/inner/c"));
     CHECK(!storage.exists("/dir/sub/c"));
@@ -341,6 +354,8 @@ int main() {
     testAudio(fs::path(pattern) / "audio");
     testVideo(fs::path(pattern) / "video");
     testStorage(fs::canonical(pattern) / "roots");
+    testSrr(fs::path(pattern) / "srr");
+    testHttp();
     fs::remove_all(pattern);
     std::cout << checks << " checks, " << failures << " failed (CRC-32: " << crc32Implementation() << ")\n";
     return failures ? 1 : 0;
