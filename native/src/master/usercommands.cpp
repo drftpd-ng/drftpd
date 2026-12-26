@@ -598,7 +598,7 @@ Reply showUser(Call &call) {
     if (!user) {
         return {200, "User " + call.argument + " not found"};
     }
-    Reply reply = replies::ok().add(call.master.theme()->format("user", Session::values(user)));
+    Reply reply = replies::ok().add(call.session.format("user", Session::values(user)));
     int number = 0;
     for (const std::string &note : AccountRules::notes(*user)) {
         reply.add(call.session.text("note", {{"number", std::to_string(++number)}, {"note", note}}));
@@ -751,7 +751,7 @@ Reply bans(Call &call) {
         if (left > 0 && !user.isDeleted()) {
             Values values = Session::values(user);
             values["timeleft"] = std::to_string(left / 60000);
-            reply.add(call.master.theme()->format("bans", values));
+            reply.add(call.session.format("bans", values));
         }
     }
     return reply;
@@ -788,7 +788,8 @@ Reply connections(Call &call, const std::string &type, const Show &show, const s
         if (!only.empty() && info.user != only) {
             continue;
         }
-        Values values{{"targetuser", isNew ? "<new>" : info.user}, {"ip", info.address}, {"client", ""},
+        Values values{{"targetuser", isNew ? "<new>" : info.user}, {"ip", info.address},
+                {"client", type == "who" || type == "swho" ? info.client : ""},
                 {"thread", std::to_string(info.id)}, {"idle", formatDuration(nowMillis() - info.lastActive)},
                 {"speed", formatBytes(info.speed) + "/s"}, {"slave", info.slave}, {"file", info.file},
                 {"command", info.command}};
@@ -1038,16 +1039,15 @@ Reply groupInfo(Call &call) {
     if (!group) {
         throw ImproperUsage();
     }
-    auto theme = call.master.theme();
     Reply reply = replies::ok();
-    reply.add(theme->format("ginfo.head", {{"group", group->name}, {"sp", " "}}));
+    reply.add(call.session.format("ginfo.head", {{"group", group->name}, {"sp", " "}}));
     std::vector<User> users = members(call, group->name);
     sortByName(users);
     TransferCounts up, down;
     int64_t leechers = 0;
     for (const User &user : users) {
         const char *mark = group->isAdmin(user.name) ? "+" : user.isAdmin() ? "*" : user.isDeleted() ? "!" : " ";
-        reply.add(theme->format("ginfo.user", {{"user", mark + user.name},
+        reply.add(call.session.format("ginfo.user", {{"user", mark + user.name},
                 {"fup", std::to_string(user.uploaded.files[0])}, {"mbup", formatBytes(user.uploaded.bytes[0])},
                 {"fdn", std::to_string(user.downloaded.files[0])}, {"mbdn", formatBytes(user.downloaded.bytes[0])},
                 {"ratio", "1:" + formatFloat(float(user.ratio()))},
@@ -1062,7 +1062,7 @@ Reply groupInfo(Call &call) {
     auto text = [](int64_t n) { return std::to_string(n); };
     std::string freeSlots = text(slots - int64_t(users.size())), freeLeechSlots = text(leechSlots - leechers);
     std::string least = formatFloat(float(group->real("minratio"))), most = formatFloat(float(group->real("maxratio")));
-    return reply.add(theme->format("ginfo.tail", {{"allfup", text(up.files[0])}, {"allmbup", formatBytes(up.bytes[0])},
+    return reply.add(call.session.format("ginfo.tail", {{"allfup", text(up.files[0])}, {"allmbup", formatBytes(up.bytes[0])},
             {"allfdn", text(down.files[0])}, {"allmbdn", formatBytes(down.bytes[0])}, {"slotstotal", text(slots)},
             {"slotsfree", freeSlots}, {"leechtotal", text(leechSlots)}, {"leechfree", freeLeechSlots},
             {"slots", text(slots) + "/" + freeSlots}, {"leechslots", text(leechSlots) + "/" + freeLeechSlots},

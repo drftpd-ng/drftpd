@@ -149,6 +149,10 @@ std::optional<Reply> Zipscript::checkUpload(Call &call) {
             return deny("You must upload sfv first.");
         }
         if (sfv && !isFree && settings->isOn("sfv.restrict.files") && !sfv->entries.count(name)) {
+            if (!settings->isBanned(directory, name)) { // that has a reply of its own
+                _announcer.badFile(RaceAnnouncer::Problem::NotInSfv, joinPath(directory, name), call.user, "",
+                                   settings->names);
+            }
             return deny("File not found in sfv.");
         }
     } catch (const std::runtime_error &e) {
@@ -284,12 +288,20 @@ void Zipscript::afterUpload(Call &call, Reply &reply) {
     std::optional<Entry> file = _master.vfs.find(call.transfer->file);
     bool isDone = reply.code == 226;
     if (file && file->isFile() && !settings->isUnchecked(directory)) {
-        bool isDeleted = settings->isOn("stor.zip.integrity.check.enabled") && hasExtension(file->name, ".zip")
-                && file->size > 0 && deletesBadZip(*file, reply);
-        if (!isDeleted && !isSfv(file->name)) {
+        std::optional<bool> isGood;
+        if (settings->isOn("stor.zip.integrity.check.enabled") && hasExtension(file->name, ".zip") && file->size > 0) {
+            isGood = isGoodZip(*file, reply);
+        }
+        if (isGood && !*isGood) {
+            remove(*file);
+        } else if (isSfv(file->name)) {
+            checkNewSfv(call, *file, reply);
+        } else {
             checkAgainstSfv(call, *file, reply);
-        } else if (!isDeleted) {
-            checkNewSfv(*file, reply);
+            file = _master.vfs.find(call.transfer->file);
+            if (isGood && file) {
+                announceRace(*file, call.user, true);
+            }
         }
     }
     if (!isDone || !_master.vfs.find(directory)) {
@@ -303,11 +315,19 @@ void Zipscript::afterUpload(Call &call, Reply &reply) {
         if (!file || !hasExtension(file->name, kind == Audio::Mp3 ? ".mp3" : ".flac")) {
             continue;
         }
+        bool isFirst = !releases.knownAudio(kind, directory);
         if (deletesByAudioRules(kind, *file, reply)) {
             return;
         }
         try {
             std::optional<AudioInfo> info = releases.audio(kind, *file);
+            if (info && isFirst) {
+                Values values = audioValues(*info);
+                values["path"] = nameOf(directory);
+                _master.announce(kind == Audio::Mp3 ? "mp3" : "flac", directory, [kind, values](Announcer &to) {
+                    to.say(kind == Audio::Mp3 ? "id3tag" : "vorbistag", values);
+                });
+            }
             if (info && info->isUseful() && settings->isOn(kind == Audio::Mp3 ? "stor.mp3info.enabled"
                                                                               : "stor.flacinfo.enabled")) {
                 addAudio(call, kind, *info, true, reply);
@@ -321,24 +341,47 @@ void Zipscript::afterUpload(Call &call, Reply &reply) {
     }
 }
 
-bool Zipscript::deletesBadZip(const Entry &file, Reply &reply) {
+std::optional<bool> Zipscript::isGoodZip(const Entry &file, Reply &reply) {
     try {
         if (releases.isIntactZip(file)) {
             reply.add("Zip integrity check OK");
-            return false;
+            return true;
         }
     } catch (const SlaveUnavailable &) {
         reply.add("No available slave found to perform zip integrity check");
-        return false;
+        return std::nullopt;
     } catch (const SlaveFailure &e) {
         logWarn("The zip file " + file.path + " could not be checked: " + e.what());
         reply.add("Slave encountered an error whilst checking zip integrity");
-        return false;
+        return std::nullopt;
     }
     logInfo("Deleting " + file.path + ", the zip file is damaged");
     reply.add("Zip integrity check failed, deleting file");
-    remove(file);
-    return true;
+    return false;
+}
+
+void Zipscript::announceRace(const Entry &file, const std::string &user, bool isZip) {
+    if (!_master.isAnnouncing()) {
+        return;
+    }
+    const std::string directory = parentOf(file.path);
+    try {
+        RaceAnnouncer::Upload upload{file, user, {}, {}, isZip};
+        if (std::optional<Sfv> sfv = isZip ? std::nullopt : releases.sfv(directory)) {
+            upload.status = releases.status(*sfv, directory);
+            upload.files = releases.files(*sfv, directory);
+        } else if (std::optional<Diz> diz = isZip ? releases.diz(directory) : std::nullopt) {
+            upload.status = releases.status(*diz, directory);
+            upload.files = releases.zipFiles(directory);
+        }
+        if (std::optional<AudioInfo> audio = releases.knownAudio(Audio::Mp3, directory)) {
+            upload.mp3Encoding = audio->encoding;
+        }
+        auto settings = this->settings();
+        _announcer.uploaded(upload, settings->config, settings->names);
+    } catch (const std::runtime_error &e) {
+        logDebug("No message for IRC about the race in " + directory + ": " + e.what());
+    }
 }
 
 void Zipscript::checkAgainstSfv(Call &call, const Entry &file, Reply &reply) {
@@ -355,6 +398,7 @@ void Zipscript::checkAgainstSfv(Call &call, const Entry &file, Reply &reply) {
         }
         if (file.size == 0 && entry->second != 0) {
             reply.add("0Byte File, Deleting...");
+            _announcer.badFile(RaceAnnouncer::Problem::Empty, file.path, call.user, "", settings()->names);
             remove(file);
             return;
         }
@@ -364,10 +408,12 @@ void Zipscript::checkAgainstSfv(Call &call, const Entry &file, Reply &reply) {
         } else if (checksum == entry->second) {
             reply.add("checksum match: SLAVE/SFV:" + formatChecksum(checksum));
             createReleaseFiles(*sfv, file, call.user);
+            announceRace(file, call.user, false);
         } else {
-            reply.add("checksum mismatch: SLAVE: " + formatChecksum(checksum) + " SFV: "
-                      + formatChecksum(entry->second));
+            std::string checksums = "SLAVE: " + formatChecksum(checksum) + " SFV: " + formatChecksum(entry->second);
+            reply.add("checksum mismatch: " + checksums);
             reply.add(" deleting file");
+            _announcer.badFile(RaceAnnouncer::Problem::Checksum, file.path, call.user, checksums, settings()->names);
             reply.text = "Checksum mismatch, deleting file";
             remove(file);
         }
@@ -379,7 +425,7 @@ void Zipscript::checkAgainstSfv(Call &call, const Entry &file, Reply &reply) {
     }
 }
 
-void Zipscript::checkNewSfv(const Entry &file, Reply &reply) {
+void Zipscript::checkNewSfv(Call &call, const Entry &file, Reply &reply) {
     auto settings = this->settings();
     try {
         if (reply.code == 226 && settings->isOn("sfv.strict")) {
@@ -388,6 +434,8 @@ void Zipscript::checkNewSfv(const Entry &file, Reply &reply) {
                 logInfo("Deleting " + file.path + ", invalid sfv: " + problem);
                 reply.add("invalid sfv: " + problem + " - deleting file");
                 reply.text = "Invalid SFV, deleting file";
+                _announcer.badFile(RaceAnnouncer::Problem::Other, file.path, call.user,
+                                   "invalid sfv, " + problem + ", file deleted.", settings->names);
                 remove(file);
                 releases.forgetSfv(parentOf(file.path));
                 return;
@@ -416,6 +464,8 @@ void Zipscript::checkOlderFiles(const Entry &sfvFile, Reply &reply) {
             std::string checksums = " SLAVE: " + formatChecksum(file.checksum) + " SFV: " + formatChecksum(expected);
             logInfo("Deleting " + file.path + " uploaded before " + sfvFile.name + ": checksum mismatch" + checksums);
             reply.add("checksum mismatch: " + file.name + checksums + " - deleting file");
+            _announcer.badFile(RaceAnnouncer::Problem::Checksum, file.path, file.user, checksums.substr(1),
+                               settings()->names);
             revokeUpload(_master, file);
             remove(file);
         }
@@ -661,18 +711,22 @@ void Zipscript::addRace(Call &call, const std::string &directory, const std::vec
     add("cwd.racestats.footer");
 }
 
-void Zipscript::addAudio(Call &call, Audio kind, const AudioInfo &info, bool isUpload, Reply &reply) {
+Values Zipscript::audioValues(const AudioInfo &info) {
     auto tag = [&](const std::string &text) { return info.hasTag ? text : "unknown"; };
     int seconds = int(std::clamp(info.seconds, 0.0, 1e9));
-    Values values{{"artist", tag(info.artist)}, {"genre", tag(info.genre)}, {"album", tag(info.album)},
+    return {{"artist", tag(info.artist)}, {"genre", tag(info.genre)}, {"album", tag(info.album)},
             {"year", tag(info.year)}, {"title", tag(info.title)},
             {"track", tag(info.track == 0 ? "" : std::to_string(info.track))},
             {"bitrate", std::to_string(info.bitrate / 1000) + " kbit/s " + info.encoding},
             {"samplerate", info.sampleRate}, {"stereomode", info.stereoMode},
             {"channels", std::to_string(info.channels)},
             {"runtime", (seconds > 59 ? std::to_string(seconds / 60) + "m " : "") + std::to_string(seconds % 60) + "s"}};
+}
+
+void Zipscript::addAudio(Call &call, Audio kind, const AudioInfo &info, bool isUpload, Reply &reply) {
     reply.add(call.session.text(std::string(isUpload ? "stor." : "cwd.")
-                                        + (kind == Audio::Mp3 ? "mp3info.text" : "flacinfo.text"), values));
+                                        + (kind == Audio::Mp3 ? "mp3info.text" : "flacinfo.text"),
+                                audioValues(info)));
 }
 
 std::vector<plugin::File> Zipscript::listing(const std::string &directory) {

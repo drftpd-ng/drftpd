@@ -71,6 +71,9 @@ private:
     void store(const std::string &directory, const Items &items) const;
     static Items::iterator find(Items &items, const std::string &name);
 
+    /** For IRC; credited is empty when nobody is told about credits. */
+    void announce(const char *type, const Call &call, const std::string &directory, const Item &item,
+                  const std::string &credited = "");
     Reply add(Call &call);
     Reply list(Call &call);
     Reply fill(Call &call);

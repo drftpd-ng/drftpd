@@ -196,11 +196,17 @@ std::string Trial::timeLeft(const Rule &rule) const {
 void Trial::end(const Rule &rule) {
     std::vector<User> users = usersOf(rule);
     int64_t atLeast = share(rule, users);
-    int passed = 0;
+    int passed = 0, number = 0;
+    const std::string start = rule.forGroups ? "grouptop." : "toptrial.";
+    const Values about{{"name", rule.name}, {"min", std::to_string(rule.min)}, {"period", periodText(rule.period)}};
+    std::vector<std::pair<std::string, Values>> lines{{start + "header", about}};
     for (const User &user : users) {
         int64_t uploaded = user.uploaded.bytes[rule.period];
         bool passes = uploaded > rule.min && uploaded >= atLeast && passed < rule.keep;
         passed += passes;
+        lines.emplace_back(start + (passes ? "passed" : "failed"), Values{{"num", std::to_string(++number)},
+                {"name", user.name}, {"bytes", formatBytes(uploaded)},
+                {"files", std::to_string(user.uploaded.files[rule.period])}});
         logInfo("Trial " + rule.name + ": " + user.name + (passes ? " passed with " : " failed with ")
                 + formatBytes(uploaded));
         try {
@@ -209,6 +215,14 @@ void Trial::end(const Rule &rule) {
             logError("Trial " + rule.name + " failed with " + user.name + ": " + e.what());
         }
     }
+    if (users.empty()) {
+        lines.emplace_back(start + "empty", about);
+    }
+    _master.announce(rule.forGroups ? "trialmanager.grouptop" : "trialmanager.toptrial", "", [lines](Announcer &to) {
+        for (const auto &[key, values] : lines) {
+            to.say(key, values);
+        }
+    });
 }
 
 void Trial::treat(const User &user, const std::vector<std::string> &command) {

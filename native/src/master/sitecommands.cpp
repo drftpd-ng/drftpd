@@ -82,7 +82,7 @@ Reply textFile(Call &call) {
 }
 
 Reply helpFor(Call &call) {
-    auto blocks = call.master.commands.blocks();
+    auto blocks = call.session.commandBlocks();
     std::string name = upper(call.argument);
     auto block = blocks->find(name);
     block = block == blocks->end() ? blocks->find("SITE " + name) : block;
@@ -103,12 +103,12 @@ Reply help(Call &call) {
     for (const std::string &name : split(call.setting("nohelp", ""), ',')) {
         hidden.insert(upper(trim(name)));
     }
-    auto blocks = call.master.commands.blocks();
+    auto blocks = call.session.commandBlocks();
     std::map<std::string, std::string> lines;
     size_t width = 0;
     for (const auto &[name, block] : *blocks) {
         auto text = block.find("help");
-        if (!call.master.commands.isAvailable(name) || (text == block.end() && hidden.count(name))) {
+        if (!call.master.commands.isAvailable(block) || (text == block.end() && hidden.count(name))) {
             continue;
         }
         std::string shown = name;
@@ -185,8 +185,16 @@ Reply indexStatus(Call &call) {
 } // namespace
 
 void addSiteCommands(Commands &commands) {
-    commands.add("Dummy.doDUMMY", [](Call &) { return replies::ok(); });
-    commands.add("Misc.doABOR", [](Call &) { return Reply(226, "ABOR command successful"); }); // nothing runs now
+    commands.add("Dummy.doDUMMY", [](Call &call) {
+        if (call.name == "CLNT") {
+            call.session.setClient(call.argument);
+        }
+        return replies::ok();
+    });
+    commands.add("Misc.doABOR", [](Call &call) { // nothing of this session runs now
+        call.session.abortOthers();
+        return Reply(226, "ABOR command successful");
+    });
     commands.add("Misc.doFEAT", feat);
     commands.add("Misc.doOPTS", opts);
     commands.add("Misc.doSITE_HELP", help);

@@ -17,6 +17,8 @@
  */
 #pragma once
 
+#include "slaves.h"
+#include "text.h"
 #include "util.h"
 #include "vfs.h"
 
@@ -59,7 +61,7 @@ struct FinishedTransfer {
 struct Call {
     Master &master;
     Session &session;
-    std::string name;     // in upper case
+    std::string name;     // in upper case, "SITE NUKE" also when it was !nuke on IRC
     std::string argument; // empty when there was none
     std::string user;     // who is logged in, or empty
     std::map<std::string, std::string> settings = {};
@@ -91,9 +93,11 @@ public:
     void configure(CommandBlocks blocks);
     std::shared_ptr<const CommandBlocks> blocks() const;
     /** Whether there is code for the command. */
-    bool isAvailable(const std::string &command) const;
+    bool isAvailable(const std::map<std::string, std::string> &block) const;
 
-    std::optional<Reply> run(Call &call) const;
+    std::optional<Reply> run(Call &call) const { return run(call, *blocks()); }
+    /** The same with the blocks of config/commands/irc, for example. The hooks of the FTP command run, too. */
+    std::optional<Reply> run(Call &call, const CommandBlocks &blocks) const;
 
 private:
     template<typename Hook> struct Hooks {
@@ -107,6 +111,7 @@ private:
         void add(const std::string &command, int priority, Hook hook);
     };
     static std::string handlerOf(const std::map<std::string, std::string> &block);
+    std::string nameWithHandler(const std::string &handler, const std::string &fallback) const;
 
     std::map<std::string, Handler> _handlers;
     Hooks<Before> _before;
@@ -130,6 +135,9 @@ Reply noSlave();      // 450
 
 /** Takes the credits and the statistics of the upload back; false when there is no such user any more. */
 bool revokeUpload(Master &master, const Entry &file);
+
+/** How full and how busy a slave is, for texts. */
+Values statusValues(Master &master, const SlaveStatus &status);
 
 void addFileCommands(Commands &commands);
 void addTransferCommands(Commands &commands);

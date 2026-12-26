@@ -118,9 +118,11 @@ struct Event {
         DirectoryCreated, DirectoryRemoved, FileRemoved, // user, path
         Renamed,                                  // user, path, oldPath
         SlaveOnline, SlaveOffline, SlaveMessage,  // slave, text
-        NewHour, Reload, Shutdown                 // text for Shutdown
+        NewHour, Reload, Shutdown,                // text for Shutdown
+        IrcMessage                                // text, nick, bot, and channel unless it was private
     } type;
     std::string user = {}, path = {}, oldPath = {}, slave = {}, text = {};
+    std::string nick = {}, channel = {}, bot = {};
     int64_t bytes = 0, millis = 0;
 };
 
@@ -162,6 +164,12 @@ public:
     /** The text of the theme with ${...} filled in. The user, if any, gives ${user}, ${credits} and so on. */
     virtual std::string text(const std::string &key, const std::map<std::string, std::string> &values,
                              const std::string &user = "") = 0;
+    /**
+     * On IRC, in the channels that irc.announce.conf gives for this type (and this path, if there is one). The text is
+     * the one of the theme with the type as its key.
+     */
+    virtual void announce(const std::string &type, const std::string &path,
+                          const std::map<std::string, std::string> &values) = 0;
     virtual void log(Level level, const std::string &message) = 0;
 
     // ---- files; throw Error ----

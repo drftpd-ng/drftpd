@@ -51,7 +51,7 @@ private:
         std::string dateFormat;
         Pattern subdirectories;
         int64_t minAge, maxAge, delay; // milliseconds
-        std::string reason;
+        std::string reason, announcement; // that one can be empty
         int multiplier;
         bool onlyLogs;
         int minPercent;                     // Incomplete
@@ -77,6 +77,9 @@ private:
 
     static Rule ruleFrom(const Properties &config, const std::string &number);
     std::shared_ptr<const Settings> settings() const;
+    void announce(const Rule &rule, const Entry &release, const Item &item);
+    /** By the file_id.diz, or else by the .sfv; nothing without them. Throws when no slave can tell it. */
+    std::optional<ReleaseStatus> statusOf(const std::string &directory);
 
     /** The section, when releases in it are checked. */
     std::optional<Section> sectionOf(const Settings &settings, const std::string &path) const;

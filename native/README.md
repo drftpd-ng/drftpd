@@ -5,8 +5,8 @@ This is where DrFTPD 6.0 is written. The plan and the open questions are in
 
 - `drftpd-slave` connects to the unchanged Java master of 5.0, or to the C++ master, in place of a Java slave.
 - `drftpd-master` has the core of the master: users and groups, permissions, the file system, slaves, FTP with TLS,
-  and the `SITE` commands of the core. It works on the data of a 5.0 site, with slaves in C++ or Java. Of the bundled
-  plugins it has those named below; the others (sitebot and so on) are not converted yet.
+  and the `SITE` commands of the core. It works on the data of a 5.0 site, with slaves in C++ or Java. It has the
+  bundled plugins named below, with the IRC bot; dupecheck is still missing.
 
 Both are development versions: try them on a test site, the master on a copy of the site.
 
@@ -23,7 +23,7 @@ Built and tested on Linux x86-64 with GCC and Clang. The code is meant for macOS
 there yet. Windows is not supported.
 
 `-DDRFTPD_SANITIZE=ON` builds with the address and undefined behaviour sanitizers, `-DDRFTPD_TSAN=ON` with the thread
-sanitizer. The test `site` starts a master and a slave with zipscript and the example plugin and uses them through FTP. The test
+sanitizer. The test `site` starts a master and a slave with the plugins and uses them through FTP and IRC. The test
 `interop` reads every message of the slave and of the master with the real Java classes. It runs when there is a
 Java 25 on the PATH and `mvn install` has filled `runtime/`.
 
@@ -68,15 +68,14 @@ They are part of `drftpd-master`, and use the configuration, themes and data of 
 `config/plugins` (or its `.dist`) exists, unless `disabled=` in `config/plugins.conf` names it.
 
 - **zipscript**: checks uploads against the `.sfv`, zip files and the audio rules; status bar, missing files, race
-  results, MP3, FLAC and DIZ information, the `.m3u` and race files, and `SITE RESCAN`. Still missing: the messages
-  for IRC, which come with the sitebot.
+  results, MP3, FLAC and DIZ information, the `.m3u` and race files, `SITE RESCAN`, and the messages about races.
 - **statistics**: `SITE ALUP`, `GALUP`, `STATS`, `TRAFFIC` and the like, and the credit limits. Part of the master, always on.
 - **jobs**: copies files from slave to slave (`SITE ADDJOB`, `LISTJOBS` and so on). After one file the next one starts
   at once; `sleepSeconds` in `jobs.conf` is the time between two looks for work, and after an error. A job follows its
   file when that is moved.
 - **mirror**: makes such jobs for uploads, by `mirror.conf`, and deletes the copies some time after `SITE PRE`.
-- **autonuke**: nukes incomplete and empty releases, and those without a file that they need. Without the messages for
-  IRC, too. `interval` in `autonuke.conf` is the time between two checks in seconds (default 60).
+- **autonuke**: nukes incomplete and empty releases, and those without a file that they need. `interval`
+  in `autonuke.conf` is the time between two checks in seconds (default 60).
 - **nukefilter**: nukes new directories by their names. A list of years only counts for names with a year, and
   the directory of a section itself is never nuked.
 - **trial**: `SITE TOP`, `CUT` and `PASSED`, and what happens to users at the end of a day, week or month. The listings
@@ -96,19 +95,24 @@ They are part of `drftpd-master`, and use the configuration, themes and data of 
   volume, but also after an `.sfv` that was uploaded last.
 - **mediainfo**: asks the slaves for what the program `mediainfo` tells about new videos, deletes those that are not
   valid (the uploader is told), shows media bars, and nukes releases with audio in other languages. A `/` in a value of
-  the bar, as in `kb/s`, is a `-` there: a name can not have it. The messages for IRC come with the sitebot.
+  the bar, as in `kb/s`, is a `-` there: a name can not have it.
 - **find**: `SITE FIND`, `SEARCH` and `DUPE`. There is no index to build or to repair: they look at the files that the
   master has in memory. An option with a value that makes no sense, such as a date with a month 13 or a slave that does
   not exist, is an error, and `-deletefromslaves` keeps the last copy of a file. It has no
   `.conf` in `config/plugins`, and is on unless `disabled=` names it.
 - **imdb**: `SITE IMDB`, `CREATEIMDB`, `REMOVEIMDB` and `IMDBQUEUE`, the bar and the `-imdb...` options of `SITE FIND`.
   Movies come from the link in the `.nfo` or a search for the name of the release, with the same sources and settings.
-  `-imdbrating 7.5:` and `-imdbrating 75:` are the same. The messages for IRC come with the sitebot.
-- **speedtest**: deletes what is uploaded to the directories for speed tests. The message for IRC comes with the sitebot.
+  `-imdbrating 7.5:` and `-imdbrating 75:` are the same.
+- **speedtest**: deletes what is uploaded to the directories for speed tests.
 - **speedtest.net**: `SITE SPEEDTEST` and `REFRESHSPEEDTEST`. `url.servers` is the address of the list of servers, if it
   is not the one of speedtest.net.
 - **tvmaze**: `SITE TV`, `CREATETV`, `REMOVETV` and `TVQUEUE`, the bar and the `-tv...` options of `SITE FIND`. `url.api`
-  is the address to ask, `https://api.tvmaze.com` if there is none. The messages for IRC come with the sitebot.
+  is the address to ask, `https://api.tvmaze.com` if there is none.
+- **sitebot**: the IRC bot, or several, with `irc.conf`, `irc.announce.conf`, `config/commands/irc` and the themes of
+  5.0: TLS, SASL, Blowfish with DH1080, `SITE IRC` and the `!` commands. It is on with `activated=true` in `irc.conf`.
+- **sysop**, **dailystats**, **raceleader**, **prebw**: more messages for IRC, only with the sitebot: account commands
+  and logins, the best of the day, week and month, who leads a race, and the speeds after `SITE PRE`. The percentage of
+  raceleader is the part of the release that the leader has uploaded.
 
 ## Plugins
 
@@ -191,6 +195,9 @@ The interface can still change until 6.0 is released.
 | `imdb`, `moviesearch` | IMDB: the plugin, and searching movies on the web |
 | `tvmaze`, `tvshow` | TvMaze: the plugin, and what is known about a show |
 | `speedtests` | both plugins for speed tests |
+| `sitebot/` | the IRC bot: `sitebot` (all bots, commands, `SITE IRC`), `bot`, `connection`, `sasl`, `fish` (Blowfish), `announceconfig` (which message goes where), `botconfig`, `limits`, `irctext` |
+| `raceannouncer` | the messages about races |
+| `sysop`, `dailystats`, `raceleader`, `prebw` | the other messages for IRC |
 | `lookup`, `plaintext` | what they use: a queue, a cache, HTTP; text of web pages |
 | `archive`, `autofreespace`, `autonuke`, `links`, `nukefilter`, `requests`, `traffic`, `trial` | the plugins of these names |
 | `zipscript`, `zipscriptsettings`, `audiorules`, `rescan` | zipscript |

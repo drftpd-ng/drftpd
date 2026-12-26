@@ -111,6 +111,10 @@ Session::Session(Master &master, uint64_t id, Fd fd, const Address &from, bool i
     }
 }
 
+Session::Session(Master &master, uint64_t id, const std::string &user)
+    : master(master), id(id), isBouncer(false), address(*Address::parse("127.0.0.1")),
+      _stream(Fd(), nullptr, false, _stopping), _maxLine(0), _user(user), _lastActive(nowMillis()) {}
+
 Session::~Session() = default;
 
 void Session::stop(const std::string &message) {
@@ -138,6 +142,7 @@ Session::Info Session::info() const {
     info.address = (clientAddress ? *clientAddress : address).text();
     info.command = _command;
     info.directory = _directory;
+    info.client = _client.name;
     info.lastActive = _lastActive;
     info.executing = _executing;
     if (_transfer) {
@@ -166,6 +171,43 @@ void Session::loggedIn(const std::string &name, const std::string &directory) {
     std::lock_guard lock(_mutex);
     _user = name;
     _directory = directory;
+    _client = {_client.name, "", 0, false};
+    logClient();
+}
+
+void Session::setClient(const std::string &name) {
+    constexpr size_t LONGEST = 64;
+    std::string clean;
+    for (char c : name) {
+        if (c >= ' ' && c <= '~' && c != '$' && clean.size() < LONGEST && (c != ' ' || !clean.empty())) {
+            clean += c;
+        }
+    }
+    std::lock_guard lock(_mutex);
+    _client.name = trim(clean);
+    if (!_user.empty()) {
+        logClient();
+    }
+}
+
+void Session::logClient() {
+    constexpr int MOST_CHANGES = 3; // it can send CLNT as often as it likes
+    if (_client.name.empty() || _client.name == _client.logged || _client.changes > MOST_CHANGES) {
+        return;
+    }
+    logInfo("'" + _user + "' " + (_client.logged.empty() ? "uses FTP client '" : "changed the FTP client name to '")
+            + _client.name + "'");
+    _client.logged = _client.name;
+    _client.changes++;
+}
+
+std::string Session::takeClient() {
+    std::lock_guard lock(_mutex);
+    if (_user.empty() || _client.name.empty() || _client.isTold) {
+        return "";
+    }
+    _client.isTold = true;
+    return _client.name;
 }
 
 void Session::userRenamed(const std::string &from, const std::string &to) {
@@ -226,7 +268,15 @@ Values Session::values(const std::optional<User> &user) {
 std::string Session::text(const std::string &key, Values more) const {
     std::string name = user();
     more.merge(values(name.empty() ? std::nullopt : master.accounts.user(name)));
-    return master.theme()->format(key, more);
+    return format(key, more);
+}
+
+std::shared_ptr<const CommandBlocks> Session::commandBlocks() const {
+    return master.commands.blocks();
+}
+
+std::string Session::format(const std::string &key, const Values &values) const {
+    return master.theme()->format(key, values);
 }
 
 // ---- the control connection ----

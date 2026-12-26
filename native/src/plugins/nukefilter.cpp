@@ -142,27 +142,27 @@ std::vector<NukeFilter::YearRange> NukeFilter::yearsFrom(const Properties &confi
 std::optional<NukeFilter::Item> NukeFilter::check(const Filter &filter, const std::string &scope,
                                                   const std::string &name) {
     const std::string lower = lowerCase(name);
-    auto found = [&](const std::string &reason, const std::string &element, int multiplier) {
-        return Item{"", reason, element, multiplier, nowMillis() + int64_t(filter.delay) * 1000};
+    auto found = [&](const char *kind, const std::string &reason, const std::string &element, int multiplier) {
+        return Item{"", reason, element, scope + "." + kind + ".announce", multiplier, nowMillis() + int64_t(filter.delay) * 1000};
     };
     for (const Element &element : filter.filteredTexts) {
         if (lower.find(lowerCase(element.text)) != std::string::npos) {
-            return found("directory.contains." + scope + ".banned.string", element.text, element.multiplier);
+            return found("filter.string", "directory.contains." + scope + ".banned.string", element.text, element.multiplier);
         }
     }
     for (const Element &element : filter.enforcedTexts) {
         if (lower.find(lowerCase(element.text)) == std::string::npos) {
-            return found("directory.is.missing." + scope + ".enforced.string", element.text, element.multiplier);
+            return found("enforce.string", "directory.is.missing." + scope + ".enforced.string", element.text, element.multiplier);
         }
     }
     for (const RegexElement &element : filter.filteredPatterns) {
         if (element.pattern.matches(name)) {
-            return found(scope + ".filter.regex.matched", element.pattern.text(), element.multiplier);
+            return found("filter.regex", scope + ".filter.regex.matched", element.pattern.text(), element.multiplier);
         }
     }
     for (const RegexElement &element : filter.enforcedPatterns) {
         if (!element.pattern.matches(name)) {
-            return found(scope + ".enforce.regex.did.not.match", element.pattern.text(), element.multiplier);
+            return found("enforce.regex", scope + ".enforce.regex.did.not.match", element.pattern.text(), element.multiplier);
         }
     }
     std::string year;
@@ -170,21 +170,21 @@ std::optional<NukeFilter::Item> NukeFilter::check(const Filter &filter, const st
         auto isIn = [&](const YearRange &range) { return years->first <= range.last && years->second >= range.first; };
         auto filtered = std::find_if(filter.filteredYears.begin(), filter.filteredYears.end(), isIn);
         if (filtered != filter.filteredYears.end()) {
-            return found(scope + ".banned.year", year, filtered->multiplier);
+            return found("filter.year", scope + ".banned.year", year, filtered->multiplier);
         }
         if (!filter.enforcedYears.empty()
                 && std::none_of(filter.enforcedYears.begin(), filter.enforcedYears.end(), isIn)) {
-            return found("failing.enforced.year.list", year, filter.yearMultiplier);
+            return found("enforce.year", "failing.enforced.year.list", year, filter.yearMultiplier);
         }
     }
     auto isGroup = [&](const Element &element) { return endsWithGroup(lower, element.text); };
     auto filtered = std::find_if(filter.filteredGroups.begin(), filter.filteredGroups.end(), isGroup);
     if (filtered != filter.filteredGroups.end()) {
-        return found(scope + ".banned.group", filtered->text, filtered->multiplier);
+        return found("filter.group", scope + ".banned.group", filtered->text, filtered->multiplier);
     }
     if (!filter.enforcedGroups.empty()
             && std::none_of(filter.enforcedGroups.begin(), filter.enforcedGroups.end(), isGroup)) {
-        return found("failing.enforced.group.list", name.substr(name.rfind('-') + 1), filter.groupMultiplier);
+        return found("enforce.group", "failing.enforced.group.list", name.substr(name.rfind('-') + 1), filter.groupMultiplier);
     }
     return std::nullopt;
 }
@@ -220,6 +220,12 @@ void NukeFilter::checkNew(Call &call, const Reply &reply) {
         logInfo("Nukefilter will nuke " + path + " " + std::to_string(item->multiplier) + "X: " + item->reason + " ("
                 + item->element + ")");
         item->path = path;
+        _master.announce("nukefilter", path, [item = *item, delay = (item->time - nowMillis() + 500) / 1000,
+                                              sectionName](Announcer &to) {
+            to.say(item.announcement, {{"dir", nameOf(item.path)}, {"path", parentOf(item.path)},
+                    {"delay", std::to_string(delay)}, {"section", sectionName}, {"element", item.element},
+                    {"nukex", std::to_string(item.multiplier)}});
+        });
         std::lock_guard lock(_mutex);
         _toNuke.push_back(std::move(*item));
     }

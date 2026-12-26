@@ -191,6 +191,14 @@ void Traffic::act(const Rule &rule, const Slow &transfer, Session &session) cons
             + transfer.path + " with " + formatBytes(transfer.speed) + "/s, " + formatBytes(transfer.transferred)
             + " with " + transfer.slave + (rule.action == Rule::Ban ? ": banned" : rule.action == Rule::Kick
             ? ": kicked" : ""));
+    std::string action = rule.action == Rule::Ban ? "ban" : rule.action == Rule::Kick ? "kick" : "default";
+    std::string key = std::string("traffic.") + (rule.isDual ? "dual" : action) + (transfer.isUpload ? ".up" : ".dn");
+    Values values{{"action", action}, {"nickname", transfer.user},
+            {"file", nameOf(transfer.path)}, {"path", parentOf(transfer.path)}, {"slave", transfer.slave},
+            {"transfered", formatBytes(transfer.transferred)}, {"minspeed", formatBytes(rule.minSpeed) + "/s"},
+            {"speed", formatBytes(transfer.speed) + "/s"}, {"bantime", formatDuration(rule.banMillis)}};
+    _master.announce(std::string("trafficmanager.") + (rule.isDual ? "dual" : action == "default" ? "def" : action), "",
+                     [key, values](Announcer &to) { to.say(key, values); });
     if (rule.action == Rule::None) {
         return;
     }

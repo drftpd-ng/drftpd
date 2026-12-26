@@ -47,6 +47,7 @@ public:
     Theme() = default;
     explicit Theme(const std::string &directory); // config/themes/ftp
 
+    bool has(const std::string &key) const { return _texts.count(key) > 0; }
     std::string text(const std::string &key) const;
     std::string format(const std::string &key, const Values &values) const { return fillTemplate(text(key), values); }
 

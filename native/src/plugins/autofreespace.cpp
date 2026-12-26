@@ -168,6 +168,7 @@ void AutoFreeSpace::cleanByDate(const Settings &settings, const Slave &slave, st
             _master.files.remove(*release);
             logInfo("Autofreespace deleted " + release->path + ", which " + slave.name() + " had");
         }
+        announce(slave, release);
     }
 }
 
@@ -177,6 +178,7 @@ void AutoFreeSpace::cleanBySpace(const Settings &settings, const Slave &slave, s
         return;
     }
     logInfo("Autofreespace: " + slave.name() + " has only " + formatBytes(status->free) + " left");
+    announce(slave, std::nullopt);
     if (settings.onlyAnnounces) {
         return;
     }
@@ -188,6 +190,7 @@ void AutoFreeSpace::cleanBySpace(const Settings &settings, const Slave &slave, s
         int64_t size = sizeOn(*release, slave.name());
         _master.files.remove(*release);
         logInfo("Autofreespace deleted " + release->path + " with " + formatBytes(size) + " on " + slave.name());
+        announce(slave, release);
         if (size == 0) {
             return; // more of these would not help
         }
@@ -265,6 +268,18 @@ std::optional<Entry> AutoFreeSpace::oldest(const Settings &settings, const std::
         }
     }
     return oldest;
+}
+
+void AutoFreeSpace::announce(const Slave &slave, const std::optional<Entry> &release) const {
+    std::optional<SlaveStatus> status = slave.status();
+    Values values{{"slave", slave.name()}, {"slavesize", status ? formatBytes(status->free) : ""}};
+    if (release) {
+        values.insert({{"path", release->path}, {"dir", release->name}, {"size", formatBytes(release->size)},
+                {"date", formatTime(release->lastModified, "%D %-I:%M%p")}});
+    }
+    _master.announce("autofreespace", "", [values, isRelease = release.has_value()](Announcer &to) {
+        to.say(isRelease ? "afs.delete" : "afs.announce", values);
+    });
 }
 
 int64_t AutoFreeSpace::sizeOn(const Entry &release, const std::string &slave) const {

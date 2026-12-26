@@ -17,6 +17,7 @@
  */
 #pragma once
 
+#include <map>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -45,6 +46,8 @@ public:
     bool find(std::string_view text) const;
     /** For a match of all of the text: the match, and then what each group matched, empty when it did not take part. */
     std::optional<std::vector<std::string>> groups(std::string_view text) const;
+    /** The place of (?<name>...) in groups(), 0 when there is no such group. */
+    size_t groupNamed(const std::string &name) const;
     /** The replacement is plain text. */
     std::string replaceAll(std::string_view text, const std::string &replacement) const;
     const std::string &text() const { return _text; }
@@ -55,6 +58,7 @@ private:
     std::string _text;
     std::shared_ptr<const Node> _root;
     int _groups = 0;
+    std::map<std::string, size_t> _names;
 };
 
 } // namespace drftpd

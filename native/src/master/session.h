@@ -43,13 +43,17 @@ struct TransferPlan {
     bool isForListing() const;
 };
 
-/** The connection of an FTP client. It runs in a thread of its own. */
+/**
+ * The connection of an FTP client. It runs in a thread of its own. For a command that comes from somewhere else, such
+ * as IRC, there is a Session without a connection.
+ */
 class Session {
 public:
     struct Info { // for SITE WHO and the like
         uint64_t id = 0;
         std::string user; // empty before the login
         std::string address, command, directory;
+        std::string client; // what CLNT said, or empty
         int64_t lastActive = 0;
         bool executing = false;
         Direction direction = Direction::Unknown;
@@ -58,7 +62,7 @@ public:
     };
 
     Session(Master &master, uint64_t id, Fd fd, const Address &from, bool isBouncer);
-    ~Session();
+    virtual ~Session();
 
     void run();
     /** Ends it, from any thread. The message is for the client. */
@@ -78,6 +82,10 @@ public:
     void loggedOut() { setUser(""); }
     /** After SITE RENUSER, from any thread. */
     void userRenamed(const std::string &from, const std::string &to);
+    /** After CLNT: the program of the user. Control characters and the $ of the theme are left out. */
+    void setClient(const std::string &name);
+    /** Its name once after each login, to tell it to others; else nothing. */
+    std::string takeClient();
     std::optional<Address> clientAddress; // the real one, which a bouncer tells
     const Address address;                // of the other side
     std::string ident;
@@ -91,11 +99,11 @@ public:
     void changeDirectory(const std::string &path);
 
     // the control connection
-    bool isEncrypted() const { return _stream.isEncrypted(); }
+    virtual bool isEncrypted() const { return _stream.isEncrypted(); }
     /** Sends the reply first. Throws NetError when it fails. */
     void startTls(const Reply &reply);
     void print(const Reply &reply);
-    void printText(const std::string &text); // lines that end with \r\n
+    virtual void printText(const std::string &text); // lines that end with \r\n
     Address localAddress() const;
     const std::atomic<bool> &stopFlag() const { return _stopping; }
 
@@ -111,13 +119,22 @@ public:
     void waitFor(const std::shared_ptr<SlaveTransfer> &transfer, const std::string &path,
                  const std::function<void()> &update);
     /** The command that is running gets no reply of its own then. */
-    bool isAborted() const { return _aborted; }
+    virtual bool isAborted() const { return _aborted; }
     /** For commands that take long: whether to stop, because of an ABOR or the end of the connection. */
-    bool shouldStop();
+    virtual bool shouldStop();
+    /** For ABOR when no command of this session runs: IRC has a session for each command. */
+    virtual void abortOthers() {}
+    /** Those that the user can use here, for the help. */
+    virtual std::shared_ptr<const CommandBlocks> commandBlocks() const;
 
     /** The values that the texts of the theme can use, about a user and in general. */
     static Values values(const std::optional<User> &user);
     std::string text(const std::string &key, Values more = {}) const;
+    /** The same without the values of the user. */
+    virtual std::string format(const std::string &key, const Values &values) const;
+
+protected:
+    Session(Master &master, uint64_t id, const std::string &user);
 
 private:
     bool admit();
@@ -130,6 +147,7 @@ private:
     void readInput();
     bool takeAbort(); // from the lines that have arrived
     void send(const std::string &bytes);
+    void logClient(); // with the lock
 
     DataStream _stream;
     Fd _wake[2];
@@ -141,6 +159,12 @@ private:
 
     mutable std::mutex _mutex;
     std::string _user, _directory = "/", _command, _stopMessage, _transferPath;
+    struct Client {
+        std::string name, logged;
+        int changes = 0; // in the log
+        bool isTold = false;
+    };
+    Client _client;
     int64_t _lastActive;
     bool _executing = false;
     std::shared_ptr<SlaveTransfer> _transfer;

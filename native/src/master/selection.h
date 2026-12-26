@@ -51,6 +51,9 @@ public:
     using Factories = std::map<std::string, Factory, IgnoreCaseLess>;
 
     static const Factories &builtIn();
+    /** Tells it once when a slave comes near its limit for the month, and once when it reaches it. */
+    using QuotaListener = std::function<void(const std::string &slave, bool isReached, const std::string &message)>;
+    static Factory monthlyTraffic(QuotaListener listener);
     /** Throws std::runtime_error when the file has an error. */
     Selection(const Properties &p, const Factories &factories);
 

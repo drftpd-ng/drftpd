@@ -64,6 +64,7 @@ private:
     std::optional<Info> known(const std::string &directory) const;
     void keep(const std::string &directory, const std::optional<Info> &info);
 
+    void announce(const std::string &directory, const Info &info) const;
     static Values valuesOf(const Movie &movie, const std::string &url, const char *noNumber, const char *noYear);
     std::string describe(const Entry &directory) const;
 

@@ -55,13 +55,18 @@ add_library(mastercore STATIC
         src/master/slavecommands.cpp src/master/slaves.cpp src/master/statscommands.cpp src/master/statuscommands.cpp
         src/master/text.cpp src/master/transfercommands.cpp src/master/usercommands.cpp src/master/vfs.cpp
         src/plugins/archive.cpp src/plugins/audiorules.cpp src/plugins/autofreespace.cpp src/plugins/autonuke.cpp
-        src/plugins/bundled.cpp src/plugins/find.cpp src/plugins/finddupes.cpp src/plugins/findoptions.cpp
-        src/plugins/imdb.cpp src/plugins/jobs.cpp src/plugins/languages.cpp src/plugins/links.cpp
-        src/plugins/lookup.cpp src/plugins/mediabar.cpp src/plugins/mirror.cpp src/plugins/moviesearch.cpp
-        src/plugins/nukefilter.cpp src/plugins/plaintext.cpp src/plugins/releases.cpp src/plugins/requests.cpp
-        src/plugins/rescan.cpp src/plugins/rulescheck.cpp src/plugins/ruleset.cpp src/plugins/speedtests.cpp
-        src/plugins/srrbuilder.cpp src/plugins/srrfile.cpp src/plugins/traffic.cpp src/plugins/trial.cpp
-        src/plugins/tvmaze.cpp src/plugins/tvshow.cpp src/plugins/zipscript.cpp src/plugins/zipscriptsettings.cpp)
+        src/plugins/bundled.cpp src/plugins/dailystats.cpp src/plugins/find.cpp src/plugins/finddupes.cpp
+        src/plugins/findoptions.cpp src/plugins/imdb.cpp src/plugins/jobs.cpp src/plugins/languages.cpp
+        src/plugins/links.cpp src/plugins/lookup.cpp src/plugins/mediabar.cpp src/plugins/mirror.cpp
+        src/plugins/moviesearch.cpp src/plugins/nukefilter.cpp src/plugins/plaintext.cpp src/plugins/prebw.cpp
+        src/plugins/raceannouncer.cpp src/plugins/raceleader.cpp src/plugins/releases.cpp src/plugins/requests.cpp
+        src/plugins/rescan.cpp src/plugins/rulescheck.cpp src/plugins/ruleset.cpp
+        src/plugins/sitebot/announceconfig.cpp src/plugins/sitebot/bot.cpp src/plugins/sitebot/botconfig.cpp
+        src/plugins/sitebot/connection.cpp src/plugins/sitebot/fish.cpp src/plugins/sitebot/irctext.cpp
+        src/plugins/sitebot/limits.cpp src/plugins/sitebot/sasl.cpp src/plugins/sitebot/sitebot.cpp
+        src/plugins/speedtests.cpp src/plugins/srrbuilder.cpp src/plugins/srrfile.cpp src/plugins/sysop.cpp
+        src/plugins/traffic.cpp src/plugins/trial.cpp src/plugins/tvmaze.cpp src/plugins/tvshow.cpp
+        src/plugins/zipscript.cpp src/plugins/zipscriptsettings.cpp)
 target_include_directories(mastercore PUBLIC src/master include)
 target_link_libraries(mastercore PUBLIC common ${CMAKE_DL_LIBS})
 
@@ -84,7 +89,7 @@ if(BUILD_TESTING)
     target_include_directories(example PRIVATE include)
     set_target_properties(example PROPERTIES PREFIX "" LIBRARY_OUTPUT_DIRECTORY plugins)
 
-    add_executable(master_test tests/master_test.cpp tests/lookup_test.cpp)
+    add_executable(master_test tests/master_test.cpp tests/lookup_test.cpp tests/sitebot_test.cpp)
     target_link_libraries(master_test PRIVATE mastercore)
     add_test(NAME master COMMAND master_test)
 

@@ -20,6 +20,8 @@
 #include <algorithm>
 #include <cerrno>
 #include <cstring>
+#include <fstream>
+#include <iterator>
 #include <openssl/err.h>
 #include <openssl/pem.h>
 #include <openssl/pkcs12.h>
@@ -281,13 +283,12 @@ void TlsContext::checkDataSettings(const Properties &p) {
     }
 }
 
-std::shared_ptr<TlsContext> TlsContext::forData(const Properties &p) {
-    std::shared_ptr<TlsContext> context(new TlsContext(p.name()));
+void TlsContext::useProtocolsAndCiphers(const Properties &p) {
     std::vector<std::string> protocols = p.list("protocol");
     for (std::string &name : protocols) {
         name = trim(name);
     }
-    context->setProtocols(protocols);
+    setProtocols(protocols);
 
     std::vector<std::string> supported = supportedCiphers(), chosen;
     auto matching = [&](const std::string &key, auto &&use) {
@@ -325,9 +326,13 @@ std::shared_ptr<TlsContext> TlsContext::forData(const Properties &p) {
         changed = std::erase(chosen, name) > 0 || changed;
     });
     if (changed) {
-        context->setCiphers(chosen);
+        setCiphers(chosen);
     }
+}
 
+std::shared_ptr<TlsContext> TlsContext::forData(const Properties &p) {
+    std::shared_ptr<TlsContext> context(new TlsContext(p.name()));
+    context->useProtocolsAndCiphers(p);
     std::string path = trim(p.get("ssl.keystore.path", ""));
     context->loadKeystore(path.empty() ? "config/drftpd.key" : path, p.get("ssl.keystore.password", "drftpd"),
             "ssl.keystore.password");
@@ -350,6 +355,56 @@ std::shared_ptr<TlsContext> TlsContext::forWebServer(const std::string &host) {
     context->_hostToCheck = host;
     context->_authorities = X509_STORE_new();
     X509_STORE_set_default_paths(context->_authorities);
+    return context;
+}
+
+void TlsContext::loadCertificate(const std::string &path) {
+    auto fail = [&](const std::string &why) {
+        ERR_clear_error();
+        throw NetError("[" + path + "] " + why);
+    };
+    std::ifstream file(path);
+    std::string content((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    if (content.empty()) {
+        fail("cannot be read, or is empty");
+    }
+    if (content.find("ENCRYPTED") != std::string::npos) {
+        fail("has an encrypted private key, write it without a passphrase (openssl option -nodes)");
+    }
+    if (SSL_CTX_use_certificate_chain_file(_ctx, path.c_str()) != 1) {
+        fail("contains no certificate that can be used");
+    }
+    if (SSL_CTX_use_PrivateKey_file(_ctx, path.c_str(), SSL_FILETYPE_PEM) != 1
+            || SSL_CTX_check_private_key(_ctx) != 1) {
+        fail("contains no private key that belongs to the first certificate in it");
+    }
+    X509 *certificate = SSL_CTX_get0_certificate(_ctx);
+    if (X509_cmp_current_time(X509_get0_notAfter(certificate)) <= 0) {
+        fail("has a certificate that has expired");
+    }
+    if (X509_cmp_current_time(X509_get0_notBefore(certificate)) >= 0) {
+        fail("has a certificate that is not valid yet");
+    }
+}
+
+std::shared_ptr<TlsContext> TlsContext::forIrc(const Properties &p, const IrcSettings &settings) {
+    std::shared_ptr<TlsContext> context(new TlsContext(p.name()));
+    context->useProtocolsAndCiphers(p);
+    context->_nameToSend = settings.host;
+    context->_check = settings.verifies || settings.pin;
+    if (settings.pin) {
+        context->_pins = {*settings.pin};
+    } else if (settings.verifies) {
+        context->_hostToCheck = settings.host;
+        context->_authorities = X509_STORE_new();
+        X509_STORE_set_default_paths(context->_authorities);
+        if (!settings.authorities.empty()) {
+            context->addAuthorities(settings.authorities, "config/plugins/irc/certs");
+        }
+    }
+    if (!settings.certificate.empty()) {
+        context->loadCertificate(settings.certificate);
+    }
     return context;
 }
 
@@ -457,8 +512,9 @@ SSL *TlsContext::open(int fd, bool client) const {
     }
     if (client) {
         SSL_set_connect_state(ssl);
-        if (!_hostToCheck.empty() && !Address::parse(_hostToCheck)) {
-            SSL_set_tlsext_host_name(ssl, _hostToCheck.c_str());
+        const std::string &name = _nameToSend.empty() ? _hostToCheck : _nameToSend;
+        if (!name.empty() && !Address::parse(name)) {
+            SSL_set_tlsext_host_name(ssl, name.c_str());
         }
     } else {
         SSL_set_accept_state(ssl);
@@ -490,7 +546,7 @@ void TlsContext::checkPeer(SSL *ssl, const std::string &peer) const {
     }
     X509 *certificate = SSL_get0_peer_certificate(ssl);
     if (!certificate) {
-        throw NetError("TLS connection to " + peer + " refused: the other side sent no certificate");
+        throw CertificateError("TLS connection to " + peer + " refused: the other side sent no certificate");
     }
     std::string actual = hashOf(certificate);
     if (std::find(_pins.begin(), _pins.end(), actual) != _pins.end()) {
@@ -517,7 +573,7 @@ void TlsContext::checkPeer(SSL *ssl, const std::string &peer) const {
             return;
         }
     }
-    throw NetError("TLS connection to " + peer + " refused, certificate SHA256:" + actual + " is not accepted: "
+    throw CertificateError("TLS connection to " + peer + " refused, certificate SHA256:" + actual + " is not accepted: "
             + reason);
 }
 

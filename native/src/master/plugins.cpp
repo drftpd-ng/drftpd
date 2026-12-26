@@ -137,6 +137,11 @@ public:
         return _master.theme()->format(key, all);
     }
 
+    void announce(const std::string &type, const std::string &path,
+                  const std::map<std::string, std::string> &values) override {
+        _master.announce(type, path, values);
+    }
+
     void log(plugin::Level level, const std::string &message) override {
         LogLevel to = level == plugin::Level::Debug ? LogLevel::Debug : level == plugin::Level::Info ? LogLevel::Info
                 : level == plugin::Level::Warn ? LogLevel::Warn : LogLevel::Error;

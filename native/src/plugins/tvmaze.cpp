@@ -42,7 +42,10 @@ std::vector<std::string> TvMaze::Settings::allSections() const {
 
 TvMaze::TvMaze(Master &master, Find *find)
         : _master(master),
-          _queue([this](const std::string &directory) { lookUp(directory); }, [this] { return settings()->delay(); }) {
+          _queue([this](const std::string &directory) {
+              lookUp(directory);
+              announce(directory);
+          }, [this] { return settings()->delay(); }) {
     if (find) {
         addOptions(*find);
     }
@@ -64,8 +67,8 @@ void TvMaze::load(Host &host) {
     commands.add("TvMaze.doSITE_TV", [this](Call &call) { return show(call); });
     commands.add("TvMaze.doSITE_CREATETV", [this](Call &call) { return create(call); });
     commands.add("TvMaze.doSITE_REMOVETV", [this](Call &call) { return remove(call); });
-    commands.add("TvMaze.doSITE_TVQUEUE", [this](Call &) {
-        return Reply(200, _master.theme()->format("tv.queue", {{"size", std::to_string(_queue.size())}}));
+    commands.add("TvMaze.doSITE_TVQUEUE", [this](Call &call) {
+        return Reply(200, call.session.format("tv.queue", {{"size", std::to_string(_queue.size())}}));
     });
     host.addToListings([this](const std::string &path, const std::vector<plugin::File> &) {
         std::vector<plugin::File> bars;
@@ -104,9 +107,16 @@ std::optional<Show> TvMaze::known(const std::string &directory) const {
 void TvMaze::check(const std::string &directory) {
     auto settings = this->settings();
     std::string name = nameOf(directory);
-    if (isReleaseName(name) && !settings->isExcluded(name) && isInSection(_master, directory, settings->raceSections)
-            && !known(directory)) {
-        _queue.add(directory);
+    if (isReleaseName(name) && !settings->isExcluded(name) && isInSection(_master, directory, settings->raceSections)) {
+        known(directory) ? announce(directory) : _queue.add(directory);
+    }
+}
+
+void TvMaze::announce(const std::string &directory) const {
+    if (std::optional<Show> show = known(directory)) {
+        Values values = settings()->dates.valuesOf(*show);
+        values["release"] = nameOf(directory);
+        _master.announce("tvmaze", directory, [values](Announcer &to) { to.say("tvmaze.announce", values); });
     }
 }
 
@@ -161,7 +171,6 @@ Reply TvMaze::show(Call &call) {
         throw ImproperUsage();
     }
     auto settings = this->settings();
-    auto theme = _master.theme();
     std::string text = trim(call.argument);
     bool isVerbose = lowerCase(text).starts_with("-v");
     text = trim(isVerbose ? text.substr(2) : text);
@@ -171,22 +180,22 @@ Reply TvMaze::show(Call &call) {
     try {
         show = search(*settings, text);
     } catch (const std::runtime_error &e) {
-        addText(reply, theme->format("tv.none", {{"searchstr", text}, {"error", e.what()}}));
+        addText(reply, call.session.format("tv.none", {{"searchstr", text}, {"error", e.what()}}));
         return reply;
     }
     if (show.episodes.empty()) {
         Values values = settings->dates.valuesOf(show);
-        values["prevep"] = show.previous ? theme->format("tv.prevep" + suffix, values) : "";
-        values["nextep"] = show.next ? theme->format("tv.nextep" + suffix, values) : "";
-        addText(reply, trim(theme->format("tv.show" + suffix, values)));
+        values["prevep"] = show.previous ? call.session.format("tv.prevep" + suffix, values) : "";
+        values["nextep"] = show.next ? call.session.format("tv.nextep" + suffix, values) : "";
+        addText(reply, trim(call.session.format("tv.show" + suffix, values)));
     } else if (show.episodes.size() == 1) {
         Values values = settings->dates.valuesOf(show);
         values["release"] = settings->searchesReleases ? releasesOf(call, *settings, show, "tv.ep.release" + suffix) : "";
-        addText(reply, trim(theme->format("tv.ep" + suffix, values)));
+        addText(reply, trim(call.session.format("tv.ep" + suffix, values)));
     } else {
-        addText(reply, theme->format("tv.ep.season.header" + suffix, settings->dates.valuesOf(show)));
+        addText(reply, call.session.format("tv.ep.season.header" + suffix, settings->dates.valuesOf(show)));
         for (const Episode &episode : show.episodes) {
-            addText(reply, theme->format("tv.ep.season" + suffix, settings->dates.valuesOf(show, episode)));
+            addText(reply, call.session.format("tv.ep.season" + suffix, settings->dates.valuesOf(show, episode)));
         }
     }
     return reply;
@@ -212,8 +221,8 @@ std::string TvMaze::releasesOf(Call &call, const Settings &settings, const Show 
         return found;
     };
     size_t hd = count(settings.hdSections), sd = count(settings.sdSections);
-    return _master.theme()->format(key, {{"foundHD", hd ? "Yes" : "No"}, {"foundSD", sd ? "Yes" : "No"},
-                                         {"results", std::to_string(hd + sd)}});
+    return call.session.format(key, {{"foundHD", hd ? "Yes" : "No"}, {"foundSD", sd ? "Yes" : "No"},
+                                     {"results", std::to_string(hd + sd)}});
 }
 
 std::vector<std::string> TvMaze::directoriesOf(Call &call, const std::string &start) const {
@@ -256,9 +265,8 @@ Reply TvMaze::create(Call &call) {
         return {500, "Unable to find any directories within your current working directory that is configured for TV "
                      "processing. Aborting"};
     }
-    auto theme = _master.theme();
     auto format = [&](const std::string &key, const std::string &path) {
-        return theme->format("createtvmaze." + key, {{"dirname", nameOf(path)}, {"dirpath", path}});
+        return call.session.format("createtvmaze." + key, {{"dirname", nameOf(path)}, {"dirpath", path}});
     };
     printText(call, format("start", start));
     for (const std::string &directory : directories) {
@@ -300,9 +308,8 @@ Reply TvMaze::remove(Call &call) {
         return {500, "Unable to find any directories within your current working directory that is configured for TV "
                      "processing. Aborting"};
     }
-    auto theme = _master.theme();
     auto format = [&](const std::string &key, const std::string &path) {
-        return theme->format("removetvmaze." + key, {{"dirname", nameOf(path)}, {"dirpath", path}});
+        return call.session.format("removetvmaze." + key, {{"dirname", nameOf(path)}, {"dirpath", path}});
     };
     printText(call, format("start", start));
     for (const std::string &directory : directories) {

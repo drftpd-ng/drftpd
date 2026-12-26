@@ -42,6 +42,11 @@ struct NetError : std::runtime_error {
     using std::runtime_error::runtime_error;
 };
 
+/** The certificate of the other side is not one to trust. */
+struct CertificateError : NetError {
+    using NetError::NetError;
+};
+
 /** An IPv4 or IPv6 address. An IPv4 address mapped into IPv6 (::ffff:a.b.c.d) is always held as IPv4, as in Java. */
 class Address {
 public:
@@ -134,12 +139,22 @@ public:
     static std::shared_ptr<TlsContext> forMasterLink(const Properties &p, const std::string &masterHost);
     static std::shared_ptr<TlsContext> forSlaveLinks(const Properties &p); // slavemanager.ssl.*, on the master
     static std::shared_ptr<TlsContext> forWebServer(const std::string &host); // checked with the CAs of the system
+    /** For the connection to an IRC server. */
+    struct IrcSettings {
+        std::string host;
+        bool verifies = true;                 // for this host, with the CAs of the system
+        std::vector<std::string> authorities; // files with more certificates to trust
+        std::optional<std::string> pin;       // the only certificate to trust then; none at all when it is not valid
+        std::string certificate;              // a PEM file with the key, to log in with
+    };
+    /** With the protocol.N and cipher.* settings of master.conf. */
+    static std::shared_ptr<TlsContext> forIrc(const Properties &p, const IrcSettings &settings);
     /** Checks the ssl.data.* keys; throws when one is wrong. */
     static void checkDataSettings(const Properties &p);
     ~TlsContext();
 
     SSL *open(int fd, bool client) const; // the caller frees it
-    /** After a handshake as TLS client: throws NetError when the certificate of the other side is not accepted. */
+    /** After a handshake as TLS client: throws CertificateError when the certificate of the other side is not accepted. */
     void checkPeer(SSL *ssl, const std::string &peer) const;
     bool sharesKeyWithPeer(SSL *ssl) const;
     bool checksPeer() const { return _check; }
@@ -149,9 +164,11 @@ public:
 private:
     explicit TlsContext(const std::string &file);
     void configureLink(const Properties &p, const std::string &prefix, const std::string &defaultMode);
+    void useProtocolsAndCiphers(const Properties &p); // protocol.N and cipher.*
     void setProtocols(const std::vector<std::string> &names);
     void setCiphers(const std::vector<std::string> &standardNames);
     void loadKeystore(const std::string &path, const std::string &password, const std::string &passwordKey);
+    void loadCertificate(const std::string &path); // of a client, with its key
     void addAuthorities(const std::vector<std::string> &files, const std::string &key);
 
     SSL_CTX *_ctx;
@@ -159,7 +176,7 @@ private:
     std::string _file; // the .conf file, for error texts
     bool _check = false, _peerIsClient = false;
     std::vector<std::string> _pins;
-    std::string _hostToCheck;
+    std::string _hostToCheck, _nameToSend;
 };
 
 /** An open data connection, with or without TLS. One thread uses it; stop makes its calls end early. */

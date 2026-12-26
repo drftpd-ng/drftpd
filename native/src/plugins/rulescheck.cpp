@@ -18,6 +18,8 @@
 
 #include "rulescheck.h"
 
+#include "zipscript.h"
+
 #include "session.h"
 
 #include <filesystem>
@@ -122,6 +124,7 @@ void RulesCheck::reload() {
     Properties config = Properties::loadConfig("plugins/rulescheck.conf");
     auto settings = std::make_shared<Settings>();
     settings->isOn = config.isTrue("enabled", false);
+    settings->mostAnnounced = numberFrom(config, "announce.max.rules", 3, 50);
     std::string strongest = lowerCase(trim(config.get("actions.max", "warn")));
     if (strongest == "info") {
         settings->strongest = RuleSet::Action::Info;
@@ -275,7 +278,37 @@ std::optional<RulesCheck::Result> RulesCheck::checkAndStore(const Entry &release
     if (!result->unknown.empty()) {
         logInfo("Release rules NO RESULT" + about + " rules=" + join(result->unknown, ","));
     }
+    announce(release.path, user, *result);
     return result;
+}
+
+void RulesCheck::announce(const std::string &path, const std::string &user, const Result &result) const {
+    if (result.violations.empty() || !_master.isAnnouncing()) {
+        return;
+    }
+    size_t most = size_t(settings()->mostAnnounced), number = 0;
+    std::string rules, messages, action = nameOf(RuleSet::Action::Info);
+    for (const Violation &violation : result.violations) {
+        if (violation.action == nameOf(RuleSet::Action::Warn)) {
+            action = violation.action;
+        }
+        if (number++ < most) {
+            rules += (rules.empty() ? "" : ", ") + violation.rule;
+            messages += (messages.empty() ? "" : "; ") + violation.message
+                    + (violation.detail.empty() ? "" : " (" + violation.detail + ")");
+        }
+    }
+    std::string more = number > most ? " +" + std::to_string(number - most) + " more" : "";
+    std::optional<Section> section = _master.sections()->of(path);
+    std::optional<User> account = _master.accounts.user(user);
+    std::string group = account ? account->group : "", sectionName = section ? section->name : "";
+    RaceNames names(Properties::loadConfig("plugins/zipscript.conf"));
+    Values values{{"ruleset", result.set}, {"version", result.version}, {"action", action}, {"ruleid", rules + more},
+            {"message", messages + more}, {"stage", "name"}, {"user", names.user(user, group, sectionName)},
+            {"group", names.groupOf(user, group, sectionName)}};
+    _master.announce("rules.fail", path, [values](Announcer &to) {
+        to.say("rulescheck.fail." + values.at("action"), values);
+    });
 }
 
 void RulesCheck::checkNew(const std::string &path, Call &call, Reply &reply) {

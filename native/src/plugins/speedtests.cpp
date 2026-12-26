@@ -66,9 +66,18 @@ float floatIn(const java::ValuePtr &value, const char *name) {
 
 void SpeedTestUploads::load(Host &) {
     reload();
-    _master.commands.after("STOR", 900, [this](Call &call, Reply &) {
+    _master.commands.after("STOR", 900, [this](Call &call, Reply &reply) {
         if (!call.transfer || !isFor(call.transfer->path)) {
             return;
+        }
+        if (reply.code == 226) {
+            const FinishedTransfer &transfer = *call.transfer;
+            int64_t speed = transfer.millis > 0 ? transfer.bytes * 1000 / transfer.millis : 0;
+            User user = call.account();
+            _master.announce("speedtest", "", Values{{"path", transfer.path}, {"transferfile", nameOf(transfer.path)},
+                    {"user", user.name}, {"group", user.group}, {"slave", transfer.slave},
+                    {"size", formatBytes(transfer.bytes)}, {"time", formatDuration(transfer.millis)},
+                    {"speed", formatBytes(speed) + "/s"}});
         }
         if (std::optional<Entry> file = _master.vfs.find(call.transfer->path); file && file->isFile()) {
             try {
@@ -265,7 +274,7 @@ Location SpeedTestNet::locate(const SlavePtr &slave, bool isUpdate, bool hasAske
 void SpeedTestNet::load(Host &) {
     reload();
     _master.commands.add("SpeedTest.doSITE_SPEEDTEST", [this](Call &call) { return test(call); });
-    _master.commands.add("SpeedTest.doSITE_REFRESHSPEEDTEST", [this](Call &) { return refresh(); });
+    _master.commands.add("SpeedTest.doSITE_REFRESHSPEEDTEST", [this](Call &call) { return refresh(call); });
 }
 
 void SpeedTestNet::reload() {
@@ -289,18 +298,19 @@ SpeedTestNet::Settings SpeedTestNet::settings() const {
     return _settings;
 }
 
-std::string SpeedTestNet::format(const std::string &key, const Values &values) const {
-    return _master.theme()->format("speedtest." + key, values);
+/** The text of the theme that fits where the command came from. */
+static std::string format(Call &call, const std::string &key, const Values &values) {
+    return call.session.format("speedtest." + key, values);
 }
 
 /** SITE REFRESHSPEEDTEST */
-Reply SpeedTestNet::refresh() {
+Reply SpeedTestNet::refresh(Call &call) {
     auto servers = std::make_shared<const std::vector<TestServer>>(download(settings().urls));
     {
         std::lock_guard lock(_mutex);
         _servers = servers;
     }
-    return {200, format("servers.refresh", {})};
+    return {200, format(call, "servers.refresh", {})};
 }
 
 Values SpeedTestNet::valuesOf(const SlavePtr &slave, const Location &location, const TestServer &server) const {
@@ -318,7 +328,7 @@ Values SpeedTestNet::valuesOf(const SlavePtr &slave, const Location &location, c
 std::optional<SpeedTestNet::Test> SpeedTestNet::prepare(Call &call, const SlavePtr &slave, const std::string &option) {
     Values values{{"slave.name", slave->name()}};
     auto refuse = [&](const std::string &key) {
-        printText(call, format(key, values), 500);
+        printText(call, format(call, key, values), 500);
         return std::nullopt;
     };
     if (!slave->isOnline()) {
@@ -331,7 +341,7 @@ std::optional<SpeedTestNet::Test> SpeedTestNet::prepare(Call &call, const SlaveP
             asksSlave = equalsIgnoreCase(own, "slave");
         } else {
             values["selection.value"] = own;
-            printText(call, format("selection.unknown", values));
+            printText(call, format(call, "selection.unknown", values));
         }
     }
     asksSlave = asksSlave && wantedId == 0;
@@ -369,7 +379,7 @@ std::optional<SpeedTestNet::Test> SpeedTestNet::prepare(Call &call, const SlaveP
     return test;
 }
 
-Reply SpeedTestNet::run(const Test &test) const {
+Reply SpeedTestNet::run(Call &call, const Test &test) const {
     std::vector<std::string> urls;
     for (const TestServer &server : test.servers) {
         urls.push_back(server.url);
@@ -387,7 +397,7 @@ Reply SpeedTestNet::run(const Test &test) const {
         values["server.latency"] = std::to_string(result->numbers["latency"]);
         values["speed.up"] = twoDigits(floatIn(result, "up"));
         values["speed.down"] = twoDigits(floatIn(result, "down"));
-        return {200, format("slave.result", values)};
+        return {200, format(call, "slave.result", values)};
     } catch (const std::runtime_error &e) {
         return {500, test.slave->name() + ": " + e.what()};
     }
@@ -411,7 +421,7 @@ Reply SpeedTestNet::test(Call &call) {
         slaves.push_back(slave);
     }
     if (slaves.empty()) {
-        return {500, format("slavename.error", {{"slave.name", words[0]}})};
+        return {500, format(call, "slavename.error", {{"slave.name", words[0]}})};
     }
     std::vector<std::future<Reply>> running;
     for (const SlavePtr &slave : slaves) {
@@ -421,12 +431,12 @@ Reply SpeedTestNet::test(Call &call) {
         }
         if (option == "-list") {
             for (const TestServer &server : test->servers) {
-                printText(call, format("slave.server.list", valuesOf(slave, test->location, server)));
+                printText(call, format(call, "slave.server.list", valuesOf(slave, test->location, server)));
             }
             continue;
         }
-        printText(call, format("start.test", {{"slave.name", slave->name()}}));
-        running.push_back(std::async(std::launch::async, [this, test = *test] { return run(test); }));
+        printText(call, format(call, "start.test", {{"slave.name", slave->name()}}));
+        running.push_back(std::async(std::launch::async, [this, &call, test = *test] { return run(call, test); }));
     }
     for (std::future<Reply> &result : running) {
         Reply reply = result.get();

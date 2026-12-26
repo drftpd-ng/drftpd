@@ -18,11 +18,13 @@
 #include "selection.h"
 
 #include "pattern.h"
+#include "text.h"
 
 #include <algorithm>
 #include <limits>
 #include <random>
 #include <set>
+#include <utility>
 
 namespace drftpd {
 
@@ -255,7 +257,7 @@ Filter slaveTop(const Settings &s) {
 }
 
 /** A soft and a hard limit for the traffic of a slave in a month. */
-Filter monthlyTraffic(const Settings &s) {
+Filter monthlyTraffic(const Settings &s, Selection::QuotaListener listener) {
     std::map<std::string, int64_t> limits;
     std::string prefix = s.key("limit.");
     for (const auto &[key, value] : s.all().all()) {
@@ -280,6 +282,24 @@ Filter monthlyTraffic(const Settings &s) {
     if (up && down && !equalsIgnoreCase(direction, "both")) {
         throw std::runtime_error(s.key("direction") + " must be up, down or both: " + direction);
     }
+    // Not made anew with each reload, so that nothing is told twice
+    static std::mutex mutex;
+    static std::map<std::string, int> levels;
+    auto track = [=](const std::string &slave, int level, int64_t used, int64_t max) {
+        std::string key = slave + (up ? "|u" : "|") + (down ? "d|" : "|") + std::to_string(max);
+        {
+            std::lock_guard lock(mutex);
+            if (level <= std::exchange(levels[key], level)) {
+                return;
+            }
+        }
+        std::string message = std::string(level == 2 ? "reached" : "is close to") + " its monthly traffic limit: "
+                + formatBytes(used) + " of " + formatBytes(max) + " used";
+        logInfo("Slave " + slave + " " + message);
+        if (listener) {
+            listener(slave, level == 2, message);
+        }
+    };
     return [=, multiplier = s.multiplier("1")](Candidates &all, const SelectionRequest &) {
         removeIf(all, [&](Candidate &c) {
             auto own = limits.find(c.name);
@@ -290,6 +310,7 @@ Filter monthlyTraffic(const Settings &s) {
             // "up" is what the slave sends, as in SITE SLAVE
             int64_t used = (up ? c.sentInMonth : 0) + (down ? c.receivedInMonth : 0);
             int64_t soft = percent > 0 ? int64_t(double(max) * percent / 100) : warnBytes < 0 ? max : warnBytes;
+            track(c.name, used >= max ? 2 : used >= soft ? 1 : 0, used, max);
             if (used >= max || (used >= soft && multiplier == 0)) {
                 return true;
             }
@@ -322,6 +343,12 @@ double parseMultiplier(const std::string &text) {
     return result;
 }
 
+Selection::Factory Selection::monthlyTraffic(QuotaListener listener) {
+    return [listener](const Properties &p, const std::string &number) {
+        return drftpd::monthlyTraffic(Settings(p, number), listener);
+    };
+}
+
 const Selection::Factories &Selection::builtIn() {
     auto make = [](Filter (*f)(const Settings &)) -> Factory {
         return [f](const Properties &p, const std::string &number) { return f(Settings(p, number)); };
@@ -330,7 +357,7 @@ const Selection::Factories &Selection::builtIn() {
             {"maxtransfers", make(maxTransfers)}, {"maxtransfersperslave", make(maxTransfersPerSlave)},
             {"maxbandwidth", make(maxBandwidth)}, {"minfreespace", make(minFreeSpace)},
             {"mintimeonline", make(minTimeOnline)}, {"stripefiles", make(stripeFiles)},
-            {"monthlytraffic", make(monthlyTraffic)}, {"slavetop", make(slaveTop)},
+            {"monthlytraffic", monthlyTraffic(nullptr)}, {"slavetop", make(slaveTop)},
             {"matchdir", make([](const Settings &s) { return matchDirectory(s, false); })},
             {"matchdirex", make([](const Settings &s) { return matchDirectory(s, true); })}};
     return all;

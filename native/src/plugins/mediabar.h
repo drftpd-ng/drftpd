@@ -58,6 +58,7 @@ private:
     /** Nothing when it is not known. Deletes a file that is not valid. */
     std::optional<MediaInfo> infoOf(const Entry &file);
     void afterUpload(Call &call, Reply &reply);
+    void announce(const Entry &file, const MediaInfo &info) const; // for IRC
     void checkLanguage(const Settings &settings, const MediaInfo &info, const std::string &directory);
     std::vector<plugin::File> listing(const std::string &directory);
     std::vector<std::string> barsOf(const Entry &file);

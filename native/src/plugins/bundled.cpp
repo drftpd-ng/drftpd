@@ -21,6 +21,7 @@
 #include "archive.h"
 #include "autofreespace.h"
 #include "autonuke.h"
+#include "dailystats.h"
 #include "find.h"
 #include "imdb.h"
 #include "jobs.h"
@@ -29,10 +30,14 @@
 #include "mediabar.h"
 #include "mirror.h"
 #include "nukefilter.h"
+#include "prebw.h"
+#include "raceleader.h"
 #include "requests.h"
 #include "rulescheck.h"
+#include "sitebot/sitebot.h"
 #include "speedtests.h"
 #include "srrbuilder.h"
+#include "sysop.h"
 #include "traffic.h"
 #include "trial.h"
 #include "tvmaze.h"
@@ -75,6 +80,14 @@ void addBundledPlugins(Master &master) {
     add(std::make_unique<Traffic>(master), "traffic");
     add(std::make_unique<Trial>(master), "trial");
     add(std::make_unique<Zipscript>(master), "zipscript");
+    if (!disabled.count("sitebot") && SiteBot::isActivated()) {
+        master.plugins.add(std::make_unique<SiteBot>(master), "sitebot");
+        // These only tell something on IRC
+        add(std::make_unique<DailyStats>(master), "dailystats");
+        add(std::make_unique<PreBandwidth>(master), "prebw");
+        add(std::make_unique<RaceLeader>(master), "raceleader");
+        add(std::make_unique<Sysop>(master), "sysop");
+    }
     auto jobs = std::make_unique<Jobs>(master);
     Jobs &queue = *jobs;
     bool hasJobs = add(std::move(jobs), "jobs");

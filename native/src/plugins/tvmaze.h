@@ -48,6 +48,7 @@ private:
     /** Asks tvmaze.com; throws std::runtime_error with a text for the user. */
     static Show search(const Settings &settings, const std::string &text);
     void check(const std::string &directory);
+    void announce(const std::string &directory) const; // the show, when it is known
     void lookUp(const std::string &directory);
 
     Reply show(Call &call);

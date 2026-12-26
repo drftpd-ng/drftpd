@@ -111,8 +111,8 @@ int freePort() {
 }
 
 template <typename Condition>
-bool waitFor(Condition condition) {
-    for (int i = 0; i < 600; i++) {
+bool waitFor(Condition condition, int times = 600) {
+    for (int i = 0; i < times; i++) {
         if (condition()) {
             return true;
         }
@@ -625,6 +625,166 @@ private:
     std::thread _thread;
 };
 
+/** An IRC server with one channel, where only the bot is. */
+class IrcServer {
+public:
+    IrcServer() : port(freePort()), _listening(socket(AF_INET, SOCK_STREAM, 0)) {
+        int on = 1;
+        setsockopt(_listening, SOL_SOCKET, SO_REUSEADDR, &on, sizeof on);
+        sockaddr_in address{};
+        address.sin_family = AF_INET;
+        address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        address.sin_port = htons(static_cast<uint16_t>(port));
+        if (bind(_listening, reinterpret_cast<sockaddr *>(&address), sizeof address) != 0 || listen(_listening, 16) != 0) {
+            throw std::runtime_error("cannot listen");
+        }
+        _thread = std::thread([this] {
+            for (int client; (client = accept(_listening, nullptr, nullptr)) >= 0;) {
+                _client = client;
+                serve(client);
+                _client = -1;
+                close(client);
+            }
+        });
+    }
+
+    ~IrcServer() {
+        shutdown(_listening, SHUT_RDWR);
+        if (int client = _client; client >= 0) {
+            shutdown(client, SHUT_RDWR);
+        }
+        _thread.join();
+        close(_listening);
+    }
+
+    /** Whether the bot has said it, or says it soon. The colors and so on are not in the text. */
+    bool hears(const std::string &text) {
+        bool isHeard = waitFor([&] { return contains(heard(), text); }, 200);
+        if (!isHeard) {
+            std::cerr << "IRC has not heard \"" << text << "\", but:\n" << heard();
+        }
+        return isHeard;
+    }
+
+    std::string heard() {
+        std::lock_guard lock(_mutex);
+        return _heard;
+    }
+
+    void send(const std::string &line) { ::send(_client, (line + "\r\n").data(), line.size() + 2, MSG_NOSIGNAL); }
+
+    const int port;
+
+private:
+    void serve(int client) {
+        std::string input, nick;
+        char buffer[4096];
+        for (long n; (n = recv(client, buffer, sizeof buffer, 0)) > 0;) {
+            input.append(buffer, static_cast<size_t>(n));
+            for (size_t end; (end = input.find('\n')) != std::string::npos; input.erase(0, end + 1)) {
+                std::string line = input.substr(0, end), command, argument;
+                std::istringstream(line) >> command >> argument;
+                if (command == "NICK") {
+                    nick = argument;
+                } else if (command == "USER") {
+                    send(":irc 001 " + nick + " :Welcome");
+                    send(":irc 004 " + nick + " irc 1 a b");
+                    send(":irc 376 " + nick + " :End");
+                } else if (command == "JOIN") {
+                    send(":" + nick + "!u@h JOIN " + argument);
+                    send(":irc 353 " + nick + " = " + argument + " :@" + nick + " boss");
+                    send(":irc 366 " + nick + " " + argument + " :End");
+                } else if (command == "WHOIS") {
+                    send(":irc 311 " + nick + " " + argument + " u h * :x");
+                    send(":irc 318 " + nick + " " + argument + " :End");
+                } else if (command == "PING") {
+                    send(":irc PONG irc " + argument);
+                }
+                std::lock_guard lock(_mutex);
+                for (size_t i = 0; i < line.size(); i++) {
+                    static const std::regex COLOR("\x03([0-9]{1,2}(,[0-9]{1,2})?)?");
+                    std::cmatch color;
+                    if (line[i] == '\3' && std::regex_search(line.c_str() + i, color, COLOR)) {
+                        i += size_t(color.length()) - 1;
+                    } else if (line[i] >= ' ' || line[i] < 0) {
+                        _heard += line[i];
+                    }
+                }
+                _heard += '\n';
+            }
+        }
+    }
+
+    int _listening;
+    std::atomic<int> _client{-1};
+    std::mutex _mutex;
+    std::string _heard;
+    std::thread _thread;
+};
+
+void testSitebot(Client &ftp, IrcServer &irc, int port) {
+    CHECK(irc.hears("JOIN #site"));
+    irc.send(":boss!u@h PRIVMSG #site :!addgroup ircgroup");
+    CHECK(irc.hears("You are not allowed to do this"));
+    CHECK(!contains(ftp.command("SITE GROUPS"), "ircgroup"));
+    irc.send(":boss!u@h PRIVMSG drbot :!ident drftpd drftpd");
+    CHECK(waitFor([&] { // it knows boss a moment later
+        irc.send(":boss!u@h PRIVMSG #site :!addgroup ircgroup");
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        return contains(ftp.command("SITE GROUPS"), "ircgroup");
+    }));
+    CHECK(irc.hears("drftpd: ADDGROUP ircgroup"));
+    irc.send(":boss!u@h PRIVMSG #site :!help");
+    CHECK(irc.hears("df : "));
+
+    CHECK_EQUAL(ftp.command("SITE ADDUSER ircuser ABcd1efgh! *@127.0.0.1").substr(0, 3), "200");
+    CHECK_EQUAL(ftp.command("SITE CHPASS ircuser ZYxw9vuts!").substr(0, 3), "200");
+    CHECK(irc.hears("drftpd: ADDUSER ircuser (") && irc.hears("drftpd: CHPASS ircuser ("));
+    CHECK(!contains(irc.heard(), "ABcd1efgh!") && !contains(irc.heard(), "ZYxw9vuts!"));
+    Client racer(port);
+    racer.secure();
+    racer.command("CLNT  My$Client\x02 1.0 ");
+    CHECK(racer.login("ircuser", "ZYxw9vuts!"));
+    CHECK(irc.hears("ircuser: client MyClient 1.0"));
+    CHECK(contains(ftp.command("SITE SWHO"), "ircuser"));
+
+    // a race
+    ftp.command("MKD /REL/irc");
+    CHECK(irc.hears("NEW in REL: -> irc by drftpd"));
+    std::string sfv;
+    std::vector<std::string> files;
+    for (int i = 0; i < 6; i++) {
+        files.emplace_back(size_t(2000 + i), char('a' + i));
+        sfv += sfvLine("1.r0" + std::to_string(i), files.back());
+    }
+    ftp.command("CWD /REL/irc");
+    racer.command("CWD /REL/irc");
+    std::string text = "text", damaged = "damaged";
+    CHECK(ftp.transfer("STOR some.nfo", text, true).starts_with("226"));
+    CHECK(ftp.transfer("STOR 1.sfv", sfv, true).starts_with("226"));
+    CHECK(ftp.transfer("STOR 1.r00", files[0], true).starts_with("226"));
+    CHECK(ftp.transfer("STOR 1.r01", damaged, true).starts_with("226"));
+    for (size_t i = 1; i < files.size(); i++) {
+        CHECK(racer.transfer("STOR 1.r0" + std::to_string(i), files[i], true).starts_with("226"));
+    }
+    CHECK(irc.hears("NFO in REL: -> irc/some.nfo sent by drftpd/drftpd"));
+    CHECK(irc.hears("FIRST in REL: -> irc by drftpd/drftpd"));
+    CHECK(irc.hears("BADCRC in REL: -> irc/1.r01 by drftpd/drftpd"));
+    CHECK(irc.hears("NEW RACE LEADER in REL: -> irc : drftpd has been surpassed by ircuser"));
+    CHECK(irc.hears("HALFWAY in REL: -> irc "));
+    CHECK(irc.hears("COMPLETE in REL: -> irc "));
+    CHECK(irc.hears("1. ircuser/") && irc.hears("2. drftpd/drftpd"));
+    CHECK(!contains(irc.heard(), "1.r00 sent by")); // only what irc.announce.conf names
+
+    ftp.command("CWD /");
+    CHECK_EQUAL(ftp.command("SITE NUKE /REL/irc 2 for a test").substr(0, 3), "200");
+    CHECK(irc.hears("NUKE 2X") && irc.hears("REASON : for a test") && irc.hears("NUKEES: ircuser/"));
+    ftp.command("SITE WIPE -r /REL/[NUKED]-irc");
+    CHECK(irc.hears("WIPE in REL: -> "));
+    ftp.command("SITE DELPURGE ircuser");
+    ftp.command("SITE DELGROUP ircgroup");
+}
+
 void testLookups(Client &ftp) {
     std::string listing, nfo = "see https://www.imdb.com/title/tt0211915/ for more\r\n";
     auto shows = [&](const std::string &directory, const std::string &text) {
@@ -961,7 +1121,7 @@ void testMirror(Client &ftp, const std::string &slaveProgram, const fs::path &di
     CHECK_EQUAL(ftp.command("MKD /AR/slave.rel").substr(0, 3), "257");
     CHECK_EQUAL(ftp.transfer("STOR /AR/slave.rel/f", content, true).substr(0, 3), "226");
     CHECK(waitFor([&] { return contains(ftp.command("MLST /ARC/slave.rel/f"), "x.slaves=s2;"); }));
-    CHECK(fileOnSecond("ARC/slave.rel/f") == content);
+    CHECK(waitFor([&] { return fileOnSecond("ARC/slave.rel/f") == content; })); // the slave moves it a moment later
     CHECK_EQUAL(ftp.command("SITE WIPE -r /ARC").substr(0, 3), "200");
     CHECK(contains(ftp.command("SITE DELSLAVE s2"), "550 ")); // a rule of the archive needs it
     write(archiveConf, "cycletime=1s\n");
@@ -1156,8 +1316,8 @@ void test(const fs::path &programs, const fs::path &source, const fs::path &site
     fs::copy(zipscript, master / "config", fs::copy_options::recursive);
     configure(zipscript / "plugins/zipscript.conf.dist", master / "config/plugins/zipscript.conf",
             {{"sfvfirst.pathcheck", "/REL/*"}});
-    for (const char *plugin : {"archive", "autofreespace", "autonuke", "find", "jobs", "mirror", "nukefilter", "request",
-                               "rulescheck", "speedtest", "statistics", "traffic", "trial", "tvmaze"}) {
+    for (const char *plugin : {"archive", "autofreespace", "autonuke", "find", "jobs", "mirror", "nukefilter", "raceleader",
+                               "request", "rulescheck", "sitebot", "speedtest", "statistics", "traffic", "trial", "tvmaze"}) {
         fs::copy(source / "src/plugins" / plugin / "src/main/resources/master/config", master / "config",
                  fs::copy_options::recursive | fs::copy_options::skip_existing);
     }
@@ -1231,6 +1391,13 @@ void test(const fs::path &programs, const fs::path &source, const fs::path &site
     configure(slaveConfig / "slave.conf.dist", second / "config/slave.conf",
             {{"slave.name", "s2"}, {"master.host", "127.0.0.1"}, {"master.bindport", slavePort}});
 
+    IrcServer irc;
+    write(master / "config/plugins/irc.conf", "activated=true\nbot.name=bot\nnick=drbot\nname=drbot\nuser=drbot\n"
+            "server.1.host=127.0.0.1\nserver.1.port=" + std::to_string(irc.port) + "\nserver.1.use_ssl=false\n"
+            "message.sendDelay=1\nchannel.1=#site\nchannel.1.perms=*\nchannel.autojoin=true\n"
+            "command.trigger=!\nblowfish.enable=false\n");
+    write(master / "config/plugins/sysop.conf", "CLIENT=0\n");
+
     // The plugin, as its documentation says
     fs::copy(programs / "plugins/example.so", master / "plugins/example.so");
     fs::create_directories(master / "config/plugins");
@@ -1296,6 +1463,7 @@ void test(const fs::path &programs, const fs::path &source, const fs::path &site
         testAccountRules(ftp, port);
         testPlugin(ftp, master / "config");
         testZipscript(ftp);
+        testSitebot(ftp, irc, port);
         CHECK_EQUAL(running.end(SIGTERM), 0);
     }
     { // all of it is still there

@@ -80,11 +80,11 @@ private:
     };
 
     Reply test(Call &call);
-    Reply refresh();
+    Reply refresh(Call &call);
     /** Prints why, when the slave can not do the test. */
     std::optional<Test> prepare(Call &call, const SlavePtr &slave, const std::string &option);
     /** What to print about it. */
-    Reply run(const Test &test) const;
+    Reply run(Call &call, const Test &test) const;
 
     /** Downloads the list the first time. */
     Servers allServers();
@@ -94,7 +94,6 @@ private:
     static Location lookUp(const SlavePtr &slave);
 
     Values valuesOf(const SlavePtr &slave, const Location &location, const TestServer &server) const;
-    std::string format(const std::string &key, const Values &values) const;
     Settings settings() const;
 
     Master &_master;

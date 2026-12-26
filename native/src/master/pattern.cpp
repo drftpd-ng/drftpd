@@ -85,12 +85,13 @@ public:
         }
     }
 
-    NodePtr compile(int &groups) {
+    NodePtr compile(int &groups, std::map<std::string, size_t> &names) {
         NodePtr node = alternatives(0);
         if (_i < _p.size()) {
             fail("unmatched )");
         }
         groups = _groups;
+        names = _names;
         return node;
     }
 
@@ -197,14 +198,16 @@ private:
             node->negated = _p[_i - 1] == '!';
             node->ahead = _p[_i - 2] == '?';
         } else if (take(U'?')) {
-            if (take(U'<')) { // a name, which nothing here uses
+            if (take(U'<')) {
+                std::string name;
                 while (more() && _p[_i] != '>') {
-                    _i++;
+                    appendUtf8(name, _p[_i++]);
                 }
                 if (!take(U'>')) {
                     fail("unfinished group name");
                 }
                 node->group = _groups++;
+                _names[name] = size_t(_groups);
             } else {
                 bool on = true, value = _ignoreCase;
                 while (more() && _p[_i] != ')' && _p[_i] != ':') {
@@ -438,6 +441,7 @@ private:
     size_t _i = 0;
     bool _ignoreCase;
     int _groups = 0;
+    std::map<std::string, size_t> _names;
 };
 
 class Matcher {
@@ -624,7 +628,7 @@ Text decode(std::string_view text) {
 
 Pattern::Pattern(const std::string &regex, bool ignoreCase) : _text(regex) {
     try {
-        _root = Compiler(regex, ignoreCase).compile(_groups);
+        _root = Compiler(regex, ignoreCase).compile(_groups, _names);
     } catch (const PatternError &e) {
         throw PatternError("Invalid pattern '" + regex + "': " + e.what());
     }
@@ -687,6 +691,11 @@ std::optional<std::vector<std::string>> Pattern::groups(std::string_view text) c
         return true;
     };
     return matcher.match(*_root, 0, isEnd) ? std::optional(groups) : std::nullopt;
+}
+
+size_t Pattern::groupNamed(const std::string &name) const {
+    auto found = _names.find(name);
+    return found == _names.end() ? 0 : found->second;
 }
 
 bool Pattern::find(std::string_view text) const {

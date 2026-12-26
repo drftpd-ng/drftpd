@@ -56,7 +56,7 @@ Sending the list of 100,000 existing files at slave start took about two minutes
 1. **Slave core.** Done as a first version in `native/`: transfers, TLS, disk selection, the file list at start, SFV and zip checks. It works with the Java 5.0 master.
 2. **The rest of the slave**: the slave halves of zipscript (FLAC, MP3), mediainfo, imdb, srr and speedtest-net. Done: a site can replace its slaves without losing a feature.
 3. **Master core**: file system and its storage, users and groups, slave manager, FTP commands, `perms.conf`, sections, events. It speaks the same slave protocol, so it can be tested with Java and C++ slaves. Done as a first version, with the interface for plugins; without `SITE FAIRNESS` and most searches, which follow with the plugins that use them.
-4. **Plugins**, the most used first: zipscript, dupecheck, autonuke, jobs and mirror, statistics, sitebot; then the others. They are part of the master program. Done: zipscript, autonuke, statistics, jobs, mirror, archive, autofreespace, find, imdb, links, mediainfo, nukefilter, request, rulescheck, speedtest, speedtest.net, srr, traffic, trial and tvmaze, except their IRC messages, which come with the sitebot.
+4. **Plugins**, the most used first: zipscript, dupecheck, autonuke, jobs and mirror, statistics, sitebot; then the others. They are part of the master program. Done, all but dupecheck.
 5. **A new wire format.** Once no Java part is left on the connection, a small binary format replaces Java serialization. Master and slave of different versions then agree on a protocol version when they connect.
 
 A 6.0.0 release comes after step 4. Until then the versions from this branch are for testing.
@@ -81,7 +81,7 @@ A 6.0.0 release comes after step 4. Until then the versions from this branch are
 
 The bundled plugins become part of the program and are turned on and off in the configuration, as today. Java plugins from third parties cannot run in a C++ master. For them there is a small, versioned interface for plugins as shared libraries, which authors can port their plugins to (decided 2026-12-26). It is one header, `native/include/drftpd/plugin.h`, with `native/plugins/example.cpp` as an example. A plugin that was built for another version of the interface is refused at start.
 
-A plugin can add commands, run before and after other commands, listen to events, do work at regular times, add entries to listings, use files, users and slaves, and keep data of its own with a file or a user. It cannot send requests of its own to a slave: that needs a part on the slave too, and is left until a plugin needs it. The interface can change until 6.0.0, with what the bundled plugins turn out to need.
+A plugin can add commands, run before and after other commands, listen to events, do work at regular times, add entries to listings, send messages to IRC, use files, users and slaves, and keep data of its own with a file or a user. It cannot send requests of its own to a slave: that needs a part on the slave too, and is left until a plugin needs it. The interface can change until 6.0.0, with what the bundled plugins turn out to need.
 
 ### Checks
 

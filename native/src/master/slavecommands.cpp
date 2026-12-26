@@ -28,6 +28,8 @@ std::string percent(int64_t part, int64_t total) {
     return total == 0 ? "n/a" : std::to_string(int64_t(double(part) * 100 / double(total))) + "%";
 }
 
+} // namespace
+
 Values statusValues(Master &master, const SlaveStatus &s) {
     return {{"disktotal", formatBytes(s.total)}, {"diskfree", formatBytes(s.free)},
             {"diskused", formatBytes(s.total - s.free)}, {"diskfreepercent", percent(s.free, s.total)},
@@ -40,6 +42,8 @@ Values statusValues(Master &master, const SlaveStatus &s) {
             {"throughputup", formatBytes(s.uploadSpeed) + "/s"},
             {"throughputdown", formatBytes(s.downloadSpeed) + "/s"}};
 }
+
+namespace {
 
 std::string queues(Call &call, const Slave &slave) {
     return call.session.text("slave.queues", {{"slavename", slave.name()},

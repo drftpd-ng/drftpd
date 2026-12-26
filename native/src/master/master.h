@@ -36,6 +36,22 @@
 
 namespace drftpd {
 
+/** Where a message for IRC goes: the channels of one bot for messages of its type, and what they call the place. */
+class Announcer {
+public:
+    virtual ~Announcer() = default;
+    virtual bool hasText(const std::string &key) const = 0;
+    /** Of the theme. */
+    virtual std::string format(const std::string &key, const Values &values) const = 0;
+    /** The same with a text from elsewhere. */
+    virtual std::string fill(const std::string &text, Values values) const = 0;
+    /** One line after the other. */
+    virtual void say(const std::string &text) = 0;
+    void say(const std::string &key, Values values);
+
+    std::string section, sectionColor, path; // of the directory that the message is about; path can be a part of it
+};
+
 /** Everything together: the site. */
 class Master {
 public:
@@ -82,6 +98,21 @@ public:
     std::vector<std::shared_ptr<Session>> sessions() const;
     /** For the listeners, which run in another thread. */
     void publish(plugin::Event event);
+    void later(std::function<void()> task); // in the same thread, after what waits there already
+
+    using Announcement = std::function<void(Announcer &)>;
+    /**
+     * A message for IRC. The type is that of irc.announce.conf, and the path the directory or file that it is about, or
+     * empty. The function runs later, once for each bot that has a channel for it, or never.
+     */
+    void announce(const std::string &type, const std::string &path, Announcement write);
+    /** With the text of the theme that has the name of the type. */
+    void announce(const std::string &type, const std::string &path, Values values);
+    /** What passes the messages on. Before start(). */
+    using Announcing = std::function<void(const std::string &type, const std::string &path, const Announcement &)>;
+    void addAnnouncing(Announcing announcing) { _announcing.push_back(std::move(announcing)); }
+    bool isAnnouncing() const { return !_announcing.empty(); }
+
     /** Runs again and again, in the thread of the listeners. Before start(). */
     void every(std::chrono::milliseconds interval, std::function<void()> task);
     /** Runs in that thread at the end of a day, week or month, while the users still have its counters. */
@@ -121,7 +152,8 @@ private:
 
     std::mutex _eventMutex;
     std::condition_variable _eventWake;
-    std::deque<plugin::Event> _events;
+    std::deque<std::function<void()>> _tasks;
+    std::vector<Announcing> _announcing;
     std::vector<Timer> _timers;
     bool _eventsEnd = false;
     int64_t _lastHour;

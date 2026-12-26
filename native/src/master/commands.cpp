@@ -140,11 +140,12 @@ void Commands::after(const std::string &command, int priority, After hook) {
     _after.add(command, priority, std::move(hook));
 }
 
-/** "handler name"; the files of 5.0 have "class Dir" and "method doCWD" in place of it. */
+/** "handler name"; the files of 5.0 have "class Dir" and "method doCWD" in place of it, some with a package before the class. */
 std::string Commands::handlerOf(const std::map<std::string, std::string> &block) {
     auto handler = block.find("handler"), type = block.find("class"), method = block.find("method");
     return handler != block.end() ? handler->second
-            : type != block.end() && method != block.end() ? type->second + "." + method->second : "";
+            : type != block.end() && method != block.end()
+            ? type->second.substr(type->second.rfind('.') + 1) + "." + method->second : ""; // npos + 1 is 0
 }
 
 void Commands::configure(CommandBlocks blocks) {
@@ -170,19 +171,37 @@ std::shared_ptr<const CommandBlocks> Commands::blocks() const {
     return _blocks;
 }
 
-bool Commands::isAvailable(const std::string &command) const {
-    auto all = blocks();
-    auto block = all->find(command);
-    return block != all->end() && _handlers.count(handlerOf(block->second));
+bool Commands::isAvailable(const std::map<std::string, std::string> &block) const {
+    return _handlers.count(handlerOf(block));
 }
 
-std::optional<Reply> Commands::run(Call &call) const {
+/** The FTP command that has it, best the one it was made for. */
+std::string Commands::nameWithHandler(const std::string &handler, const std::string &fallback) const {
     auto all = blocks();
-    auto block = all->find(call.name);
-    auto handler = block == all->end() ? _handlers.end() : _handlers.find(handlerOf(block->second));
+    auto own = all->find(fallback);
+    if (own != all->end() && handlerOf(own->second) == handler) {
+        return fallback;
+    }
+    std::string found = fallback, method = handler.substr(handler.find('.') + 1);
+    for (const auto &[name, block] : *all) {
+        if (handlerOf(block) == handler) {
+            if (method == "do" + replaced(name, " ", "_")) {
+                return name;
+            }
+            found = found == fallback ? name : found;
+        }
+    }
+    return found;
+}
+
+std::optional<Reply> Commands::run(Call &call, const CommandBlocks &blocks) const {
+    auto block = blocks.find(call.name);
+    auto handler = block == blocks.end() ? _handlers.end() : _handlers.find(handlerOf(block->second));
     if (handler == _handlers.end()) {
         return Reply(502, "Command not implemented.");
     }
+    const std::string typed = call.name;
+    call.name = nameWithHandler(handler->first, typed);
     call.settings = block->second;
     try {
         std::optional<User> user = call.user.empty() ? std::nullopt : call.master.accounts.user(call.user);
@@ -209,8 +228,8 @@ std::optional<Reply> Commands::run(Call &call) const {
     } catch (const ImproperUsage &) {
         reply = replies::syntaxError();
         std::string help = call.setting("help.specific", "");
-        reply->add(help.empty() ? "Bug your siteop to add help for the \"" + call.name + "\" command"
-                                : fillTemplate(help, {{"command", call.name}}));
+        reply->add(help.empty() ? "Bug your siteop to add help for the \"" + typed + "\" command"
+                                : fillTemplate(help, {{"command", typed}}));
     } catch (const std::exception &e) {
         logError("Command " + call.name + " failed: " + e.what());
         reply = Reply(540, "Command execution failed");

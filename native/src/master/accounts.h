@@ -136,6 +136,8 @@ public:
 
     std::optional<User> user(const std::string &name) const; // also a deleted one
     std::vector<User> users() const;                         // sorted by name
+    /** The first one for which the function returns true; it runs with the accounts locked. */
+    std::optional<User> find(const std::function<bool(const User &)> &isIt) const;
     std::optional<Group> group(const std::string &name) const;
     std::vector<Group> groups() const;
 

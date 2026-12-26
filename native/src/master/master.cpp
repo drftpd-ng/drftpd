@@ -66,6 +66,12 @@ Master::Master(const Properties &config)
     addStatsCommands(commands);
     addStatusCommands(commands);
     addAccountRuleCommands(commands);
+    selectionFilters["monthlytraffic"] = Selection::monthlyTraffic(
+            [this](const std::string &slave, bool isReached, const std::string &message) {
+        announce("slavequota", "", [=](Announcer &to) {
+            to.say(isReached ? "slavequota.limit" : "slavequota.warn", {{"slave", slave}, {"message", message}});
+        });
+    });
 
     std::string clients = trim(config.get("ssl.client_auth", "none"));
     if (!equalsIgnoreCase(clients, "none") && !equalsIgnoreCase(clients, "want") && !equalsIgnoreCase(clients, "need")
@@ -91,6 +97,12 @@ Master::Master(const Properties &config)
         event.slave = e.slave;
         event.text = e.text;
         publish(event);
+        Values values{{"slave", e.slave}, {"message", e.text}};
+        if (SlavePtr slave = slaves.find(e.slave); slave && e.type == SlaveEvent::Online) {
+            values.merge(statusValues(*this, slave->status().value_or(SlaveStatus())));
+        }
+        announce(e.type == SlaveEvent::Online ? "addslave" : e.type == SlaveEvent::Offline ? "delslave" : "msgslave", "",
+                 std::move(values));
     });
 }
 
@@ -313,12 +325,35 @@ void Master::welcome(Fd fd, const Address &from) {
 
 // ---- events ----
 
-void Master::publish(plugin::Event event) {
+void Master::later(std::function<void()> task) {
     {
         std::lock_guard lock(_eventMutex);
-        _events.push_back(std::move(event));
+        _tasks.push_back(std::move(task));
     }
     _eventWake.notify_one();
+}
+
+void Master::publish(plugin::Event event) {
+    later([this, event = std::move(event)] { plugins.publish(event); });
+}
+
+void Announcer::say(const std::string &key, Values values) {
+    values.insert({{"section", section}, {"sectioncolor", sectionColor}, {"path", path}});
+    say(format(key, values));
+}
+
+void Master::announce(const std::string &type, const std::string &path, Announcement write) {
+    if (isAnnouncing()) {
+        later([this, type, path, write = std::move(write)] {
+            for (const Announcing &announcing : _announcing) {
+                announcing(type, path, write);
+            }
+        });
+    }
+}
+
+void Master::announce(const std::string &type, const std::string &path, Values values) {
+    announce(type, path, [type, values = std::move(values)](Announcer &to) { to.say(type, values); });
 }
 
 void Master::every(std::chrono::milliseconds interval, std::function<void()> task) {
@@ -357,17 +392,20 @@ void Master::checkHour() {
 
 void Master::eventLoop() {
     std::unique_lock lock(_eventMutex);
-    while (!_eventsEnd || !_events.empty()) {
+    while (!_eventsEnd || !_tasks.empty()) {
         auto next = Clock::now() + std::chrono::seconds(1);
         for (const Timer &timer : _timers) {
             next = std::min(next, timer.next);
         }
-        _eventWake.wait_until(lock, next, [&] { return _eventsEnd || !_events.empty(); });
-        std::deque<plugin::Event> events = std::move(_events);
-        _events.clear();
+        _eventWake.wait_until(lock, next, [&] { return _eventsEnd || !_tasks.empty(); });
+        auto tasks = std::exchange(_tasks, {});
         lock.unlock();
-        for (const plugin::Event &event : events) {
-            plugins.publish(event);
+        for (const auto &task : tasks) {
+            try {
+                task();
+            } catch (const std::exception &e) {
+                logError(std::string("A task failed: ") + e.what());
+            }
         }
         checkHour();
         for (Timer &timer : _timers) {

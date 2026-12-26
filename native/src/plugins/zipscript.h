@@ -17,6 +17,7 @@
  */
 #pragma once
 
+#include "raceannouncer.h"
 #include "releases.h"
 
 #include "master.h"
@@ -52,7 +53,7 @@ private:
  */
 class Zipscript : public plugin::Plugin {
 public:
-    explicit Zipscript(Master &master) : releases(master), _master(master) {}
+    explicit Zipscript(Master &master) : releases(master), _master(master), _announcer(master) {}
 
     void load(Host &host) override;
     void reload() override;
@@ -80,9 +81,10 @@ private:
     void afterDirectoryChange(Call &call, Reply &reply);
     void afterDelete(Call &call);
 
-    bool deletesBadZip(const Entry &file, Reply &reply);
+    /** Nothing: it could not be checked. */
+    std::optional<bool> isGoodZip(const Entry &file, Reply &reply);
     void checkAgainstSfv(Call &call, const Entry &file, Reply &reply);
-    void checkNewSfv(const Entry &file, Reply &reply);
+    void checkNewSfv(Call &call, const Entry &file, Reply &reply);
     /** What was uploaded before the .sfv and does not match it. */
     void checkOlderFiles(const Entry &sfvFile, Reply &reply);
     void createReleaseFiles(const Sfv &sfv, const Entry &lastFile, const std::string &user);
@@ -94,6 +96,9 @@ private:
     void addRace(Call &call, const std::string &directory, const std::vector<Entry> &files, ReleaseStatus status,
                  Reply &reply);
     void addAudio(Call &call, Audio kind, const AudioInfo &info, bool isUpload, Reply &reply);
+    static Values audioValues(const AudioInfo &info);
+    /** For IRC: a good file of a release. */
+    void announceRace(const Entry &file, const std::string &user, bool isZip);
 
     std::vector<plugin::File> listing(const std::string &directory);
     std::vector<std::string> statusBar(const std::string &directory);
@@ -113,6 +118,7 @@ private:
     int64_t checksumFor(const RescanOptions &options, const Entry &file);
 
     Master &_master;
+    RaceAnnouncer _announcer;
     mutable std::mutex _mutex;
     std::shared_ptr<const Settings> _settings;
 };

@@ -158,7 +158,14 @@ Imdb::Settings::Settings(const Properties &config)
 
 Imdb::Imdb(Master &master, Find *find)
         : _releases(master), _master(master),
-          _queue([this](const std::string &directory) { lookUp(directory); }, [this] { return settings()->delay(); }) {
+          _queue([this](const std::string &directory) {
+              std::optional<Info> before = known(directory);
+              lookUp(directory);
+              std::optional<Info> info = known(directory);
+              if (info && (!before || !before->isFound || imdbIdIn(before->url) != imdbIdIn(info->url))) {
+                  announce(directory, *info);
+              }
+          }, [this] { return settings()->delay(); }) {
     if (find) {
         addOptions(*find);
     }
@@ -184,8 +191,13 @@ void Imdb::load(Host &host) {
         }
     });
     commands.after("SITE PRE", 100, [this](Call &call, Reply &) {
-        if (!call.released.empty() && canBeSearched(*settings(), call.released)) {
+        auto settings = this->settings();
+        std::optional<Info> info = call.released.empty() ? std::nullopt : known(call.released);
+        if (!call.released.empty() && canBeSearched(*settings, call.released)) {
             _queue.add(call.released);
+        } else if (info && isInSection(_master, call.released, settings->raceSections)
+                   && !settings->isExcluded(nameOf(call.released))) {
+            announce(call.released, *info);
         }
     });
     for (const char *command : {"DELE", "SITE WIPE", "SITE FIND"}) {
@@ -203,8 +215,8 @@ void Imdb::load(Host &host) {
     commands.add("IMDB.doSITE_IMDB", [this](Call &call) { return show(call); });
     commands.add("IMDB.doSITE_CREATEIMDB", [this](Call &call) { return create(call); });
     commands.add("IMDB.doSITE_REMOVEIMDB", [this](Call &call) { return remove(call); });
-    commands.add("IMDB.doSITE_IMDBQUEUE", [this](Call &) {
-        return Reply(200, _master.theme()->format("imdb.queue", {{"size", std::to_string(_queue.size())}}));
+    commands.add("IMDB.doSITE_IMDBQUEUE", [this](Call &call) {
+        return Reply(200, call.session.format("imdb.queue", {{"size", std::to_string(_queue.size())}}));
     });
     host.addToListings([this](const std::string &path, const std::vector<plugin::File> &) {
         std::vector<plugin::File> bars;
@@ -295,6 +307,14 @@ void Imdb::keep(const std::string &directory, const std::optional<Info> &info) {
         _master.vfs.setMetadata(directory, INFO_CLASS, INFO_KEY, info ? std::optional(toJson(*info)) : std::nullopt);
     } catch (const VfsError &e) {
         logDebug("The movie of " + directory + " can not be kept: " + e.what());
+    }
+}
+
+void Imdb::announce(const std::string &directory, const Info &info) const {
+    if (info.isFound) {
+        Values values = valuesOf(info, info.url, "0", "9999");
+        values["release"] = nameOf(directory);
+        _master.announce("imdb", directory, [values](Announcer &to) { to.say("imdb.announce", values); });
     }
 }
 
@@ -457,16 +477,15 @@ Reply Imdb::show(Call &call) {
         problem = isBusy ? "notfound.busy" : "notfound";
     }
     Reply reply = replies::ok();
-    auto theme = _master.theme();
     if (!movie) {
-        addText(reply, theme->format(problem, {{"searchstr", text}}));
+        addText(reply, call.session.format(problem, {{"searchstr", text}}));
         return reply;
     }
     const std::string suffix = isVerbose ? ".verbose" : "";
     Values values = valuesOf(*movie, url, "0", "9999");
     values["searchstr"] = text;
     values["release"] = settings->searchesReleases ? releasesOf(call, *settings, *movie, "announce.release" + suffix) : "";
-    addText(reply, trim(theme->format("announce" + suffix, values)));
+    addText(reply, trim(call.session.format("announce" + suffix, values)));
     return reply;
 }
 
@@ -489,8 +508,8 @@ std::string Imdb::releasesOf(Call &call, const Settings &settings, const Movie &
         return found;
     };
     size_t hd = count(settings.hdSections), sd = count(settings.sdSections);
-    return _master.theme()->format(key, {{"foundHD", hd ? "Yes" : "No"}, {"foundSD", sd ? "Yes" : "No"},
-                                         {"results", std::to_string(hd + sd)}});
+    return call.session.format(key, {{"foundHD", hd ? "Yes" : "No"}, {"foundSD", sd ? "Yes" : "No"},
+                                     {"results", std::to_string(hd + sd)}});
 }
 
 std::vector<Entry> Imdb::nfosBelow(Call &call, const std::string &directory) const {
@@ -516,10 +535,9 @@ Reply Imdb::create(Call &call) {
     if (nfos.empty()) {
         return {500, "No nfo files found, aborting"};
     }
-    auto theme = _master.theme();
     auto settings = this->settings();
     auto format = [&](const std::string &key, const std::string &path) {
-        return theme->format("createimdb." + key, {{"dirname", nameOf(path)}, {"dirpath", path}});
+        return call.session.format("createimdb." + key, {{"dirname", nameOf(path)}, {"dirpath", path}});
     };
     printText(call, format("start", directory));
     std::set<std::string> done;
@@ -565,9 +583,8 @@ Reply Imdb::remove(Call &call) {
     if (nfos.empty()) {
         return {500, "No nfo files found, aborting"};
     }
-    auto theme = _master.theme();
     auto format = [&](const std::string &key, const std::string &path) {
-        return theme->format("removeimdb." + key, {{"dirname", nameOf(path)}, {"dirpath", path}});
+        return call.session.format("removeimdb." + key, {{"dirname", nameOf(path)}, {"dirpath", path}});
     };
     printText(call, format("start", directory));
     for (const Entry &nfo : nfos) {

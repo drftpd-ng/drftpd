@@ -207,7 +207,7 @@ std::optional<Reply> user(Call &call) {
     }
     session.loginFailed = false;
     session.claimedUser = account->name;
-    return Reply(331, call.master.theme()->format("user.success", Session::values(account)));
+    return Reply(331, call.session.format("user.success", Session::values(account)));
 }
 
 std::optional<Reply> pass(Call &call) {
@@ -226,7 +226,7 @@ std::optional<Reply> pass(Call &call) {
     }
     if (!call.master.accounts.checkPassword(account->name, call.argument)) {
         logInfo("Wrong password for '" + account->name + "'");
-        return Reply(530, call.master.theme()->format("pass.fail", {{"user", account->name}}));
+        return Reply(530, call.session.format("pass.fail", {{"user", account->name}}));
     }
     // Others may have logged in since USER
     if (std::optional<Reply> refusal = checkLimits(call, *account)) {

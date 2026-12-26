@@ -82,6 +82,7 @@ private:
     /** False when there is nothing to do. */
     bool begin(Action &action);
     void end(Action &action);
+    void announce(const std::string &what, const Action &action, Values values) const; // for IRC
 
     std::string oldest(const Action &action);
     bool isDue(const Action &action, const Entry &directory);
@@ -92,7 +93,7 @@ private:
     std::set<std::string> destinations(const Rule &rule) const;
     void send(Action &action, const std::set<std::string> &destinations);
     /** Throws VfsError. */
-    void move(const Rule &rule, const std::string &directory);
+    std::string move(const Rule &rule, const std::string &directory);
     static std::string folderIn(const Rule &rule, const std::string &name);
     static std::string fill(std::string text, const Rule &rule, const std::string &name);
     /** The directory that is being archived and is, or is in, or has this one. */

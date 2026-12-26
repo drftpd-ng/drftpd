@@ -39,6 +39,7 @@ private:
     };
     struct Settings {
         bool isOn = false;
+        int mostAnnounced = 3;
         RuleSet::Action strongest = RuleSet::Action::Warn;
         std::vector<RuleFile> files;
         std::shared_ptr<const RuleSet> find(const std::string &directory) const;
@@ -61,6 +62,8 @@ private:
     std::optional<Result> check(const std::string &path) const;
     std::optional<Result> checkAndStore(const Entry &release, const std::string &user);
 
+    /** For IRC: what is wrong with a new release. */
+    void announce(const std::string &path, const std::string &user, const Result &result) const;
     void checkNew(const std::string &path, Call &call, Reply &reply);
     Reply rules(Call &call);
     Reply status() const;

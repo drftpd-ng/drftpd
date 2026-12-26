@@ -49,6 +49,13 @@ void publish(Call &call, plugin::Event::Type type, const std::string &path) {
     call.master.publish(event);
 }
 
+/** For IRC, with the user who did it. */
+void announce(Call &call, const std::string &type, const std::string &path) {
+    if (std::optional<User> user = call.master.accounts.user(call.user)) {
+        call.master.announce(type, path, {{"user", user->name}, {"group", user->group}});
+    }
+}
+
 std::string fileStamp(int64_t millis, bool utc) {
     char fraction[8];
     snprintf(fraction, sizeof fraction, ".%03d", int(millis % 1000));
@@ -149,6 +156,9 @@ Reply dele(Call &call) {
             reply.add("User " + entry.user + " does not exist, cannot remove credits on deletion");
         }
         publish(call, entry.isDirectory() ? plugin::Event::DirectoryRemoved : plugin::Event::FileRemoved, entry.path);
+        if (entry.isDirectory()) {
+            announce(call, "rmdir", entry.path);
+        }
     } catch (const VfsError &e) {
         return {550, e.what()};
     }
@@ -190,6 +200,7 @@ Reply mkd(Call &call) {
                 : Reply(550, "Parent directory does not exist");
     }
     publish(call, plugin::Event::DirectoryCreated, path);
+    announce(call, "mkdir", path);
     return {257, "\"" + path + "\" created."};
 }
 
@@ -353,6 +364,9 @@ Reply siteWipe(Call &call) {
             call.removed.push_back(victim);
             publish(call, victim.isDirectory() ? plugin::Event::DirectoryRemoved : plugin::Event::FileRemoved,
                     victim.path);
+            if (victim.isDirectory()) {
+                announce(call, "wipe", victim.path);
+            }
         }
     } catch (const AccessDenied &e) {
         return replies::denied(e.reason, 550);
@@ -411,6 +425,12 @@ Reply sitePre(Call &call) {
         } catch (const VfsError &) { // somebody has deleted it
         }
     }
+    size_t dash = release.name.rfind('-');
+    master.announce("pre", to, {{"name", release.name}, {"section", section->name}, {"sectioncolor", section->color},
+            {"grpname", dash == std::string::npos ? "NoGroup" : release.name.substr(dash + 1)},
+            {"files", std::to_string(std::count_if(entries.begin(), entries.end(), [](const Entry &e) {
+                return e.isFile();
+            }))}, {"bytes", formatBytes(release.size)}});
     Reply reply(250, call.name + " command successful.");
     for (const auto &[name, size] : bytes) {
         int64_t credits = 0;

@@ -33,6 +33,7 @@
 using namespace drftpd;
 
 void testLookup(); // lookup_test.cpp
+void testSitebot(); // sitebot_test.cpp
 namespace fs = std::filesystem;
 
 namespace {
@@ -609,6 +610,7 @@ void testZipscript() {
 
 int main() {
     testLookup();
+    testSitebot();
     testJson();
     testPaths();
     testVfs();

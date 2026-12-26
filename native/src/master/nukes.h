@@ -52,7 +52,7 @@ public:
 
     /** Both throw NukeError. The user is the one who nukes. */
     Nuke nuke(const std::string &directory, int multiplier, const std::string &reason, const std::string &user);
-    Nuke unnuke(const std::string &directory, const std::string &reason);
+    Nuke unnuke(const std::string &directory, const std::string &reason, const std::string &user);
 
     /** From the log, by the path without the prefix. */
     std::optional<Nuke> find(const std::string &path) const;
@@ -76,6 +76,7 @@ public:
 
 private:
     void save();
+    void announce(const std::string &type, const Nuke &nuke, const std::string &user) const;
 
     Master &_master;
     const std::string _file;

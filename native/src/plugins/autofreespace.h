@@ -58,6 +58,8 @@ private:
                                   const std::string &slave) const;
     std::optional<Entry> oldest(const Settings &settings, const std::string &slave,
                                 const std::set<std::string> &announced) const;
+    /** For IRC: a release that goes, or that the slave is full. */
+    void announce(const Slave &slave, const std::optional<Entry> &release) const;
     int64_t sizeOn(const Entry &release, const std::string &slave) const;
 
     Master &_master;

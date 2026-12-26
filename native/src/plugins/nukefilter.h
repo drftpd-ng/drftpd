@@ -60,6 +60,7 @@ private:
     };
     struct Item {
         std::string path, reason, element;
+        std::string announcement; // the key of the text for IRC
         int multiplier;
         int64_t time;
     };

@@ -537,6 +537,26 @@ Reply replyOf(Call &call, const SlaveTransfer::Status &status, bool isUpload, bo
     return Reply(426, text + (isUpload && isDeleted ? ", deleting file" : "")).add(status.error);
 }
 
+void announceUpload(Call &call) {
+    std::optional<Entry> file = call.master.vfs.find(call.transfer->path);
+    std::optional<User> user = call.master.accounts.user(call.user);
+    if (!file || !user) {
+        return;
+    }
+    size_t dot = file->name.rfind('.');
+    std::string extension = dot == std::string::npos || dot == 0 ? "" : file->name.substr(dot + 1), upper = extension;
+    std::transform(upper.begin(), upper.end(), upper.begin(), [](unsigned char c) { return char(toupper(c)); });
+    int64_t speed = file->transferTime > 0 ? file->size / file->transferTime * 1000 : 0;
+    Values values{{"user", user->name}, {"group", user->group}, {"file", file->name}, {"ext", extension},
+            {"extLowerCase", lowerCase(extension)}, {"extUpperCase", upper}, {"size", formatBytes(file->size)},
+            {"speed", formatBytes(speed) + "/s"}};
+    call.master.announce("store", file->path, [values](Announcer &to) {
+        Values all = values;
+        all["path"] = to.path.substr(0, to.path.rfind('/')); // of the directory
+        to.say("store", all);
+    });
+}
+
 /** After the plugins: what they delete does not count, and nobody hears of it. */
 void countTransfer(Call &call, const Reply &reply, bool isUpload) {
     if (!call.transfer || (isUpload && !call.master.vfs.find(call.transfer->file))) {
@@ -551,6 +571,9 @@ void countTransfer(Call &call, const Reply &reply, bool isUpload) {
         event.bytes = transfer.bytes;
         event.millis = transfer.millis;
         call.master.publish(event);
+        if (isUpload) {
+            announceUpload(call);
+        }
     }
     if (transfer.bytes <= 0) {
         return;

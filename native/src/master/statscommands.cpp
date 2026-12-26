@@ -97,7 +97,7 @@ Reply rankUsers(Call &call, const Ranking &ranking) {
                 values[start + "rate" + end] = rateText(counts.bytes[period], counts.millis[period]);
             }
         }
-        reply.add(call.master.theme()->format(ranking.name, values));
+        reply.add(call.session.format(ranking.name, values));
     }
     addTextOrFile(call, reply, ranking.name + ".footer", ranking.name + "_footer.txt");
     return reply;
@@ -142,7 +142,7 @@ Reply rankGroups(Call &call, const Ranking &ranking) {
     addFile(reply, "g" + ranking.name + "_header.txt");
     int place = 0;
     for (const Sum &group : groups) {
-        reply.add(call.master.theme()->format("morestats.grpstats", {{"none", ""}, {"pos", std::to_string(++place)},
+        reply.add(call.session.format("morestats.grpstats", {{"none", ""}, {"pos", std::to_string(++place)},
                 {"grp", group.name}, {"files", std::to_string(group.files)}, {"megs", formatBytes(group.bytes)},
                 {"average", group.average()}, {"members", std::to_string(group.members)}}));
     }
@@ -161,7 +161,7 @@ Reply showTraffic(Call &call) {
             for (const User &user : users) {
                 sum.add(countsOf(user, isUpload), period);
             }
-            reply.add(call.master.theme()->format("morestats.trafficstats",
+            reply.add(call.session.format("morestats.trafficstats",
                     {{"stat", std::string(name) + (isUpload ? " Uploads" : " Downloads")}, {"average", sum.average()},
                      {"megs", formatBytes(sum.bytes)}, {"files", std::to_string(sum.files)}}));
         }

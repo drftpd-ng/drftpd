@@ -404,6 +404,16 @@ std::vector<User> Accounts::users() const {
     return users;
 }
 
+std::optional<User> Accounts::find(const std::function<bool(const User &)> &isIt) const {
+    std::lock_guard lock(_mutex);
+    for (const auto &[name, user] : _userMap) {
+        if (isIt(user.value)) {
+            return user.value;
+        }
+    }
+    return std::nullopt;
+}
+
 std::optional<Group> Accounts::group(const std::string &name) const {
     std::lock_guard lock(_mutex);
     auto it = _groupMap.find(name);

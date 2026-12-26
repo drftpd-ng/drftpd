@@ -78,7 +78,7 @@ AutoNuke::Rule AutoNuke::ruleFrom(const Properties &config, const std::string &n
     }
     Rule rule{type->second, {}, {}, text("dated.format", "MMdd"), Pattern(text("subdirs", "")),
               minutes("minage", "120"), minutes("maxage", "20160"), minutes("nuke.delay", "720"),
-              text("nuke.reason", "autonuke"), integer("nuke.mult", "1"), config.isTrue(number + "debug", false),
+              text("nuke.reason", "autonuke"), text("irc", ""), integer("nuke.mult", "1"), config.isTrue(number + "debug", false),
               integer("min.percent", "0"), {}, text("imdb.field", ""), trim(text("imdb.operator", "")),
               text("imdb.value", ""), {}, config.isTrue(number + "imdb.search", false)};
     DatePattern(rule.dateFormat, false); // throws when it is not valid
@@ -188,29 +188,34 @@ bool AutoNuke::isComplete(const Rule &rule, const std::string &directory) {
         int percent = percentOf(status.present, status.total);
         return status.missing() == 0 || (rule.minPercent > 0 && percent > rule.minPercent);
     };
-    // What no slave can tell now is no reason to nuke.
+    try {
+        std::optional<ReleaseStatus> status = statusOf(directory);
+        return !status || judge(*status);
+    } catch (const SlaveUnavailable &) {
+        return true; // what no slave can tell now is no reason to nuke
+    }
+}
+
+std::optional<ReleaseStatus> AutoNuke::statusOf(const std::string &directory) {
     try {
         if (std::optional<Diz> diz = _releases.diz(directory)) {
             if (ReleaseStatus status = _releases.status(*diz, directory); status.total > 0) {
-                return judge(status);
+                return status;
             }
         }
-    } catch (const SlaveUnavailable &) {
-        return true;
     } catch (const SlaveFailure &e) {
         logDebug(directory + ": " + e.what());
     }
     try {
         if (std::optional<Sfv> sfv = _releases.sfv(directory)) {
             if (ReleaseStatus status = _releases.status(*sfv, directory); status.total > 0) {
-                return judge(status);
+                return status;
             }
         }
-    } catch (const SlaveUnavailable &) {
     } catch (const SlaveFailure &e) {
         logDebug(directory + ": " + e.what());
     }
-    return true;
+    return std::nullopt;
 }
 
 bool AutoNuke::isFineMovie(const Rule &rule, const std::string &directory) const {
@@ -280,12 +285,37 @@ bool AutoNuke::check(const Settings &settings, const std::string &path) {
             if (std::none_of(_toNuke.begin(), _toNuke.end(), [&](const Item &i) { return i.release == path; })) {
                 logDebug(path + " will be nuked in " + formatDuration(std::max<int64_t>(0, item->time - nowMillis()))
                          + ": " + item->reason);
+                if (item->time > nowMillis()) { // or else it is nuked at once
+                    announce(rule, release, *item);
+                }
                 _toNuke.push_back(std::move(*item));
             }
             return true;
         }
     }
     return isDecided;
+}
+
+void AutoNuke::announce(const Rule &rule, const Entry &release, const Item &item) {
+    if (rule.announcement.empty() || !_master.isAnnouncing()) {
+        return;
+    }
+    Values values{{"dir", release.name}, {"path", release.path}, {"user", release.user}, {"group", release.group},
+            {"dirsize", formatBytes(release.size)}, {"timeleft", formatDuration(item.time - nowMillis())}};
+    try {
+        std::optional<ReleaseStatus> status = rule.type == Rule::Incomplete ? statusOf(item.directory) : std::nullopt;
+        if (status) {
+            values.insert({{"var1", std::to_string(status->missing())},
+                    {"var2", std::to_string(percentOf(status->missing(), status->total))},
+                    {"var3", std::to_string(status->present)}, {"var4", std::to_string(status->total)},
+                    {"var5", std::to_string(percentOf(status->present, status->total))}});
+        }
+    } catch (const std::runtime_error &e) {
+        logDebug(item.directory + ": " + e.what());
+    }
+    _master.announce("autonuke", release.path, [values, text = rule.announcement](Announcer &to) {
+        to.say(to.fill(text, values));
+    });
 }
 
 // ---- once a minute ----

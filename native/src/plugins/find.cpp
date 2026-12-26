@@ -441,7 +441,7 @@ void Find::addActions() {
     _actions["unnuke"] = {false, true, "=siteop", [](const Words &words) -> Run {
         return [reason = join(words, " ")](Call &call, const Entry &entry) -> Outcome {
             try {
-                return {"Successfully unnuked " + call.master.nukes.unnuke(entry.path, reason).path};
+                return {"Successfully unnuked " + call.master.nukes.unnuke(entry.path, reason, call.user).path};
             } catch (const NukeError &e) {
                 return {"Unnuke failed for " + entry.path + ": " + e.what(), true};
             }

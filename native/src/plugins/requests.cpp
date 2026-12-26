@@ -203,6 +203,18 @@ void Requests::count(const std::string &user, const char *key, int change) {
 
 // ---- the commands ----
 
+void Requests::announce(const char *type, const Call &call, const std::string &directory, const Item &item,
+                        const std::string &credited) {
+    std::optional<User> issuer = _master.accounts.user(call.user), owner = _master.accounts.user(item.user);
+    Values values{{"requestroot", directory}, {"requestname", item.name}, {"issuer", call.user},
+            {"issuerGroup", issuer ? issuer->group : ""}, {"owner", item.user},
+            {"ownerGroup", owner ? owner->group : ""}, {"credited", credited}};
+    _master.announce(type, "", [values, key = std::string(type)](Announcer &to) {
+        bool tellsCredits = !values.at("credited").empty() && to.hasText(key + ".uploaders");
+        to.say(tellsCredits ? key + ".uploaders" : key, values);
+    });
+}
+
 Reply Requests::add(Call &call) {
     auto settings = this->settings();
     std::string name = oneWord(call), directory = directoryFor(call);
@@ -231,6 +243,7 @@ Reply Requests::add(Call &call) {
     store(directory, items);
     count(user.name, "requests", 1);
     count(user.name, "weekReqs", 1);
+    announce("request", call, directory, item);
     return {257, call.session.text("request.success", values)};
 }
 
@@ -273,6 +286,7 @@ Reply Requests::remove(Call &call) {
         }
         _master.files.remove(*entry);
     }
+    announce("reqdel", call, directory, *item);
     items.erase(item);
     store(directory, items);
     if (settings()->givesBack) {
@@ -431,6 +445,7 @@ Reply Requests::fill(Call &call) {
     } catch (const VfsError &e) {
         return {500, call.session.text(e.kind == VfsError::Exists ? "reqfilled.exists" : "reqfilled.error", values)};
     }
+    const Item filled = *item;
     items.erase(item);
     store(directory, items);
     std::string names;
@@ -438,6 +453,8 @@ Reply Requests::fill(Call &call) {
         count(uploader, "requestsFilled", 1);
         names += (names.empty() ? "" : ", ") + uploader;
     }
+    announce("reqfilled", call, directory, filled,
+             !settings->creditsUploaders ? "" : names.empty() ? "nobody" : names);
     values["request.credited"] = names;
     Reply reply(200, call.session.text("reqfilled.success", values));
     if (settings->creditsUploaders) {

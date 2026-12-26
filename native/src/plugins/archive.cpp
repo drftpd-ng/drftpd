@@ -282,25 +282,36 @@ bool Archive::begin(Action &action) {
     if (rule.type != Type::ToFolder) {
         send(action, destinations);
     }
+    announce("start", action, {{"files", std::to_string(action.jobs.size())}});
     logInfo("Archiving " + directory + " with " + rule.typeName + ", " + std::to_string(action.jobs.size()) + " files");
     return true;
 }
 
 void Archive::end(Action &action) {
     try {
-        if (!action.rule.folder.empty()) {
-            move(action.rule, action.directory);
+        if (action.rule.folder.empty()) {
+            announce("finish", action, {});
+        } else {
+            announce("finish.move", action, {{"destdir", parentOf(move(action.rule, action.directory))}});
         }
         logInfo("Archived " + action.directory + " in " + std::to_string((nowMillis() - action.started) / 1000)
                 + " seconds");
     } catch (const VfsError &e) {
         logError("Archiving " + action.directory + " has failed: " + e.what());
+        announce("failed", action, {{"reason", e.what()}});
         action.failed.insert(action.directory);
     }
     std::lock_guard lock(_mutex);
     action.directory.clear();
     action.jobs.clear();
     action.left--;
+}
+
+void Archive::announce(const std::string &what, const Action &action, Values values) const {
+    values.insert({{"type", action.rule.typeName}, {"rls", nameOf(action.directory)},
+            {"srcdir", parentOf(action.directory)}, {"time", formatDuration(nowMillis() - action.started)}});
+    _master.announce("archive_" + what.substr(0, what.find('.')), action.directory,
+                     [key = "archive." + what, values](Announcer &to) { to.say(key, values); });
 }
 
 std::string Archive::busyWith(const std::string &directory, const Action *except) const {
@@ -478,13 +489,14 @@ void Archive::send(Action &action, const std::set<std::string> &destinations) {
     action.jobs = std::move(jobs);
 }
 
-void Archive::move(const Rule &rule, const std::string &directory) {
+std::string Archive::move(const Rule &rule, const std::string &directory) {
     Entry from = _master.vfs.get(directory);
     std::string below = folderIn(rule, from.name), folder = below.empty() ? rule.folder : joinPath(rule.folder, below);
     _master.vfs.createDirectories(folder);
     std::string to = joinPath(_master.vfs.get(folder).path, from.name);
     _master.files.moveOrMerge(from, to);
     _master.vfs.setLastModified(to, from.lastModified);
+    return to;
 }
 
 /** The path in the folder; empty for the folder itself. */

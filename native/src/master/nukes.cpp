@@ -204,10 +204,11 @@ Nuke Nukes::nuke(const std::string &directory, int multiplier, const std::string
     } catch (const VfsError &e) {
         logWarn(std::string("The nuke is only in the log: ") + e.what());
     }
+    announce("nuke", nuke, user);
     return nuke;
 }
 
-Nuke Nukes::unnuke(const std::string &directory, const std::string &reason) {
+Nuke Nukes::unnuke(const std::string &directory, const std::string &reason, const std::string &user) {
     std::lock_guard lock(_nuking);
     try {
         Entry entry = _master.vfs.get(directory);
@@ -228,10 +229,33 @@ Nuke Nukes::unnuke(const std::string &directory, const std::string &reason) {
         _master.vfs.setMetadata(path, NUKE_CLASS, "nuke", std::nullopt);
         nuke->reason = reason;
         nuke->time = nowMillis();
+        announce("unnuke", *nuke, user);
         return *nuke;
     } catch (const VfsError &e) {
         throw NukeError(e.what());
     }
+}
+
+/** Everything in one line: the directory, and then each uploader. */
+void Nukes::announce(const std::string &type, const Nuke &nuke, const std::string &user) const {
+    std::vector<Values> uploaders;
+    for (const auto &[name, bytes] : nuke.bytes) {
+        if (std::optional<User> uploader = _master.accounts.user(name)) {
+            uploaders.push_back({{"user", name}, {"group", uploader->group},
+                    {"nukedamount", formatBytes(amount(bytes, uploader->ratio(), nuke.multiplier))}});
+        }
+    }
+    _master.announce(type, nuke.path, [=](Announcer &to) {
+        std::string text = to.format(type, {{"section", to.section}, {"sectioncolor", to.sectionColor},
+                {"dir", nameOf(nuke.path)}, {"path", nuke.path}, {"user", user},
+                {"relpath", to.path},
+                {"multiplier", std::to_string(nuke.multiplier)}, {"nukedamount", formatBytes(nuke.amount)},
+                {"reason", nuke.reason}, {"size", formatBytes(nuke.size)}});
+        for (const Values &uploader : uploaders) {
+            text += to.format(type + ".nukees", uploader);
+        }
+        to.say(text);
+    });
 }
 
 std::optional<Entry> Nukes::reasonEntry(const std::string &directory) const {
@@ -394,7 +418,7 @@ Reply siteUnnuke(Call &call) {
                 : Reply(500, path + " doesnt exist and no nukelog for this path was found.");
     }
     try {
-        Nuke nuke = call.master.nukes.unnuke(path, restAfter(call.argument, 1));
+        Nuke nuke = call.master.nukes.unnuke(path, restAfter(call.argument, 1), call.user);
         Reply reply(200, "Unnuke succeeded");
         addResult(call, reply, "unnuke", nuke, before);
         return reply;

@@ -146,12 +146,59 @@ void MediaBar::afterUpload(Call &call, Reply &reply) {
         return;
     }
     std::optional<MediaInfo> info = infoOf(*file);
+    if (info) {
+        announce(*file, *info);
+    }
     if (info && info->sampleOk) {
         checkLanguage(*settings, *info, parentOf(file->path));
     } else if (info) {
         revokeUpload(_master, *file);
         reply.add("mediainfo: " + file->name + " is not valid, it was deleted");
     }
+}
+
+void MediaBar::announce(const Entry &file, const MediaInfo &info) const {
+    const std::string directory = parentOf(file.path), extension = extensionOf(file.name);
+    Values values{{"dirpath", directory}, {"dirname", nameOf(directory)}, {"filepath", file.path},
+            {"filename", file.name}, {"section", sectionOf(directory)}, {"v_Language", "Unknown"},
+            {"a_Language", "Unknown"}, {"real_filesize", formatBytes(info.fileSize)},
+            {"cal_filesize", formatBytes(info.calculatedSize)}, {"real_format", info.realFormat},
+            {"renamed_format", info.uploadedFormat}};
+    auto addFirst = [&](const std::string &prefix, const std::vector<MediaInfo::Section> &streams) {
+        if (!streams.empty()) {
+            for (const auto &[key, value] : streams[0]) {
+                values[prefix + key] = replaced(replaced(replaced(value, "pixels", ""), "channels", "ch"), " ", "");
+            }
+        }
+    };
+    auto languages = [](const std::vector<MediaInfo::Section> &streams) {
+        std::vector<std::string> all = languagesOf(streams);
+        std::replace(all.begin(), all.end(), std::string(), std::string("Unknown"));
+        return join(all, " | ");
+    };
+    addFirst("v_", info.video);
+    addFirst("a_", info.audio);
+    values["a_Languages"] = languages(info.audio);
+    values["s_Languages"] = languages(info.subtitles);
+    bool isAvi = info.realFormat.empty() ? extension == "avi" : info.realFormat == "AVI"; // these can not be checked
+    std::string result = !info.sampleOk ? info.calculatedSize == 0 ? "unreadable" : "nok" : isAvi ? "" : "ok";
+    std::vector<std::string> kinds{""};
+    for (const auto &[kind, streams] : {std::pair(".video", &info.video), std::pair(".audio", &info.audio),
+                                        std::pair(".sub", &info.subtitles)}) {
+        if (!streams->empty()) {
+            kinds.push_back(kind);
+        }
+    }
+    _master.announce("mediainfo", directory, [=, isRenamed = !info.realFormat.empty()](Announcer &to) {
+        Values all = values;
+        all["sample_ok"] = (result.empty() ? "" : to.format("mediainfo." + result, values))
+                + (isRenamed ? " " + to.format("mediainfo.type.missmatch", values) : "");
+        for (const std::string &kind : kinds) {
+            if (std::string key = "mediainfo." + extension + kind; kind.empty() || to.hasText(key)) {
+                to.say(key, all);
+            }
+        }
+    });
 }
 
 bool MediaBar::LanguageRule::allows(const std::string &language) const {
