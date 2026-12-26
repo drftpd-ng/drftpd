@@ -532,13 +532,16 @@ private:
 
     void handleTransferStatus(const ValuePtr &value) {
         SlaveTransfer::Status status;
-        status.checksum = numberOf(value, "_checksum");
-        status.elapsed = numberOf(value, "_elapsed");
+        ValuePtr error = objectOf(value, "_throwable");
+        ValuePtr reached = error ? objectOf(error, "_status") : nullptr; // how far a transfer got that failed
+        reached = reached ? reached : value;
+        status.checksum = numberOf(reached, "_checksum");
+        status.elapsed = numberOf(reached, "_elapsed");
         // A Java slave counts from 1970 when the transfer ends before it has started
         status.elapsed = status.elapsed > nowMillis() / 2 ? 0 : status.elapsed;
-        status.transferred = numberOf(value, "_transfered");
+        status.transferred = numberOf(reached, "_transfered");
         status.finished = numberOf(value, "_isFinished");
-        if (ValuePtr error = objectOf(value, "_throwable")) {
+        if (error) {
             status.finished = status.failed = true;
             status.error = textOf(error, "detailMessage");
             std::string type = simpleName(error);

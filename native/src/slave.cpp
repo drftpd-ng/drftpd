@@ -528,6 +528,10 @@ void Slave::transferCommand(const Command &c, bool upload) {
         error = SlaveError(ErrorKind::IO, e.what());
     }
     logWarn((upload ? "Upload of " : "Download of ") + path + " failed: " + error->what());
+    if (t) {
+        status = t->status(); // with how far it got
+        status.finished = true;
+    }
     try {
         send(message::transferError(status, *error));
     } catch (const std::exception &e) {

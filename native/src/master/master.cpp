@@ -335,6 +335,15 @@ void Master::checkHour() {
         if (local.tm_hour == 0) {
             accountRules()->treatExpired(accounts);
         }
+        for (TransferCounts::Period period : Accounts::endedPeriods(local, weekStartsOnMonday())) {
+            for (const auto &task : _periodTasks) {
+                try {
+                    task(period);
+                } catch (const std::exception &e) {
+                    logError(std::string("A task at the end of a period failed: ") + e.what());
+                }
+            }
+        }
         accounts.newHour(local, weekStartsOnMonday());
         slaves.newHour(local, weekStartsOnMonday());
         plugins.publish({plugin::Event::NewHour});

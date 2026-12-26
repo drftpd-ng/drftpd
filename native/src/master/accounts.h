@@ -167,6 +167,8 @@ public:
     /** With the reply of that lookup. */
     bool knowsAddress(const Address &address, const std::string &ident) const;
 
+    /** What is over when an hour begins, the longest first: a month, a week, a day or nothing. */
+    static std::vector<TransferCounts::Period> endedPeriods(const tm &local, bool weekStartsOnMonday);
     /** Called at the start of each hour; begins new days, weeks, months and years. */
     void newHour(const tm &local, bool weekStartsOnMonday);
     /** Writes all changes to the disk. */

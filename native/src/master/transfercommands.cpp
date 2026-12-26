@@ -626,7 +626,7 @@ Reply runTransfer(Call &call, const User &user, bool isUpload) {
     if (isUpload && !path.empty()) {
         try {
             bool deletes = status.transferred == 0
-                    || (session.isAborted() && master.config()->isTrue("delete.upload.on.abort", false));
+                    || ((session.isAborted() || status.failed) && master.config()->isTrue("delete.upload.on.abort", false));
             if (deletes) {
                 master.vfs.transferEnded(file, transfer);
                 std::optional<Entry> entry = master.vfs.find(file);
@@ -663,7 +663,7 @@ Reply runTransfer(Call &call, const User &user, bool isUpload) {
 
     if (started) {
         call.transfer = {path.empty() ? plan.path : path, plan.slave->name(), status.transferred, status.elapsed,
-                status.checksum, plan.position > 0, file};
+                status.checksum, plan.position > 0, status.isSlow, file};
     }
     return replyOf(call, status, isUpload, path.empty());
 }

@@ -696,26 +696,41 @@ bool Accounts::knowsAddress(const Address &address, const std::string &ident) co
     });
 }
 
-void Accounts::newHour(const tm &local, bool weekStartsOnMonday) {
+std::vector<TransferCounts::Period> Accounts::endedPeriods(const tm &local, bool weekStartsOnMonday) {
+    std::vector<TransferCounts::Period> ended;
     if (local.tm_hour != 0) {
+        return ended;
+    }
+    if (local.tm_mday == 1) {
+        ended.push_back(TransferCounts::Month);
+    }
+    if (local.tm_wday == (weekStartsOnMonday ? 1 : 0)) {
+        ended.push_back(TransferCounts::Week);
+    }
+    ended.push_back(TransferCounts::Day);
+    return ended;
+}
+
+void Accounts::newHour(const tm &local, bool weekStartsOnMonday) {
+    std::vector<TransferCounts::Period> ended = endedPeriods(local, weekStartsOnMonday);
+    if (ended.empty()) {
         return;
     }
-    bool newWeek = local.tm_wday == (weekStartsOnMonday ? 1 : 0), newMonth = local.tm_mday == 1;
     std::lock_guard lock(_mutex);
     for (auto &[name, stored] : _userMap) {
         User &user = stored.value;
-        auto reset = [&](TransferCounts::Period period, const char *allotment) {
-            user.uploaded.reset(period);
-            user.downloaded.reset(period);
-            int64_t credits = allotment ? user.number(allotment) : 0;
+        auto allot = [&](const char *key) {
+            int64_t credits = user.number(key);
             user.credits = credits > 0 ? credits : user.credits;
         };
-        reset(TransferCounts::Day, nullptr);
-        if (newWeek) {
-            reset(TransferCounts::Week, "wkly_allotment");
-        }
-        if (newMonth) {
-            reset(TransferCounts::Month, "monthly_allotment");
+        for (auto period = ended.rbegin(); period != ended.rend(); ++period) {
+            user.uploaded.reset(*period);
+            user.downloaded.reset(*period);
+            if (*period == TransferCounts::Week) {
+                allot("wkly_allotment");
+            } else if (*period == TransferCounts::Month) {
+                allot("monthly_allotment");
+            }
         }
         stored.dirty = true;
     }

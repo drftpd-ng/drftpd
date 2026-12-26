@@ -267,7 +267,8 @@ public:
     }
 
     /** The last reply. Uploads the data, or puts there what came. */
-    std::string transfer(const std::string &line, std::string &data, bool upload, const std::string &before = "") {
+    std::string transfer(const std::string &line, std::string &data, bool upload, const std::string &before = "",
+                         bool stalls = false) {
         std::string pret = command("PRET " + line); // only then does the master know the slave for PASV
         if (!pret.starts_with("200")) {
             return pret;
@@ -291,6 +292,9 @@ public:
         }
         if (upload) {
             connection->send(data);
+            if (stalls) { // the connection stays open
+                return reply();
+            }
         } else {
             data.clear();
             for (std::string part; !(part = connection->receive()).empty();) {
@@ -409,6 +413,99 @@ void testAutoNuke(Client &ftp) {
     CHECK_EQUAL(ftp.command("SITE DELQUEUE /AN/empty").substr(0, 3), "200");
     CHECK(contains(ftp.command("SITE AUTONUKES"), "Queue empty"));
     CHECK(!contains(ftp.command("SITE NUKES"), "/AN/good") && !contains(ftp.command("SITE NUKES"), "/AN/approved"));
+}
+
+void testNukeFilter(Client &ftp) {
+    CHECK_EQUAL(ftp.command("MKD /NF").substr(0, 3), "257");
+    for (const char *name : {"A.Fine.Film.2024-GRP", "A.Bad.Film.2024-GRP", "An.Old.Film.1995-GRP", "An.Older.Film.197x-GRP",
+                             "No.Year-GRP", "A.Film.2024-BADGRP", "A.Film.2024-Other", "Sample"}) {
+        CHECK_EQUAL(ftp.command(std::string("MKD /NF/") + name).substr(0, 3), "257");
+    }
+    std::string nukes;
+    CHECK(waitFor([&] { return contains(nukes = ftp.command("SITE NUKES NF"), "/NF/A.Film.2024-Other "); }));
+    auto isNuked = [&](const std::string &path, int multiplier, const std::string &reason) {
+        size_t start = nukes.find(path + " - Multiplier: " + std::to_string(multiplier));
+        return start != std::string::npos && contains(nukes.substr(start, nukes.find('\n', start) - start), reason);
+    };
+    CHECK(isNuked("/NF/A.Bad.Film.2024-GRP", 5, "directory.contains.global.banned.string"));
+    CHECK(isNuked("/NF/An.Old.Film.1995-GRP", 4, "section.banned.year"));
+    CHECK(isNuked("/NF/An.Older.Film.197x-GRP", 4, "section.banned.year"));
+    CHECK(isNuked("/NF/A.Film.2024-BADGRP", 3, "section.banned.group"));
+    CHECK(isNuked("/NF/A.Film.2024-Other", 7, "failing.enforced.group.list"));
+    CHECK(!contains(nukes, "Fine") && !contains(nukes, "No.Year") && !contains(nukes, "Sample"));
+}
+
+void testAutoFreeSpace(Client &ftp) {
+    std::string content(1000, 'f');
+    for (const char *path : {"/AF", "/AF/x", "/AF/x/keep", "/AF/x/old", "/AF/x/new", "/AF/other"}) {
+        CHECK_EQUAL(ftp.command(std::string("MKD ") + path).substr(0, 3), "257");
+        CHECK_EQUAL(ftp.transfer(std::string("STOR ") + path + "/f", content, true).substr(0, 3), "226");
+    }
+    // "f" itself is excluded, and nothing is on a slave in an empty directory
+    CHECK_EQUAL(ftp.command("MKD /AF/x/empty").substr(0, 3), "257");
+    CHECK(waitFor([&] { return ftp.command("CWD /AF/x/new").starts_with("550"); }));
+    CHECK(ftp.command("CWD /AF/x/old").starts_with("550"));
+    for (const char *path : {"/AF/x/keep", "/AF/other", "/AF/x/empty"}) {
+        CHECK_EQUAL(ftp.command(std::string("CWD ") + path).substr(0, 3), "250");
+    }
+    CHECK_EQUAL(ftp.command("SIZE /AF/x/f"), "213 1000");
+}
+
+void testTraffic(Client &ftp, int port) {
+    std::string content(400000, 't');
+    CHECK_EQUAL(ftp.command("SITE ADDUSER slow ABcd1efgh! *@127.0.0.1").substr(0, 3), "200");
+    CHECK_EQUAL(ftp.command("MKD /TR").substr(0, 3), "257");
+    CHECK_EQUAL(ftp.command("MKD /TR/ban").substr(0, 3), "257");
+    CHECK_EQUAL(ftp.command("MKD /TR/slow").substr(0, 3), "257");
+    auto login = [&](Client &client) {
+        client.secure();
+        return client.login("slow", "ABcd1efgh!");
+    };
+    { // at most 100 KB/s
+        Client slow(port);
+        CHECK(login(slow));
+        auto start = std::chrono::steady_clock::now();
+        CHECK_EQUAL(slow.transfer("STOR /TR/limited", content, true).substr(0, 3), "226");
+        CHECK(std::chrono::steady_clock::now() - start > std::chrono::milliseconds(2500));
+        CHECK(ftp.transfer("RETR /TR/limited", content, false).starts_with("226"));
+        CHECK_EQUAL(content.size(), 400000u);
+    }
+    { // too slow
+        Client slow(port), second(port);
+        CHECK(login(slow) && login(second));
+        content.resize(1000);
+        CHECK(slow.transfer("STOR /TR/slow/file", content, true, "", true).starts_with("426"));
+        CHECK_EQUAL(slow.command("SIZE /TR/slow/file"), "213 1000"); // what has arrived stays
+        CHECK(contains(ftp.command("SITE USER slow"), "Total uploaded: 401.0KB"));
+        std::string answer = slow.transfer("STOR /TR/ban/file", content, true, "", true);
+        CHECK(answer.starts_with("426") && contains(answer, "Be faster"));
+        CHECK(second.command("NOOP").starts_with("421"));
+        CHECK(ftp.command("SIZE /TR/ban/file").starts_with("550"));
+        Client again(port);
+        CHECK(!login(again));
+    }
+}
+
+void testTrial(Client &ftp) {
+    CHECK_EQUAL(ftp.command("SITE ADDGROUP trial").substr(0, 3), "200");
+    CHECK_EQUAL(ftp.command("SITE ADDGROUP member").substr(0, 3), "200");
+    CHECK_EQUAL(ftp.command("SITE GADDUSER trial tim ABcd1efgh! *@127.0.0.1").substr(0, 3), "200");
+    CHECK_EQUAL(ftp.command("SITE GADDUSER trial tom ABcd1efgh! *@127.0.0.1").substr(0, 3), "200");
+    CHECK_EQUAL(ftp.command("SITE CHGRP slow trial").substr(0, 3), "200");
+    std::string top = ftp.command("SITE TOP");
+    CHECK(contains(top, "[ Test - 3 Racers - Top 1 Will Stay - ("));
+    CHECK(contains(top, "[ 01 ] slow/NoGroup ( ") && contains(top, "Above Quota ) is currently PASSING."));
+    CHECK(contains(top, "[ 02 ] tim/trial ( 0B Up )"));
+    CHECK(!contains(ftp.command("SITE CUT"), "slow/") && contains(ftp.command("SITE CUT 2"), "tim/"));
+    CHECK(!contains(ftp.command("SITE CUT 2"), "tom/"));
+    CHECK(contains(ftp.command("SITE PASSED slow"), "Is Currently Passing - Rank : 1 "));
+    CHECK(contains(ftp.command("SITE PASSED tom"), "Beat tim."));
+    CHECK(contains(ftp.command("SITE PASSED drftpd"), "User: drftpd Not Found"));
+    CHECK_EQUAL(ftp.command("SITE ENDMONTH").substr(0, 3), "200");
+    std::string slow = ftp.command("SITE USER slow");
+    CHECK(contains(slow, "member") && !contains(slow, "trial"));
+    CHECK(contains(ftp.command("SITE GINFO deleted"), "tim") && contains(ftp.command("SITE GINFO deleted"), "tom"));
+    CHECK(contains(ftp.command("SITE TOP"), "- 0 Racers"));
 }
 
 void testStatus(Client &ftp) {
@@ -668,13 +765,26 @@ void test(const fs::path &programs, const fs::path &source, const fs::path &site
     fs::copy(zipscript, master / "config", fs::copy_options::recursive);
     configure(zipscript / "plugins/zipscript.conf.dist", master / "config/plugins/zipscript.conf",
             {{"sfvfirst.pathcheck", "/REL/*"}});
-    for (const char *plugin : {"autonuke", "jobs", "mirror", "statistics"}) {
+    for (const char *plugin : {"autofreespace", "autonuke", "jobs", "mirror", "nukefilter", "statistics", "traffic", "trial"}) {
         fs::copy(source / "src/plugins" / plugin / "src/main/resources/master/config", master / "config",
-                 fs::copy_options::recursive);
+                 fs::copy_options::recursive | fs::copy_options::skip_existing);
     }
     write(master / "config/plugins/autonuke.conf", "debug=false\ninterval=1\nexclude.sections=NEW\n"
             "1.type=Incomplete\n1.section=AN\n1.minage=0\n1.nuke.delay=0\n1.subdirs=^CD.$\n1.nuke.mult=3\n"
             "2.type=Empty\n2.section=AN\n2.minage=0\n");
+    write(master / "config/plugins/autofreespace.conf", "cycleTime=2s\nmode=date\nannounce.only=false\n"
+            "1.path=/AF/*\n1.wipeAfter=0\nexcluded.file.1=keep\nexcluded.file.2=f\n2.path=/\n2.wipeAfter=0\n");
+    write(master / "config/plugins/nukefilter.conf", "nuke.exempt.dirnames.regex=(?i)sample;proof\nglobal.nuke.delay=1\n"
+            "global.filter.string=bad.film~5\n1.section=NF\n1.nuke.delay=1\n1.filter.year=1970-1979~4;1995~4\n"
+            "1.enforce.year=2000-2100;1970\n1.filter.group=badgrp\n1.enforce.group=GRP;BADGRP\n"
+            "1.enforce.group.nukex=7\n");
+    write(master / "config/plugins/traffic.conf", "1.type=Ban\n1.name=ban\n1.reason=Be faster\n1.minspeed=50\n1.up=true\n"
+            "1.include=/TR/ban\n1.perms=*\n2.type=Default\n2.name=limit\n2.maxspeed=100\n2.up=true\n2.include=/TR\n"
+            "2.perms=*\n3.type=Default\n3.name=slow\n3.minspeed=50\n3.up=true\n3.include=/TR/slow\n3.perms=*\n");
+    write(master / "config/plugins/trial.conf", "1.type=TopTrial\n1.name=Test\n1.period=1\n1.perms==trial\n1.keep=1\n"
+            "1.pass=chgrp trial member\n1.fail=delete\n");
+    write(master / "config/commands/ftp/trial.conf",
+            "SITE ENDMONTH {\n    class TrialManagerCommands\n    method doTEST\n    perms =siteop\n}\n");
     write(master / "config/plugins/jobs.conf", "sleepSeconds=1\n");
     write(master / "config/plugins/mirror.conf", "1.nbrOfMirrors=2\n1.path1=/pre/.*\n1.excludePath1=.*\\\\.nfo\n");
     writeKeystore(master / "config/drftpd.key");
@@ -738,6 +848,10 @@ void test(const fs::path &programs, const fs::path &source, const fs::path &site
         testUsers(ftp, port);
         testNukes(ftp);
         testAutoNuke(ftp);
+        testNukeFilter(ftp);
+        testAutoFreeSpace(ftp);
+        testTraffic(ftp, port);
+        testTrial(ftp);
         testStatus(ftp);
         testMirror(ftp, slaveProgram, second);
         testAccountRules(ftp, port);

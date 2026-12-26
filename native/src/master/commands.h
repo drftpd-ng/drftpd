@@ -52,6 +52,7 @@ struct FinishedTransfer {
     int64_t bytes = 0, millis = 0;
     int64_t checksum = 0; // of what was transferred; 0 when it is not known
     bool resumed = false; // that is only a part of the file then
+    bool tooSlow = false; // ended because it was below the minimum speed
     Vfs::Ref file = nullptr;
 };
 

@@ -82,6 +82,8 @@ public:
     void publish(plugin::Event event);
     /** Runs again and again, in the thread of the listeners. Before start(). */
     void every(std::chrono::milliseconds interval, std::function<void()> task);
+    /** Runs in that thread at the end of a day, week or month, while the users still have its counters. */
+    void whenPeriodEnds(std::function<void(TransferCounts::Period)> task) { _periodTasks.push_back(std::move(task)); }
 
 private:
     struct Settings {
@@ -101,6 +103,7 @@ private:
     void welcome(Fd fd, const Address &from);
     void eventLoop();
     void checkHour();
+    std::vector<std::function<void(TransferCounts::Period)>> _periodTasks;
 
     const BindAddresses _addresses, _dataAddresses;
     mutable std::mutex _mutex;

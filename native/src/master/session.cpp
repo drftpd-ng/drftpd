@@ -147,6 +147,7 @@ Session::Info Session::info() const {
         info.slave = _transfer->slaveName();
         info.speed = status.speed();
         info.transferred = status.transferred;
+        info.elapsed = status.elapsed;
     }
     return info;
 }

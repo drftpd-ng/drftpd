@@ -6,7 +6,7 @@ This is where DrFTPD 6.0 is written. The plan and the open questions are in
 - `drftpd-slave` connects to the unchanged Java master of 5.0, or to the C++ master, in place of a Java slave.
 - `drftpd-master` has the core of the master: users and groups, permissions, the file system, slaves, FTP with TLS,
   and the `SITE` commands of the core. It works on the data of a 5.0 site, with slaves in C++ or Java. Of the bundled
-  plugins it has zipscript, autonuke, statistics, jobs and mirror; the others (sitebot and so on) are not converted yet.
+  plugins it has those named below; the others (sitebot and so on) are not converted yet.
 
 Both are development versions: try them on a test site, the master on a copy of the site.
 
@@ -77,6 +77,12 @@ They are part of `drftpd-master`, and use the configuration, themes and data of 
 - **mirror**: makes such jobs for uploads, by `mirror.conf`, and deletes the copies some time after `SITE PRE`.
 - **autonuke**: nukes incomplete and empty releases, and those without a file that they need. Without the messages for
   IRC, too. `interval` in `autonuke.conf` is the time between two checks in seconds (default 60).
+- **nukefilter**: nukes new directories by their names. A list of years only counts for names with a year, and
+  the directory of a section itself is never nuked.
+- **trial**: `SITE TOP`, `CUT` and `PASSED`, and what happens to users at the end of a day, week or month. The listings
+  show the last place that stays as passing, as the end of the period does.
+- **traffic**: minimum and maximum speeds, kicks and bans. The rules look at the directory of the file.
+- **autofreespace**: deletes the oldest releases. `cycleTime` can also have a unit, such as `30s`.
 
 ## Plugins
 
@@ -152,7 +158,7 @@ The interface can still change until 6.0 is released.
 | --- | --- |
 | `bundled` | which of these plugins are on |
 | `releases` | what `.sfv`, zip and audio files tell about a release |
-| `autonuke` | autonuke |
+| `autofreespace`, `autonuke`, `nukefilter`, `traffic`, `trial` | the plugins of these names |
 | `zipscript`, `zipscriptsettings`, `audiorules`, `rescan` | zipscript |
 
 `casetable.inc` is written by `tools/GenCaseTable.java`: file names must sort as they do in the Java master.

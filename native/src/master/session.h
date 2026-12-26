@@ -54,7 +54,7 @@ public:
         bool executing = false;
         Direction direction = Direction::Unknown;
         std::string file, slave;
-        int64_t speed = 0, transferred = 0;
+        int64_t speed = 0, transferred = 0, elapsed = 0;
     };
 
     Session(Master &master, uint64_t id, Fd fd, const Address &from, bool isBouncer);
