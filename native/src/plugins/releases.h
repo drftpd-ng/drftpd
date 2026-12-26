@@ -135,9 +135,10 @@ public:
     static std::vector<Racer> groups(const std::vector<Entry> &files);
     static Racer sum(const std::vector<Entry> &files);
 
-private:
-    /** The answer of one of the slaves that have the file. */
+    /** The answer of one of the slaves that have the file; throws SlaveUnavailable or SlaveFailure. */
     java::ValuePtr ask(const Entry &file, const std::string &command, std::vector<std::string> more = {});
+
+private:
     std::vector<Entry> finished(const std::string &directory, const char *extension);
     std::optional<Diz> readDiz(const std::string &directory);
     std::optional<AudioInfo> readAudio(Audio kind, const Entry &file);

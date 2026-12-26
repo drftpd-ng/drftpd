@@ -559,6 +559,123 @@ const std::string FILM_RULES = "name=films\nversion=1\nbind.1=/RC/*\nanchor=year
         "rule.2.id=F2\nrule.2.check=name.group\nrule.2.pattern=^[A-Za-z0-9]{2,20}$\nrule.2.action=warn\n"
         "rule.2.message=No group\nrule.3.id=F3\nrule.3.check=name.order\nrule.3.classes=resolution, source, codec\n";
 
+/** Pages like those of IMDB and TvMaze. */
+class WebSite {
+public:
+    WebSite() : port(freePort()), _fd(socket(AF_INET, SOCK_STREAM, 0)) {
+        int on = 1;
+        setsockopt(_fd, SOL_SOCKET, SO_REUSEADDR, &on, sizeof on);
+        sockaddr_in address{};
+        address.sin_family = AF_INET;
+        address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        address.sin_port = htons(static_cast<uint16_t>(port));
+        if (bind(_fd, reinterpret_cast<sockaddr *>(&address), sizeof address) != 0 || listen(_fd, 16) != 0) {
+            throw std::runtime_error("cannot listen");
+        }
+        _thread = std::thread([this] {
+            for (int client; (client = accept(_fd, nullptr, nullptr)) >= 0; close(client)) {
+                char buffer[4096];
+                long n = recv(client, buffer, sizeof buffer, 0);
+                std::istringstream request(std::string(buffer, n > 0 ? static_cast<size_t>(n) : 0));
+                std::string method, path;
+                request >> method >> path;
+                std::string body = page(path);
+                std::string answer = std::string("HTTP/1.1 ") + (body.empty() ? "404 Not Found" : "200 OK")
+                        + "\r\nConnection: close\r\nContent-Length: " + std::to_string(body.size()) + "\r\n\r\n" + body;
+                ::send(client, answer.data(), answer.size(), MSG_NOSIGNAL);
+            }
+        });
+    }
+
+    ~WebSite() {
+        shutdown(_fd, SHUT_RDWR);
+        _thread.join();
+        close(_fd);
+    }
+
+    const int port;
+
+private:
+    static std::string page(const std::string &path) {
+        if (path == "/title/tt0211915/reference") {
+            return "<meta property=\"og:title\" content=\"Am\u00e9lie (2001) | Comedy\"/>"
+                   "<meta property=\"og:type\" content=\"video.movie\"/>"
+                   "<span class=\"hero__primary-text-suffix\" data-testid=\"hero__primary-text-suffix\">(2001)</span>"
+                   "<span class=\"ipc-rating-star--rating\">8.3</span>"
+                   "<span class=\"ipc-rating-star--voteCount\">&nbsp;(1.2M)</span>";
+        }
+        if (path == "/search/shows?q=some%20show") {
+            return R"([{"show":{"id":7,"premiered":"2011-04-17"}}])";
+        }
+        if (path == "/shows/7?embed=episodes") {
+            return R"({"id":7,"url":"u7","name":"Some Show","genres":["Drama"],"status":"Ended","premiered":"2011-04-17",
+                    "network":{"name":"HBO","country":{"name":"Sweden","code":"SE"}},"_embedded":{"episodes":[
+                    {"id":8,"name":"First","season":1,"number":2,"airstamp":"2011-04-18T01:00:00+00:00","runtime":55}]}})";
+        }
+        if (path == "/servers") {
+            return "<settings><servers><server url=\"http://127.0.0.1:1/upload.php\" lat=\"48.85\" lon=\"2.35\" "
+                   "country=\"France\" sponsor=\"Near &amp; far\" id=\"12\"/>"
+                   "<server url=\"http://127.0.0.1:1/b\" lat=\"59.9\" lon=\"10.7\" country=\"Norway\" sponsor=\"Oslo\" id=\"9\"/>"
+                   "</servers></settings>";
+        }
+        return "";
+    }
+
+    int _fd;
+    std::thread _thread;
+};
+
+void testLookups(Client &ftp) {
+    std::string listing, nfo = "see https://www.imdb.com/title/tt0211915/ for more\r\n";
+    auto shows = [&](const std::string &directory, const std::string &text) {
+        return waitFor([&] {
+            ftp.transfer("LIST " + directory, listing, false);
+            return contains(listing, text);
+        });
+    };
+    const std::string movie = "/MV/Amelie.2001.FRENCH.720p-GRP", show = "/TV/Some.Show.S01E02.720p.HDTV-GRP";
+    for (const std::string &directory : {std::string("/MV"), std::string("/TV"), movie, show}) {
+        CHECK_EQUAL(ftp.command("MKD " + directory).substr(0, 3), "257");
+    }
+    CHECK_EQUAL(ftp.transfer("STOR " + movie + "/a.nfo", nfo, true).substr(0, 3), "226");
+    CHECK(shows(movie, "[IMDB] N|A - 8.3-10 - 1200000 Votes"));
+    CHECK(shows(show, "[TvMaze]-Some Show_1x02_2011-04-17_Sweden_HBO"));
+    CHECK(contains(ftp.command("SITE FIND -imdbtitle amelie -imdbrating 8.1:8.5 -print"), movie));
+    CHECK(contains(ftp.command("SITE FIND -imdbyear 1990:2000 -print"), "No results"));
+    CHECK(contains(ftp.command("SITE FIND -tvname show -tvseason 1 -tvnumber 2 -print"), show));
+    CHECK(contains(ftp.command("SITE FIND -tvname show -printtvmaze"), "Drama"));
+    CHECK(contains(ftp.command("SITE TV some show s01e02"), "1x02 - First"));
+    CHECK(contains(ftp.command("SITE TV other"), "No info found for other"));
+    CHECK(contains(ftp.command("SITE IMDB amelie"), "not configured"));
+    CHECK(contains(ftp.command("SITE CREATEIMDB /MV"), "already added to " + movie));
+    CHECK_EQUAL(ftp.command("DELE " + movie + "/a.nfo").substr(0, 3), "250");
+    ftp.transfer("LIST " + movie, listing, false);
+    CHECK(!contains(listing, "[IMDB]"));
+    CHECK(contains(ftp.command("SITE REMOVETV /TV"), "Removed TvMaze metadata for " + show));
+    CHECK(contains(ftp.command("SITE CREATETV " + show), "Added TvMaze metadata to " + show));
+}
+
+void testSpeedTests(Client &ftp) {
+    CHECK(contains(ftp.command("SITE SPEEDTEST nobody"), "nobody not found"));
+    CHECK_EQUAL(ftp.command("SITE SPEEDTEST s1 -what").substr(0, 3), "501");
+    CHECK_EQUAL(ftp.command("SITE SLAVE s1 SET lat 48.8566").substr(0, 3), "200");
+    CHECK_EQUAL(ftp.command("SITE SLAVE s1 SET lon 2.3522").substr(0, 3), "200");
+    std::string list = ftp.command("SITE SPEEDTEST s1 -list");
+    CHECK(contains(list, "s1 :: Server -> Near & far (France) [<1.00 km] (12)"));
+    CHECK(contains(list, "Oslo (Norway) [13") && list.find("France") < list.find("Norway"));
+    CHECK(contains(ftp.command("SITE SPEEDTEST s1 77"), "Server id 77 not valid"));
+    CHECK(contains(ftp.command("SITE SPEEDTEST s* 12"), "none of the test servers answered"));
+    CHECK(contains(ftp.command("SITE REFRESHSPEEDTEST"), "updated"));
+
+    std::string data(5000, 'x');
+    CHECK_EQUAL(ftp.command("MKD /SPEED").substr(0, 3), "257");
+    CHECK_EQUAL(ftp.command("MKD /SPEEDY").substr(0, 3), "257");
+    CHECK_EQUAL(ftp.transfer("STOR /SPEED/test", data, true).substr(0, 3), "226");
+    CHECK_EQUAL(ftp.transfer("STOR /SPEEDY/test", data, true).substr(0, 3), "226");
+    CHECK_EQUAL(ftp.command("SIZE /SPEED/test").substr(0, 3), "550");
+    CHECK_EQUAL(ftp.command("SIZE /SPEEDY/test"), "213 5000");
+}
+
 std::string videoWith(const std::vector<std::string> &languages, const std::string &general = "") {
     std::string text = "General\nFormat : Matroska\n" + general + "\nVideo\nWidth : 1 280 pixels\nBit rate : 1 Mb/s\n";
     for (size_t i = 0; i < languages.size(); i++) {
@@ -1040,13 +1157,25 @@ void test(const fs::path &programs, const fs::path &source, const fs::path &site
     configure(zipscript / "plugins/zipscript.conf.dist", master / "config/plugins/zipscript.conf",
             {{"sfvfirst.pathcheck", "/REL/*"}});
     for (const char *plugin : {"archive", "autofreespace", "autonuke", "find", "jobs", "mirror", "nukefilter", "request",
-                               "rulescheck", "statistics", "traffic", "trial"}) {
+                               "rulescheck", "speedtest", "statistics", "traffic", "trial", "tvmaze"}) {
         fs::copy(source / "src/plugins" / plugin / "src/main/resources/master/config", master / "config",
                  fs::copy_options::recursive | fs::copy_options::skip_existing);
     }
     fs::copy(source / "src/plugins/srr/srr-master/src/main/resources/master/config", master / "config",
              fs::copy_options::recursive | fs::copy_options::skip_existing);
     write(master / "config/plugins/srr.conf", "section.1=SR\nbuild.delay.seconds=0\nsamples.enabled=true\n");
+    fs::copy(source / "src/plugins/imdb/imdb-master/src/main/resources/master/config", master / "config",
+             fs::copy_options::recursive | fs::copy_options::skip_existing);
+    WebSite web;
+    const std::string webUrl = "http://127.0.0.1:" + std::to_string(web.port);
+    fs::copy(source / "src/plugins/speedtest-net/speedtest-net-master/src/main/resources/master/config", master / "config",
+             fs::copy_options::recursive | fs::copy_options::skip_existing);
+    write(master / "config/plugins/speedtest.net.conf", "url.servers=" + webUrl + "/servers\n");
+    write(master / "config/plugins/speedtest.conf", "path.1=/SPEED/\n");
+    write(master / "config/plugins/imdb.conf", "race.section.1=MV\nimdbbar.enabled=true\ndelay.start=0\ndelay.end=1\n"
+            "url.base=" + webUrl + "\n");
+    write(master / "config/plugins/tvmaze.conf", "race.section.1=TV\ntvmazebar.enabled=true\ndelay.start=0\n"
+            "delay.end=1\ntimezone=-05:00\nurl.api=" + webUrl + "\n");
     fs::copy(source / "src/plugins/mediainfo/mediainfo-master/src/main/resources/master/config", master / "config",
              fs::copy_options::recursive | fs::copy_options::skip_existing);
     write(master / "config/plugins/mediainfo.conf", "extensions=mkv\nmediabar.enabled=true\n"
@@ -1156,6 +1285,8 @@ void test(const fs::path &programs, const fs::path &source, const fs::path &site
         testArchive(ftp);
         testSrr(ftp, master);
         testMediaInfo(ftp, slave);
+        testLookups(ftp);
+        testSpeedTests(ftp);
         testRulesCheck(ftp, master / "config/plugins/rulescheck/films.rules");
         testTraffic(ftp, port);
         testTrial(ftp);

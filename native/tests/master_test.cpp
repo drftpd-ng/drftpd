@@ -31,6 +31,8 @@
 #include <fstream>
 
 using namespace drftpd;
+
+void testLookup(); // lookup_test.cpp
 namespace fs = std::filesystem;
 
 namespace {
@@ -606,6 +608,7 @@ void testZipscript() {
 } // namespace
 
 int main() {
+    testLookup();
     testJson();
     testPaths();
     testVfs();

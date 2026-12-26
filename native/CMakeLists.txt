@@ -36,28 +36,32 @@ if(DRFTPD_TSAN)
 endif()
 
 # What the slave and the master both need
-add_library(common STATIC src/crc32.cpp src/javastream.cpp src/link.cpp src/net.cpp src/requests.cpp
+add_library(common STATIC src/crc32.cpp src/http.cpp src/javastream.cpp src/link.cpp src/net.cpp src/requests.cpp
         src/systeminfo.cpp src/tls.cpp src/util.cpp)
 target_include_directories(common PUBLIC src ${CMAKE_CURRENT_BINARY_DIR}/generated)
 target_link_libraries(common PUBLIC OpenSSL::SSL OpenSSL::Crypto ZLIB::ZLIB Threads::Threads)
 
-add_library(slavecore STATIC src/diskselection.cpp src/http.cpp src/media.cpp src/mediainfo.cpp src/messages.cpp
+add_library(slavecore STATIC src/diskselection.cpp src/media.cpp src/mediainfo.cpp src/messages.cpp
         src/slave.cpp src/speedtest.cpp src/srr.cpp src/srs.cpp src/storage.cpp src/transfer.cpp
         src/zipscript.cpp)
 target_link_libraries(slavecore PUBLIC common)
 
-add_library(mastercore STATIC src/master/accountrules.cpp src/master/accounts.cpp src/master/commands.cpp src/master/connections.cpp
+add_library(mastercore STATIC
+        src/master/accountrules.cpp src/master/accounts.cpp src/master/commands.cpp src/master/connections.cpp
         src/master/filecommands.cpp src/master/files.cpp src/master/json.cpp src/master/listcommands.cpp
-        src/master/logincommands.cpp src/master/master.cpp src/master/metadata.cpp src/master/passwords.cpp
-        src/master/nukes.cpp src/master/pattern.cpp src/master/permissions.cpp src/master/plugins.cpp src/master/sections.cpp
-        src/master/selection.cpp src/master/session.cpp src/master/sitecommands.cpp src/master/slavecommands.cpp src/master/slaves.cpp
-        src/master/statscommands.cpp src/master/statuscommands.cpp
+        src/master/logincommands.cpp src/master/master.cpp src/master/metadata.cpp src/master/nukes.cpp
+        src/master/passwords.cpp src/master/pattern.cpp src/master/permissions.cpp src/master/plugins.cpp
+        src/master/sections.cpp src/master/selection.cpp src/master/session.cpp src/master/sitecommands.cpp
+        src/master/slavecommands.cpp src/master/slaves.cpp src/master/statscommands.cpp src/master/statuscommands.cpp
         src/master/text.cpp src/master/transfercommands.cpp src/master/usercommands.cpp src/master/vfs.cpp
         src/plugins/archive.cpp src/plugins/audiorules.cpp src/plugins/autofreespace.cpp src/plugins/autonuke.cpp
-        src/plugins/bundled.cpp src/plugins/find.cpp src/plugins/finddupes.cpp src/plugins/findoptions.cpp src/plugins/jobs.cpp src/plugins/languages.cpp src/plugins/links.cpp src/plugins/mediabar.cpp src/plugins/mirror.cpp
-        src/plugins/nukefilter.cpp src/plugins/releases.cpp src/plugins/requests.cpp src/plugins/rescan.cpp
-        src/plugins/rulescheck.cpp src/plugins/ruleset.cpp src/plugins/srrbuilder.cpp src/plugins/srrfile.cpp src/plugins/traffic.cpp src/plugins/trial.cpp
-        src/plugins/zipscript.cpp src/plugins/zipscriptsettings.cpp)
+        src/plugins/bundled.cpp src/plugins/find.cpp src/plugins/finddupes.cpp src/plugins/findoptions.cpp
+        src/plugins/imdb.cpp src/plugins/jobs.cpp src/plugins/languages.cpp src/plugins/links.cpp
+        src/plugins/lookup.cpp src/plugins/mediabar.cpp src/plugins/mirror.cpp src/plugins/moviesearch.cpp
+        src/plugins/nukefilter.cpp src/plugins/plaintext.cpp src/plugins/releases.cpp src/plugins/requests.cpp
+        src/plugins/rescan.cpp src/plugins/rulescheck.cpp src/plugins/ruleset.cpp src/plugins/speedtests.cpp
+        src/plugins/srrbuilder.cpp src/plugins/srrfile.cpp src/plugins/traffic.cpp src/plugins/trial.cpp
+        src/plugins/tvmaze.cpp src/plugins/tvshow.cpp src/plugins/zipscript.cpp src/plugins/zipscriptsettings.cpp)
 target_include_directories(mastercore PUBLIC src/master include)
 target_link_libraries(mastercore PUBLIC common ${CMAKE_DL_LIBS})
 
@@ -80,7 +84,7 @@ if(BUILD_TESTING)
     target_include_directories(example PRIVATE include)
     set_target_properties(example PROPERTIES PREFIX "" LIBRARY_OUTPUT_DIRECTORY plugins)
 
-    add_executable(master_test tests/master_test.cpp)
+    add_executable(master_test tests/master_test.cpp tests/lookup_test.cpp)
     target_link_libraries(master_test PRIVATE mastercore)
     add_test(NAME master COMMAND master_test)
 

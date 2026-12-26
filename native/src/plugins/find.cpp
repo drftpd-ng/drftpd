@@ -18,6 +18,8 @@
 
 #include "find.h"
 
+#include "lookup.h"
+
 #include "nukes.h"
 #include "session.h"
 #include "text.h"
@@ -324,7 +326,7 @@ Reply Find::find(Call &call) {
             if (entry->isFile() ? action.forFiles : action.forDirectories) {
                 Outcome outcome = action.run(call, *entry);
                 if (!outcome.text.empty() && (!query.isQuiet || outcome.failed)) {
-                    reply.add(outcome.text);
+                    drftpd::addText(reply, outcome.text);
                 }
             }
         }
@@ -348,6 +350,12 @@ std::set<std::string> Find::slavesFrom(const Words &names) const {
         slaves.insert(slave->name());
     }
     return slaves;
+}
+
+void Find::addText(const std::string &name, std::function<std::string(const Entry &)> textOf) {
+    _actions[name] = {false, true, "*", [textOf](const Words &) {
+        return [textOf](Call &, const Entry &entry) { return Outcome{textOf(entry)}; };
+    }};
 }
 
 void Find::addActions() {

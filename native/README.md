@@ -99,8 +99,16 @@ They are part of `drftpd-master`, and use the configuration, themes and data of 
   the bar, as in `kb/s`, is a `-` there: a name can not have it. The messages for IRC come with the sitebot.
 - **find**: `SITE FIND`, `SEARCH` and `DUPE`. There is no index to build or to repair: they look at the files that the
   master has in memory. An option with a value that makes no sense, such as a date with a month 13 or a slave that does
-  not exist, is an error, and `-deletefromslaves` keeps the last copy of a file. The options for IMDB and TvMaze come
-  with those plugins. It has no `.conf` in `config/plugins`, and is on unless `disabled=` names it.
+  not exist, is an error, and `-deletefromslaves` keeps the last copy of a file. It has no
+  `.conf` in `config/plugins`, and is on unless `disabled=` names it.
+- **imdb**: `SITE IMDB`, `CREATEIMDB`, `REMOVEIMDB` and `IMDBQUEUE`, the bar and the `-imdb...` options of `SITE FIND`.
+  Movies come from the link in the `.nfo` or a search for the name of the release, with the same sources and settings.
+  `-imdbrating 7.5:` and `-imdbrating 75:` are the same. The messages for IRC come with the sitebot.
+- **speedtest**: deletes what is uploaded to the directories for speed tests. The message for IRC comes with the sitebot.
+- **speedtest.net**: `SITE SPEEDTEST` and `REFRESHSPEEDTEST`. `url.servers` is the address of the list of servers, if it
+  is not the one of speedtest.net.
+- **tvmaze**: `SITE TV`, `CREATETV`, `REMOVETV` and `TVQUEUE`, the bar and the `-tv...` options of `SITE FIND`. `url.api`
+  is the address to ask, `https://api.tvmaze.com` if there is none. The messages for IRC come with the sitebot.
 
 ## Plugins
 
@@ -180,6 +188,10 @@ The interface can still change until 6.0 is released.
 | `srrbuilder`, `srrfile` | SRR files |
 | `mediabar`, `languages` | mediainfo |
 | `find`, `findoptions`, `finddupes` | `SITE FIND` |
+| `imdb`, `moviesearch` | IMDB: the plugin, and searching movies on the web |
+| `tvmaze`, `tvshow` | TvMaze: the plugin, and what is known about a show |
+| `speedtests` | both plugins for speed tests |
+| `lookup`, `plaintext` | what they use: a queue, a cache, HTTP; text of web pages |
 | `archive`, `autofreespace`, `autonuke`, `links`, `nukefilter`, `requests`, `traffic`, `trial` | the plugins of these names |
 | `zipscript`, `zipscriptsettings`, `audiorules`, `rescan` | zipscript |
 

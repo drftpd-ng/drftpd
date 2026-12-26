@@ -277,6 +277,9 @@ static int64_t parseLength(const std::string &text, int base) {
 HttpResponse HttpClient::exchange(const Url &url, const HttpRequest &request, bool post, std::string &location) {
     std::string head = (post ? "POST " : "GET ") + url.target + " HTTP/1.1\r\nHost: " + url.authority()
             + "\r\nUser-Agent: DrFTPD\r\nAccept: " + request.accept + "\r\n";
+    if (!request.authorization.empty()) {
+        head += "Authorization: " + request.authorization + "\r\n";
+    }
     if (post) {
         head += "Content-Type: application/x-www-form-urlencoded\r\nContent-Length: "
                 + std::to_string(request.form->size()) + "\r\n";
@@ -375,7 +378,7 @@ HttpResponse HttpClient::request(const HttpRequest &request) {
         std::string location;
         HttpResponse response = exchange(url, request, post, location);
         const int status = response.status;
-        if (location.empty() || !(status == 301 || status == 302 || status == 303 || status == 307 || status == 308)) {
+        if (!request.followsRedirects || location.empty() || !(status == 301 || status == 302 || status == 303 || status == 307 || status == 308)) {
             return response;
         }
         if (redirects == MAX_REDIRECTS) {

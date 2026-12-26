@@ -700,4 +700,22 @@ bool Pattern::find(std::string_view text) const {
     return false;
 }
 
+std::string Pattern::replaceAll(std::string_view text, const std::string &replacement) const {
+    Text decoded = decode(text);
+    std::string result;
+    for (size_t at = 0; at <= decoded.size();) {
+        size_t end = std::u32string::npos;
+        Matcher matcher(decoded, _groups);
+        if (matcher.match(*_root, at, [&end](size_t to) { end = to; return true; })) {
+            result += replacement;
+        }
+        size_t next = end == std::u32string::npos || end == at ? at + 1 : end;
+        if (next == at + 1 && end != next && at < decoded.size()) {
+            appendUtf8(result, decoded[at]); // nothing of it was matched
+        }
+        at = next;
+    }
+    return result;
+}
+
 } // namespace drftpd

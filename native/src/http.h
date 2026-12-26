@@ -49,6 +49,8 @@ struct HttpRequest {
     std::string url;
     std::optional<std::string> form; // the body of a POST, already encoded; without it the request is a GET
     std::string accept = "*/*";
+    std::string authorization; // the header, when it is not empty
+    bool followsRedirects = true;
     int connectTimeout = 5000;   // milliseconds
     int responseTimeout = 60000; // milliseconds without any data
     int64_t maxBody = 64 << 10;  // a longer body is an error

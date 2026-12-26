@@ -45,6 +45,8 @@ public:
     bool find(std::string_view text) const;
     /** For a match of all of the text: the match, and then what each group matched, empty when it did not take part. */
     std::optional<std::vector<std::string>> groups(std::string_view text) const;
+    /** The replacement is plain text. */
+    std::string replaceAll(std::string_view text, const std::string &replacement) const;
     const std::string &text() const { return _text; }
 
     struct Node;

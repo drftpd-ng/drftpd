@@ -61,6 +61,8 @@ public:
 
     /** From other plugins, before the master starts. */
     void add(const std::string &name, Option option) { _options[name] = std::move(option); }
+    /** Prints a text about each directory. */
+    void addText(const std::string &name, std::function<std::string(const Entry &)> textOf);
     /** Files and directories, not links. */
     std::vector<Entry> search(const Query &query) const;
 
