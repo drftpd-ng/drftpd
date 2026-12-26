@@ -66,6 +66,7 @@ struct Vfs::Node : std::enable_shared_from_this<Node> {
     bool placeholder = false; // Dir: the time is not known yet
     std::string name;
     Dir *parent = nullptr; // null for the root and when deleted
+    Node *nextInNames = nullptr;
     Name user = nullptr, group = nullptr;
     int64_t size = 0, lastModified = 0, created = 0, movedAt = 0;
     std::unique_ptr<Extra> extra;
@@ -77,6 +78,33 @@ struct Vfs::Dir : Node {
     std::map<Name, int> counts;                          // files on each slave, with all below
     std::map<std::string, int64_t, IgnoreCaseLess> movedAway;
 };
+
+void Vfs::Names::add(Node &node) {
+    if (_size == _buckets.size()) {
+        std::vector<Node *> old = std::exchange(_buckets, std::vector<Node *>(_size * 2));
+        for (Node *n : old) {
+            while (n) {
+                Node *&bucket = _buckets[indexOf(n->name)];
+                Node *next = std::exchange(n->nextInNames, bucket);
+                bucket = n;
+                n = next;
+            }
+        }
+    }
+    Node *&bucket = _buckets[indexOf(node.name)];
+    node.nextInNames = bucket;
+    bucket = &node;
+    _size++;
+}
+
+void Vfs::Names::remove(Node &node) {
+    Node **place = &_buckets[indexOf(node.name)];
+    while (*place != &node) {
+        place = &(*place)->nextInNames;
+    }
+    *place = node.nextInNames;
+    _size--;
+}
 
 namespace {
 
@@ -422,6 +450,7 @@ Vfs::Ref Vfs::load(Dir &parent, const std::string &name) {
     }
     node->name = name;
     node->parent = &parent;
+    _names.add(*node);
     return node;
 }
 
@@ -503,6 +532,48 @@ std::optional<Entry> Vfs::find(const std::string &path) {
     }
 }
 
+std::vector<Entry> Vfs::named(const std::string &name) {
+    Lock lock(_mutex);
+    std::vector<Entry> entries;
+    for (const Node *node = _names.first(name); node; node = node->nextInNames) {
+        if (node->name == name && node->type != Entry::Link) {
+            entries.push_back(entryOf(*node));
+        }
+    }
+    return entries;
+}
+
+void Vfs::readAll() {
+    std::vector<Ref> pending{_top};
+    while (!pending.empty() && !_stopReading) {
+        Ref node = std::move(pending.back());
+        pending.pop_back();
+        Dir &dir = static_cast<Dir &>(*node);
+        for (std::string last;;) { // some at a time: others need the lock too
+            Lock lock(_mutex);
+            auto it = last.empty() ? dir.children.begin() : dir.children.upper_bound(last);
+            for (int i = 0; i < 100 && it != dir.children.end(); i++) {
+                last = it->first;
+                ++it; // child() may remove the one before
+                Ref found = node->deleted ? nullptr : child(dir, last);
+                if (found && found->type == Entry::Directory) {
+                    pending.push_back(found);
+                }
+            }
+            if (it == dir.children.end() || _stopReading) {
+                break;
+            }
+        }
+    }
+    Lock lock(_mutex);
+    _hasReadAll = pending.empty() && !_stopReading;
+}
+
+std::pair<size_t, bool> Vfs::entryCount() {
+    Lock lock(_mutex);
+    return {_names.size(), _hasReadAll};
+}
+
 Entry Vfs::follow(const std::string &path) {
     Lock lock(_mutex);
     Ref node = lookup(path);
@@ -573,6 +644,7 @@ void Vfs::attach(Dir &parent, const Ref &node, bool updateLastModified) {
     node->parent = &parent;
     parent.children.erase(node->name); // the key has the case of the name
     parent.children[node->name] = node;
+    _names.add(*node);
     parent.movedAway.erase(node->name);
     if (updateLastModified && (parent.lastModified < node->lastModified || parent.placeholder)) {
         touch(parent, node->lastModified);
@@ -589,6 +661,7 @@ void Vfs::detach(const Ref &node) {
     changeSize(parent, -node->size);
     changeCounts(parent, node->type == Entry::Directory ? static_cast<Dir &>(*node).counts : countsOf(*node), -1);
     parent.children.erase(node->name);
+    _names.remove(*node);
     touch(parent, nowMillis());
 }
 
@@ -604,6 +677,7 @@ void Vfs::discard(const Ref &node, std::vector<std::shared_ptr<ActiveTransfer>> 
     } else if (node->type == Entry::Directory) {
         for (const auto &child : static_cast<Dir &>(*node).children) {
             if (child.second) {
+                _names.remove(*child.second);
                 discard(child.second, transfers);
             }
         }

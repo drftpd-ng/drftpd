@@ -157,6 +157,27 @@ void testVfs() {
     CHECK(!vfs.metadata("/b2/one", "org.x.P", "other"));
     CHECK_EQUAL(vfs.get("/").size, 100);
     CHECK_EQUAL(vfs.repair("/"), 0);
+    // the names of what is in memory, at last of all of it
+    vfs.readAll();
+    CHECK(vfs.entryCount().second);
+    CHECK_EQUAL(vfs.named("ONE").size(), 1u);
+    CHECK_EQUAL(vfs.named("one").size(), 0u);
+    const size_t before = vfs.entryCount().first;
+    vfs.createDirectory("/n", "u", "g");
+    for (int i = 0; i < 3000; i++) { // more than there are buckets
+        vfs.createFile("/n/f" + std::to_string(i), "u", "g", "s1");
+    }
+    vfs.createDirectory("/n/sub", "u", "g");
+    vfs.createFile("/n/sub/f7", "u", "g", "s1");
+    CHECK_EQUAL(vfs.named("f7").size(), 2u);
+    vfs.rename("/n/f7", "/n/g7");
+    CHECK_EQUAL(vfs.named("f7").at(0).path, std::string("/n/sub/f7"));
+    vfs.rename("/n/sub", "/n/sub2");
+    CHECK_EQUAL(vfs.named("f7").at(0).path, std::string("/n/sub2/f7"));
+    CHECK_EQUAL(vfs.named("g7").size(), 1u);
+    vfs.remove("/n");
+    CHECK_EQUAL(vfs.named("f7").size() + vfs.named("f2999").size(), 0u);
+    CHECK_EQUAL(vfs.entryCount().first, before);
     // a rename of what is not read yet, then something new in its old place
     vfs.rename("/b2", "/a/moved");
     vfs.createDirectory("/b2", "u", "g");

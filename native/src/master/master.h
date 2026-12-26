@@ -112,7 +112,7 @@ private:
     std::vector<Timer> _timers;
     bool _eventsEnd = false;
     int64_t _lastHour;
-    std::thread _eventThread;
+    std::thread _eventThread, _reader;
 };
 
 } // namespace drftpd

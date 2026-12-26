@@ -458,6 +458,7 @@ void testZipscript(Client &ftp) {
     CHECK_EQUAL(ftp.command("SIZE b.zip").substr(0, 3), "550");
     CHECK(contains(ftp.command("SITE RESCAN"), "a.zip - Zip integrity check OK"));
     CHECK(contains(ftp.command("SITE SECTIONS"), "REL"));
+    CHECK(contains(ftp.command("SITE INDEXSTATUS"), "Entries in the index: "));
 }
 
 void test(const fs::path &programs, const fs::path &source, const fs::path &site) {

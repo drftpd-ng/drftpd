@@ -91,6 +91,10 @@ Master::Master(const Properties &config)
 }
 
 Master::~Master() {
+    vfs.stopReading();
+    if (_reader.joinable()) {
+        _reader.join();
+    }
     _listeners.stop();
     for (const auto &session : sessions()) {
         session->stop("Shutdown");
@@ -169,6 +173,7 @@ void Master::start() {
     sections()->makeDirectories(vfs);
     every(std::chrono::seconds(1), [this] { sections()->makeDirectories(vfs); });
     _eventThread = std::thread([this] { eventLoop(); });
+    _reader = std::thread([this] { vfs.readAll(); });
     slaves.start();
     auto config = this->config();
     std::string port = trim(config->require("master.port"));

@@ -38,9 +38,12 @@ void addBundledPlugins(Master &master) {
             disabled.insert(name);
         }
     }
-    if (!disabled.count("zipscript") && exists("plugins/zipscript.conf")) {
-        master.plugins.add(std::make_unique<Zipscript>(master), "zipscript");
-    }
+    auto add = [&](std::unique_ptr<plugin::Plugin> plugin, const std::string &name) {
+        if (!disabled.count(name) && exists("plugins/" + name + ".conf")) {
+            master.plugins.add(std::move(plugin), name);
+        }
+    };
+    add(std::make_unique<Zipscript>(master), "zipscript");
 }
 
 } // namespace drftpd

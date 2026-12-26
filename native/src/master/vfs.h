@@ -20,6 +20,7 @@
 #include "metadata.h"
 #include "util.h"
 
+#include <atomic>
 #include <condition_variable>
 #include <deque>
 #include <functional>
@@ -90,6 +91,13 @@ public:
     std::optional<Entry> find(const std::string &path);
     /** The content of a directory, sorted by name. */
     std::vector<Entry> list(const std::string &path);
+    /** All files and directories with this name, in the same case. Until readAll() is done, some may be missing. */
+    std::vector<Entry> named(const std::string &name);
+    /** Reads all directories that are not in memory yet, a part at a time, until stopReading(). */
+    void readAll();
+    void stopReading() { _stopReading = true; }
+    /** How many files, directories and links are in memory, and whether that is all of them. */
+    std::pair<size_t, bool> entryCount();
     /** Follows a link; the target of a link that leads nowhere is not found. */
     Entry follow(const std::string &path);
 
@@ -161,6 +169,19 @@ public:
 
 private:
     using Lock = std::unique_lock<std::mutex>;
+    /** All nodes below the root by name. The nodes of one bucket form a list. */
+    class Names {
+    public:
+        void add(Node &node);
+        void remove(Node &node);
+        Node *first(const std::string &name) const { return _buckets[indexOf(name)]; }
+        size_t size() const { return _size; }
+
+    private:
+        size_t indexOf(const std::string &name) const { return std::hash<std::string>()(name) & (_buckets.size() - 1); }
+        std::vector<Node *> _buckets = std::vector<Node *>(1024); // a power of two
+        size_t _size = 0;
+    };
     struct Operation {
         enum Type { Write, Rename, Delete } type;
         std::string path, content; // Rename: content is the new path
@@ -207,6 +228,9 @@ private:
 
     std::mutex _mutex; // the tree
     std::shared_ptr<Dir> _top;
+    Names _names;
+    bool _hasReadAll = false;
+    std::atomic<bool> _stopReading{false};
     std::deque<std::pair<Clock::time_point, Ref>> _dirty;
     std::map<const std::string *, int64_t> _remerges;
     std::vector<std::shared_ptr<Dir>> _withMovedAway;

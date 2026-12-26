@@ -55,7 +55,7 @@ Sending the list of 100,000 existing files at slave start took about two minutes
 
 1. **Slave core.** Done as a first version in `native/`: transfers, TLS, disk selection, the file list at start, SFV and zip checks. It works with the Java 5.0 master.
 2. **The rest of the slave**: the slave halves of zipscript (FLAC, MP3), mediainfo, imdb, srr and speedtest-net. Done: a site can replace its slaves without losing a feature.
-3. **Master core**: file system and its storage, users and groups, slave manager, FTP commands, `perms.conf`, sections, events. It speaks the same slave protocol, so it can be tested with Java and C++ slaves. Done as a first version, with the interface for plugins; without `SITE FAIRNESS` and the search index, which follow with the plugins that use them.
+3. **Master core**: file system and its storage, users and groups, slave manager, FTP commands, `perms.conf`, sections, events. It speaks the same slave protocol, so it can be tested with Java and C++ slaves. Done as a first version, with the interface for plugins; without `SITE FAIRNESS` and most searches, which follow with the plugins that use them.
 4. **Plugins**, the most used first: zipscript, dupecheck, autonuke, jobs and mirror, statistics, sitebot; then the others. They are part of the master program. Done: zipscript, except its IRC messages, which come with the sitebot.
 5. **A new wire format.** Once no Java part is left on the connection, a small binary format replaces Java serialization. Master and slave of different versions then agree on a protocol version when they connect.
 
@@ -70,12 +70,12 @@ A 6.0.0 release comes after step 4. Until then the versions from this branch are
 | log4j, commons-*, guava and similar | own code or the standard library |
 | Apache HttpClient | own small HTTP client on OpenSSL (`native/src/http.cpp`) |
 | json-io, gson | own small JSON reader and writer |
-| Lucene (file index) | SQLite or an own index, decided in step 4 |
+| Lucene (file index) | none: the master has the whole file system in memory, and looks up names there |
 | jflac, isoparser | own readers of the few fields that are used |
 
 ### Site data
 
-6.0 reads the files of a 5.0 site as they are: `.conf` files, users and groups with their password hashes, slaves and the file system in `userdata/`. The JSON there holds Java class names, but no more than a reader can handle. The first start of a release will make a backup and rebuild the search index, which cannot be read without Lucene; the test versions do neither yet. Upgrading from 4.x goes through 5.0.
+6.0 reads the files of a 5.0 site as they are: `.conf` files, users and groups with their password hashes, slaves and the file system in `userdata/`. The JSON there holds Java class names, but no more than a reader can handle. The first start of a release will make a backup, which cannot be read without Lucene; the test versions do neither yet. Upgrading from 4.x goes through 5.0.
 
 ### Plugins
 

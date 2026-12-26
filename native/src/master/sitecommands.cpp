@@ -174,6 +174,14 @@ Reply shutdown(Call &call) {
     return replies::ok();
 }
 
+/** There is no index apart from the file system in memory. */
+Reply indexStatus(Call &call) {
+    auto [count, isComplete] = call.master.vfs.entryCount();
+    Reply reply = replies::ok();
+    reply.add("Entries in the index: " + std::to_string(count) + (isComplete ? "" : ", still reading the rest"));
+    return reply;
+}
+
 } // namespace
 
 void addSiteCommands(Commands &commands) {
@@ -192,6 +200,7 @@ void addSiteCommands(Commands &commands) {
     commands.add("Misc.doSITE_VERS", [](Call &) { return Reply(200, displayVersion()); });
     commands.add("Textoutput.doTEXT_OUTPUT", textFile);
     commands.add("Sections.doSITE_SECTIONS", siteSections);
+    commands.add("IndexManager.doIndexStatus", indexStatus);
     commands.add("SiteManagementHandler.doSITE_LIST", siteList);
     commands.add("SiteManagementHandler.doSITE_RELOAD", reload);
     commands.add("SiteManagementHandler.doSITE_SHUTDOWN", shutdown);
