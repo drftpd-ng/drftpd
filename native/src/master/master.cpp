@@ -155,16 +155,19 @@ std::vector<std::string> Master::loadSettings(bool all) {
         }
         store(&Settings::selections, selections);
     });
-    attempt("The commands", [&] { commands.configure(loadCommandBlocks(configPath("commands/ftp"))); });
+    if (!all) { // at the start the plugins come first
+        attempt("The commands", [&] { commands.configure(loadCommandBlocks(configPath("commands/ftp"))); });
+    }
     attempt("encryptedbeanuser.conf", [&] { accounts.setPasswordFormat(configuredFormat()); });
     return errors;
 }
 
 void Master::start() {
+    loadSettings(true);
     addBundledPlugins(*this);
     plugins.load(std::filesystem::exists(configPath("plugins.conf"))
             ? Properties::loadConfig("plugins.conf").list("plugin") : std::vector<std::string>());
-    loadSettings(true);
+    commands.configure(loadCommandBlocks(configPath("commands/ftp"))); // with those of the plugins
     if (accounts.users().empty()) { // a new site: the same account as always
         logWarn("There are no users yet: creating drftpd, with the password drftpd, for 127.0.0.1");
         if (!accounts.group("siteop")) {

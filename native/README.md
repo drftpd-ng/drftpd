@@ -82,6 +82,10 @@ They are part of `drftpd-master`, and use the configuration, themes and data of 
 - **trial**: `SITE TOP`, `CUT` and `PASSED`, and what happens to users at the end of a day, week or month. The listings
   show the last place that stays as passing, as the end of the period does.
 - **traffic**: minimum and maximum speeds, kicks and bans. The rules look at the directory of the file.
+- **links**: makes and deletes links to incomplete releases, to those without `.nfo`, `.sfv` or sample, to the latest
+  ones, and to all by genre, year or artist; `SITE FIXLINKS`. They are made in the background, a moment after what
+  changed. `sortby=language` is still missing, it comes with mediainfo.
+- **request**: `SITE REQUEST`, `REQUESTS`, `REQFILLED`, `REQDEL` and `FIXREQUESTS`, with the limit per week.
 - **autofreespace**: deletes the oldest releases. `cycleTime` can also have a unit, such as `30s`.
 
 ## Plugins
@@ -158,7 +162,7 @@ The interface can still change until 6.0 is released.
 | --- | --- |
 | `bundled` | which of these plugins are on |
 | `releases` | what `.sfv`, zip and audio files tell about a release |
-| `autofreespace`, `autonuke`, `nukefilter`, `traffic`, `trial` | the plugins of these names |
+| `autofreespace`, `autonuke`, `links`, `nukefilter`, `requests`, `traffic`, `trial` | the plugins of these names |
 | `zipscript`, `zipscriptsettings`, `audiorules`, `rescan` | zipscript |
 
 `casetable.inc` is written by `tools/GenCaseTable.java`: file names must sort as they do in the Java master.

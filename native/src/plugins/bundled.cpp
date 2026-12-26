@@ -21,9 +21,11 @@
 #include "autofreespace.h"
 #include "autonuke.h"
 #include "jobs.h"
+#include "links.h"
 #include "master.h"
 #include "mirror.h"
 #include "nukefilter.h"
+#include "requests.h"
 #include "traffic.h"
 #include "trial.h"
 #include "zipscript.h"
@@ -54,7 +56,9 @@ void addBundledPlugins(Master &master) {
     };
     add(std::make_unique<AutoFreeSpace>(master), "autofreespace");
     add(std::make_unique<AutoNuke>(master), "autonuke");
+    add(std::make_unique<Links>(master), "links");
     add(std::make_unique<NukeFilter>(master), "nukefilter");
+    add(std::make_unique<Requests>(master), "request");
     add(std::make_unique<Traffic>(master), "traffic");
     add(std::make_unique<Trial>(master), "trial");
     add(std::make_unique<Zipscript>(master), "zipscript");

@@ -35,6 +35,7 @@
 #include <openssl/ssl.h>
 #include <zlib.h>
 #include <openssl/x509.h>
+#include <regex>
 #include <stdexcept>
 #include <sys/socket.h>
 #include <sys/wait.h>
@@ -435,6 +436,100 @@ void testNukeFilter(Client &ftp) {
     CHECK(!contains(nukes, "Fine") && !contains(nukes, "No.Year") && !contains(nukes, "Sample"));
 }
 
+std::string sfvLine(const std::string &name, const std::string &content) {
+    char line[100];
+    auto bytes = reinterpret_cast<const Bytef *>(content.data());
+    snprintf(line, sizeof line, "%s %08lx\r\n", name.c_str(), crc32(0, bytes, static_cast<uInt>(content.size())));
+    return line;
+}
+
+/** A zip file with one file in it, not compressed. */
+/** Such as "name -> target name -> target". */
+std::string linksIn(Client &ftp, const std::string &directory) {
+    std::string listing, links;
+    ftp.transfer("MLSD " + directory, listing, false);
+    std::regex link("slink:([^;]*);[^\r\n]*; ([^\r\n]*)");
+    for (std::sregex_iterator i(listing.begin(), listing.end(), link), end; i != end; ++i) {
+        links += (links.empty() ? "" : " ") + i->str(2) + " -> " + i->str(1);
+    }
+    return links;
+}
+
+void testLinks(Client &ftp) {
+    auto becomes = [&](const std::string &directory, const std::string &links) {
+        std::string now;
+        if (!waitFor([&] { return (now = linksIn(ftp, directory)) == links; })) {
+            CHECK_EQUAL(directory + ": " + now, directory + ": " + links);
+        }
+    };
+    for (const char *path : {"/LK", "/LK/a", "/LK/b", "/LK/b/CD1"}) {
+        CHECK_EQUAL(ftp.command(std::string("MKD ") + path).substr(0, 3), "257");
+    }
+    becomes("/NONFO", "LK-a -> /LK/a LK-b -> /LK/b");
+    becomes("/LATEST", "a -> /LK/a b -> /LK/b");
+    std::string content = "some data", sfv = sfvLine("b.rar", content);
+    CHECK_EQUAL(ftp.transfer("STOR /LK/a/a.nfo", content, true).substr(0, 3), "226");
+    CHECK_EQUAL(ftp.transfer("STOR /LK/b/CD1/b.sfv", sfv, true).substr(0, 3), "226");
+    becomes("/NONFO", "LK-b -> /LK/b");
+    becomes("/LK", "(incomplete)-b-CD1 -> /LK/b/CD1");
+    CHECK_EQUAL(ftp.transfer("STOR /LK/b/CD1/b.rar", content, true).substr(0, 3), "226");
+    becomes("/LK", "");
+    CHECK_EQUAL(ftp.command("DELE /LK/b/CD1/b.rar").substr(0, 3), "250");
+    becomes("/LK", "(incomplete)-b-CD1 -> /LK/b/CD1");
+    CHECK_EQUAL(ftp.command("RNFR /LK/b").substr(0, 3), "350");
+    CHECK_EQUAL(ftp.command("RNTO /LK/c").substr(0, 3), "250");
+    becomes("/LK", "(incomplete)-c-CD1 -> /LK/c/CD1");
+    becomes("/NONFO", "LK-c -> /LK/c");
+    becomes("/LATEST", "a -> /LK/a c -> /LK/c");
+    CHECK_EQUAL(ftp.command("MKD /LK/d").substr(0, 3), "257");
+    becomes("/LATEST", "c -> /LK/c d -> /LK/d");
+    CHECK_EQUAL(ftp.command("SITE WIPE -r /LK/c").substr(0, 3), "200");
+    becomes("/LK", "");
+    becomes("/NONFO", "LK-d -> /LK/d");
+    becomes("/LATEST", "d -> /LK/d");
+    // Links that are missing
+    CHECK_EQUAL(ftp.command("SITE WIPE -r /NONFO").substr(0, 3), "200");
+    CHECK_EQUAL(ftp.command("CWD /LK").substr(0, 3), "250");
+    CHECK_EQUAL(ftp.command("SITE FIXLINKS").substr(0, 3), "200");
+    becomes("/NONFO", "LK-d -> /LK/d");
+    CHECK_EQUAL(ftp.command("CWD /").substr(0, 3), "250");
+}
+
+void testRequests(Client &ftp, int port) {
+    CHECK_EQUAL(ftp.command("SITE ADDUSER wisher ABcd1efgh! *@127.0.0.1").substr(0, 3), "200");
+    CHECK_EQUAL(ftp.command("SITE ADDGROUP request").substr(0, 3), "200");
+    CHECK_EQUAL(ftp.command("SITE CHGRP wisher request").substr(0, 3), "200");
+    Client wisher(port);
+    wisher.secure();
+    CHECK(wisher.login("wisher", "ABcd1efgh!"));
+    CHECK_EQUAL(wisher.command("SITE REQUEST one"), "257 one added to requests");
+    CHECK_EQUAL(wisher.command("SITE REQUEST one"), "500 Request already exists");
+    CHECK_EQUAL(wisher.command("SITE REQUEST a/b").substr(0, 3), "530");
+    CHECK_EQUAL(wisher.command("SITE REQUEST not.this").substr(0, 3), "530");
+    CHECK_EQUAL(wisher.command("SITE REQUEST two").substr(0, 3), "257");
+    CHECK(contains(wisher.command("SITE REQUEST three"), "max(2)"));
+    CHECK(contains(ftp.command("SITE REQUESTS"), "[2] two by wisher on "));
+
+    std::string first(1000, '1'), second(500, '2'), sfv = sfvLine("1.r00", first) + sfvLine("1.r01", second);
+    const std::string one = "/REQUESTS/REQUEST-by.wisher-one/";
+    CHECK(contains(wisher.command("SITE REQFILLED one"), "one is empty"));
+    CHECK_EQUAL(wisher.transfer("STOR " + one + "1.sfv", sfv, true).substr(0, 3), "226");
+    CHECK_EQUAL(wisher.transfer("STOR " + one + "1.r00", first, true).substr(0, 3), "226");
+    CHECK(contains(wisher.command("SITE REQFILLED one"), "has 1 of the 2 files"));
+    CHECK_EQUAL(wisher.transfer("STOR " + one + "1.r01", second, true).substr(0, 3), "226");
+    std::string filled = wisher.command("SITE REQFILLED one");
+    CHECK(contains(filled, "Credited to the uploaders: wisher") && contains(filled, "200 one filled"));
+    CHECK_EQUAL(ftp.command("SIZE /REQUESTS/FILLED-for.wisher-one/1.r00"), "213 1000");
+
+    CHECK_EQUAL(ftp.command("SITE RENUSER wisher asker").substr(0, 3), "200");
+    CHECK(contains(ftp.command("SITE REQUESTS"), "[1] two by asker on "));
+    CHECK_EQUAL(ftp.command("CWD /REQUESTS/REQUEST-by.asker-two").substr(0, 3), "250");
+    CHECK_EQUAL(ftp.command("CWD /").substr(0, 3), "250");
+    CHECK_EQUAL(ftp.command("SITE DELUSER asker").substr(0, 3), "200");
+    CHECK(contains(ftp.command("SITE REQUESTS"), "Currently no requests"));
+    CHECK(ftp.command("CWD /REQUESTS/REQUEST-by.asker-two").starts_with("550"));
+}
+
 void testAutoFreeSpace(Client &ftp) {
     std::string content(1000, 'f');
     for (const char *path : {"/AF", "/AF/x", "/AF/x/keep", "/AF/x/old", "/AF/x/new", "/AF/other"}) {
@@ -666,14 +761,6 @@ void testPlugin(Client &ftp, const fs::path &config) {
     CHECK_EQUAL(ftp.transfer("STOR c.exe", data, true).substr(0, 3), "226");
 }
 
-std::string sfvLine(const std::string &name, const std::string &content) {
-    char line[100];
-    auto bytes = reinterpret_cast<const Bytef *>(content.data());
-    snprintf(line, sizeof line, "%s %08lx\r\n", name.c_str(), crc32(0, bytes, static_cast<uInt>(content.size())));
-    return line;
-}
-
-/** A zip file with one file in it, not compressed. */
 std::string zipOf(const std::string &name, const std::string &content) {
     std::string zip;
     auto number = [&zip](unsigned long value, int bytes) {
@@ -765,7 +852,8 @@ void test(const fs::path &programs, const fs::path &source, const fs::path &site
     fs::copy(zipscript, master / "config", fs::copy_options::recursive);
     configure(zipscript / "plugins/zipscript.conf.dist", master / "config/plugins/zipscript.conf",
             {{"sfvfirst.pathcheck", "/REL/*"}});
-    for (const char *plugin : {"autofreespace", "autonuke", "jobs", "mirror", "nukefilter", "statistics", "traffic", "trial"}) {
+    for (const char *plugin : {"autofreespace", "autonuke", "jobs", "mirror", "nukefilter", "request", "statistics",
+                               "traffic", "trial"}) {
         fs::copy(source / "src/plugins" / plugin / "src/main/resources/master/config", master / "config",
                  fs::copy_options::recursive | fs::copy_options::skip_existing);
     }
@@ -778,6 +866,13 @@ void test(const fs::path &programs, const fs::path &source, const fs::path &site
             "global.filter.string=bad.film~5\n1.section=NF\n1.nuke.delay=1\n1.filter.year=1970-1979~4;1995~4\n"
             "1.enforce.year=2000-2100;1970\n1.filter.group=badgrp\n1.enforce.group=GRP;BADGRP\n"
             "1.enforce.group.nukex=7\n");
+    write(master / "config/plugins/links.conf", "1.type=NFOMissing\n1.dirname=/NONFO\n1.linkname=${section}-${dirname}\n"
+            "1.section=LK\n1.addparentdir=^CD\\\\d$\n1.exclude=.*/CD\\\\d\n2.type=SFVIncomplete\n2.dirname=%\n2.section=LK\n"
+            "2.linkname=(incomplete)-${dirname}\n2.addparentdir=^CD\\\\d$\n3.type=LatestDir\n3.dirname=/LATEST\n"
+            "3.section=LK\n3.linkname=${dirname}\n3.exclude=CD\\\\d\n");
+    write(master / "config/plugins/request.conf", "request.dirpath=/REQUESTS\nrequest.createpath=true\nrequest.weekmax=2\n"
+            "request.deny.1=^not\\\\.\nreqfilled.minsize=1KB\n");
+    write(master / "config/plugins/latestdir.conf", "maxcount=2\n");
     write(master / "config/plugins/traffic.conf", "1.type=Ban\n1.name=ban\n1.reason=Be faster\n1.minspeed=50\n1.up=true\n"
             "1.include=/TR/ban\n1.perms=*\n2.type=Default\n2.name=limit\n2.maxspeed=100\n2.up=true\n2.include=/TR\n"
             "2.perms=*\n3.type=Default\n3.name=slow\n3.minspeed=50\n3.up=true\n3.include=/TR/slow\n3.perms=*\n");
@@ -850,6 +945,8 @@ void test(const fs::path &programs, const fs::path &source, const fs::path &site
         testAutoNuke(ftp);
         testNukeFilter(ftp);
         testAutoFreeSpace(ftp);
+        testLinks(ftp);
+        testRequests(ftp, port);
         testTraffic(ftp, port);
         testTrial(ftp);
         testStatus(ftp);

@@ -725,6 +725,13 @@ void Vfs::createDirectory(const std::string &path, const std::string &user, cons
     makeDirectory(*directory(parentOf(path)), nameOf(path), user, group, false);
 }
 
+void Vfs::createDirectories(const std::string &path) {
+    if (path != "/" && !find(path)) {
+        createDirectories(parentOf(path));
+        createDirectory(path, "drftpd", "drftpd");
+    }
+}
+
 void Vfs::createFile(const std::string &path, const std::string &user, const std::string &group,
                      const std::string &slave, int64_t size) {
     checkName(nameOf(path));

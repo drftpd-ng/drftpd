@@ -102,6 +102,8 @@ public:
     Entry follow(const std::string &path);
 
     void createDirectory(const std::string &path, const std::string &user, const std::string &group);
+    /** With those above it, unless they exist; the new ones belong to "drftpd". */
+    void createDirectories(const std::string &path);
     void createFile(const std::string &path, const std::string &user, const std::string &group,
                     const std::string &slave, int64_t size = 0);
     /** An empty file that counts as being uploaded, although the transfer starts later. */

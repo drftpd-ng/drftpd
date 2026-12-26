@@ -233,18 +233,6 @@ std::optional<Section> Sections::of(const std::string &directory) const {
     return best ? std::optional(today(*best)) : std::nullopt;
 }
 
-namespace {
-
-void makeAll(Vfs &vfs, const std::string &path) {
-    if (path == "/" || vfs.find(path)) {
-        return;
-    }
-    makeAll(vfs, parentOf(path));
-    vfs.createDirectory(path, "drftpd", "drftpd");
-}
-
-} // namespace
-
 void Sections::makeDirectories(Vfs &vfs) const {
     std::lock_guard lock(_mutex);
     for (Configured &configured : _sections) {
@@ -258,7 +246,7 @@ void Sections::makeDirectories(Vfs &vfs) const {
             continue; // from the next change of the date on
         }
         try {
-            makeAll(vfs, section.current);
+            vfs.createDirectories(section.current);
             if (configured.date && !trim(configured.linkSuffix).empty()) {
                 std::string link = "/" + section.name + configured.linkSuffix;
                 std::optional<Entry> old = vfs.find(link);
