@@ -417,7 +417,9 @@ private:
         message = message.empty() ? simpleName(error) : message;
         if (isA(error, "java.io.IOException")) {
             bool missing = isA(error, "java.io.FileNotFoundException") || isA(error, "java.nio.file.NoSuchFileException");
-            throw SlaveFailure(missing ? SlaveFailure::NotFound : SlaveFailure::Failed, message);
+            bool exists = isA(error, "org.drftpd.slave.exceptions.FileExistsException");
+            throw SlaveFailure(missing ? SlaveFailure::NotFound : exists ? SlaveFailure::Exists : SlaveFailure::Failed,
+                               message);
         }
         if (keepOnline) {
             throw SlaveFailure(isA(error, "java.lang.UnsupportedOperationException") ? SlaveFailure::Unsupported
@@ -542,6 +544,8 @@ private:
             std::string type = simpleName(error);
             status.isSlow = type == "TransferSlowException";
             status.isDenied = type == "TransferDeniedException";
+            status.isMissing = type == "FileNotFoundException" || type == "NoSuchFileException";
+            status.isExisting = type == "FileExistsException";
             status.error = status.error.empty() ? type : status.error;
         }
         int number = int(numberOf(objectOf(value, "_transferIndex"), "_index"));

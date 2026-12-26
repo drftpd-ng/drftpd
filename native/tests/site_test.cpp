@@ -464,6 +464,68 @@ void testStatus(Client &ftp) {
     CHECK_EQUAL(ftp.command("SITE WIPE -r /ST").substr(0, 3), "200");
 }
 
+/** With a second slave. */
+void testMirror(Client &ftp, const std::string &slaveProgram, const fs::path &directory) {
+    std::string content(200000, 'm'), more(1000, 'n'), listing;
+    CHECK_EQUAL(ftp.command("SITE ADDSLAVE s2").substr(0, 3), "200");
+    CHECK_EQUAL(ftp.command("SITE SLAVE s2 ADDMASK *@127.0.0.1").substr(0, 3), "200");
+    CHECK_EQUAL(ftp.command("MKD /pre").substr(0, 3), "257");
+    CHECK_EQUAL(ftp.command("MKD /pre/rel").substr(0, 3), "257");
+    CHECK_EQUAL(ftp.transfer("STOR /pre/rel/a", content, true).substr(0, 3), "226"); // waits for s2
+    CHECK(contains(ftp.command("SITE LISTJOBS"), "file=/pre/rel/a,dest=[s1,s2]"));
+    CHECK_EQUAL(ftp.command("RNFR /pre/rel/a").substr(0, 3), "350");
+    CHECK_EQUAL(ftp.command("RNTO /pre/rel/b").substr(0, 3), "250"); // the job follows
+    write(directory / "site/pre/rel/c", "something else"); // which is in the way
+
+    Program running(slaveProgram, directory);
+    auto isOnSecond = [&](const std::string &path) {
+        return contains(ftp.command("MLST " + path), "x.slaves=s1,s2;");
+    };
+    auto fileOnSecond = [&](const std::string &path) {
+        std::ifstream in(directory / "site" / path);
+        return std::string(std::istreambuf_iterator<char>(in), {});
+    };
+    CHECK(waitFor([&] { return isOnSecond("/pre/rel/b"); }));
+    CHECK(fileOnSecond("pre/rel/b") == content);
+    ftp.transfer("STOR /pre/rel/x.nfo", more, true); // not mirrored
+    if (contains(ftp.command("SITE LISTJOBS"), "jobs is 0")) {
+        CHECK(contains(ftp.command("SITE ADDJOB /pre/rel/x.nfo 5 1 s2"), "transferNum=1,priority=5]"));
+    }
+    CHECK(waitFor([&] { return contains(ftp.command("MLST /pre/rel/x.nfo"), "x.slaves=s2;"); })); // moved
+    CHECK(fileOnSecond("pre/rel/x.nfo") == more);
+
+    CHECK_EQUAL(ftp.command("SITE ADDJOB /pre/rel/b 5 3 s1 s2").substr(0, 3), "501");
+    CHECK_EQUAL(ftp.command("SITE ADDJOB /pre/rel/b 5").substr(0, 3), "501");
+    CHECK_EQUAL(ftp.command("SITE ADDJOB /pre/none 5 1 s1").substr(0, 3), "500");
+    CHECK_EQUAL(ftp.command("SITE STOPJOBS").substr(0, 3), "200");
+    CHECK_EQUAL(ftp.transfer("STOR /pre/rel/d", content, true).substr(0, 3), "226");
+    CHECK(contains(ftp.command("SITE LISTJOBS"), "file=/pre/rel/d,"));
+    CHECK(contains(ftp.command("SITE LISTRUNNINGJOBS"), "Total # of jobs is 1"));
+    CHECK_EQUAL(ftp.command("SITE REMOVEJOB 0").substr(0, 3), "501");
+    CHECK(contains(ftp.command("SITE REMOVEJOB 1-99"), "Removed job Job["));
+    ftp.command("DELE /pre/rel/d");
+    ftp.transfer("STOR /pre/rel/d", content, true);
+
+    CHECK_EQUAL(ftp.command("SITE PRE /pre/rel").substr(0, 3), "501");
+    CHECK_EQUAL(ftp.command("SITE PRE /pre/rel NOSECTION").substr(0, 3), "500");
+    CHECK_EQUAL(ftp.command("SITE PRE /pre/none DONE").substr(0, 3), "500"); // no such section
+    ftp.command("MKD /DONE");
+    CHECK_EQUAL(ftp.command("SITE PRE /pre/none DONE").substr(0, 3), "550");
+    std::string answer = ftp.command("SITE PRE /pre/rel DONE");
+    CHECK(contains(answer, "to drftpd\n250 "));
+    CHECK(contains(ftp.command("SITE LISTJOBS"), "Total # of jobs is 0"));
+    CHECK(isOnSecond("/DONE/rel/b"));
+    CHECK_EQUAL(ftp.command("SITE STARTJOBS").substr(0, 3), "200");
+
+    CHECK_EQUAL(ftp.command("SITE UNMIRROR /none").substr(0, 3), "500");
+    CHECK_EQUAL(ftp.command("SITE UNMIRROR /DONE").substr(0, 3), "200");
+    CHECK(!isOnSecond("/DONE/rel/b"));
+    CHECK_EQUAL(ftp.transfer("RETR /DONE/rel/b", listing, false).substr(0, 3), "226");
+    CHECK(listing == content);
+    CHECK_EQUAL(ftp.command("SITE WIPE -r /DONE").substr(0, 3), "200");
+    CHECK_EQUAL(ftp.command("SITE DELSLAVE s2").substr(0, 3), "200");
+}
+
 void testAccountRules(Client &ftp, int port) {
     CHECK(contains(ftp.command("SITE ADDUSER eve abc"), "Unable to add PASSWORD"));
     CHECK(contains(ftp.command("SITE CHPASS bob abc"), "Unable to add PASSWORD"));
@@ -606,13 +668,15 @@ void test(const fs::path &programs, const fs::path &source, const fs::path &site
     fs::copy(zipscript, master / "config", fs::copy_options::recursive);
     configure(zipscript / "plugins/zipscript.conf.dist", master / "config/plugins/zipscript.conf",
             {{"sfvfirst.pathcheck", "/REL/*"}});
-    for (const char *plugin : {"autonuke", "statistics"}) {
+    for (const char *plugin : {"autonuke", "jobs", "mirror", "statistics"}) {
         fs::copy(source / "src/plugins" / plugin / "src/main/resources/master/config", master / "config",
                  fs::copy_options::recursive);
     }
     write(master / "config/plugins/autonuke.conf", "debug=false\ninterval=1\nexclude.sections=NEW\n"
             "1.type=Incomplete\n1.section=AN\n1.minage=0\n1.nuke.delay=0\n1.subdirs=^CD.$\n1.nuke.mult=3\n"
             "2.type=Empty\n2.section=AN\n2.minage=0\n");
+    write(master / "config/plugins/jobs.conf", "sleepSeconds=1\n");
+    write(master / "config/plugins/mirror.conf", "1.nbrOfMirrors=2\n1.path1=/pre/.*\n1.excludePath1=.*\\\\.nfo\n");
     writeKeystore(master / "config/drftpd.key");
     writeKeystore(slave / "config/drftpd.key");
     const std::string slavePort = std::to_string(freePort());
@@ -621,6 +685,11 @@ void test(const fs::path &programs, const fs::path &source, const fs::path &site
             {{"master.port", std::to_string(port)}, {"master.bindport", slavePort}});
     configure(slaveConfig / "slave.conf.dist", slave / "config/slave.conf",
             {{"slave.name", "s1"}, {"master.host", "127.0.0.1"}, {"master.bindport", slavePort}});
+    const fs::path second = site / "slave2";
+    fs::create_directories(second / "site/pre/rel");
+    fs::copy(slave / "config", second / "config", fs::copy_options::recursive);
+    configure(slaveConfig / "slave.conf.dist", second / "config/slave.conf",
+            {{"slave.name", "s2"}, {"master.host", "127.0.0.1"}, {"master.bindport", slavePort}});
 
     // The plugin, as its documentation says
     fs::copy(programs / "plugins/example.so", master / "plugins/example.so");
@@ -670,6 +739,7 @@ void test(const fs::path &programs, const fs::path &source, const fs::path &site
         testNukes(ftp);
         testAutoNuke(ftp);
         testStatus(ftp);
+        testMirror(ftp, slaveProgram, second);
         testAccountRules(ftp, port);
         testPlugin(ftp, master / "config");
         testZipscript(ftp);

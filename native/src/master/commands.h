@@ -66,6 +66,7 @@ struct Call {
     // For what runs after the command:
     std::optional<FinishedTransfer> transfer = {}; // STOR and RETR, when it has started
     std::vector<Entry> removed = {};               // DELE and SITE WIPE
+    std::string released = {};                     // SITE PRE: where the release is now
 
     const std::string &required() const; // the argument; throws ImproperUsage without one
     std::vector<std::string> words() const;

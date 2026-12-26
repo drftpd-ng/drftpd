@@ -360,6 +360,71 @@ Reply siteWipe(Call &call) {
     return replies::ok();
 }
 
+/** <release> <section> */
+Reply sitePre(Call &call) {
+    call.required();
+    std::vector<std::string> words = call.words();
+    if (words.size() != 2) {
+        return replies::syntaxError();
+    }
+    Master &master = call.master;
+    std::optional<Section> section = master.sections()->named(words[1], master.vfs);
+    if (!section) {
+        return {500, "Invalid section, see SITE SECTIONS for a list of available sections"};
+    }
+    User user = call.account();
+    Entry release = master.files.get(user, pathOf(call, words[0]));
+    if (!release.isDirectory()) {
+        return replies::unavailable();
+    }
+    if (!master.permissions()->checkPath("pre", &user, master.accounts, release.path)) {
+        return replies::denied();
+    }
+    std::string to = joinPath(section->current, release.name);
+    if (master.vfs.find(to)) {
+        return {500, "Directory already exist in target section"};
+    }
+    try {
+        master.files.move(release, to);
+    } catch (const VfsError &e) {
+        return {500, e.what()};
+    }
+    call.released = to;
+
+    // Everybody gets the credits for the files, and then the release belongs to nobody
+    std::map<std::string, int64_t> bytes;
+    auto config = master.config();
+    std::string owner = config->get("default.pre.user", "drftpd"), group = config->get("default.pre.group", "drftpd");
+    int64_t now = nowMillis();
+    std::vector<Entry> entries;
+    master.files.walk(master.vfs.get(to), [&](const Entry &entry) { entries.push_back(entry); });
+    for (const Entry &entry : entries) {
+        try {
+            if (entry.isFile()) {
+                bytes[entry.user] += entry.size;
+            }
+            master.vfs.setOwner(entry.path, owner, group);
+            master.vfs.setLastModified(entry.path, now);
+            if (entry.isDirectory()) {
+                master.vfs.setCreated(entry.path, now);
+            }
+        } catch (const VfsError &) { // somebody has deleted it
+        }
+    }
+    Reply reply(250, call.name + " command successful.");
+    for (const auto &[name, size] : bytes) {
+        int64_t credits = 0;
+        if (master.accounts.user(name)) {
+            master.accounts.update(name, [&, size = size](User &u) {
+                credits = int64_t(double(size) * u.ratio());
+                u.credits += credits;
+            });
+            reply.add("Awarded " + formatBytes(credits) + " to " + name);
+        }
+    }
+    return reply;
+}
+
 Reply siteFixCounts(Call &call) {
     int wrong = call.master.vfs.repair(call.session.directory());
     return replies::ok().add("Corrected " + std::to_string(wrong) + (wrong == 1 ? " directory" : " directories"));
@@ -375,6 +440,7 @@ void addFileCommands(Commands &commands) {
     for (const auto &[name, command] : all) {
         commands.add(std::string("Dir.do") + name, guarded(command));
     }
+    commands.add("Pre.doSITE_PRE", guarded(sitePre));
 }
 
 } // namespace drftpd

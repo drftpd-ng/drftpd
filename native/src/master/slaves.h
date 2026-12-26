@@ -41,7 +41,7 @@ struct SlaveUnavailable : std::runtime_error {
 
 /** The slave could not do what it was asked to do. */
 struct SlaveFailure : std::runtime_error {
-    enum Kind { Failed, NotFound, Unsupported, TimedOut };
+    enum Kind { Failed, NotFound, Exists, Unsupported, TimedOut };
     SlaveFailure(Kind kind, const std::string &message) : std::runtime_error(message), kind(kind) {}
     Kind kind;
 };
@@ -56,7 +56,7 @@ public:
     struct Status {
         int64_t checksum = 0, elapsed = 0, transferred = 0;
         bool finished = false, failed = false;
-        bool isSlow = false, isDenied = false; // why it failed
+        bool isSlow = false, isDenied = false, isMissing = false, isExisting = false; // why it failed
         std::string error;
         int64_t speed() const { return elapsed > 0 ? transferred * 1000 / elapsed : 0; } // bytes per second
     };

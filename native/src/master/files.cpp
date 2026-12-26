@@ -186,10 +186,20 @@ void Files::moveOrMerge(const Entry &from, const std::string &to) const {
     move(from, to);
 }
 
+void Files::removeCopy(const std::string &path, const std::string &slave) const {
+    try {
+        if (_master.vfs.removeCopy(path, slave)) {
+            _master.slaves.deleteFile(path, {slave});
+        }
+    } catch (const VfsError &) { // the file is gone
+    }
+}
+
 void Files::move(const Entry &from, const std::string &to) const {
     _master.vfs.rename(from.path, to);
     if (from.isFile()) {
-        _master.slaves.renameFile(from.path, to, from.slaves);
+        std::optional<Entry> now = _master.vfs.find(to); // a copy may have been added
+        _master.slaves.renameFile(from.path, to, now ? now->slaves : from.slaves);
     } else if (from.isDirectory()) {
         _master.slaves.renameDirectory(from.path, to);
     }

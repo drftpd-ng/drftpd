@@ -115,9 +115,14 @@ public:
 
     void setOwner(const std::string &path, const std::string &user, const std::string &group); // empty: unchanged
     void setLastModified(const std::string &path, int64_t time);
+    void setCreated(const std::string &path, int64_t time);
     void setSize(const std::string &path, int64_t size);
     void setChecksum(const std::string &path, int64_t checksum);
     void addSlave(const std::string &path, const std::string &slave);
+    /** The slave has a copy that was made while the file had this path. False when it was moved or deleted. */
+    bool addCopy(const Ref &file, const std::string &path, const std::string &slave);
+    /** False when the slave does not have the file, or is the last one that has it. */
+    bool removeCopy(const std::string &path, const std::string &slave);
     /** The file is deleted with its last slave. */
     void removeSlave(const std::string &path, const std::string &slave);
     /** Takes the slave from all files, for SITE DELSLAVE. */
@@ -207,6 +212,7 @@ private:
     void changeSize(Dir &dir, int64_t change);
     void changeCounts(Dir &dir, const std::map<const std::string *, int> &counts, int sign);
     void touch(Node &node, int64_t lastModified);
+    void addSlaveTo(const Ref &file, const std::string *slave);
     void removeSlaveFrom(const Ref &file, const std::string *slave);
     bool keepDuringRemerge(const Node &node, const std::string *slave, int64_t startedAt) const;
     void removeForRemerge(const Ref &node, const std::string *slave, int64_t startedAt);

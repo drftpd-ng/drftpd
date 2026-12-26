@@ -6,7 +6,7 @@ This is where DrFTPD 6.0 is written. The plan and the open questions are in
 - `drftpd-slave` connects to the unchanged Java master of 5.0, or to the C++ master, in place of a Java slave.
 - `drftpd-master` has the core of the master: users and groups, permissions, the file system, slaves, FTP with TLS,
   and the `SITE` commands of the core. It works on the data of a 5.0 site, with slaves in C++ or Java. Of the bundled
-  plugins it has zipscript, autonuke and statistics; the others (sitebot, jobs and so on) are not converted yet.
+  plugins it has zipscript, autonuke, statistics, jobs and mirror; the others (sitebot and so on) are not converted yet.
 
 Both are development versions: try them on a test site, the master on a copy of the site.
 
@@ -71,6 +71,10 @@ They are part of `drftpd-master`, and use the configuration, themes and data of 
   results, MP3, FLAC and DIZ information, the `.m3u` and race files, and `SITE RESCAN`. Still missing: the messages
   for IRC, which come with the sitebot, and the fields for the search index.
 - **statistics**: `SITE ALUP`, `GALUP`, `STATS`, `TRAFFIC` and the like, and the credit limits. Part of the master, always on.
+- **jobs**: copies files from slave to slave (`SITE ADDJOB`, `LISTJOBS` and so on). After one file the next one starts
+  at once; `sleepSeconds` in `jobs.conf` is the time between two looks for work, and after an error. A job follows its
+  file when that is moved.
+- **mirror**: makes such jobs for uploads, by `mirror.conf`, and deletes the copies some time after `SITE PRE`.
 - **autonuke**: nukes incomplete and empty releases, and those without a file that they need. Without the messages for
   IRC, too. `interval` in `autonuke.conf` is the time between two checks in seconds (default 60).
 

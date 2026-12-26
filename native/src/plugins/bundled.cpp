@@ -19,7 +19,9 @@
 #include "bundled.h"
 
 #include "autonuke.h"
+#include "jobs.h"
 #include "master.h"
+#include "mirror.h"
 #include "zipscript.h"
 
 #include <filesystem>
@@ -40,12 +42,19 @@ void addBundledPlugins(Master &master) {
         }
     }
     auto add = [&](std::unique_ptr<plugin::Plugin> plugin, const std::string &name) {
-        if (!disabled.count(name) && exists("plugins/" + name + ".conf")) {
+        bool isOn = !disabled.count(name) && exists("plugins/" + name + ".conf");
+        if (isOn) {
             master.plugins.add(std::move(plugin), name);
         }
+        return isOn;
     };
     add(std::make_unique<AutoNuke>(master), "autonuke");
     add(std::make_unique<Zipscript>(master), "zipscript");
+    auto jobs = std::make_unique<Jobs>(master);
+    Jobs &queue = *jobs;
+    if (add(std::move(jobs), "jobs")) {
+        add(std::make_unique<Mirror>(master, queue), "mirror");
+    }
 }
 
 } // namespace drftpd

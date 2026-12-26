@@ -811,6 +811,14 @@ void Vfs::setLastModified(const std::string &path, int64_t time) {
     publish(VfsEvent::Changed, *node);
 }
 
+void Vfs::setCreated(const std::string &path, int64_t time) {
+    Lock lock(_mutex);
+    Ref node = lookup(path);
+    node->created = time;
+    dirty(*node);
+    publish(VfsEvent::Changed, *node);
+}
+
 static FileNode &requireFile(const Vfs::Ref &node, const std::string &path) {
     if (node->type != Entry::File) {
         throw VfsError(VfsError::Invalid, path + " is not a file");
@@ -839,11 +847,24 @@ static bool hasSlave(const FileNode &file, Name slave) {
     return std::find(file.slaves.begin(), file.slaves.end(), slave) != file.slaves.end();
 }
 
-void Vfs::addSlave(const std::string &path, const std::string &slaveName) {
-    Name slave = intern(slaveName);
+void Vfs::addSlave(const std::string &path, const std::string &slave) {
     Lock lock(_mutex);
     Ref node = lookup(path);
-    FileNode &file = requireFile(node, path);
+    requireFile(node, path);
+    addSlaveTo(node, intern(slave));
+}
+
+bool Vfs::addCopy(const Ref &node, const std::string &path, const std::string &slave) {
+    Lock lock(_mutex);
+    if (node->deleted || pathOfNode(*node) != path) {
+        return false;
+    }
+    addSlaveTo(node, intern(slave));
+    return true;
+}
+
+void Vfs::addSlaveTo(const Ref &node, Name slave) {
+    FileNode &file = asFile(*node);
     if (!_remerges.empty()) {
         if (!file.now) {
             file.now = std::make_unique<FileNode::Transient>();
@@ -856,6 +877,18 @@ void Vfs::addSlave(const std::string &path, const std::string &slaveName) {
         dirty(*node);
         publish(VfsEvent::Changed, *node);
     }
+}
+
+bool Vfs::removeCopy(const std::string &path, const std::string &slaveName) {
+    Name slave = intern(slaveName);
+    Lock lock(_mutex);
+    Ref node = lookup(path);
+    FileNode &file = requireFile(node, path);
+    if (!hasSlave(file, slave) || file.slaves.size() < 2) {
+        return false;
+    }
+    removeSlaveFrom(node, slave);
+    return true;
 }
 
 void Vfs::removeSlaveFrom(const Ref &node, Name slave) {
