@@ -171,6 +171,10 @@ void Files::rename(const User &user, const Entry &from, const std::string &to) c
     check(_master.permissions()->check(user.name == from.user ? "renameown" : "rename", user, _master.accounts,
                                        from.path, from.isDirectory()),
           "You are not allowed to rename " + from.path);
+    moveOrMerge(from, to);
+}
+
+void Files::moveOrMerge(const Entry &from, const std::string &to) const {
     std::optional<Entry> existing = _master.vfs.find(to);
     if (from.isDirectory() && existing && existing->isDirectory() && existing->path != from.path) {
         if ((existing->path + "/").rfind(from.path + "/", 0) == 0) {

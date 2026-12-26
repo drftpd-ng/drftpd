@@ -162,7 +162,11 @@ std::string configPath(const std::string &name) {
 }
 
 std::string loadText(const std::string &name) {
-    std::string path = configPath("themes/text/" + name);
+    return loadConfigFile("themes/text/" + name);
+}
+
+std::string loadConfigFile(const std::string &name) {
+    std::string path = configPath(name);
     return readFile(std::filesystem::exists(path) ? path : path + ".dist");
 }
 

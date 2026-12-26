@@ -988,6 +988,32 @@ std::optional<Entry> Vfs::find(const Ref &node) {
     return !node || node->deleted ? std::nullopt : std::optional(entryOf(*node));
 }
 
+void Vfs::collect(const Node &node, std::vector<std::shared_ptr<ActiveTransfer>> &transfers) {
+    if (node.type == Entry::File) {
+        const auto &file = static_cast<const FileNode &>(node);
+        if (file.now) {
+            transfers.insert(transfers.end(), file.now->transfers.begin(), file.now->transfers.end());
+        }
+    } else if (node.type == Entry::Directory) {
+        for (const auto &child : static_cast<const Dir &>(node).children) {
+            if (child.second) { // one that is not in memory has no transfers
+                collect(*child.second, transfers);
+            }
+        }
+    }
+}
+
+void Vfs::abortTransfers(const std::string &directory, const std::string &reason) {
+    std::vector<std::shared_ptr<ActiveTransfer>> transfers;
+    {
+        Lock lock(_mutex);
+        collect(*lookup(directory), transfers);
+    }
+    for (const auto &transfer : transfers) {
+        transfer->abort(reason);
+    }
+}
+
 std::string Vfs::pathOf(const Ref &node) {
     Lock lock(_mutex);
     return node->deleted ? "" : pathOfNode(*node);

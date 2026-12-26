@@ -196,6 +196,9 @@ std::optional<Reply> user(Call &call) {
         std::string reason = account->text("reason");
         return reason.empty() ? replies::denied() : Reply(530, reason);
     }
+    if (AccountRules::isExpired(*account)) {
+        return replies::denied();
+    }
     auto permissions = call.master.permissions();
     if (permissions->allowConnections && !permissions->allowConnections->allows(&*account, call.master.accounts)) {
         return permissions->denyReason.empty() ? replies::denied() : Reply(530, permissions->denyReason);

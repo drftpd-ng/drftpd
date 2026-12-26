@@ -111,6 +111,9 @@ std::string listDirectory(const Listing &listing, const std::string &path, Style
     Master &master = listing.call.master;
     std::vector<Entry> content = master.files.list(listing.user, path);
     std::vector<Entry> added = master.plugins.listingEntries(path, content);
+    if (std::optional<Entry> reason = master.nukes.reasonEntry(path)) {
+        added.push_back(*reason);
+    }
     bool marksOffline = master.config()->isTrue("files.offline.enabled", true);
     std::string text = style == Style::List ? "total 0\r\n" : "";
     auto print = [&](const Entry &e) {

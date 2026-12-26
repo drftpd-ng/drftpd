@@ -50,6 +50,7 @@ private:
 struct Section {
     std::string name, path, color = "15";
     std::string current; // the directory of today when it is dated, else the path
+    bool isDated = false;
 };
 
 class Sections {
@@ -58,6 +59,7 @@ public:
     static std::shared_ptr<const Sections> load(const Properties &masterConfig);
 
     std::vector<Section> all(Vfs &vfs) const; // sorted by name
+    std::optional<Section> named(const std::string &name, Vfs &vfs) const;
     /** The section that a directory belongs to. */
     std::optional<Section> of(const std::string &directory) const;
 

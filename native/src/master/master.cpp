@@ -51,7 +51,7 @@ int64_t currentHour() {
 
 Master::Master(const Properties &config)
     : accounts("userdata", configuredFormat(), commitDelay(config)),
-      vfs("userdata/vfs", commitDelay(config)), slaves("userdata", vfs, config), files(*this), plugins(*this),
+      vfs("userdata/vfs", commitDelay(config)), slaves("userdata", vfs, config), files(*this), nukes(*this, "userdata"), plugins(*this),
       _addresses(BindAddresses::resolve(config, "master.ip")),
       _dataAddresses(BindAddresses::resolveRole(config, "master.data.ip", _addresses)), _lastHour(currentHour()) {
     _settings.config = std::make_shared<Properties>(config);
@@ -62,6 +62,8 @@ Master::Master(const Properties &config)
     addSiteCommands(commands);
     addUserCommands(commands);
     addSlaveCommands(commands);
+    addNukeCommands(commands);
+    addAccountRuleCommands(commands);
 
     std::string clients = trim(config.get("ssl.client_auth", "none"));
     if (!equalsIgnoreCase(clients, "none") && !equalsIgnoreCase(clients, "want") && !equalsIgnoreCase(clients, "need")
@@ -139,6 +141,7 @@ std::vector<std::string> Master::loadSettings(bool all) {
         store(&Settings::config, std::make_shared<Properties>(Properties::loadConfig("master.conf")));
     });
     attempt("perms.conf", [&] { store(&Settings::permissions, Permissions::load()); });
+    attempt("The rules for accounts", [&] { store(&Settings::accountRules, AccountRules::load()); });
     attempt("The theme", [&] { store(&Settings::theme, std::make_shared<Theme>(configPath("themes/ftp"))); });
     attempt("sections.conf", [&] { store(&Settings::sections, Sections::load(*config())); });
     attempt("The choice of a slave", [&] {
@@ -219,6 +222,11 @@ std::vector<std::string> Master::reload() {
 std::shared_ptr<const Properties> Master::config() const {
     std::lock_guard lock(_mutex);
     return _settings.config;
+}
+
+std::shared_ptr<const AccountRules> Master::accountRules() const {
+    std::lock_guard lock(_mutex);
+    return _settings.accountRules;
 }
 
 std::shared_ptr<const Permissions> Master::permissions() const {
@@ -322,6 +330,9 @@ void Master::checkHour() {
         time_t now = time(nullptr);
         tm local{};
         localtime_r(&now, &local);
+        if (local.tm_hour == 0) {
+            accountRules()->treatExpired(accounts);
+        }
         accounts.newHour(local, weekStartsOnMonday());
         slaves.newHour(local, weekStartsOnMonday());
         plugins.publish({plugin::Event::NewHour});

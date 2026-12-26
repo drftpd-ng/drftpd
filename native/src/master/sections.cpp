@@ -176,6 +176,7 @@ std::shared_ptr<const Sections> Sections::load(const Properties &masterConfig) {
 Section Sections::today(const Configured &configured) {
     Section section = configured.section;
     section.current = section.path;
+    section.isDated = configured.date.has_value();
     if (configured.date) {
         time_t now = time(nullptr);
         tm local{};
@@ -183,6 +184,15 @@ Section Sections::today(const Configured &configured) {
         section.current = resolvePath(section.path, configured.date->format(local));
     }
     return section;
+}
+
+std::optional<Section> Sections::named(const std::string &name, Vfs &vfs) const {
+    for (const Section &section : all(vfs)) {
+        if (equalsIgnoreCase(section.name, name)) {
+            return section;
+        }
+    }
+    return std::nullopt;
 }
 
 std::vector<Section> Sections::all(Vfs &vfs) const {
@@ -194,7 +204,7 @@ std::vector<Section> Sections::all(Vfs &vfs) const {
     } else {
         for (const Entry &entry : vfs.list("/")) {
             if (entry.isDirectory()) {
-                sections.push_back({entry.name, entry.path, "15", entry.path});
+                sections.push_back({entry.name, entry.path, "15", entry.path, false});
             }
         }
     }
@@ -208,7 +218,7 @@ std::optional<Section> Sections::of(const std::string &directory) const {
     if (!_isConfigured) {
         std::string name = directory.substr(std::min<size_t>(1, directory.size()));
         name = name.substr(0, name.find('/'));
-        return name.empty() ? std::nullopt : std::optional(Section{name, "/" + name, "15", "/" + name});
+        return name.empty() ? std::nullopt : std::optional(Section{name, "/" + name, "15", "/" + name, false});
     }
     const Configured *best = nullptr;
     for (const Configured &configured : _sections) {

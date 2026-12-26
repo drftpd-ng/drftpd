@@ -609,7 +609,15 @@ Reply showUser(Call &call) {
     if (!user) {
         return {200, "User " + call.argument + " not found"};
     }
-    return replies::ok().add(call.master.theme()->format("user", Session::values(user)));
+    Reply reply = replies::ok().add(call.master.theme()->format("user", Session::values(user)));
+    int number = 0;
+    for (const std::string &note : AccountRules::notes(*user)) {
+        reply.add(call.session.text("note", {{"number", std::to_string(++number)}, {"note", note}}));
+    }
+    if (std::optional<int64_t> end = AccountRules::expires(*user)) {
+        reply.add(call.session.text("expireduser", {{"expiredate", formatDate(*end)}}));
+    }
+    return reply;
 }
 
 template<typename T> void sortByName(std::vector<T> &all) {

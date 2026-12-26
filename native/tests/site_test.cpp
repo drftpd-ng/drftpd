@@ -357,6 +357,62 @@ void testUsers(Client &ftp, int port) {
     CHECK_EQUAL(bob.command("MKD /bobs").substr(0, 3), "257");
 }
 
+void testNukes(Client &ftp) {
+    std::string content(100000, 'x'), listing;
+    ftp.command("MKD /NK");
+    ftp.command("MKD /NK/rel");
+    ftp.command("MKD /NK/rel/CD1");
+    CHECK_EQUAL(ftp.transfer("STOR /NK/rel/CD1/file", content, true).substr(0, 3), "226");
+    CHECK_EQUAL(ftp.command("SITE CHOWN bob /NK/rel/CD1/file").substr(0, 3), "200");
+    CHECK_EQUAL(ftp.command("SITE CHANGE bob credits 1MB").substr(0, 3), "200");
+    CHECK_EQUAL(ftp.command("SITE NUKES"), "200- Nukelog empty.\n200 Command okay");
+    CHECK_EQUAL(ftp.command("SITE NUKE /NK/rel").substr(0, 3), "501");
+    CHECK_EQUAL(ftp.command("SITE NUKE /NK/rel -1 x").substr(0, 3), "501");
+    CHECK_EQUAL(ftp.command("SITE NUKE /NK/none 2 x").substr(0, 3), "550");
+    CHECK_EQUAL(ftp.command("SITE NUKE / 2 x").substr(0, 3), "500");
+    std::string answer = ftp.command("SITE NUKE /NK/rel 2 not a good one");
+    CHECK(answer.ends_with("200 Nuke succeeded") && contains(answer, "bob/NoGroup with 400.0KB"));
+    CHECK(contains(ftp.command("SITE USER bob"), "Credits: 600.0KB"));
+    CHECK(contains(ftp.command("SITE NUKES NK"), "Path: /NK/rel - Multiplier: 2"));
+    CHECK(ftp.transfer("LIST /NK/[NUKED]-rel", listing, false).starts_with("226"));
+    CHECK(contains(listing, "REASON-not a good one"));
+    CHECK(contains(ftp.command("MKD /NK/rel"), "already nuked for 'not a good one'"));
+    CHECK_EQUAL(ftp.command("SITE UNNUKE /NK/rel sorry").substr(0, 4), "200-");
+    CHECK(contains(ftp.command("SITE USER bob"), "Credits: 1.0MB"));
+    CHECK_EQUAL(ftp.command("SITE UNNUKE /NK/rel").substr(0, 3), "500");
+    CHECK_EQUAL(ftp.command("SIZE /NK/rel/CD1/file"), "213 100000");
+    CHECK_EQUAL(ftp.command("SITE NUKE /NK/rel 0").substr(0, 4), "200-");
+    CHECK_EQUAL(ftp.command("SITE WIPE -r /NK").substr(0, 3), "200");
+    CHECK(contains(ftp.command("SITE NUKESCLEAN"), "Removed 1 invalid"));
+    ftp.command("SITE CHANGE bob credits 0B");
+}
+
+void testAccountRules(Client &ftp, int port) {
+    CHECK(contains(ftp.command("SITE ADDUSER eve abc"), "Unable to add PASSWORD"));
+    CHECK(contains(ftp.command("SITE CHPASS bob abc"), "Unable to add PASSWORD"));
+    CHECK(contains(ftp.command("SITE ADDUSER eve ABcd1efgh! *@*"), "Unable to add IP"));
+    CHECK(contains(ftp.command("SITE ADDIP bob *@10.0.0.0/8"), "Unable to add IP"));
+    CHECK(contains(ftp.command("SITE ADDIP bob *@10.0.0.0/33"), "the prefix length must be"));
+    CHECK(contains(ftp.command("SITE SLAVE s1 ADDMASK *"), "Unable to add IP"));
+    CHECK(!contains(ftp.command("SITE USERS"), "eve"));
+    CHECK_EQUAL(ftp.command("SITE ADDNOTE bob is nice"), "200 Note Added");
+    CHECK(contains(ftp.command("SITE USER bob"), "Note #1 - is nice."));
+    CHECK_EQUAL(ftp.command("SITE DELNOTE bob 2").substr(0, 3), "500");
+    CHECK_EQUAL(ftp.command("SITE DELNOTE bob 1"), "200 Note Removed");
+    CHECK_EQUAL(ftp.command("SITE SETEXPIRE bob soon").substr(0, 3), "501");
+    CHECK_EQUAL(ftp.command("SITE SETEXPIRE bob 2020-01-31").substr(0, 3), "200");
+    CHECK(contains(ftp.command("SITE USER bob"), "Expires: Fri Jan 31 "));
+    {
+        Client bob(port);
+        bob.secure();
+        CHECK(!bob.login("bob", "ABcd1efgh!"));
+    }
+    CHECK_EQUAL(ftp.command("SITE REMOVEEXPIRE bob").substr(0, 3), "200");
+    Client bob(port);
+    bob.secure();
+    CHECK(bob.login("bob", "ABcd1efgh!"));
+}
+
 void testPlugin(Client &ftp, const fs::path &config) {
     std::string data = "x";
     ftp.command("CWD /dir");
@@ -527,6 +583,8 @@ void test(const fs::path &programs, const fs::path &source, const fs::path &site
         }
         testFiles(ftp);
         testUsers(ftp, port);
+        testNukes(ftp);
+        testAccountRules(ftp, port);
         testPlugin(ftp, master / "config");
         testZipscript(ftp);
         CHECK_EQUAL(running.end(SIGTERM), 0);

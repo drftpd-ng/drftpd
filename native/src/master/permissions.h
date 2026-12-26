@@ -35,6 +35,7 @@ public:
 
     bool allows(const User *user, const Accounts &accounts) const; // null: not logged in
     bool empty() const { return _tokens.empty(); }
+    bool isForAll() const { return _tokens == std::vector<std::string>{"*"}; }
 
 private:
     std::vector<std::string> _tokens;

@@ -56,6 +56,7 @@ private:
 
 /** config/<name>, below $DRFTPD_CONFIG_PATH when it is set. */
 std::string configPath(const std::string &name);
+std::string loadConfigFile(const std::string &name); // or its .dist; throws std::runtime_error
 /** A file of config/themes/text, or its .dist. Throws std::runtime_error. */
 std::string loadText(const std::string &name);
 

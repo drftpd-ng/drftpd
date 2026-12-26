@@ -135,6 +135,8 @@ public:
     /** The transfer belongs to the file until transferEnded(). */
     void transferStarted(const Ref &file, const std::shared_ptr<ActiveTransfer> &transfer);
     void transferEnded(const Ref &file, const std::shared_ptr<ActiveTransfer> &transfer);
+    /** Of all files in the directory, and below it. */
+    void abortTransfers(const std::string &directory, const std::string &reason);
     /** Where the file is now; empty when it was deleted. */
     std::string pathOf(const Ref &file);
     /** The same file, wherever it is now; nothing when it was deleted, even if a new one has its name. */
@@ -200,6 +202,7 @@ private:
     void checkFree(Dir &parent, const std::string &name) const;
     void attach(Dir &parent, const Ref &node, bool updateLastModified);
     void detach(const Ref &node);
+    static void collect(const Node &node, std::vector<std::shared_ptr<ActiveTransfer>> &transfers);
     void discard(const Ref &node, std::vector<std::shared_ptr<ActiveTransfer>> &transfers);
     void changeSize(Dir &dir, int64_t change);
     void changeCounts(Dir &dir, const std::map<const std::string *, int> &counts, int sign);

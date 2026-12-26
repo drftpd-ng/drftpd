@@ -105,6 +105,8 @@ The interface can still change until 6.0 is released.
 - `SITE HELP` also finds the commands of `SITE` when `SITE` is part of the search.
 - After an upload, zipscript shows the tags of that MP3 or FLAC file, not those of the first one of the release.
 - After a resumed upload, zipscript checks the whole file.
+- `SITE NUKE` shows the release without the path of its section, and `SITE UNNUKE` its new name.
+- An invalid line in `securepass.conf` or `ipsecurity.conf` stops the start, it is not skipped.
 - `SITE RESCAN` leaves out files that are still being uploaded, also checks directories that have only zip files, and
   stops with `ABOR`.
 
@@ -132,6 +134,8 @@ The interface can still change until 6.0 is released.
 | `vfs`, `files`, `metadata`, `json` | the file system and what is stored of it |
 | `accounts`, `passwords`, `permissions`, `pattern` | users, groups, `perms.conf` |
 | `slaves`, `selection` | the slaves, and which one gets a transfer |
+| `accountrules` | the rules for passwords and masks, expiry dates and notes of users |
+| `nukes` | `SITE NUKE` and what belongs to it, `SITE APPROVE` |
 | `sections` | `sections.conf` and the directories of dated sections |
 | `plugins` | loads plugins and does what they ask for |
 | `text` | themes, sizes, times |

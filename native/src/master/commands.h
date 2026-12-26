@@ -136,5 +136,7 @@ void addLoginCommands(Commands &commands);
 void addSiteCommands(Commands &commands);
 void addUserCommands(Commands &commands);
 void addSlaveCommands(Commands &commands);
+void addNukeCommands(Commands &commands);
+void addAccountRuleCommands(Commands &commands);
 
 } // namespace drftpd

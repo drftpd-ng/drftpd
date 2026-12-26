@@ -64,6 +64,8 @@ public:
     /** Not a newer one that has its name now: then this throws VfsError::NotFound. */
     void remove(const Entry &entry) const;
     void move(const Entry &from, const std::string &to) const;
+    /** A directory is merged into one that is there already. */
+    void moveOrMerge(const Entry &from, const std::string &to) const;
     /** The entry, and all that is below it. */
     void walk(const Entry &entry, const std::function<void(const Entry &)> &visit) const;
 

@@ -17,10 +17,12 @@
  */
 #pragma once
 
+#include "accountrules.h"
 #include "accounts.h"
 #include "commands.h"
 #include "connections.h"
 #include "files.h"
+#include "nukes.h"
 #include "permissions.h"
 #include "plugins.h"
 #include "sections.h"
@@ -55,6 +57,7 @@ public:
     // ---- settings; what is returned stays valid after a reload ----
     std::shared_ptr<const Properties> config() const;
     std::shared_ptr<const Permissions> permissions() const;
+    std::shared_ptr<const AccountRules> accountRules() const;
     std::shared_ptr<const Theme> theme() const;
     std::shared_ptr<const Sections> sections() const;
     /** up, down, jobup or jobdown */
@@ -66,6 +69,7 @@ public:
     Vfs vfs;
     Slaves slaves;
     const Files files;
+    Nukes nukes;
     Commands commands;
     Plugins plugins;
     /** For control connections and listings; null without a keystore. */
@@ -82,6 +86,7 @@ private:
     struct Settings {
         std::shared_ptr<const Properties> config;
         std::shared_ptr<const Permissions> permissions;
+        std::shared_ptr<const AccountRules> accountRules;
         std::shared_ptr<const Theme> theme;
         std::shared_ptr<const Sections> sections;
         std::map<std::string, std::shared_ptr<const Selection>> selections;
