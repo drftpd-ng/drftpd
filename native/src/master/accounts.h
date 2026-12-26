@@ -147,6 +147,8 @@ public:
 
     /** Whether a connection from the address could be one of a user, and whether that takes an ident lookup. */
     bool knowsAddress(const Address &address, bool &needsIdent) const;
+    /** With the reply of that lookup. */
+    bool knowsAddress(const Address &address, const std::string &ident) const;
 
     /** Called at the start of each hour; begins new days, weeks, months and years. */
     void newHour(const tm &local, bool weekStartsOnMonday);
@@ -161,6 +163,7 @@ private:
     static void checkNewName(const std::string &kind, const std::string &name);
     void checkUserName(const std::string &name, const std::string &except) const;
     void addGroup(const std::string &name);
+    std::vector<HostMask> allMasks() const;
 
     const std::string _users, _groups;
     const int64_t _delay;

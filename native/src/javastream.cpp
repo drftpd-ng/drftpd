@@ -360,6 +360,9 @@ ValuePtr Reader::contentOf(uint8_t tag, int depth) {
             auto value = std::make_shared<Value>();
             value->kind = Value::Object;
             value->text = desc->name;
+            for (DescPtr base = desc->super; base; base = base->super) {
+                value->bases.push_back(base->name);
+            }
             _handles.push_back({value, nullptr});
             classData(desc, *value, depth);
             return value;

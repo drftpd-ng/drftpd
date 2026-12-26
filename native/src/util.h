@@ -58,6 +58,8 @@ struct IgnoreCaseLess {
 
 /** "5GB", "1.5 GiB", "500": the sizes of the .conf files (Bytes.parseBytes). Throws std::invalid_argument. */
 int64_t parseBytes(const std::string &s);
+/** Milliseconds from "500ms", "10s", "5m" or a plain number of them. Throws std::invalid_argument. */
+int64_t parseDuration(const std::string &s);
 
 // ---- time ----
 int64_t nowMillis(); // wall clock, as sent between master and slave

@@ -587,24 +587,36 @@ bool Accounts::isGroupAdminOf(const User &admin, const User &other) const {
     return false;
 }
 
-bool Accounts::knowsAddress(const Address &address, bool &needsIdent) const {
+std::vector<HostMask> Accounts::allMasks() const {
+    std::lock_guard lock(_mutex);
     std::vector<HostMask> masks;
-    {
-        std::lock_guard lock(_mutex);
-        for (const auto &[name, user] : _userMap) {
+    for (const auto &[name, user] : _userMap) {
+        if (!user.value.isDeleted()) {
             masks.insert(masks.end(), user.value.masks.begin(), user.value.masks.end());
         }
     }
+    return masks;
+}
+
+bool Accounts::knowsAddress(const Address &address, bool &needsIdent) const {
     std::optional<std::string> hostName;
     bool known = false;
     needsIdent = false;
-    for (const HostMask &mask : masks) {
+    for (const HostMask &mask : allMasks()) {
         if (mask.matchesHost(address, hostName)) {
             known = true;
             needsIdent = needsIdent || mask.needsIdent();
         }
     }
     return known;
+}
+
+bool Accounts::knowsAddress(const Address &address, const std::string &ident) const {
+    std::optional<std::string> hostName;
+    std::vector<HostMask> masks = allMasks();
+    return std::any_of(masks.begin(), masks.end(), [&](const HostMask &mask) {
+        return mask.matchesIdent(ident) && mask.matchesHost(address, hostName);
+    });
 }
 
 void Accounts::newHour(const tm &local, bool weekStartsOnMonday) {

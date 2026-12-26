@@ -102,6 +102,7 @@ struct Value {
     enum Kind { String, Object, Array, Enum } kind = Object;
     std::string text;                      // String: the text; Enum: its name; otherwise the name of the class
     std::string data;                      // Array of bytes: its content
+    std::vector<std::string> bases;        // Object: the names of its superclasses
     std::map<std::string, ValuePtr> fields; // Object: the fields that hold objects (null when they are null)
     std::map<std::string, int64_t> numbers; // Object: the primitive fields, the bits of a float or double
     std::vector<ValuePtr> items;           // Array of objects: the elements; Object: what a writeObject method wrote

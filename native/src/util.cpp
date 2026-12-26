@@ -286,6 +286,18 @@ int64_t parseBytes(const std::string &text) {
     return value <= -9223372036854775808.0L ? INT64_MIN : int64_t(value);
 }
 
+int64_t parseDuration(const std::string &text) {
+    size_t unit = std::min(text.find_first_not_of("+-0123456789"), text.size());
+    int64_t value = parseLong(text.substr(0, unit));
+    std::string name = text.substr(unit);
+    for (auto [suffix, factor] : {std::pair("", 1), {"ms", 1}, {"s", 1000}, {"m", 60000}}) {
+        if (equalsIgnoreCase(name, suffix)) {
+            return value * factor;
+        }
+    }
+    throw std::invalid_argument("Invalid time: " + text);
+}
+
 int64_t nowMillis() {
     return std::chrono::duration_cast<std::chrono::milliseconds>(
             std::chrono::system_clock::now().time_since_epoch()).count();

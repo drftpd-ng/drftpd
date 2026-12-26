@@ -45,8 +45,10 @@ add_library(slavecore STATIC src/diskselection.cpp src/http.cpp src/media.cpp sr
         src/zipscript.cpp)
 target_link_libraries(slavecore PUBLIC common)
 
-add_library(mastercore STATIC src/master/accounts.cpp src/master/json.cpp src/master/metadata.cpp
-        src/master/passwords.cpp src/master/pattern.cpp src/master/permissions.cpp src/master/vfs.cpp)
+add_library(mastercore STATIC src/master/accounts.cpp src/master/connections.cpp src/master/json.cpp src/master/metadata.cpp
+        src/master/passwords.cpp src/master/pattern.cpp src/master/permissions.cpp src/master/selection.cpp
+        src/master/slaves.cpp src/master/text.cpp
+        src/master/vfs.cpp)
 target_include_directories(mastercore PUBLIC src/master)
 target_link_libraries(mastercore PUBLIC common)
 
