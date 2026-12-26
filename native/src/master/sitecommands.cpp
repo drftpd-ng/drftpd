@@ -36,7 +36,7 @@ std::optional<Reply> feat(Call &call) {
         text += " AUTH TLS\r\n CPSV\r\n PBSZ\r\n SSCN\r\n";
     }
     for (const char *feature : {"PRET", "EPRT", "EPSV", "EPSV ADDRESS", "CLNT", "NOOP",
-            "MLST type*,x.crc32*,size*,modify*,unix.owner*,unix.group*,x.slaves*,x.xfertime*"}) {
+            "MLST type*,x.crc32*,size*,modify*,unix.owner*,unix.group*,x.slaves*,x.xfertime*", "SITE XDUPE"}) {
         text += std::string(" ") + feature + "\r\n";
     }
     call.session.printText(text + "211 End\r\n");

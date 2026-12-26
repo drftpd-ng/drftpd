@@ -6,7 +6,7 @@ This is where DrFTPD 6.0 is written. The plan and the open questions are in
 - `drftpd-slave` connects to the unchanged Java master of 5.0, or to the C++ master, in place of a Java slave.
 - `drftpd-master` has the core of the master: users and groups, permissions, the file system, slaves, FTP with TLS,
   and the `SITE` commands of the core. It works on the data of a 5.0 site, with slaves in C++ or Java. Of the bundled
-  plugins it has zipscript; the others (sitebot, statistics, nukes and so on) are not converted yet.
+  plugins it has zipscript, autonuke and statistics; the others (sitebot, jobs and so on) are not converted yet.
 
 Both are development versions: try them on a test site, the master on a copy of the site.
 
@@ -70,6 +70,7 @@ They are part of `drftpd-master`, and use the configuration, themes and data of 
 - **zipscript**: checks uploads against the `.sfv`, zip files and the audio rules; status bar, missing files, race
   results, MP3, FLAC and DIZ information, the `.m3u` and race files, and `SITE RESCAN`. Still missing: the messages
   for IRC, which come with the sitebot, and the fields for the search index.
+- **statistics**: `SITE ALUP`, `GALUP`, `STATS`, `TRAFFIC` and the like, and the credit limits. Part of the master, always on.
 - **autonuke**: nukes incomplete and empty releases, and those without a file that they need. Without the messages for
   IRC, too. `interval` in `autonuke.conf` is the time between two checks in seconds (default 60).
 
@@ -107,6 +108,7 @@ The interface can still change until 6.0 is released.
 - `SITE HELP` also finds the commands of `SITE` when `SITE` is part of the search.
 - After an upload, zipscript shows the tags of that MP3 or FLAC file, not those of the first one of the release.
 - After a resumed upload, zipscript checks the whole file.
+- `SITE STATUS` has no `vm`, `classes`, `gc` and `cm`, which are about Java.
 - `SITE NUKE` shows the release without the path of its section, and `SITE UNNUKE` its new name.
 - An invalid line in `securepass.conf` or `ipsecurity.conf` stops the start, it is not skipped.
 - `SITE RESCAN` leaves out files that are still being uploaded, also checks directories that have only zip files, and

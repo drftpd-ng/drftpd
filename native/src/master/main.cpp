@@ -16,6 +16,7 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 #include "master.h"
+#include "systeminfo.h"
 
 #include <csignal>
 #include <cstdio>
@@ -49,6 +50,7 @@ int main(int argc, char **argv) {
         mkdir("logs", 0777);
         logOpen("logs/master.log", p.isTrue("log.debug", false) ? LogLevel::Debug : LogLevel::Info);
         logInfo(displayVersion() + " master starting (C++)");
+        primeSystemInfo();
         Master master(p);
         master.start();
         std::thread waiting([&master, endSignals] {

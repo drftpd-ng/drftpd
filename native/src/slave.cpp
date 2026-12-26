@@ -253,7 +253,12 @@ void Slave::registerBasic() {
     add("maxpath", [this](const Command &c) { send(message::maxPath(c.index, _maxPath)); });
     add("checkSSL", [this](const Command &c) { send(message::sslCheck(c.index, _dataTls != nullptr)); });
     add("sysinfo", [this](const Command &c) {
-        send(message::systemInfo(c.index, collectSystemInfo(_storage.roots())));
+        SystemInfo info = collectSystemInfo();
+        info.runtime = "none (C++ slave)";
+        for (const RootPtr &root : _storage.roots()) {
+            info.roots.push_back(rootInfo(root->path()));
+        }
+        send(message::systemInfo(c.index, info));
     });
     add("shutdown", [](const Command &) {
         logInfo("The master has requested that I shutdown");

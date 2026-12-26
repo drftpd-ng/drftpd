@@ -63,6 +63,8 @@ Master::Master(const Properties &config)
     addUserCommands(commands);
     addSlaveCommands(commands);
     addNukeCommands(commands);
+    addStatsCommands(commands);
+    addStatusCommands(commands);
     addAccountRuleCommands(commands);
 
     std::string clients = trim(config.get("ssl.client_auth", "none"));

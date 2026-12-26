@@ -682,9 +682,83 @@ Reply transfer(Call &call, bool isUpload) {
     }
 }
 
+// ---- SITE XDUPE: which files are there already, when one of them is sent ----
+
+Reply siteXdupe(Call &call) {
+    int &mode = call.session.dupeMode;
+    if (call.argument.empty()) {
+        return {200, mode == 0 ? "Extended dupe mode is disabled."
+                : "Extended dupe mode " + std::to_string(mode) + " is enabled."};
+    }
+    int64_t wanted;
+    try {
+        wanted = parseLong(call.argument);
+    } catch (const std::invalid_argument &) {
+        return replies::syntaxError();
+    }
+    if (wanted < 0 || wanted > 4) {
+        return replies::badParameter();
+    }
+    mode = int(wanted);
+    return {200, "Activated extended dupe mode " + std::to_string(mode) + "."};
+}
+
+/** The names as the mode wants them: on lines of at most 66 characters (1, 2) or 1010 (4), or as they are (3). */
+std::vector<std::string> dupeLines(int mode, const std::vector<Entry> &files) {
+    constexpr size_t SHORT = 66, LONG = 1010;
+    std::vector<std::string> lines;
+    std::string line; // of more than one name
+    for (const Entry &file : files) {
+        if (!file.isFile()) {
+            continue;
+        }
+        const std::string &name = file.name;
+        if (mode == 3 || (mode == 2 && name.size() <= SHORT)) {
+            lines.push_back(name);
+        } else if ((mode == 1 || mode == 2) && name.size() > SHORT) {
+            lines.push_back(name.substr(0, SHORT - 1));
+        } else if (mode == 1 && name.size() + line.size() > SHORT) {
+            lines.push_back(line);
+            line = name;
+        } else if (mode == 1 || (mode == 4 && line.size() + name.size() <= LONG)) {
+            line += (line.empty() ? "" : " ") + name;
+        }
+    }
+    if (!line.empty()) {
+        lines.push_back(line);
+    }
+    return lines;
+}
+
+std::optional<Reply> refuseDupe(Call &call) {
+    std::string name = call.argument;
+    if (call.name == "PRET") {
+        if (!equalsIgnoreCase(name.substr(0, 5), "STOR ")) {
+            return std::nullopt;
+        }
+        name = trim(name.substr(5));
+    }
+    const std::string directory = call.session.directory();
+    if (name.empty() || !call.master.vfs.find(resolvePath(directory, name))) {
+        return std::nullopt;
+    }
+    Reply reply = replies::exists();
+    try {
+        for (const std::string &line : dupeLines(call.session.dupeMode, call.master.files.list(call.account(), directory))) {
+            reply.add("X-DUPE: " + line);
+        }
+    } catch (const VfsError &) { // the directory is gone
+        return std::nullopt;
+    }
+    return reply;
+}
+
 } // namespace
 
 void addTransferCommands(Commands &commands) {
+    commands.add("XDupe.doSITE_XDUPE", siteXdupe);
+    commands.before("STOR", 10, refuseDupe);
+    commands.before("PRET", 10, refuseDupe);
     const std::pair<const char *, Reply (*)(Call &)> all[] = {{"PBSZ", pbsz}, {"PROT", prot}, {"SSCN", sscn},
             {"TYPE", type}, {"REST", rest}, {"SYST", syst}, {"PORT", port}, {"EPRT", eprt}, {"PASVandCPSV", pasv},
             {"EPSV", epsv}, {"PRET", pret}, {"STRU", [](Call &call) { return only(call, "F"); }},

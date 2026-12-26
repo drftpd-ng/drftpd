@@ -99,7 +99,5 @@ private:
 };
 
 /** The state of this machine and process for SITE SLAVES and the like. */
-SystemInfo collectSystemInfo(const std::vector<RootPtr> &roots);
-void primeSystemInfo(); // the CPU load is measured since the previous call
 
 } // namespace drftpd

@@ -24,20 +24,8 @@ namespace drftpd {
 
 namespace {
 
-std::vector<std::string> certificatesOf(const User &user) {
-    std::vector<std::string> all;
-    for (const std::string &entry : split(user.text("cert_fingerprints"), ' ')) { // "fingerprint|date"
-        std::string fingerprint = canonicalFingerprint(entry.substr(0, entry.find('|')));
-        if (!fingerprint.empty()) {
-            all.push_back(fingerprint);
-        }
-    }
-    return all;
-}
-
 bool hasShownCertificateOf(const Session &session, const User &user) {
-    std::vector<std::string> all = certificatesOf(user);
-    return !session.certificate.empty() && std::find(all.begin(), all.end(), session.certificate) != all.end();
+    return !session.certificate.empty() && user.hasCertificate(session.certificate);
 }
 
 std::optional<Reply> checkCertificate(Call &call, const User &user) {
@@ -297,9 +285,101 @@ std::optional<Reply> auth(Call &call) {
     return std::nullopt;
 }
 
+// ---- SITE CERT: the certificates of the own account ----
+
+std::string shownFingerprint(const std::string &fingerprint) {
+    return "SHA256:" + fingerprint;
+}
+
+Reply addCertificate(Call &call, const User &user) {
+    const std::string &fingerprint = call.session.certificate;
+    if (!Permission(call.setting("selfadd", "=siteop")).allows(&user, call.master.accounts)) {
+        return replies::denied();
+    }
+    if (fingerprint.empty()) {
+        return {550, "No client certificate on this connection"};
+    }
+    if (call.session.isBouncer) { // it can be the certificate of the bouncer, the same for all its users
+        return {550, "Not possible through a bouncer, ask a siteop to add your certificate"};
+    }
+    Reply reply(200, "Certificate added to your account");
+    call.master.accounts.update(user.name, [&](User &u) {
+        if (u.hasCertificate(fingerprint)) {
+            reply = Reply(200, "This certificate is already on your account");
+        } else if (u.certificates().size() >= User::MAX_CERTIFICATES) {
+            reply = Reply(550, "An account can hold at most " + std::to_string(User::MAX_CERTIFICATES) + " certificates");
+        } else {
+            u.addCertificate(fingerprint);
+            reply.add(shownFingerprint(fingerprint));
+        }
+    });
+    return reply;
+}
+
+Reply removeCertificate(Call &call, const User &user, const std::string &text) {
+    std::string fingerprint = canonicalFingerprint(text);
+    if (fingerprint.empty()) {
+        return {501, "Not a SHA-256 fingerprint (64 hex digits)"};
+    }
+    Reply reply(550, "This certificate is not on your account");
+    call.master.accounts.update(user.name, [&](User &u) {
+        if (u.hasCertificate(fingerprint)) {
+            u.removeCertificate(fingerprint);
+            reply = Reply(200, "Certificate removed from your account");
+        }
+    });
+    return reply;
+}
+
+Reply listCertificates(Call &call, User user, const std::string &name) {
+    if (!name.empty() && name != user.name) {
+        if (!user.isAdmin()) {
+            return replies::denied();
+        }
+        std::optional<User> other = call.master.accounts.user(name);
+        if (!other) {
+            return {550, "User " + name + " not found"};
+        }
+        user = *other;
+    }
+    std::vector<User::Certificate> all = user.certificates();
+    Reply reply(200, std::to_string(all.size()) + " certificate(s) on the account of " + user.name);
+    for (const auto &[fingerprint, date] : all) {
+        reply.add(shownFingerprint(fingerprint) + (date.empty() ? "" : " added " + date));
+    }
+    return reply;
+}
+
+/** [add | del <fingerprint> | list [<user>]] */
+Reply siteCert(Call &call) {
+    User user = call.account();
+    std::string argument = trim(call.argument);
+    size_t space = argument.find(' ');
+    std::string action = lowerCase(argument.substr(0, space));
+    std::string rest = space == std::string::npos ? "" : trim(argument.substr(space));
+    if (action.empty()) {
+        if (call.session.certificate.empty()) {
+            return {200, "No client certificate on this connection"};
+        }
+        return Reply(200, hasShownCertificateOf(call.session, user) ? "This certificate is on your account"
+                : "This certificate is not on your account").add(shownFingerprint(call.session.certificate));
+    }
+    if (action == "add" && rest.empty()) {
+        return addCertificate(call, user);
+    }
+    if (action == "del" && !rest.empty()) {
+        return removeCertificate(call, user, rest);
+    }
+    if (action == "list") {
+        return listCertificates(call, user, rest);
+    }
+    throw ImproperUsage();
+}
+
 } // namespace
 
 void addLoginCommands(Commands &commands) {
+    commands.add("CertificateHandler.doSITE_CERT", siteCert);
     commands.add("LoginHandler.doUSER", user);
     commands.add("LoginHandler.doPASS", pass);
     commands.add("LoginHandler.doIDNT", idnt);

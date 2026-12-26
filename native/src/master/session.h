@@ -105,6 +105,7 @@ public:
     bool encryptData = false, tlsClient = false; // PROT P, SSCN ON
     bool epsvAll = false, epsvAddress = false;
     std::string renameFrom;
+    int dupeMode = 0; // SITE XDUPE
     void resetPlan();
     /** Waits for the end, and listens to the client: ABOR ends the transfer. The function runs twice a second. */
     void waitFor(const std::shared_ptr<SlaveTransfer> &transfer, const std::string &path,

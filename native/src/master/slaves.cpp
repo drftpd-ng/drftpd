@@ -393,6 +393,7 @@ public:
     }
 
     std::atomic<bool> available{false}, remerging{true}, tlsReady{false}, paused{false};
+    std::atomic<int64_t> availableSince{0};
     std::string version, runtime, tlsText;
 
 private:
@@ -677,6 +678,7 @@ private:
                 throw gone();
             }
             available = true;
+            availableSince = nowMillis();
         }
         logInfo("Slave " + name() + " is available");
         _all.announce(SlaveEvent::Online, name(), "");
@@ -905,6 +907,11 @@ std::shared_ptr<SlaveConnection> Slave::available() const {
 bool Slave::isAvailable() const {
     auto c = connection();
     return c && c->available;
+}
+
+int64_t Slave::availableSince() const {
+    auto c = connection();
+    return c && c->available ? c->availableSince.load() : 0;
 }
 
 bool Slave::isRemerging() const {
@@ -1251,7 +1258,9 @@ void Slave::save() {
 // ---- Slaves ----
 
 Slaves::Slaves(const std::string &userdata, Vfs &vfs, const Properties &config)
-    : _directory(userdata + "/slaves"), _vfs(vfs), _config(config), _listeners(std::make_unique<Listeners>()) {
+    : _directory(userdata + "/slaves"), _vfs(vfs), _config(config),
+      _addresses(BindAddresses::resolveRole(config, "master.slave.ip", BindAddresses::resolve(config, "master.ip"))),
+      _listeners(std::make_unique<Listeners>()) {
     auto number = [&](const char *key, const char *fallback) { return parseLong(config.get(key, fallback)); };
     _pauseThreshold = size_t(number("remerge.pause.threshold", "250"));
     _resumeThreshold = size_t(number("remerge.resume.threshold", "50"));
@@ -1296,10 +1305,8 @@ Slaves::~Slaves() {
 
 void Slaves::start() {
     _stopping = false;
-    BindAddresses bind = BindAddresses::resolveRole(_config, "master.slave.ip",
-                                                    BindAddresses::resolve(_config, "master.ip"));
     int64_t port = parseLong(_config.require("master.bindport"));
-    _listeners->start(bind, int(port), "slaves", [this](Fd fd, const Address &from) {
+    _listeners->start(_addresses, int(port), "slaves", [this](Fd fd, const Address &from) {
         if (_welcoming >= MAX_HANDSHAKES) {
             logWarn("Refused the connection from " + from.text() + ": too many slaves connect at the same time");
             return;

@@ -63,6 +63,7 @@ public:
     /** up, down, jobup or jobdown */
     std::shared_ptr<const Selection> selection(const std::string &name) const;
     bool weekStartsOnMonday() const;
+    const BindAddresses &addresses() const { return _addresses; }
     const BindAddresses &dataAddresses() const { return _dataAddresses; }
 
     Accounts accounts;

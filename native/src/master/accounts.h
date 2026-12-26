@@ -95,8 +95,19 @@ struct User {
     void setText(const std::string &key, const std::string &value) { data.set(KEYS, key, Json(value)); }
     void setRatio(double ratio);
 
+    // the TLS certificates that the user logs in with: fingerprint (64 hex digits) and the day it was added
+    static constexpr size_t MAX_CERTIFICATES = 20;
+    using Certificate = std::pair<std::string, std::string>;
+    std::vector<Certificate> certificates() const;
+    bool hasCertificate(const std::string &fingerprint) const;
+    void addCertificate(const std::string &fingerprint);
+    void removeCertificate(const std::string &fingerprint);
+
     static User fromJson(const Json &json);
     Json toJson() const;
+
+private:
+    void setCertificates(const std::vector<Certificate> &all);
 };
 
 struct Group {

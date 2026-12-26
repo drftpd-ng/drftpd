@@ -21,6 +21,7 @@
 #include "media.h"
 #include "speedtest.h"
 #include "srr.h"
+#include "systeminfo.h"
 
 #include <cstdint>
 #include <map>
@@ -89,20 +90,6 @@ struct RemoteInode {
     bool directory = false;
     int64_t lastModified = 0;
     int64_t length = 0;
-};
-
-struct SystemInfo {
-    struct Root {
-        std::string path;
-        int64_t free = -1;
-        int64_t total = -1;
-        std::string fsKey;
-    };
-    std::string osName, osVersion, osArch, runtime, version;
-    int32_t processors = -1;
-    double loadAverage = -1, cpuLoad = -1, processCpuLoad = -1;
-    int64_t totalMemory = -1, freeMemory = -1, totalSwap = -1, freeSwap = -1, memoryUsed = -1, uptime = -1;
-    std::vector<Root> roots;
 };
 
 struct SfvInfo {

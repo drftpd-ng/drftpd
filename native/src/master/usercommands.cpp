@@ -272,7 +272,6 @@ void checkGroupAdminRatio(Call &call, const User &self, const std::vector<User> 
 
 /** Adds or removes the certificate that logs a user in. */
 void changeCertificate(Call &call, const User &user, const std::string &action, const std::string &text) {
-    constexpr size_t MAX_PER_USER = 20;
     std::string fingerprint = canonicalFingerprint(text);
     if (fingerprint.empty()) {
         throw Refusal{Reply(501, "Not a SHA-256 fingerprint (64 hex digits)")};
@@ -282,28 +281,18 @@ void changeCertificate(Call &call, const User &user, const std::string &action, 
     }
     std::optional<Refusal> refusal;
     call.master.accounts.update(user.name, [&](User &u) {
-        std::vector<std::string> entries = split(u.text("cert_fingerprints"), ' ');
-        std::erase_if(entries, [](const std::string &e) {
-            return canonicalFingerprint(e.substr(0, e.find('|'))).empty();
-        });
-        size_t removed = std::erase_if(entries, [&](const std::string &e) {
-            return canonicalFingerprint(e.substr(0, e.find('|'))) == fingerprint;
-        });
-        if (action == "add") {
-            if (removed || entries.size() >= MAX_PER_USER) {
-                refusal = Refusal{Reply(550, removed ? "This certificate is already on the account"
-                        : "An account can hold at most " + std::to_string(MAX_PER_USER) + " certificates")};
-                return;
-            }
-            entries.push_back("SHA256:" + fingerprint + "|" + formatTime(nowMillis(), "%Y-%m-%d"));
-        } else if (!removed) {
+        bool isThere = u.hasCertificate(fingerprint);
+        if (action == "del" && !isThere) {
             refusal = Refusal{Reply(550, "This certificate is not on the account")};
-            return;
-        }
-        if (entries.empty()) {
-            u.data.remove(User::KEYS, "cert_fingerprints");
+        } else if (action == "del") {
+            u.removeCertificate(fingerprint);
+        } else if (isThere) {
+            refusal = Refusal{Reply(550, "This certificate is already on the account")};
+        } else if (u.certificates().size() >= User::MAX_CERTIFICATES) {
+            refusal = Refusal{Reply(550, "An account can hold at most " + std::to_string(User::MAX_CERTIFICATES)
+                    + " certificates")};
         } else {
-            u.setText("cert_fingerprints", joined(entries, 0));
+            u.addCertificate(fingerprint);
         }
     });
     if (refusal) {

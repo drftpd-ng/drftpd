@@ -15,13 +15,18 @@
  * along with DrFTPD; if not, write to the Free Software
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
-#include "slave.h"
+#include "systeminfo.h"
 
+#include "util.h"
+
+#include <chrono>
 #include <cstdlib>
 #include <fstream>
+#include <mutex>
 #include <sstream>
 #include <sys/resource.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <sys/utsname.h>
 #include <thread>
 #include <unistd.h>
@@ -62,6 +67,7 @@ static CpuSample sampleCpu() {
 
 static std::mutex sampleMutex;
 static CpuSample lastSample;
+static double lastCpuLoad = -1, lastProcessCpuLoad = -1;
 
 void primeSystemInfo() {
     std::lock_guard lock(sampleMutex);
@@ -110,10 +116,9 @@ static void readMemory(SystemInfo &info) {
 #endif
 }
 
-SystemInfo collectSystemInfo(const std::vector<RootPtr> &roots) {
+SystemInfo collectSystemInfo() {
     SystemInfo info;
     info.version = displayVersion();
-    info.runtime = "none (C++ slave)";
     utsname name{};
     if (uname(&name) == 0) {
         info.osName = name.sysname;
@@ -129,29 +134,34 @@ SystemInfo collectSystemInfo(const std::vector<RootPtr> &roots) {
         std::lock_guard lock(sampleMutex);
         CpuSample now = sampleCpu();
         double seconds = std::chrono::duration<double>(now.at - lastSample.at).count();
-        if (now.total > lastSample.total) {
-            info.cpuLoad = double(now.busy - lastSample.busy) / double(now.total - lastSample.total);
+        if (seconds > 0.5 || lastProcessCpuLoad < 0) { // less time says little
+            if (now.total > lastSample.total) {
+                lastCpuLoad = double(now.busy - lastSample.busy) / double(now.total - lastSample.total);
+            }
+            if (seconds > 0 && info.processors > 0) {
+                lastProcessCpuLoad = (now.process - lastSample.process) / seconds / info.processors;
+            }
+            lastSample = now;
         }
-        if (seconds > 0 && info.processors > 0) {
-            info.processCpuLoad = (now.process - lastSample.process) / seconds / info.processors;
-        }
-        lastSample = now;
+        info.cpuLoad = lastCpuLoad;
+        info.processCpuLoad = lastProcessCpuLoad;
     }
     readMemory(info);
     info.uptime = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - STARTED).count();
-    for (const RootPtr &root : roots) {
-        SystemInfo::Root r;
-        r.path = root->path();
-        DiskStatus space = root->space();
-        struct stat s;
-        if (space.total > 0 && stat(r.path.c_str(), &s) == 0) {
-            r.free = space.free;
-            r.total = space.total;
-            r.fsKey = "dev:" + std::to_string(s.st_dev);
-        }
-        info.roots.push_back(r);
-    }
     return info;
+}
+
+SystemInfo::Root rootInfo(const std::string &path) {
+    SystemInfo::Root root;
+    root.path = path;
+    struct stat file;
+    struct statvfs space;
+    if (stat(path.c_str(), &file) == 0 && statvfs(path.c_str(), &space) == 0 && space.f_blocks > 0) {
+        root.free = int64_t(space.f_bavail) * int64_t(space.f_frsize);
+        root.total = int64_t(space.f_blocks) * int64_t(space.f_frsize);
+        root.fsKey = "dev:" + std::to_string(file.st_dev);
+    }
+    return root;
 }
 
 } // namespace drftpd

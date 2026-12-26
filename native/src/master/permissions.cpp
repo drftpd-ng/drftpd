@@ -170,7 +170,7 @@ void Permissions::readLine(const std::string &line) {
             bouncers.push_back(Address::resolve(host));
         }
     } else if (name == "hideinstats") {
-        // for the statistics commands, which are not in this version yet
+        hiddenInStats = Permission(words(in));
     } else if (VFS_DIRECTIVES.count(name) || VFS_DIRECTIVES.count(plain)) {
         std::string path = next("the path"), reason;
         Pattern pattern = VFS_DIRECTIVES.count(name) ? Pattern::glob(path) : Pattern(path, true);

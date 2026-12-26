@@ -411,6 +411,59 @@ void testAutoNuke(Client &ftp) {
     CHECK(!contains(ftp.command("SITE NUKES"), "/AN/good") && !contains(ftp.command("SITE NUKES"), "/AN/approved"));
 }
 
+void testStatus(Client &ftp) {
+    std::string content(30000, 'x');
+    CHECK_EQUAL(ftp.command("MKD /ST").substr(0, 3), "257");
+    CHECK_EQUAL(ftp.command("CWD /ST").substr(0, 3), "250");
+    CHECK_EQUAL(ftp.transfer("STOR a.r00", content, true).substr(0, 3), "226");
+    CHECK_EQUAL(ftp.transfer("STOR b.r00", content, true).substr(0, 3), "226");
+
+    std::string ranks = ftp.command("SITE ALUP");
+    CHECK(contains(ranks, "[ 1] drftpd") && contains(ranks, "bob"));
+    CHECK(!contains(ftp.command("SITE DAYUP 1"), "bob"));
+    CHECK(!contains(ftp.command("SITE ALUP 10 -bob"), "drftpd"));
+    CHECK(contains(ftp.command("SITE GWKUP"), "NoGroup"));
+    CHECK(contains(ftp.command("SITE TRAFFIC"), "Day Downloads"));
+    CHECK(contains(ftp.command("SITE STATS drftpd"), "MNUP"));
+    CHECK_EQUAL(ftp.command("SITE STATS nobodyx"), "200 No such user: nobodyx");
+    CHECK_EQUAL(ftp.command("SITE STATS").substr(0, 3), "501");
+
+    CHECK(contains(ftp.command("SITE NEW"), "[ 1]"));
+    CHECK_EQUAL(ftp.command("SITE NEW nosection").substr(0, 3), "501");
+    CHECK(contains(ftp.command("SITE STATUS os,cpu"), "CPU: "));
+    CHECK(contains(ftp.command("SITE STATUS network"), "1 online / 1 total"));
+    CHECK(contains(ftp.command("SITE STATUS hw"), "s1: "));
+    CHECK(contains(ftp.command("SITE STATUS hw s1"), "Root "));
+    CHECK(contains(ftp.command("SITE STATUS hw s9"), "no such slave"));
+    CHECK(contains(ftp.command("SITE SLAVEUPTIME s1"), "s1 has been online for"));
+
+    CHECK_EQUAL(ftp.command("SITE XDUPE"), "200 Extended dupe mode is disabled.");
+    CHECK(!contains(ftp.command("STOR a.r00"), "X-DUPE"));
+    CHECK_EQUAL(ftp.command("SITE XDUPE 5").substr(0, 3), "504");
+    CHECK_EQUAL(ftp.command("SITE XDUPE 3").substr(0, 3), "200");
+    CHECK(contains(ftp.command("STOR a.r00"), "X-DUPE: a.r00\n553- X-DUPE: b.r00\n553 "));
+    CHECK_EQUAL(ftp.command("SITE XDUPE 1").substr(0, 3), "200");
+    CHECK(contains(ftp.command("PRET STOR b.r00"), "X-DUPE: a.r00 b.r00\n553 "));
+    CHECK_EQUAL(ftp.command("PRET STOR c.r00").substr(0, 3), "200");
+    CHECK_EQUAL(ftp.command("SITE XDUPE 0").substr(0, 3), "200");
+
+    std::string fingerprint = "SHA256:";
+    for (int i = 0; i < 32; i++) {
+        fingerprint += "A7";
+    }
+    CHECK_EQUAL(ftp.command("SITE CERT"), "200 No client certificate on this connection");
+    CHECK_EQUAL(ftp.command("SITE CERT add").substr(0, 3), "550");
+    CHECK_EQUAL(ftp.command("SITE CHANGE drftpd cert add " + fingerprint).substr(0, 3), "200");
+    CHECK_EQUAL(ftp.command("SITE CHANGE drftpd cert add " + fingerprint).substr(0, 3), "550");
+    CHECK(contains(ftp.command("SITE CERT list"), fingerprint + " added 20"));
+    CHECK_EQUAL(ftp.command("SITE CERT del " + fingerprint).substr(0, 3), "200");
+    CHECK_EQUAL(ftp.command("SITE CERT del " + fingerprint).substr(0, 3), "550");
+    CHECK(ftp.command("SITE CERT list").starts_with("200 0 certificate(s)"));
+
+    CHECK_EQUAL(ftp.command("CWD /").substr(0, 3), "250");
+    CHECK_EQUAL(ftp.command("SITE WIPE -r /ST").substr(0, 3), "200");
+}
+
 void testAccountRules(Client &ftp, int port) {
     CHECK(contains(ftp.command("SITE ADDUSER eve abc"), "Unable to add PASSWORD"));
     CHECK(contains(ftp.command("SITE CHPASS bob abc"), "Unable to add PASSWORD"));
@@ -553,8 +606,10 @@ void test(const fs::path &programs, const fs::path &source, const fs::path &site
     fs::copy(zipscript, master / "config", fs::copy_options::recursive);
     configure(zipscript / "plugins/zipscript.conf.dist", master / "config/plugins/zipscript.conf",
             {{"sfvfirst.pathcheck", "/REL/*"}});
-    fs::copy(source / "src/plugins/autonuke/src/main/resources/master/config", master / "config",
-             fs::copy_options::recursive);
+    for (const char *plugin : {"autonuke", "statistics"}) {
+        fs::copy(source / "src/plugins" / plugin / "src/main/resources/master/config", master / "config",
+                 fs::copy_options::recursive);
+    }
     write(master / "config/plugins/autonuke.conf", "debug=false\ninterval=1\nexclude.sections=NEW\n"
             "1.type=Incomplete\n1.section=AN\n1.minage=0\n1.nuke.delay=0\n1.subdirs=^CD.$\n1.nuke.mult=3\n"
             "2.type=Empty\n2.section=AN\n2.minage=0\n");
@@ -614,6 +669,7 @@ void test(const fs::path &programs, const fs::path &source, const fs::path &site
         testUsers(ftp, port);
         testNukes(ftp);
         testAutoNuke(ftp);
+        testStatus(ftp);
         testAccountRules(ftp, port);
         testPlugin(ftp, master / "config");
         testZipscript(ftp);

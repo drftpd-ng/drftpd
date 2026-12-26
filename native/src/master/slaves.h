@@ -120,6 +120,7 @@ public:
     bool isOnline() const { return bool(connection()); }
     bool isAvailable() const; // online, and its files are known
     bool isRemerging() const;
+    int64_t availableSince() const; // 0 when it is not
 
     // ---- settings ----
     std::vector<HostMask> masks() const;
@@ -206,6 +207,9 @@ public:
     ~Slaves();
     Slaves(const Slaves &) = delete;
 
+    /** Where it waits for slaves. */
+    const BindAddresses &addresses() const { return _addresses; }
+
     void whenSomethingHappens(std::function<void(const SlaveEvent &)> f) { _listener = std::move(f); }
     /** What slaves have to understand besides the basic protocol, for plugins. Before start(). */
     void needProtocol(const std::string &name) { _protocols.push_back(name); }
@@ -249,6 +253,7 @@ private:
     const std::string _directory;
     Vfs &_vfs;
     const Properties _config;
+    const BindAddresses _addresses;
     std::shared_ptr<TlsContext> _tls;
     std::vector<std::string> _protocols{"BasicProtocol"};
     std::function<void(const SlaveEvent &)> _listener;

@@ -17,6 +17,8 @@
  */
 #include "accounts.h"
 
+#include "text.h"
+
 #include <algorithm>
 #include <charconv>
 #include <filesystem>
@@ -179,6 +181,47 @@ void User::setRatio(double ratio) {
     char text[64];
     std::string number(text, std::to_chars(text, text + sizeof text, float(ratio), std::chars_format::fixed).ptr);
     data.set(KEYS, "ratio", Json::boxed("float", number.find('.') == std::string::npos ? number + ".0" : number));
+}
+
+std::vector<User::Certificate> User::certificates() const {
+    std::vector<Certificate> all;
+    for (const std::string &entry : split(text("cert_fingerprints"), ' ')) { // "SHA256:<fingerprint>|<date>"
+        size_t bar = entry.find('|');
+        std::string fingerprint = canonicalFingerprint(entry.substr(0, bar));
+        if (!fingerprint.empty()) {
+            all.emplace_back(fingerprint, bar == std::string::npos ? "" : entry.substr(bar + 1));
+        }
+    }
+    return all;
+}
+
+bool User::hasCertificate(const std::string &fingerprint) const {
+    std::vector<Certificate> all = certificates();
+    return std::any_of(all.begin(), all.end(), [&](const Certificate &c) { return c.first == fingerprint; });
+}
+
+void User::addCertificate(const std::string &fingerprint) {
+    std::vector<Certificate> all = certificates();
+    all.emplace_back(fingerprint, formatTime(nowMillis(), "%Y-%m-%d"));
+    setCertificates(all);
+}
+
+void User::removeCertificate(const std::string &fingerprint) {
+    std::vector<Certificate> all = certificates();
+    std::erase_if(all, [&](const Certificate &c) { return c.first == fingerprint; });
+    setCertificates(all);
+}
+
+void User::setCertificates(const std::vector<Certificate> &all) {
+    std::string text;
+    for (const auto &[fingerprint, date] : all) {
+        text += (text.empty() ? "SHA256:" : " SHA256:") + fingerprint + "|" + date;
+    }
+    if (all.empty()) {
+        data.remove(KEYS, "cert_fingerprints");
+    } else {
+        setText("cert_fingerprints", text);
+    }
 }
 
 User User::fromJson(const Json &json) {

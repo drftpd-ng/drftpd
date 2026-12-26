@@ -37,12 +37,12 @@ endif()
 
 # What the slave and the master both need
 add_library(common STATIC src/crc32.cpp src/javastream.cpp src/link.cpp src/net.cpp src/requests.cpp
-        src/tls.cpp src/util.cpp)
+        src/systeminfo.cpp src/tls.cpp src/util.cpp)
 target_include_directories(common PUBLIC src ${CMAKE_CURRENT_BINARY_DIR}/generated)
 target_link_libraries(common PUBLIC OpenSSL::SSL OpenSSL::Crypto ZLIB::ZLIB Threads::Threads)
 
 add_library(slavecore STATIC src/diskselection.cpp src/http.cpp src/media.cpp src/mediainfo.cpp src/messages.cpp
-        src/slave.cpp src/speedtest.cpp src/srr.cpp src/srs.cpp src/storage.cpp src/systeminfo.cpp src/transfer.cpp
+        src/slave.cpp src/speedtest.cpp src/srr.cpp src/srs.cpp src/storage.cpp src/transfer.cpp
         src/zipscript.cpp)
 target_link_libraries(slavecore PUBLIC common)
 
@@ -51,6 +51,7 @@ add_library(mastercore STATIC src/master/accountrules.cpp src/master/accounts.cp
         src/master/logincommands.cpp src/master/master.cpp src/master/metadata.cpp src/master/passwords.cpp
         src/master/nukes.cpp src/master/pattern.cpp src/master/permissions.cpp src/master/plugins.cpp src/master/sections.cpp
         src/master/selection.cpp src/master/session.cpp src/master/sitecommands.cpp src/master/slavecommands.cpp src/master/slaves.cpp
+        src/master/statscommands.cpp src/master/statuscommands.cpp
         src/master/text.cpp src/master/transfercommands.cpp src/master/usercommands.cpp src/master/vfs.cpp
         src/plugins/audiorules.cpp src/plugins/autonuke.cpp src/plugins/bundled.cpp src/plugins/releases.cpp src/plugins/rescan.cpp
         src/plugins/zipscript.cpp src/plugins/zipscriptsettings.cpp)

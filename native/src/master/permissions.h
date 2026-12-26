@@ -80,6 +80,7 @@ public:
     int minPort = 0, maxPort = 0;
     bool hideIps = true;
     std::vector<Address> bouncers;
+    Permission hiddenInStats;
     std::optional<Permission> allowConnections, exempt;
 
 private:
