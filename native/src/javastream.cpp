@@ -145,6 +145,12 @@ void Writer::int64(int64_t v) {
     int32(int32_t(v));
 }
 
+void Writer::float32(float v) {
+    int32_t bits;
+    memcpy(&bits, &v, sizeof bits);
+    int32(bits);
+}
+
 void Writer::float64(double v) {
     int64_t bits;
     memcpy(&bits, &v, sizeof bits);

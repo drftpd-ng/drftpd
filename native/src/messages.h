@@ -18,6 +18,7 @@
 #pragma once
 
 #include "javastream.h"
+#include "media.h"
 
 #include <cstdint>
 #include <map>
@@ -133,6 +134,11 @@ std::string systemInfo(const std::string &index, const SystemInfo &info);
 std::string sfv(const std::string &index, const SfvInfo &sfv);
 std::string zipCrc(const std::string &index, bool ok);
 std::string diz(const std::string &index, const DizInfo &diz);
+std::string mp3(const std::string &index, const std::optional<Mp3Info> &info);
+std::string flac(const std::string &index, const FlacInfo &info);
+std::string imdb(const std::string &index, const std::string &nfo, int64_t checksum,
+                 const std::optional<std::string> &url);
+std::string mediaInfo(const std::string &index, const std::optional<MediaInfo> &info);
 } // namespace message
 
 } // namespace drftpd

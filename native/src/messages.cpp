@@ -131,6 +131,46 @@ const ClassDesc DizInfoClass{"org.drftpd.zipscript.common.zip.DizInfo", 61090752
 const ClassDesc AsyncResponseDizInfo{"org.drftpd.zipscript.common.zip.AsyncResponseDizInfo", 1020272664343492825L,
         PLAIN, {{'L', "_dizInfo", "Lorg/drftpd/zipscript/common/zip/DizInfo;"}}, &AsyncResponse};
 
+const ClassDesc Id3TagClass{"org.drftpd.zipscript.common.mp3.ID3Tag", -3432000074018040206LL, PLAIN,
+        {{'B', "_genre", nullptr}, {'B', "_track", nullptr}, {'L', "_album", STRING}, {'L', "_artist", STRING},
+         {'L', "_comment", STRING}, {'L', "_title", STRING}, {'L', "_year", STRING}}, nullptr};
+const ClassDesc Mp3InfoClass{"org.drftpd.zipscript.common.mp3.MP3Info", -4304391429057582170LL, PLAIN,
+        {{'I', "_bitrate", nullptr}, {'F', "_runtime", nullptr}, {'L', "_encodingtype", STRING},
+         {'L', "_id3tag", "Lorg/drftpd/zipscript/common/mp3/ID3Tag;"}, {'L', "_samplerate", STRING},
+         {'L', "_stereoMode", STRING}}, nullptr};
+const ClassDesc AsyncResponseMP3Info{"org.drftpd.zipscript.common.mp3.AsyncResponseMP3Info", 8071400306596231530LL,
+        PLAIN, {{'L', "_mp3info", "Lorg/drftpd/zipscript/common/mp3/MP3Info;"}}, &AsyncResponse};
+const ClassDesc VorbisTag{"org.drftpd.zipscript.common.flac.VorbisTag", -364753098971576457LL, PLAIN,
+        {{'I', "_track", nullptr}, {'L', "_album", STRING}, {'L', "_artist", STRING}, {'L', "_genre", STRING},
+         {'L', "_title", STRING}, {'L', "_year", STRING}}, nullptr};
+const ClassDesc FlacInfoClass{"org.drftpd.zipscript.common.flac.FlacInfo", -964668791260210802LL, PLAIN,
+        {{'I', "_channels", nullptr}, {'F', "_runtime", nullptr}, {'I', "_samplerate", nullptr},
+         {'L', "_vorbisTag", "Lorg/drftpd/zipscript/common/flac/VorbisTag;"}}, nullptr};
+const ClassDesc AsyncResponseFlacInfo{"org.drftpd.zipscript.common.flac.AsyncResponseFlacInfo",
+        -8317674972428442172LL, PLAIN, {{'L', "_flacinfo", "Lorg/drftpd/zipscript/common/flac/FlacInfo;"}},
+        &AsyncResponse};
+
+#define INTEGER "Ljava/lang/Integer;"
+const ClassDesc ImdbInfo{"org.drftpd.imdb.common.IMDBInfo", 5320735947055369802LL, PLAIN,
+        {{'J', "_checksum", nullptr}, {'Z', "_foundMovie", nullptr}, {'L', "_country", STRING},
+         {'L', "_director", STRING}, {'L', "_genres", STRING}, {'L', "_language", STRING},
+         {'L', "_nfoFileName", STRING}, {'L', "_nfoURL", STRING}, {'L', "_plot", STRING}, {'L', "_rating", INTEGER},
+         {'L', "_runtime", INTEGER}, {'L', "_score", INTEGER}, {'L', "_source", STRING}, {'L', "_title", STRING},
+         {'L', "_votes", INTEGER}, {'L', "_year", INTEGER}}, nullptr};
+const ClassDesc AsyncResponseIMDBInfo{"org.drftpd.imdb.common.AsyncResponseIMDBInfo", 6775720746277928632LL, PLAIN,
+        {{'L', "_imdb", "Lorg/drftpd/imdb/common/IMDBInfo;"}}, &AsyncResponse};
+
+const ClassDesc HashMap{"java.util.HashMap", 362498820763181265LL, CUSTOM,
+        {{'F', "loadFactor", nullptr}, {'I', "threshold", nullptr}}, nullptr};
+const ClassDesc MediaInfoClass{"org.drftpd.mediainfo.common.MediaInfo", -8980285556458208396LL, PLAIN,
+        {{'J', "_actFileSize", nullptr}, {'J', "_calFileSize", nullptr}, {'J', "_checksum", nullptr},
+         {'Z', "_sampleOk", nullptr}, {'L', "_audioInfos", "Ljava/util/ArrayList;"}, {'L', "_fileName", STRING},
+         {'L', "_generalInfo", "Ljava/util/HashMap;"}, {'L', "_realFormat", STRING},
+         {'L', "_subInfos", "Ljava/util/ArrayList;"}, {'L', "_uploadedFormat", STRING},
+         {'L', "_videoInfos", "Ljava/util/ArrayList;"}}, nullptr};
+const ClassDesc AsyncResponseMediaInfo{"org.drftpd.mediainfo.common.AsyncResponseMediaInfo", -2926343057392624429LL,
+        PLAIN, {{'L', "_mediaInfo", "Lorg/drftpd/mediainfo/common/MediaInfo;"}}, &AsyncResponse};
+
 const ClassDesc &classOf(ErrorKind kind) {
     switch (kind) {
         case ErrorKind::IO: return IOException;
@@ -421,6 +461,123 @@ std::string diz(const std::string &index, const DizInfo &diz) {
     } else {
         w.null();
     }
+    return w.finish();
+}
+
+std::string mp3(const std::string &index, const std::optional<Mp3Info> &info) {
+    Writer w = response(AsyncResponseMP3Info, index);
+    if (!info) {
+        w.null();
+        return w.finish();
+    }
+    w.object(Mp3InfoClass);
+    w.int32(info->bitrate);
+    w.float32(info->runtime);
+    w.string(info->encoding);
+    if (info->tag) {
+        w.object(Id3TagClass);
+        w.byte(uint8_t(info->tag->genre));
+        w.byte(uint8_t(info->tag->track));
+        w.string(info->tag->album);
+        w.string(info->tag->artist);
+        w.string(info->tag->comment);
+        w.string(info->tag->title);
+        w.string(info->tag->year);
+    } else {
+        w.null();
+    }
+    w.string(info->sampleRate);
+    w.string(info->stereoMode);
+    return w.finish();
+}
+
+std::string flac(const std::string &index, const FlacInfo &info) {
+    Writer w = response(AsyncResponseFlacInfo, index);
+    w.object(FlacInfoClass);
+    w.int32(info.channels);
+    w.float32(info.runtime);
+    w.int32(info.sampleRate);
+    w.object(VorbisTag);
+    w.int32(info.track);
+    w.string(info.album);
+    w.string(info.artist);
+    w.string(info.genre);
+    w.string(info.title);
+    w.string(info.year);
+    return w.finish();
+}
+
+std::string imdb(const std::string &index, const std::string &nfo, int64_t checksum,
+                 const std::optional<std::string> &url) {
+    static constexpr const char *UNKNOWN = "N|A"; // the master fills in the rest
+    Writer w = response(AsyncResponseIMDBInfo, index);
+    w.object(ImdbInfo);
+    w.int64(checksum);
+    w.boolean(false);
+    for (int i = 0; i < 4; ++i) { // country, director, genres, language
+        w.string(UNKNOWN);
+    }
+    w.string(nfo);
+    if (url) {
+        w.string(*url);
+    } else {
+        w.null();
+    }
+    w.string(UNKNOWN); // plot
+    for (int i = 0; i < 4; ++i) { // rating, runtime, score, source
+        w.null();
+    }
+    w.string(UNKNOWN); // title
+    w.null();          // votes
+    w.null();          // year
+    return w.finish();
+}
+
+static void writeSection(Writer &w, const MediaInfo::Section &section) {
+    w.object(HashMap);
+    w.float32(0.75f);
+    w.int32(0);
+    w.blockInt(16); // buckets, Java makes its own choice
+    w.blockInt(int32_t(section.size()));
+    for (const auto &[key, value] : section) {
+        w.string(key);
+        w.string(value);
+    }
+    w.endBlockData();
+}
+
+static void writeSections(Writer &w, const std::vector<MediaInfo::Section> &sections) {
+    w.object(ArrayList);
+    w.int32(int32_t(sections.size()));
+    w.blockInt(int32_t(sections.size()));
+    for (const MediaInfo::Section &s : sections) {
+        writeSection(w, s);
+    }
+    w.endBlockData();
+}
+
+std::string mediaInfo(const std::string &index, const std::optional<MediaInfo> &info) {
+    Writer w = response(AsyncResponseMediaInfo, index);
+    if (!info) {
+        w.null();
+        return w.finish();
+    }
+    w.object(MediaInfoClass);
+    w.int64(info->fileSize);
+    w.int64(info->calculatedSize);
+    w.int64(0); // name and checksum are filled in by the master
+    w.boolean(info->sampleOk);
+    writeSections(w, info->audio);
+    w.string("");
+    if (info->general) {
+        writeSection(w, *info->general);
+    } else {
+        w.null();
+    }
+    w.string(info->realFormat);
+    writeSections(w, info->subtitles);
+    w.string(info->uploadedFormat);
+    writeSections(w, info->video);
     return w.finish();
 }
 

@@ -28,6 +28,7 @@
 
 #include "crc32.h"
 #include "javastream.h"
+#include "media.h"
 #include "messages.h"
 #include "net.h"
 #include "storage.h"
@@ -132,6 +133,115 @@ void testSfv() {
     CHECK_EQUAL(dizTotal("no disks"), 0);
 }
 
+void testAudio(const fs::path &base) {
+    // MPEG-1 layer III, 128 kbit/s, 44.1 kHz, joint stereo: frames of 417 bytes
+    const std::string frame = std::string("\xFF\xFB\x90\x40", 4) + std::string(413, '\0');
+    std::string tag = "TAG" + std::string("Title").append(25, ' ') + std::string("Bj\xF6rk").append(25, '\0')
+            + std::string(30, '\0') + "2024" + std::string(29, '\0') + "\x07\x11";
+    std::string file = (base / "a.mp3").string();
+    writeFile(file, "ID3" + std::string("\4\0\0\0\0\0\3", 7) + "abc" + frame + frame + frame + tag);
+    std::optional<Mp3Info> mp3 = readMp3(file);
+    CHECK(mp3 && mp3->bitrate == 128000 && mp3->sampleRate == "44.1 kHz" && mp3->encoding == "CBR"
+          && mp3->stereoMode == "Joint stereo" && mp3->runtime > 78 && mp3->runtime < 79);
+    CHECK(mp3 && mp3->tag && mp3->tag->title == "Title" && mp3->tag->artist == "Bj\xC3\xB6rk" && mp3->tag->year == "2024"
+          && mp3->tag->track == 7 && mp3->tag->genre == 17);
+    std::string variable = frame;
+    variable.replace(36, 16, std::string("Xing\0\0\0\3\0\0\0\x64\0\0\xA0\0", 16)); // 100 frames, 40960 bytes
+    writeFile(file, variable + frame);
+    mp3 = readMp3(file);
+    CHECK(mp3 && mp3->encoding == "VBR" && mp3->bitrate == 125000 && int(mp3->runtime) == 2612 && !mp3->tag);
+    writeFile(file, std::string(100000, 'x'));
+    CHECK(!readMp3(file));
+    writeFile(file, "");
+    CHECK(!readMp3(file));
+
+    auto block = [](char type, const std::string &data) {
+        return std::string{type, char(data.size() >> 16), char(data.size() >> 8), char(data.size())} + data;
+    };
+    auto entry = [](const std::string &text) {
+        return std::string{char(text.size()), char(text.size() >> 8), char(text.size() >> 16), '\0'} + text;
+    };
+    // 48 kHz, 2 channels, 96000 samples
+    const std::string info = std::string(10, '\0') + std::string("\x0B\xB8\x02\xF0\0\1\x77\0", 8) + std::string(16, '\0');
+    const std::string comments = entry("encoder") + std::string("\4\0\0\0", 4) + entry("ARTIST=A=B") + entry("title=T")
+            + entry("Track=3/12") + entry("artist=second");
+    file = (base / "a.flac").string();
+    writeFile(file, "fLaC" + block(0, info) + block(1, "padding") + block(char(0x84), comments));
+    FlacInfo flac = readFlac(file);
+    CHECK_EQUAL(flac.sampleRate, 48000);
+    CHECK_EQUAL(flac.channels, 2);
+    CHECK_EQUAL(flac.runtime, 2.0f);
+    CHECK_EQUAL(flac.artist, std::string("A=B"));
+    CHECK_EQUAL(flac.title, std::string("T"));
+    CHECK_EQUAL(flac.track, 3);
+    writeFile(file, "fLaC" + block(0, info) + block(char(0x84), comments.substr(0, 30)));
+    CHECK_THROWS(readFlac(file), std::runtime_error);
+    writeFile(file, "fLaC" + block(0, info));
+    CHECK_THROWS(readFlac(file), std::runtime_error);
+    writeFile(file, "RIFF");
+    CHECK_THROWS(readFlac(file), std::runtime_error);
+
+    // damaged files are read or refused, never a crash
+    std::mt19937 random(3);
+    const std::string goodFlac = "fLaC" + block(0, info) + block(char(0x84), comments);
+    for (int i = 0; i < 2000; ++i) {
+        std::string bad = i % 2 ? goodFlac : variable + frame + tag;
+        for (int n = 1 + int(random() % 4); n > 0; --n) {
+            bad[random() % (i % 2 ? bad.size() : 60)] = char(random());
+        }
+        writeFile(file, bad);
+        ++checks;
+        try {
+            readMp3(file);
+            readFlac(file);
+        } catch (const std::runtime_error &) {
+        }
+    }
+}
+
+void testVideo(const fs::path &base) {
+    CHECK_EQUAL(findImdbUrl("x\r\nHTTP://www.IMDB.com/Title/TT0123/ y").value_or(""),
+                std::string("https://imdb.com/title/tt0123"));
+    CHECK_EQUAL(findImdbUrl("/title/tt1 /title/tt2\n/title/tt3").value_or(""), std::string("https://imdb.com/title/tt2"));
+    CHECK(!findImdbUrl("imdb.com/title/ttx"));
+    CHECK(!findImdbUrl(""));
+
+    const std::string output = "General\nFormat    : MPEG-4\nFile size : 1.00 KiB\n\nVideo\nWidth : 16: 9\n\n"
+                               "Audio #1\nFormat : AAC\n\nAudio #2\nFormat : AC-3\n\nText\nFormat : UTF-8\n\nMenu\n0 : x\n";
+    MediaInfo info = parseMediaInfo(output);
+    CHECK(info.general && info.general->at("Format") == "MPEG-4" && info.general->at("File size") == "1.00 KiB");
+    CHECK_EQUAL(info.video.size(), size_t(1));
+    CHECK_EQUAL(info.video.at(0)["Width"], std::string("16: 9"));
+    CHECK_EQUAL(info.audio.size(), size_t(2));
+    CHECK_EQUAL(info.audio.at(1)["Format"], std::string("AC-3"));
+    CHECK_EQUAL(info.subtitles.size(), size_t(1));
+
+    const std::string boxes = std::string("\0\0\0\x0C" "ftypisom\0\0\0\x0A" "mdatxy", 22);
+    auto check = [&](const std::string &name, const std::string &content, const std::string &printed) {
+        const std::string file = (base / name).string();
+        writeFile(file, content);
+        MediaInfo m = parseMediaInfo(printed);
+        m.fileSize = int64_t(content.size());
+        checkSample(m, file);
+        return m;
+    };
+    CHECK(check("a.mp4", boxes, output).sampleOk);
+    CHECK(check("a.mp4", boxes.substr(0, 20), output).sampleOk); // see mp4Size()
+    MediaInfo longer = check("a.mp4", boxes + "end", output);
+    CHECK(!longer.sampleOk && longer.calculatedSize == 22);
+    MediaInfo wrong = check("a.mkv", boxes, output);
+    CHECK(!wrong.sampleOk && wrong.realFormat == "MP4" && wrong.uploadedFormat == "MKV");
+    CHECK(fs::exists(base / "a.mkv"));
+    MediaInfo cut = check("b.mkv", "x", "General\nFormat : Matroska\nGeneral compliance : File size 1 is less than expected "
+                                       "size (expected size at least 5000)\n");
+    CHECK(!cut.sampleOk && cut.calculatedSize == 5000);
+    CHECK(!fs::exists(base / "b.mkv"));
+    const std::string avi = "General\nFormat : AVI\nFile size : 3.00 MiB\n\nVideo\nStream size : 2.00 MiB (60%)\n\nAudio\n";
+    CHECK(check("a.avi", "x", avi + "Stream size : 1.00 MiB (30%)\n").sampleOk);
+    CHECK_EQUAL(check("a.avi", "x", avi + "Stream size : 2.00 MiB (30%)\n").calculatedSize, int64_t(4 << 20));
+    CHECK(!check("a.avi", "x", avi).sampleOk);
+}
+
 void testMessageLimits() {
     // each input is a broken or a hostile stream: the reader must refuse it and not crash or allocate much
     auto read = [](std::string bytes) {
@@ -228,6 +338,8 @@ int main() {
     testAddresses();
     testSfv();
     testMessageLimits();
+    testAudio(fs::path(pattern) / "audio");
+    testVideo(fs::path(pattern) / "video");
     testStorage(fs::canonical(pattern) / "roots");
     fs::remove_all(pattern);
     std::cout << checks << " checks, " << failures << " failed (CRC-32: " << crc32Implementation() << ")\n";

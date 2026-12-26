@@ -211,6 +211,7 @@ Slave::Slave(const Properties &p)
     }
     registerBasic();
     registerZipscript();
+    registerMedia();
 }
 
 void Slave::send(const std::string &message) {
@@ -426,6 +427,30 @@ void Slave::registerZipscript() {
         }
         send(message::diz(c.index, info));
     });
+}
+
+void Slave::registerMedia() {
+    _protocols.push_back("ZipscriptMP3Protocol");
+    add("mP3File", [this](const Command &c) {
+        send(message::mp3(c.index, readMp3(_storage.find(c.arg(0)))));
+    });
+    _protocols.push_back("ZipscriptFlacProtocol");
+    add("flacFile", [this](const Command &c) {
+        send(message::flac(c.index, readFlac(_storage.find(c.arg(0)))));
+    });
+    _protocols.push_back("IMDBProtocol");
+    add("iMDBFile", [this](const Command &c) {
+        std::string nfo = readWholeFile(_storage.find(c.arg(0)), 32 << 20);
+        send(message::imdb(c.index, nameOf(c.arg(0)), crc32(0, nfo.data(), nfo.size()), findImdbUrl(nfo)));
+    });
+    if (hasMediaInfo()) {
+        _protocols.push_back("MediaInfoProtocol");
+        add("mediaInfo", [this](const Command &c) {
+            send(message::mediaInfo(c.index, readMediaInfo(_storage.find(c.arg(0)))));
+        });
+    } else {
+        logWarn("The program mediainfo is missing or does not work: videos can't be checked");
+    }
 }
 
 // ---- transfers ----

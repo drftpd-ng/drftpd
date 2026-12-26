@@ -30,9 +30,11 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.TreeMap;
 
 import org.drftpd.common.network.AsyncCommand;
 import org.drftpd.common.network.AsyncCommandArgument;
@@ -74,6 +76,9 @@ public class Interop {
                 b.append(b.isEmpty() ? "" : ", ").append(print(item, depth + 1));
             }
             return "[" + b + "]";
+        }
+        if (o instanceof HashMap<?, ?> m) {
+            return "HashMap" + new TreeMap<>(m);
         }
         if (o instanceof Map<?, ?> m) {
             // get() also proves that the comparator of the map works

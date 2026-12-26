@@ -35,7 +35,8 @@ if(DRFTPD_TSAN)
     add_link_options(-fsanitize=thread)
 endif()
 
-add_library(slavecore STATIC src/crc32.cpp src/diskselection.cpp src/javastream.cpp src/messages.cpp src/net.cpp
+add_library(slavecore STATIC src/crc32.cpp src/diskselection.cpp src/javastream.cpp src/media.cpp
+        src/mediainfo.cpp src/messages.cpp src/net.cpp
         src/slave.cpp src/storage.cpp src/systeminfo.cpp src/tls.cpp src/transfer.cpp src/util.cpp src/zipscript.cpp)
 target_include_directories(slavecore PUBLIC src ${CMAKE_CURRENT_BINARY_DIR}/generated)
 target_link_libraries(slavecore PUBLIC OpenSSL::SSL OpenSSL::Crypto ZLIB::ZLIB Threads::Threads)

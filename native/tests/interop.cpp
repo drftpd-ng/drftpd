@@ -70,6 +70,33 @@ int writeMessages(const char *file) {
         sfv.entries["file.R" + std::to_string(i)] = 0xFFFFFFFF - i;
     }
     out << message::sfv("08", sfv) << message::zipCrc("09", true) << message::diz("0a", {true, 12, "ZGl6"});
+    Mp3Info mp3;
+    mp3.bitrate = 128000;
+    mp3.runtime = 1234.5f;
+    mp3.encoding = "CBR";
+    mp3.sampleRate = "44.1 kHz";
+    mp3.stereoMode = "Stereo";
+    out << message::mp3("0b", std::nullopt) << message::mp3("0c", mp3);
+    mp3.tag = Id3Tag{-2, 7, "artist", "album", "title", "comment", "2024"};
+    out << message::mp3("0d", mp3)
+        << message::flac("0e", {2, 48000, 2.5f, 3, "album", "artist", "genre", "title", "2024"})
+        << message::imdb("0f", "x.nfo", 0xFFFFFFFF, "https://imdb.com/title/tt1")
+        << message::imdb("10", "y.nfo", 1, std::nullopt);
+    MediaInfo media;
+    out << message::mediaInfo("11", std::nullopt) << message::mediaInfo("12", media);
+    media.sampleOk = false;
+    media.fileSize = 5000000000;
+    media.calculatedSize = 6;
+    media.realFormat = "MP4";
+    media.uploadedFormat = "MKV";
+    media.general = MediaInfo::Section{{"Format", "MPEG-4"}, {"File size", "5 B"}};
+    for (int i = 0; i < 40; ++i) {
+        (*media.general)["key " + std::to_string(i)] = "value";
+    }
+    media.video = {{{"Format", "AVC"}}};
+    media.audio = {{{"Format", "AAC"}}, {{"Format", "AC-3"}}};
+    media.subtitles = {{}};
+    out << message::mediaInfo("13", media);
     return out.flush() ? 0 : 1;
 }
 

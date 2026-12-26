@@ -29,9 +29,9 @@ Start it in a slave directory of 5.0 in place of `slave.sh`. It reads the same `
     /path/to/drftpd-slave
 
 The master asks every slave for the extensions that its plugins need, and refuses a slave that lacks one. This slave
-has the ones of the zipscript plugin (SFV and zip). It does not have these yet: FLAC and MP3 checks, IMDB, MediaInfo,
-SRR and the speed test. With one of those plugins on the master, either remove the plugin, or set this in
-`slave.conf`:
+has the ones of the zipscript (SFV, zip, MP3 and FLAC), IMDB and MediaInfo plugins. MediaInfo needs the program
+`mediainfo`, as with the Java slave. SRR and the speed test (`speedtest-net`) are not there yet. With one of those
+plugins on the master, either remove the plugin, or set this in `slave.conf`:
 
     slave.allow_missing_protocols=true
 
@@ -44,6 +44,8 @@ Extra settings of this slave: `log.debug=true` for more log lines. `SIGHUP` reop
 - Master and slave have different version numbers, so the master logs a warning about that.
 - `.conf` files are read as UTF-8, and file names on disk are always UTF-8, whatever the locale is. A name that is not
   valid UTF-8, or that has a backslash, is reported in the log and left out.
+- ID3v1 tags of an MP3 are read as UTF-8 or Latin-1. The Java slave gets the fields after an accented letter wrong.
+- An MP3 with a damaged header for its length gives 0, not a negative length.
 - Slave and master must be from the same line: the messages match those of the 5.0 master.
 
 ## Layout
@@ -55,6 +57,7 @@ Extra settings of this slave: `log.debug=true` for more log lines. `SIGHUP` reop
 | `transfer`, `net`, `tls` | file transfers, sockets, TLS |
 | `storage`, `diskselection` | the disks |
 | `zipscript`, `crc32` | SFV and zip checks |
+| `media`, `mediainfo` | MP3, FLAC, NFO and video files |
 | `util` | log, text, `.conf` files |
 
 `casetable.inc` is written by `tools/GenCaseTable.java`: file names must sort as they do in the Java master.

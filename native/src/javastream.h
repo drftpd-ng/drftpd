@@ -74,6 +74,7 @@ public:
     void int16(uint16_t v);
     void int32(int32_t v);
     void int64(int64_t v);
+    void float32(float v);
     void float64(double v);
 
     std::string finish(); // the message, with the reset that ends it
