@@ -35,6 +35,9 @@ typedef struct x509_store_st X509_STORE;
 
 namespace drftpd {
 
+/** "SHA256:" and 64 hex digits for the certificate of the other side, empty without one. */
+std::string certificateFingerprint(SSL *ssl);
+
 struct NetError : std::runtime_error {
     using std::runtime_error::runtime_error;
 };
@@ -47,6 +50,7 @@ public:
     static std::vector<Address> resolveAll(const std::string &hostOrLiteral);
     static Address of(const sockaddr_storage &sa);
     static Address peerOf(int fd);
+    static Address localOf(int fd);
 
     bool isV6() const { return _v6; }
     int family() const { return _v6 ? AF_INET6 : AF_INET; }
@@ -165,6 +169,8 @@ public:
     ~DataStream();
     DataStream(const DataStream &) = delete;
 
+    /** For AUTH TLS: what follows is encrypted, starting with a handshake(). */
+    void startTls(std::shared_ptr<TlsContext> tls, bool tlsClient);
     void handshake(int timeoutMillis);
     /** Bytes read, 0 at the end of the stream, -1 when nothing came in time. */
     long read(char *buffer, size_t size, int timeoutMillis);
@@ -174,6 +180,9 @@ public:
     void finish();
     std::string tlsText() const;
     Address peer() const { return Address::peerOf(_fd.get()); }
+    int fd() const { return _fd.get(); }
+    bool isEncrypted() const { return _ssl; }
+    std::string peerFingerprint() const { return _ssl ? certificateFingerprint(_ssl) : ""; }
 
 private:
     Fd _fd;
@@ -184,8 +193,6 @@ private:
 };
 
 std::string opensslError();
-/** "SHA256:" and 64 hex digits for the certificate of the other side, empty without one. */
-std::string certificateFingerprint(SSL *ssl);
 /** 64 hex digits in upper case, or empty when the text is not a SHA-256 fingerprint. */
 std::string canonicalFingerprint(const std::string &text);
 

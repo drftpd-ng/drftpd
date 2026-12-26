@@ -56,7 +56,8 @@ public:
     struct Status {
         int64_t checksum = 0, elapsed = 0, transferred = 0;
         bool finished = false, failed = false;
-        std::string error; // when it failed
+        bool isSlow = false, isDenied = false; // why it failed
+        std::string error;
         int64_t speed() const { return elapsed > 0 ? transferred * 1000 / elapsed : 0; } // bytes per second
     };
 
@@ -142,8 +143,13 @@ public:
     size_t remergeQueueSize() const;
     std::string address() const; // that it connected from
     std::string version() const, runtime() const, tlsText() const;
+    std::string fingerprint() const; // of its certificate; empty when it is offline or has none
+    /** "pasv_addr", or where else the address for passive connections comes from. */
+    std::string passiveAddressSource() const;
     /** The address for passive connections of clients that use AF_INET or AF_INET6. */
     std::optional<Address> passiveAddress(int family) const;
+    /** The files that wait for a rename or delete. */
+    size_t renameQueueSize() const;
 
     // ---- requests, which throw SlaveUnavailable or SlaveFailure ----
     std::shared_ptr<SlaveTransfer> listen(bool encrypted, bool tlsClient, int family); // 0: any
@@ -157,6 +163,8 @@ public:
     void remerge(const std::string &path);
 
     void setOffline(const std::string &reason);
+    /** Tells the program to end. */
+    void shutdown();
 
 private:
     friend class SlaveConnection;

@@ -58,6 +58,8 @@ public:
     int best(const std::vector<Candidate> &candidates, const SelectionRequest &request) const;
     /** Also remembers that the slave was used. Null when there is none. */
     SlavePtr choose(const std::vector<SlavePtr> &slaves, const SelectionRequest &request, Vfs &vfs) const;
+    /** What the filters leave of the slaves, with the scores: for SITE SLAVESELECT. */
+    std::vector<Candidate> rate(const std::vector<SlavePtr> &slaves, const SelectionRequest &request, Vfs &vfs) const;
 
 private:
     std::vector<Filter> _filters;

@@ -34,10 +34,6 @@
 
 namespace drftpd {
 
-std::string displayVersion() {
-    return std::string("DrFTPD ") + DRFTPD_VERSION + (*DRFTPD_COMMIT ? " (" DRFTPD_COMMIT ")" : "");
-}
-
 /** Shown by the master where a Java slave has its Java version. */
 static const char *RUNTIME = "none (C++ slave)";
 

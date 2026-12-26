@@ -108,6 +108,15 @@ Address Address::peerOf(int fd) {
     return of(sa);
 }
 
+Address Address::localOf(int fd) {
+    sockaddr_storage sa{};
+    socklen_t length = sizeof sa;
+    if (getsockname(fd, reinterpret_cast<sockaddr *>(&sa), &length) != 0) {
+        throw NetError("getsockname: " + errnoText(errno));
+    }
+    return of(sa);
+}
+
 bool Address::isWildcard() const {
     return std::all_of(_bytes.begin(), _bytes.end(), [](uint8_t b) { return b == 0; });
 }

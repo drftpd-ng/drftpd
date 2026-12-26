@@ -535,6 +535,12 @@ DataStream::DataStream(Fd fd, std::shared_ptr<TlsContext> tls, bool tlsClient, c
     }
 }
 
+void DataStream::startTls(std::shared_ptr<TlsContext> tls, bool tlsClient) {
+    _tls = std::move(tls);
+    _client = tlsClient;
+    _ssl = _tls->open(_fd.get(), _client);
+}
+
 DataStream::~DataStream() {
     SSL_free(_ssl);
 }

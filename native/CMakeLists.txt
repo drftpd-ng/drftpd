@@ -45,16 +45,23 @@ add_library(slavecore STATIC src/diskselection.cpp src/http.cpp src/media.cpp sr
         src/zipscript.cpp)
 target_link_libraries(slavecore PUBLIC common)
 
-add_library(mastercore STATIC src/master/accounts.cpp src/master/connections.cpp src/master/json.cpp src/master/metadata.cpp
-        src/master/passwords.cpp src/master/pattern.cpp src/master/permissions.cpp src/master/selection.cpp
-        src/master/slaves.cpp src/master/text.cpp
-        src/master/vfs.cpp)
-target_include_directories(mastercore PUBLIC src/master)
-target_link_libraries(mastercore PUBLIC common)
+add_library(mastercore STATIC src/master/accounts.cpp src/master/commands.cpp src/master/connections.cpp
+        src/master/filecommands.cpp src/master/files.cpp src/master/json.cpp src/master/listcommands.cpp
+        src/master/logincommands.cpp src/master/master.cpp src/master/metadata.cpp src/master/passwords.cpp
+        src/master/pattern.cpp src/master/permissions.cpp src/master/plugins.cpp src/master/selection.cpp
+        src/master/session.cpp src/master/sitecommands.cpp src/master/slavecommands.cpp src/master/slaves.cpp
+        src/master/text.cpp src/master/transfercommands.cpp src/master/usercommands.cpp src/master/vfs.cpp)
+target_include_directories(mastercore PUBLIC src/master include)
+target_link_libraries(mastercore PUBLIC common ${CMAKE_DL_LIBS})
 
 add_executable(drftpd-slave src/main.cpp)
 target_link_libraries(drftpd-slave PRIVATE slavecore)
-install(TARGETS drftpd-slave RUNTIME DESTINATION bin)
+
+add_executable(drftpd-master src/master/main.cpp)
+target_link_libraries(drftpd-master PRIVATE mastercore)
+
+install(TARGETS drftpd-master drftpd-slave RUNTIME DESTINATION bin)
+install(DIRECTORY include/drftpd DESTINATION include)
 
 include(CTest)
 if(BUILD_TESTING)

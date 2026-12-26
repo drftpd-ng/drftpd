@@ -36,6 +36,10 @@ struct AccountError : std::runtime_error {
     using std::runtime_error::runtime_error;
 };
 
+struct InvalidName : AccountError {
+    using AccountError::AccountError;
+};
+
 struct HostMask {
     std::string ident, host;
 
@@ -130,6 +134,8 @@ public:
     void removeUser(const std::string &name); // for good
     void removeGroup(const std::string &name);
     void renameUser(const std::string &from, const std::string &to);
+    /** The names of the members. */
+    std::vector<std::string> renameGroup(const std::string &from, const std::string &to);
 
     /** False when there is no such user. */
     bool update(const std::string &name, const std::function<void(User &)> &change);
@@ -163,6 +169,7 @@ private:
     static void checkNewName(const std::string &kind, const std::string &name);
     void checkUserName(const std::string &name, const std::string &except) const;
     void addGroup(const std::string &name);
+    void checkGroupName(const std::string &name, const std::string &except) const;
     std::vector<HostMask> allMasks() const;
 
     const std::string _users, _groups;

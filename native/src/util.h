@@ -43,6 +43,7 @@ bool equalsIgnoreCase(std::string_view a, std::string_view b); // ASCII only
 std::vector<std::string> split(std::string_view s, char separator);
 int64_t parseLong(const std::string &s); // the whole text, throws std::invalid_argument
 std::string errnoText(int error);
+std::string displayVersion(); // DrFTPD 6.0.0 (commit)
 
 /** Decodes one code point at pos and moves pos on; an invalid byte gives U+FFFD, as Java decodes it. */
 uint32_t nextCodePoint(std::string_view s, size_t &pos);

@@ -102,6 +102,4 @@ private:
 SystemInfo collectSystemInfo(const std::vector<RootPtr> &roots);
 void primeSystemInfo(); // the CPU load is measured since the previous call
 
-std::string displayVersion();
-
 } // namespace drftpd

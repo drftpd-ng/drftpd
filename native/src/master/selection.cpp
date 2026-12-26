@@ -382,10 +382,11 @@ int Selection::best(const std::vector<Candidate> &candidates, const SelectionReq
     return -1;
 }
 
-SlavePtr Selection::choose(const std::vector<SlavePtr> &slaves, const SelectionRequest &request, Vfs &vfs) const {
-    std::lock_guard lock(_mutex);
-    std::vector<Candidate> candidates;
-    std::vector<SlavePtr> online;
+namespace {
+
+/** What the filters look at, of the slaves that are available. */
+Candidates candidatesFrom(const std::vector<SlavePtr> &slaves, const SelectionRequest &request, Vfs &vfs) {
+    Candidates candidates;
     for (const SlavePtr &slave : slaves) {
         std::optional<SlaveStatus> status = slave->status();
         if (!status || !slave->isAvailable()) {
@@ -407,15 +408,34 @@ SlavePtr Selection::choose(const std::vector<SlavePtr> &slaves, const SelectionR
         } catch (const VfsError &) {
         }
         candidates.push_back(std::move(c));
-        online.push_back(slave);
     }
+    return candidates;
+}
+
+} // namespace
+
+SlavePtr Selection::choose(const std::vector<SlavePtr> &slaves, const SelectionRequest &request, Vfs &vfs) const {
+    std::lock_guard lock(_mutex);
+    Candidates candidates = candidatesFrom(slaves, request, vfs);
     int index = best(candidates, request);
     if (index < 0) {
         return nullptr;
     }
+    SlavePtr slave = *std::find_if(slaves.begin(), slaves.end(), [&](const SlavePtr &s) {
+        return s->name() == candidates[size_t(index)].name;
+    });
     _lastTime = std::max(nowMillis(), _lastTime + 1);
-    online[size_t(index)]->setLastTransfer(request.direction, _lastTime);
-    return online[size_t(index)];
+    slave->setLastTransfer(request.direction, _lastTime);
+    return slave;
+}
+
+std::vector<Candidate> Selection::rate(const std::vector<SlavePtr> &slaves, const SelectionRequest &request,
+                                       Vfs &vfs) const {
+    Candidates left = candidatesFrom(slaves, request, vfs);
+    for (const Filter &filter : _filters) {
+        filter(left, request);
+    }
+    return left;
 }
 
 } // namespace drftpd

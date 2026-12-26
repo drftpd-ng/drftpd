@@ -1,0 +1,344 @@
+/*
+ * This file is part of DrFTPD, Distributed FTP Daemon.
+ *
+ * DrFTPD is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU General Public License
+ * as published by the Free Software Foundation; either version 2
+ * of the License, or (at your option) any later version.
+ *
+ * DrFTPD is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with DrFTPD; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
+ */
+#include "master.h"
+
+#include <algorithm>
+#include <ctime>
+#include <filesystem>
+
+namespace drftpd {
+
+namespace {
+
+int64_t commitDelay(const Properties &config) {
+    try {
+        return std::clamp<int64_t>(parseLong(trim(config.get("disk.commit.delay", "10000"))), 0, 3600000);
+    } catch (const std::invalid_argument &) {
+        logWarn("disk.commit.delay in master.conf is not a number, using 10000");
+        return 10000;
+    }
+}
+
+PasswordFormat configuredFormat() {
+    return passwordFormat(Properties::loadConfig("encryptedbeanuser.conf").get("passcrypt", "bcrypt"));
+}
+
+int64_t currentHour() {
+    time_t now = time(nullptr);
+    tm local{};
+    localtime_r(&now, &local);
+    return (now + local.tm_gmtoff) / 3600;
+}
+
+} // namespace
+
+Master::Master(const Properties &config)
+    : accounts("userdata", configuredFormat(), commitDelay(config)),
+      vfs("userdata/vfs", commitDelay(config)), slaves("userdata", vfs, config), files(*this), plugins(*this),
+      _addresses(BindAddresses::resolve(config, "master.ip")),
+      _dataAddresses(BindAddresses::resolveRole(config, "master.data.ip", _addresses)), _lastHour(currentHour()) {
+    _settings.config = std::make_shared<Properties>(config);
+    addFileCommands(commands);
+    addTransferCommands(commands);
+    addListCommands(commands);
+    addLoginCommands(commands);
+    addSiteCommands(commands);
+    addUserCommands(commands);
+    addSlaveCommands(commands);
+
+    std::string clients = trim(config.get("ssl.client_auth", "none"));
+    if (!equalsIgnoreCase(clients, "none") && !equalsIgnoreCase(clients, "want") && !equalsIgnoreCase(clients, "need")
+            && !clients.empty()) {
+        throw std::runtime_error("ssl.client_auth in master.conf is '" + clients + "', expected none, want or need");
+    }
+    TlsContext::checkDataSettings(config);
+    try {
+        dataTls = TlsContext::forData(config);
+        controlTls = TlsContext::forData(config);
+        if (equalsIgnoreCase(clients, "want") || equalsIgnoreCase(clients, "need")) {
+            controlTls->askForCertificate(equalsIgnoreCase(clients, "need"));
+            asksForCertificates = true;
+        }
+    } catch (const std::exception &e) {
+        dataTls = controlTls = nullptr;
+        logError(std::string("No TLS for FTP clients: ") + e.what());
+    }
+
+    slaves.whenSomethingHappens([this](const SlaveEvent &e) {
+        plugin::Event event{e.type == SlaveEvent::Online ? plugin::Event::SlaveOnline
+                : e.type == SlaveEvent::Offline ? plugin::Event::SlaveOffline : plugin::Event::SlaveMessage};
+        event.slave = e.slave;
+        event.text = e.text;
+        publish(event);
+    });
+}
+
+Master::~Master() {
+    _listeners.stop();
+    for (const auto &session : sessions()) {
+        session->stop("Shutdown");
+    }
+    {
+        std::unique_lock lock(_mutex);
+        _changed.wait(lock, [&] { return _sessions.empty(); });
+    }
+    slaves.stop(false);
+    {
+        std::lock_guard lock(_eventMutex);
+        _eventsEnd = true;
+    }
+    _eventWake.notify_all();
+    if (_eventThread.joinable()) {
+        _eventThread.join();
+    }
+    plugins.unload();
+    accounts.flush();
+    slaves.save();
+    vfs.flush();
+}
+
+std::vector<std::string> Master::loadSettings(bool all) {
+    std::vector<std::string> errors;
+    auto attempt = [&](const std::string &what, const std::function<void()> &load) {
+        try {
+            load();
+        } catch (const std::exception &e) {
+            if (all) {
+                throw;
+            }
+            logError(what + " stays as it was: " + e.what());
+            errors.push_back(what + ": " + e.what());
+        }
+    };
+    auto store = [&](auto Settings::*part, auto value) {
+        std::lock_guard lock(_mutex);
+        _settings.*part = value;
+    };
+    attempt("master.conf", [&] {
+        store(&Settings::config, std::make_shared<Properties>(Properties::loadConfig("master.conf")));
+    });
+    attempt("perms.conf", [&] { store(&Settings::permissions, Permissions::load()); });
+    attempt("The theme", [&] { store(&Settings::theme, std::make_shared<Theme>(configPath("themes/ftp"))); });
+    attempt("The choice of a slave", [&] {
+        Selection::Factories factories = Selection::builtIn();
+        std::map<std::string, std::shared_ptr<const Selection>> selections;
+        for (const char *name : {"up", "down", "jobup", "jobdown"}) {
+            selections[name] = std::make_shared<Selection>(
+                    Properties::loadConfig("slaveselection-" + std::string(name) + ".conf"), factories);
+        }
+        store(&Settings::selections, selections);
+    });
+    attempt("The commands", [&] { commands.configure(loadCommandBlocks(configPath("commands/ftp"))); });
+    attempt("encryptedbeanuser.conf", [&] { accounts.setPasswordFormat(configuredFormat()); });
+    return errors;
+}
+
+void Master::start() {
+    plugins.load(std::filesystem::exists(configPath("plugins.conf"))
+            ? Properties::loadConfig("plugins.conf").list("plugin") : std::vector<std::string>());
+    loadSettings(true);
+    if (accounts.users().empty()) { // a new site: the same account as always
+        logWarn("There are no users yet: creating drftpd, with the password drftpd, for 127.0.0.1");
+        if (!accounts.group("siteop")) {
+            accounts.createGroup("siteop");
+        }
+        accounts.createUser("drftpd", "siteop", "drftpd");
+        accounts.update("drftpd", [](User &u) {
+            u.masks = {HostMask::parse("*@127.0.0.1"), HostMask::parse("*@::1")};
+        });
+    }
+    _eventThread = std::thread([this] { eventLoop(); });
+    slaves.start();
+    auto config = this->config();
+    std::string port = trim(config->require("master.port"));
+    try {
+        _listeners.start(_addresses, int(parseLong(port)), "FTP clients",
+                         [this](Fd fd, const Address &from) { welcome(std::move(fd), from); });
+    } catch (const std::invalid_argument &) {
+        throw std::runtime_error("master.port in master.conf is not a number: " + port);
+    }
+}
+
+void Master::run() {
+    std::unique_lock lock(_mutex);
+    _changed.wait(lock, [&] { return _shuttingDown.load(); });
+}
+
+void Master::shutdown(const std::string &message) {
+    logInfo("Shutting down: " + message);
+    plugin::Event event{plugin::Event::Shutdown};
+    event.text = message;
+    publish(event);
+    for (const auto &session : sessions()) {
+        session->stop(message);
+    }
+    {
+        std::lock_guard lock(_mutex);
+        _shutdownMessage = message;
+        _shuttingDown = true;
+    }
+    _changed.notify_all();
+}
+
+std::vector<std::string> Master::reload() {
+    std::vector<std::string> errors = loadSettings(false);
+    std::vector<std::string> more = plugins.reload();
+    errors.insert(errors.end(), more.begin(), more.end());
+    publish({plugin::Event::Reload});
+    return errors;
+}
+
+// ---- settings ----
+
+std::shared_ptr<const Properties> Master::config() const {
+    std::lock_guard lock(_mutex);
+    return _settings.config;
+}
+
+std::shared_ptr<const Permissions> Master::permissions() const {
+    std::lock_guard lock(_mutex);
+    return _settings.permissions;
+}
+
+std::shared_ptr<const Theme> Master::theme() const {
+    std::lock_guard lock(_mutex);
+    return _settings.theme;
+}
+
+std::shared_ptr<const Selection> Master::selection(const std::string &name) const {
+    std::lock_guard lock(_mutex);
+    auto it = _settings.selections.find(name);
+    return it == _settings.selections.end() ? nullptr : it->second;
+}
+
+bool Master::weekStartsOnMonday() const {
+    return config()->isTrue("european.cal", false);
+}
+
+// ---- connections ----
+
+std::vector<std::shared_ptr<Session>> Master::sessions() const {
+    std::lock_guard lock(_mutex);
+    std::vector<std::shared_ptr<Session>> all(_sessions.begin(), _sessions.end());
+    std::sort(all.begin(), all.end(), [](const auto &a, const auto &b) { return a->id < b->id; });
+    return all;
+}
+
+void Master::welcome(Fd fd, const Address &from) {
+    auto permissions = this->permissions();
+    bool isBouncer = std::find(permissions->bouncers.begin(), permissions->bouncers.end(), from)
+            != permissions->bouncers.end();
+    auto refuse = [&](const std::string &message) {
+        std::string reply = "421 " + message + "\r\n";
+        (void) !::send(fd.get(), reply.data(), reply.size(), MSG_NOSIGNAL);
+    };
+    std::unique_lock lock(_mutex);
+    if (_shuttingDown) {
+        lock.unlock();
+        refuse(_shutdownMessage);
+        return;
+    }
+    if (_sessions.size() >= size_t(permissions->maxUsers) + size_t(permissions->maxExempt)) {
+        lock.unlock();
+        bool ignored;
+        if (isBouncer || accounts.knowsAddress(from, ignored)) {
+            refuse("Connection closing");
+        }
+        return;
+    }
+    uint64_t id = ++_lastSession;
+    lock.unlock();
+    auto session = std::make_shared<Session>(*this, id, std::move(fd), from, isBouncer);
+    lock.lock();
+    _sessions.insert(session);
+    try {
+        std::thread([this, session = std::move(session)]() mutable {
+            session->run();
+            std::lock_guard lock(_mutex);
+            _sessions.erase(session);
+            session.reset();
+            _changed.notify_all();
+        }).detach();
+    } catch (const std::system_error &e) {
+        std::erase_if(_sessions, [&](const auto &s) { return s->id == id; });
+        throw;
+    }
+}
+
+// ---- events ----
+
+void Master::publish(plugin::Event event) {
+    {
+        std::lock_guard lock(_eventMutex);
+        _events.push_back(std::move(event));
+    }
+    _eventWake.notify_one();
+}
+
+void Master::every(std::chrono::milliseconds interval, std::function<void()> task) {
+    interval = std::max(interval, std::chrono::milliseconds(10));
+    _timers.push_back({interval, std::move(task), Clock::now() + interval});
+}
+
+void Master::checkHour() {
+    int64_t hour = currentHour();
+    if (hour == _lastHour) {
+        return;
+    }
+    bool isLater = hour > _lastHour; // not when the clock was set back
+    _lastHour = hour;
+    if (isLater) {
+        time_t now = time(nullptr);
+        tm local{};
+        localtime_r(&now, &local);
+        accounts.newHour(local, weekStartsOnMonday());
+        slaves.newHour(local, weekStartsOnMonday());
+        plugins.publish({plugin::Event::NewHour});
+    }
+}
+
+void Master::eventLoop() {
+    std::unique_lock lock(_eventMutex);
+    while (!_eventsEnd || !_events.empty()) {
+        auto next = Clock::now() + std::chrono::seconds(1);
+        for (const Timer &timer : _timers) {
+            next = std::min(next, timer.next);
+        }
+        _eventWake.wait_until(lock, next, [&] { return _eventsEnd || !_events.empty(); });
+        std::deque<plugin::Event> events = std::move(_events);
+        _events.clear();
+        lock.unlock();
+        for (const plugin::Event &event : events) {
+            plugins.publish(event);
+        }
+        checkHour();
+        for (Timer &timer : _timers) {
+            if (Clock::now() >= timer.next) {
+                try {
+                    timer.task();
+                } catch (const std::exception &e) {
+                    logError(std::string("A regular task of a plugin failed: ") + e.what());
+                }
+                timer.next = Clock::now() + timer.interval;
+            }
+        }
+        lock.lock();
+    }
+}
+
+} // namespace drftpd

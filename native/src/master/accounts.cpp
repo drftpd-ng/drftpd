@@ -384,7 +384,7 @@ void Accounts::checkNewName(const std::string &kind, const std::string &name) {
             && (equalsIgnoreCase(stem.substr(0, 3), "com") || equalsIgnoreCase(stem.substr(0, 3), "lpt")));
     if (name.empty() || name.size() > 32 || name.find_first_not_of(letters + ".-") != std::string::npos
             || name[0] == '.' || name[0] == '-' || name.back() == '.' || device) {
-        throw AccountError("Invalid " + kind + " name: use 1-32 characters among A-Z a-z 0-9 . _ - starting with a "
+        throw InvalidName("Invalid " + kind + " name: use 1-32 characters among A-Z a-z 0-9 . _ - starting with a "
                 "letter, a digit or _ (no trailing dot, no reserved device name like con or nul)");
     }
 }
@@ -439,15 +439,49 @@ void Accounts::addGroup(const std::string &name) {
 }
 
 void Accounts::createGroup(const std::string &name) {
-    checkNewName("group", name);
-    for (const Group &group : groups()) {
-        if (equalsIgnoreCase(group.name, name)) {
-            throw AccountError("Group " + name + " already exists"
-                    + (group.name == name ? "" : " as " + group.name));
-        }
+    {
+        std::lock_guard lock(_mutex);
+        checkGroupName(name, "");
     }
     addGroup(name);
     flush();
+}
+
+void Accounts::checkGroupName(const std::string &name, const std::string &except) const {
+    checkNewName("group", name);
+    for (const auto &[existing, group] : _groupMap) {
+        if (existing == name || (equalsIgnoreCase(existing, name) && existing != except)) {
+            throw AccountError("Group " + name + " already exists" + (existing == name ? "" : " as " + existing));
+        }
+    }
+}
+
+std::vector<std::string> Accounts::renameGroup(const std::string &from, const std::string &to) {
+    std::vector<std::string> changed;
+    {
+        std::lock_guard lock(_mutex);
+        auto it = _groupMap.find(from);
+        if (it == _groupMap.end()) {
+            throw AccountError("Group " + from + " does not exist");
+        }
+        checkGroupName(to, from);
+        Group group = it->second.value;
+        group.name = to;
+        _groupMap.erase(it);
+        _groupMap[to] = {group, true};
+        for (auto &[name, user] : _userMap) {
+            if (user.value.isMemberOf(from)) {
+                user.value.group = user.value.group == from ? to : user.value.group;
+                std::replace(user.value.groups.begin(), user.value.groups.end(), from, to);
+                user.dirty = true;
+                changed.push_back(name);
+            }
+        }
+    }
+    flush(); // the new file first
+    std::lock_guard saving(_saveMutex);
+    unlink((_groups + from + ".json").c_str());
+    return changed;
 }
 
 void Accounts::removeUser(const std::string &name) {

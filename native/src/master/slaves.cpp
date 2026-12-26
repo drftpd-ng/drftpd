@@ -571,7 +571,10 @@ private:
         if (ValuePtr error = objectOf(value, "_throwable")) {
             status.finished = status.failed = true;
             status.error = textOf(error, "detailMessage");
-            status.error = status.error.empty() ? simpleName(error) : status.error;
+            std::string type = simpleName(error);
+            status.isSlow = type == "TransferSlowException";
+            status.isDenied = type == "TransferDeniedException";
+            status.error = status.error.empty() ? type : status.error;
         }
         int number = int(numberOf(objectOf(value, "_transferIndex"), "_index"));
         std::shared_ptr<SlaveTransfer> transfer;
@@ -1044,6 +1047,11 @@ int64_t Slave::lastOnline() const {
     }
 }
 
+size_t Slave::renameQueueSize() const {
+    std::lock_guard lock(_mutex);
+    return _queue.size();
+}
+
 size_t Slave::remergeQueueSize() const {
     auto c = connection();
     return c ? c->queueSize() : 0;
@@ -1067,6 +1075,27 @@ std::string Slave::runtime() const {
 std::string Slave::tlsText() const {
     auto c = connection();
     return c ? c->tlsText : "";
+}
+
+void Slave::shutdown() {
+    if (auto c = connection()) {
+        try {
+            c->sendCommand("shutdown", "shutdown", {});
+        } catch (const SlaveUnavailable &) { // it is ending already
+        }
+        c->end("The slave was told to stop");
+    }
+}
+
+std::string Slave::fingerprint() const {
+    auto c = connection();
+    return c ? c->fingerprint() : "";
+}
+
+std::string Slave::passiveAddressSource() const {
+    auto c = connection();
+    return !trim(property(PASV_ADDR)).empty() ? "pasv_addr"
+            : c && c->dataAddress(AF_INET) ? "bind.data.ip of the slave" : "address the slave connected from";
 }
 
 std::optional<Address> Slave::passiveAddress(int family) const {

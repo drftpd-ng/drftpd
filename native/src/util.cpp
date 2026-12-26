@@ -17,6 +17,8 @@
  */
 #include "util.h"
 
+#include "version.h"
+
 #include <atomic>
 #include <cctype>
 #include <cerrno>
@@ -144,6 +146,10 @@ int64_t parseLong(const std::string &s) {
         throw std::invalid_argument("Number out of range: '" + s + "'");
     }
     return value;
+}
+
+std::string displayVersion() {
+    return std::string("DrFTPD ") + DRFTPD_VERSION + (*DRFTPD_COMMIT ? " (" DRFTPD_COMMIT ")" : "");
 }
 
 std::string errnoText(int error) {
