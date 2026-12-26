@@ -75,7 +75,7 @@ A 6.0.0 release comes after step 4. Until then the versions from this branch are
 
 ### Site data
 
-6.0 reads the files of a 5.0 site as they are: `.conf` files, users and groups with their password hashes, slaves and the file system in `userdata/`. The JSON there holds Java class names, but no more than a reader can handle. The first start of a release will make a backup, which cannot be read without Lucene; the test versions do neither yet. Upgrading from 4.x goes through 5.0.
+6.0 reads the files of a 5.0 site as they are: `.conf` files, users and groups with their password hashes, slaves and the file system in `userdata/`. The JSON there holds Java class names, but no more than a reader can handle. The Lucene index is neither read nor changed. The first start of a release will make a backup; the test versions do not do that yet. Upgrading from 4.x goes through 5.0.
 
 ### Plugins
 
