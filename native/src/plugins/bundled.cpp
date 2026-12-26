@@ -22,6 +22,7 @@
 #include "autofreespace.h"
 #include "autonuke.h"
 #include "dailystats.h"
+#include "dupecheck.h"
 #include "find.h"
 #include "imdb.h"
 #include "jobs.h"
@@ -69,6 +70,7 @@ void addBundledPlugins(Master &master) {
     };
     add(std::make_unique<AutoFreeSpace>(master), "autofreespace");
     add(std::make_unique<AutoNuke>(master), "autonuke");
+    add(std::make_unique<DupeCheck>(master), "dupecheck");
     add(std::make_unique<Links>(master), "links");
     add(std::make_unique<MediaBar>(master), "mediainfo");
     add(std::make_unique<NukeFilter>(master), "nukefilter");

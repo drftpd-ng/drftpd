@@ -56,12 +56,12 @@ add_library(mastercore STATIC
         src/master/statscommands.cpp src/master/statuscommands.cpp src/master/text.cpp src/master/transfercommands.cpp
         src/master/usercommands.cpp src/master/vfs.cpp
         src/plugins/archive.cpp src/plugins/audiorules.cpp src/plugins/autofreespace.cpp src/plugins/autonuke.cpp
-        src/plugins/bundled.cpp src/plugins/dailystats.cpp src/plugins/find.cpp src/plugins/finddupes.cpp
-        src/plugins/findoptions.cpp src/plugins/imdb.cpp src/plugins/jobs.cpp src/plugins/languages.cpp
-        src/plugins/links.cpp src/plugins/lookup.cpp src/plugins/mediabar.cpp src/plugins/mirror.cpp
-        src/plugins/moviesearch.cpp src/plugins/nukefilter.cpp src/plugins/plaintext.cpp src/plugins/prebw.cpp
-        src/plugins/raceannouncer.cpp src/plugins/raceleader.cpp src/plugins/releases.cpp src/plugins/requests.cpp
-        src/plugins/rescan.cpp src/plugins/rulescheck.cpp src/plugins/ruleset.cpp
+        src/plugins/bundled.cpp src/plugins/dailystats.cpp src/plugins/dupecheck.cpp src/plugins/find.cpp
+        src/plugins/finddupes.cpp src/plugins/findoptions.cpp src/plugins/imdb.cpp src/plugins/jobs.cpp
+        src/plugins/languages.cpp src/plugins/links.cpp src/plugins/lookup.cpp src/plugins/mediabar.cpp
+        src/plugins/mirror.cpp src/plugins/moviesearch.cpp src/plugins/nukefilter.cpp src/plugins/plaintext.cpp
+        src/plugins/prebw.cpp src/plugins/raceannouncer.cpp src/plugins/raceleader.cpp src/plugins/releases.cpp
+        src/plugins/requests.cpp src/plugins/rescan.cpp src/plugins/rulescheck.cpp src/plugins/ruleset.cpp
         src/plugins/sitebot/announceconfig.cpp src/plugins/sitebot/bot.cpp src/plugins/sitebot/botconfig.cpp
         src/plugins/sitebot/connection.cpp src/plugins/sitebot/fish.cpp src/plugins/sitebot/irctext.cpp
         src/plugins/sitebot/limits.cpp src/plugins/sitebot/sasl.cpp src/plugins/sitebot/sitebot.cpp

@@ -1322,6 +1322,25 @@ void testZipscript(Client &ftp) {
     CHECK(contains(ftp.command("SITE INDEXSTATUS"), "Entries in the index: "));
 }
 
+void testDupeCheck(Client &ftp, const fs::path &permissions) {
+    std::string data = "x";
+    ftp.command("MKD /DU");
+    ftp.command("MKD /secret");
+    ftp.command("MKD /secret/covert");
+    write(permissions / "perms.conf", read(permissions / "perms.conf.dist") + "\ndupecheck * *\nprivpath /secret/* !*\n");
+    CHECK_EQUAL(ftp.command("SITE RELOAD").substr(0, 3), "200");
+    ftp.command("CWD /DU");
+    CHECK_EQUAL(ftp.command("MKD one"), "400 DUPE: /REL/one");
+    CHECK_EQUAL(ftp.command("MKD covert"), "400 DUPE: this name is already on the site");
+    CHECK_EQUAL(ftp.transfer("STOR 1.r01", data, true), "400 DUPE: /REL/one/1.r01");
+    CHECK_EQUAL(ftp.transfer("STOR 1.R01", data, true).substr(0, 3), "226");
+    CHECK_EQUAL(ftp.command("MKD Sample").substr(0, 3), "257");
+    CHECK_EQUAL(ftp.command("MKD /dir/Sample").substr(0, 3), "257"); // exempt
+    CHECK(contains(ftp.command("SITE UNDUPE on?"), "Unduped: /REL/one\n"));
+    CHECK_EQUAL(ftp.command("MKD one").substr(0, 3), "257");
+    CHECK_EQUAL(ftp.command("MKD /dir/one"), "400 DUPE: /DU/one");
+}
+
 void test(const fs::path &programs, const fs::path &source, const fs::path &site) {
     const fs::path master = site / "master", slave = site / "slave";
     const fs::path masterConfig = source / "src/core/master/src/main/resources/master/config";
@@ -1334,8 +1353,8 @@ void test(const fs::path &programs, const fs::path &source, const fs::path &site
     fs::copy(zipscript, master / "config", fs::copy_options::recursive);
     configure(zipscript / "plugins/zipscript.conf.dist", master / "config/plugins/zipscript.conf",
             {{"sfvfirst.pathcheck", "/REL/*"}});
-    for (const char *plugin : {"archive", "autofreespace", "autonuke", "find", "jobs", "mirror", "nukefilter", "raceleader",
-                               "request", "rulescheck", "sitebot", "speedtest", "statistics", "traffic", "trial", "tvmaze"}) {
+    for (const char *plugin : {"archive", "autofreespace", "autonuke", "dupecheck", "find", "jobs", "mirror", "nukefilter",
+                               "raceleader", "request", "rulescheck", "sitebot", "speedtest", "statistics", "traffic", "trial", "tvmaze"}) {
         fs::copy(source / "src/plugins" / plugin / "src/main/resources/master/config", master / "config",
                  fs::copy_options::recursive | fs::copy_options::skip_existing);
     }
@@ -1483,6 +1502,7 @@ void test(const fs::path &programs, const fs::path &source, const fs::path &site
         testPlugin(ftp, master / "config");
         testZipscript(ftp);
         testSitebot(ftp, irc, port);
+        testDupeCheck(ftp, master / "config");
         CHECK_EQUAL(running.end(SIGTERM), 0);
     }
     { // all of it is still there

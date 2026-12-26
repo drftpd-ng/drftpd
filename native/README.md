@@ -6,7 +6,7 @@ This is where DrFTPD 6.0 is written. The plan and the open questions are in
 - `drftpd-slave` connects to the unchanged Java master of 5.0, or to the C++ master, in place of a Java slave.
 - `drftpd-master` has the core of the master: users and groups, permissions, the file system, slaves, FTP with TLS,
   and the `SITE` commands of the core. It works on the data of a 5.0 site, with slaves in C++ or Java. It has the
-  bundled plugins named below, with the IRC bot; dupecheck is still missing.
+  bundled plugins named below, with the IRC bot.
 
 Both are development versions: try them on a test site, the master on a copy of the site.
 
@@ -85,6 +85,7 @@ They are part of `drftpd-master`, and use the configuration, themes and data of 
   in `autonuke.conf` is the time between two checks in seconds (default 60).
 - **nukefilter**: nukes new directories by their names. A list of years only counts for names with a year, and
   the directory of a section itself is never nuked.
+- **dupecheck**: refuses names that are already on the site, and `SITE UNDUPE`.
 - **trial**: `SITE TOP`, `CUT` and `PASSED`, and what happens to users at the end of a day, week or month. The listings
   show the last place that stays as passing, as the end of the period does.
 - **traffic**: minimum and maximum speeds, kicks and bans. The rules look at the directory of the file.
@@ -208,7 +209,7 @@ The interface can still change until 6.0 is released.
 | `raceannouncer` | the messages about races |
 | `sysop`, `dailystats`, `raceleader`, `prebw` | the other messages for IRC |
 | `lookup`, `plaintext` | what they use: a queue, a cache, HTTP; text of web pages |
-| `archive`, `autofreespace`, `autonuke`, `links`, `nukefilter`, `requests`, `traffic`, `trial` | the plugins of these names |
+| `archive`, `autofreespace`, `autonuke`, `dupecheck`, `links`, `nukefilter`, `requests`, `traffic`, `trial` | the plugins of these names |
 | `zipscript`, `zipscriptsettings`, `audiorules`, `rescan` | zipscript |
 
 `casetable.inc` is written by `tools/GenCaseTable.java`: file names must sort as they do in the Java master.

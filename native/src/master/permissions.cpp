@@ -72,7 +72,7 @@ bool Permission::allows(const User *user, const Accounts &accounts) const {
 static const std::set<std::string> VFS_DIRECTIVES = {"upload", "makedir", "delete", "deleteown", "rename",
         "renameown", "privpath", "download", "wipe"};
 static const std::set<std::string> PATH_DIRECTIVES = {"hideinwho", "pre", "nostatsup", "nostatsdn", "deny_upfxp",
-        "deny_dnfxp", "denydownload", "downloadinc", "deletecomplete"};
+        "deny_dnfxp", "denydownload", "downloadinc", "deletecomplete", "dupecheck"};
 static const std::set<std::string> USER_DIRECTIVES = {"userrejectsecure", "userrejectinsecure", "denydiruncrypted",
         "denydatauncrypted", "usercertrequired", "usercertlogin"};
 
