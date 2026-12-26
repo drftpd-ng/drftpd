@@ -46,3 +46,6 @@ AsyncResponseSpeedTestInfo(_speedtest=SpeedTestInfo(slaveName=null, up=93.5, dow
 AsyncResponseSpeedTestInfo(_speedtest=SpeedTestInfo(slaveName=null, up=0.0, down=0.0, url=null, latency=2147483647), _index=1d)
 AsyncResponseSpeedTestServers(_json=[{"name":"Zürich"}], _index=1e)
 AsyncResponseSpeedTestServers(_json=null, _index=1f)
+[BasicProtocol, ZipscriptProtocol]
+AsyncCommand(_args=String[], _name=ping, _index=20)
+AsyncCommandArgument(_args=String[/a, /straße 𐐀.r00, ], _name=rename, _index=21)

@@ -18,6 +18,7 @@
 #include "slaves.h"
 
 #include "connections.h"
+#include "requests.h"
 #include "version.h"
 
 #include <algorithm>
@@ -34,7 +35,6 @@ namespace drftpd {
 
 namespace {
 
-using java::ClassDesc;
 using java::ValuePtr;
 
 constexpr int HANDSHAKE_MILLIS = 10000;
@@ -43,43 +43,7 @@ constexpr size_t MAX_LATE_ANSWERS = 8;
 constexpr int DELETE_MILLIS = 300000; // of a whole directory, maybe
 constexpr const char *FINGERPRINT = "fingerprint", *PASV_ADDR = "pasv_addr", *PASV_ADDR6 = "pasv_addr6";
 
-// ---- what goes to the slave ----
-
-const ClassDesc STRINGS{"[Ljava.lang.String;", -5921575005990323385LL, java::SERIALIZABLE, {}, nullptr};
-const ClassDesc COMMAND{"org.drftpd.common.network.AsyncCommand", 2801729705398184673LL, java::SERIALIZABLE,
-        {{'L', "_index", "Ljava/lang/String;"}, {'L', "_name", "Ljava/lang/String;"}}, nullptr};
-const ClassDesc COMMAND_WITH_ARGUMENTS{"org.drftpd.common.network.AsyncCommandArgument", 2937803123798047158LL,
-        java::SERIALIZABLE, {{'[', "_args", "[Ljava/lang/String;"}}, &COMMAND};
-const ClassDesc LIST{"java.util.ArrayList", 8683452581122892189LL, java::SERIALIZABLE | java::WRITE_METHOD,
-        {{'I', "size", nullptr}}, nullptr};
-
-std::string commandMessage(const std::string &index, const std::string &name, const std::vector<std::string> &args) {
-    java::Writer w;
-    w.object(args.empty() ? COMMAND : COMMAND_WITH_ARGUMENTS);
-    w.string(index);
-    w.string(name);
-    if (!args.empty()) {
-        w.array(STRINGS, int32_t(args.size()));
-        for (const std::string &arg : args) {
-            w.string(arg);
-        }
-    }
-    return w.finish();
-}
-
-std::string listMessage(const std::vector<std::string> &items) {
-    java::Writer w;
-    w.object(LIST);
-    w.int32(int32_t(items.size()));
-    w.blockInt(int32_t(items.size()));
-    for (const std::string &item : items) {
-        w.string(item);
-    }
-    w.endBlockData();
-    return w.finish();
-}
-
-// ---- what comes from it ----
+// ---- what comes from the slave ----
 
 ValuePtr objectOf(const ValuePtr &value, const char *field) {
     if (value) {
@@ -198,7 +162,7 @@ public:
     const Address &from() const { return _from; }
     std::string fingerprint() const { return certificateFingerprint(_ssl); }
     bool sharesKey() const { return _tls->sharesKeyWithPeer(_ssl); }
-    void refuse() { send(commandMessage("", "error", {"Connection refused"})); }
+    void refuse() { send(request::command("", "error", {"Connection refused"})); }
 
     /** From here on the slave is trusted. */
     void introduce(const SlavePtr &slave, const std::vector<std::string> &protocols) {
@@ -207,7 +171,7 @@ public:
         _slave = slave;
         setTimeout(timeout());
         tlsText = std::string(SSL_get_version(_ssl)) + " " + SSL_get_cipher_name(_ssl);
-        send(listMessage(protocols));
+        send(request::protocols(protocols));
         ValuePtr hello = read();
         if (!hello || hello->text != "org.drftpd.common.protocol.HandshakeWrapper") {
             throw java::ProtocolError("The slave did not answer the list of protocols");
@@ -286,7 +250,7 @@ public:
 
     void sendCommand(const std::string &index, const std::string &name, const std::vector<std::string> &args) {
         try {
-            send(commandMessage(index, name, args));
+            send(request::command(index, name, args));
             _lastSent = Clock::now();
         } catch (const NetError &e) {
             end(e.what());
@@ -346,7 +310,7 @@ public:
         }
         if (paused.exchange(false)) {
             try {
-                send(commandMessage("remergeResume", "remergeResume", {}));
+                send(request::command("remergeResume", "remergeResume", {}));
             } catch (const std::exception &) {
             }
         }
@@ -566,6 +530,8 @@ private:
         SlaveTransfer::Status status;
         status.checksum = numberOf(value, "_checksum");
         status.elapsed = numberOf(value, "_elapsed");
+        // A Java slave counts from 1970 when the transfer ends before it has started
+        status.elapsed = status.elapsed > nowMillis() / 2 ? 0 : status.elapsed;
         status.transferred = numberOf(value, "_transfered");
         status.finished = numberOf(value, "_isFinished");
         if (ValuePtr error = objectOf(value, "_throwable")) {

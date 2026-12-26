@@ -55,7 +55,7 @@ Sending the list of 100,000 existing files at slave start took about two minutes
 
 1. **Slave core.** Done as a first version in `native/`: transfers, TLS, disk selection, the file list at start, SFV and zip checks. It works with the Java 5.0 master.
 2. **The rest of the slave**: the slave halves of zipscript (FLAC, MP3), mediainfo, imdb, srr and speedtest-net. Done: a site can replace its slaves without losing a feature.
-3. **Master core**: file system and its storage, users and groups, slave manager, FTP commands, `perms.conf`, sections, events. It speaks the same slave protocol, so it can be tested with Java and C++ slaves.
+3. **Master core**: file system and its storage, users and groups, slave manager, FTP commands, `perms.conf`, sections, events. It speaks the same slave protocol, so it can be tested with Java and C++ slaves. Done as a first version, with the interface for plugins; without sections, `SITE FAIRNESS` and the search index, which follow with the plugins that use them.
 4. **Plugins**, the most used first: zipscript, dupecheck, autonuke, jobs and mirror, statistics, sitebot; then the others.
 5. **A new wire format.** Once no Java part is left on the connection, a small binary format replaces Java serialization. Master and slave of different versions then agree on a protocol version when they connect.
 
@@ -70,16 +70,18 @@ A 6.0.0 release comes after step 4. Until then the versions from this branch are
 | log4j, commons-*, guava and similar | own code or the standard library |
 | Apache HttpClient | own small HTTP client on OpenSSL (`native/src/http.cpp`) |
 | json-io, gson | own small JSON reader and writer |
-| Lucene (file index) | SQLite or an own index, decided in step 3 |
+| Lucene (file index) | SQLite or an own index, decided in step 4 |
 | jflac, isoparser | own readers of the few fields that are used |
 
 ### Site data
 
-6.0 reads the files of a 5.0 site as they are: `.conf` files, users and groups with their password hashes, slaves and the file system in `userdata/`. The JSON there holds Java class names, but no more than a reader can handle. The first start makes a backup and rebuilds the search index, which cannot be read without Lucene. Upgrading from 4.x goes through 5.0.
+6.0 reads the files of a 5.0 site as they are: `.conf` files, users and groups with their password hashes, slaves and the file system in `userdata/`. The JSON there holds Java class names, but no more than a reader can handle. The first start of a release will make a backup and rebuild the search index, which cannot be read without Lucene; the test versions do neither yet. Upgrading from 4.x goes through 5.0.
 
 ### Plugins
 
-The bundled plugins become part of the program and are turned on and off in the configuration, as today. Java plugins from third parties cannot run in a C++ master. For them there will be a small, versioned interface for plugins as shared libraries, which authors can port their plugins to (decided 2026-12-26). A plugin that was built for another version of the interface is refused at start. The interface is designed together with the master core, in step 3.
+The bundled plugins become part of the program and are turned on and off in the configuration, as today. Java plugins from third parties cannot run in a C++ master. For them there is a small, versioned interface for plugins as shared libraries, which authors can port their plugins to (decided 2026-12-26). It is one header, `native/include/drftpd/plugin.h`, with `native/plugins/example.cpp` as an example. A plugin that was built for another version of the interface is refused at start.
+
+A plugin can add commands, run before and after other commands, listen to events, do work at regular times, add entries to listings, use files, users and slaves, and keep data of its own with a file or a user. It cannot send requests of its own to a slave: that needs a part on the slave too, and is left until a plugin needs it. The interface can change until 6.0.0, with what the bundled plugins turn out to need.
 
 ### Checks
 
@@ -87,17 +89,18 @@ Every converted part has unit tests, and is run next to the Java part with the s
 
 ## Configuration
 
-No new files. One new key in `slave.conf`, only of use during the conversion: `slave.allow_missing_protocols` (default `false`) lets the C++ slave go online although a plugin of the master wants an extension that is not converted yet.
+`config/plugins.conf` names the C++ plugins that the master loads. One new key in `slave.conf`, only of use during the conversion: `slave.allow_missing_protocols` (default `false`) lets the C++ slave go online although a plugin of the master wants an extension that is not converted yet.
 
 ## Upgrade / compatibility
 
 - C++ slaves work with a 5.0 master, next to Java slaves. A 4.x master is not supported.
+- The C++ master works with Java slaves too, and the Java master can read what it wrote.
 - Going back from the C++ slave to the Java slave is possible at any time: the files on disk and the configuration are the same.
 - Linux first; macOS and the BSDs should follow with little work. Windows is question 2.
 
 ## Security considerations
 
-C++ gives up Java's memory safety in a program that is open to the network. Against that: input from the network goes through length-checked readers with limits on size, nesting and number of objects; the wire reader is tested with damaged input; raw pointers and manual memory management are avoided; and tests run with sanitizers. Fuzzing should be added before the master is converted, because the master reads commands from clients that have not logged in.
+C++ gives up Java's memory safety in a program that is open to the network. Against that: input from the network goes through length-checked readers with limits on size, nesting and number of objects; the wire reader is tested with damaged input; raw pointers and manual memory management are avoided; and tests run with sanitizers. The master was also run with some 400,000 random and damaged FTP commands; a fuzzer that is part of the build should follow before the first release.
 
 ## Alternatives considered
 

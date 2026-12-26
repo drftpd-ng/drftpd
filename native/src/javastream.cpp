@@ -473,7 +473,9 @@ void Reader::classData(const DescPtr &desc, Value &object, int depth) {
     }
     for (const auto &[type, name] : desc->fields) {
         if (type == 'L' || type == '[') {
-            object.fields[name] = content(depth + 1);
+            ValuePtr value = content(depth + 1);
+            // An exception without a cause refers to itself there: kept like that, it would never be freed
+            object.fields[name] = value.get() == &object ? nullptr : value;
         } else {
             object.numbers[name] = primitive(type);
         }

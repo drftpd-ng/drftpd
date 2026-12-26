@@ -1,8 +1,14 @@
 # DrFTPD in C++
 
 This is where DrFTPD 6.0 is written. The plan and the open questions are in
-[RFC 0013](../docs/rfc/0013-native-drftpd.md). What works today is a slave, `drftpd-slave`, that connects to the
-unchanged Java master of 5.0 in place of a Java slave. It is a development version: try it on a test site.
+[RFC 0013](../docs/rfc/0013-native-drftpd.md). There are two programs:
+
+- `drftpd-slave` connects to the unchanged Java master of 5.0, or to the C++ master, in place of a Java slave.
+- `drftpd-master` has the core of the master: users and groups, permissions, the file system, slaves, FTP with TLS,
+  and the `SITE` commands of the core. It works on the data of a 5.0 site, with slaves in C++ or Java. The bundled
+  plugins (zipscript, sitebot, statistics, nukes and so on) are not converted yet.
+
+Both are development versions: try them on a test site, the master on a copy of the site.
 
 ## Build
 
@@ -17,10 +23,11 @@ Built and tested on Linux x86-64 with GCC and Clang. The code is meant for macOS
 there yet. Windows is not supported.
 
 `-DDRFTPD_SANITIZE=ON` builds with the address and undefined behaviour sanitizers, `-DDRFTPD_TSAN=ON` with the thread
-sanitizer. The test `interop` reads every message of the slave with the real Java classes. It runs when there is a
+sanitizer. The test `site` starts a master and a slave with the example plugin and uses them through FTP. The test
+`interop` reads every message of the slave and of the master with the real Java classes. It runs when there is a
 Java 25 on the PATH and `mvn install` has filled `runtime/`.
 
-## Run
+## Run the slave
 
 Start it in a slave directory of 5.0 in place of `slave.sh`. It reads the same `config/slave.conf` and
 `config/diskselection.conf` (or their `.dist` files) and the same `config/drftpd.key`, and writes `logs/slave.log`.
@@ -39,6 +46,37 @@ The slave then goes online, and a request that it does not know fails with an er
 
 Extra settings of this slave: `log.debug=true` for more log lines. `SIGHUP` reopens the log file, for logrotate.
 
+## Run the master
+
+Start it in a copy of a master directory of 5.0. It reads the same `config/` (or the `.dist` files), the same
+`userdata/` and the same `config/drftpd.key`, and writes `logs/master.log`.
+
+    cd runtime/master
+    /path/to/drftpd-master
+
+It writes the users, groups, slaves and files in the format of 5.0, so the Java master can read them again. Before going
+back to Java, remove the files that you added to `config/commands/` for C++ plugins; afterwards run
+`SITE REBUILDINDEX`, because the C++ master leaves the search index alone.
+
+The commands come from `config/commands/ftp/*.conf`, as before. At the start the master names the ones it does not
+have yet in one warning, and answers them with `502`. `SITE RELOAD` reads the configuration again. `SIGTERM` and
+`SITE SHUTDOWN` write everything to disk and end it.
+
+## Plugins
+
+A plugin is a shared library that uses only the header [`drftpd/plugin.h`](include/drftpd/plugin.h) and the C++
+standard library. It can add commands, run before and after other commands, listen to events such as an upload, do work
+at regular times, add entries to listings, read and change files and users, and keep data of its own with a file or a
+user. [`plugins/example.cpp`](plugins/example.cpp) shows most of that in about 100 lines.
+
+    c++ -std=c++20 -O2 -fPIC -shared -I/path/to/drftpd/native/include -o plugins/example.so example.cpp
+
+`config/plugins.conf` in the master directory names the plugins to load, see [`plugins.conf.dist`](config/plugins.conf.dist).
+A plugin that was built for another version of the interface, or with another C++ standard library, is refused, and the
+master does not start. A plugin runs inside the master, so load only plugins that you trust.
+
+The interface can still change until 6.0 is released.
+
 ## What differs from the Java slave
 
 - Master and slave have different version numbers, so the master logs a warning about that.
@@ -48,7 +86,14 @@ Extra settings of this slave: `log.debug=true` for more log lines. `SIGHUP` reop
 - The speed test stops at once with an upload size that the server refuses. An `https` server is checked with the
   certificate authorities of the system.
 - An MP3 with a damaged header for its length gives 0, not a negative length.
-- Slave and master must be from the same line: the messages match those of the 5.0 master.
+- The master must be 5.0 or 6.0: the messages match those of 5.0.
+
+## What differs from the Java master
+
+- File names in listings are sent as the client sent them, as in all replies. The Java master sends UTF-8 in
+  listings and Latin-1 in replies.
+- Texts are read as UTF-8, whatever the locale is.
+- `SITE HELP` also finds the commands of `SITE` when `SITE` is part of the search.
 
 ## Layout
 
@@ -63,5 +108,18 @@ Extra settings of this slave: `log.debug=true` for more log lines. `SIGHUP` reop
 | `srr`, `srs` | RAR headers and samples for SRR files |
 | `speedtest`, `http` | the speed test, and a small HTTP client |
 | `util` | log, text, `.conf` files |
+| `requests` | what the master sends to a slave |
+
+| Files in `src/master/` | |
+| --- | --- |
+| `main`, `master` | start, settings, events, end |
+| `connections`, `session`, `commands` | FTP connections, and how a command is found and run |
+| `logincommands`, `filecommands`, `listcommands`, `transfercommands` | the FTP commands |
+| `sitecommands`, `slavecommands`, `usercommands` | the `SITE` commands |
+| `vfs`, `files`, `metadata`, `json` | the file system and what is stored of it |
+| `accounts`, `passwords`, `permissions`, `pattern` | users, groups, `perms.conf` |
+| `slaves`, `selection` | the slaves, and which one gets a transfer |
+| `plugins` | loads plugins and does what they ask for |
+| `text` | themes, sizes, times |
 
 `casetable.inc` is written by `tools/GenCaseTable.java`: file names must sort as they do in the Java master.

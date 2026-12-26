@@ -22,13 +22,14 @@
 #include "check.h"
 #include "javastream.h"
 #include "messages.h"
+#include "requests.h"
 #include "util.h"
 
 using namespace drftpd;
 
 /**
  * The C++ half of the check against the Java classes, see Interop.java.
- * "write FILE" writes one of every message of the slave; "read FILE NAMES" reads what Java wrote.
+ * "write FILE" writes one of every message of the slave and of the master; "read FILE NAMES" reads what Java wrote.
  */
 namespace {
 
@@ -107,7 +108,9 @@ int writeMessages(const char *file) {
         << message::speedTest("1c", {93.5f, 250.25f, 12, "http://192.0.2.1/upload.php"})
         << message::speedTest("1d", {0, 0, 2147483647, std::nullopt})
         << message::speedTestServers("1e", "[{\"name\":\"Z\xC3\xBCrich\"}]")
-        << message::speedTestServers("1f", std::nullopt);
+        << message::speedTestServers("1f", std::nullopt)
+        << request::protocols({"BasicProtocol", "ZipscriptProtocol"}) << request::command("20", "ping", {})
+        << request::command("21", "rename", {"/a", "/" + name, ""});
     return out.flush() ? 0 : 1;
 }
 

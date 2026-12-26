@@ -1,0 +1,498 @@
+/*
+ * This file is part of DrFTPD, Distributed FTP Daemon.
+ *
+ * DrFTPD is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU General Public License
+ * as published by the Free Software Foundation; either version 2
+ * of the License, or (at your option) any later version.
+ *
+ * DrFTPD is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with DrFTPD; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
+ */
+/**
+ * A whole site: starts drftpd-master and drftpd-slave with the configuration that DrFTPD ships and the example plugin,
+ * and uses it through FTP. Both write to a temporary directory.
+ */
+#include "check.h"
+
+#include <arpa/inet.h>
+#include <csignal>
+#include <cstring>
+#include <fcntl.h>
+#include <filesystem>
+#include <fstream>
+#include <map>
+#include <memory>
+#include <netinet/in.h>
+#include <openssl/evp.h>
+#include <openssl/pkcs12.h>
+#include <openssl/ssl.h>
+#include <openssl/x509.h>
+#include <stdexcept>
+#include <sys/socket.h>
+#include <sys/wait.h>
+#include <thread>
+#include <unistd.h>
+#include <vector>
+
+namespace fs = std::filesystem;
+
+namespace {
+
+/** The password of the keystores in the configuration. */
+constexpr const char *PASSWORD = "drftpd";
+
+void writeKeystore(const std::string &path) {
+    EVP_PKEY *key = EVP_EC_gen("P-256");
+    X509 *certificate = X509_new();
+    ASN1_INTEGER_set(X509_get_serialNumber(certificate), 1);
+    X509_gmtime_adj(X509_getm_notBefore(certificate), -3600);
+    X509_gmtime_adj(X509_getm_notAfter(certificate), 86400);
+    X509_set_pubkey(certificate, key);
+    X509_NAME *name = X509_get_subject_name(certificate);
+    X509_NAME_add_entry_by_txt(name, "CN", MBSTRING_ASC, reinterpret_cast<const unsigned char *>("test"), -1, -1, 0);
+    X509_set_issuer_name(certificate, name);
+    X509_sign(certificate, key, EVP_sha256());
+    PKCS12 *store = PKCS12_create(PASSWORD, "drftpd", key, certificate, nullptr, 0, 0, 0, 0, 0);
+    FILE *file = fopen(path.c_str(), "wb");
+    if (!store || !file || !i2d_PKCS12_fp(file, store)) {
+        throw std::runtime_error("no keystore");
+    }
+    fclose(file);
+    PKCS12_free(store);
+    X509_free(certificate);
+    EVP_PKEY_free(key);
+}
+
+/** The value of keys in a copy of a .dist file; new ones go to the end. */
+void configure(const fs::path &dist, const fs::path &to, std::map<std::string, std::string> values) {
+    std::ifstream in(dist);
+    std::ofstream out(to);
+    for (std::string line; std::getline(in, line);) {
+        auto value = values.find(line.substr(0, line.find('=')));
+        if (value != values.end()) {
+            line = value->first + "=" + value->second;
+            values.erase(value);
+        }
+        out << line << "\n";
+    }
+    for (const auto &[key, value] : values) {
+        out << key << "=" << value << "\n";
+    }
+}
+
+void write(const fs::path &path, const std::string &text) {
+    std::ofstream(path) << text;
+}
+
+std::string read(const fs::path &path) {
+    std::ifstream in(path);
+    return {std::istreambuf_iterator<char>(in), {}};
+}
+
+int freePort() {
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    sockaddr_in address{};
+    address.sin_family = AF_INET;
+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    socklen_t length = sizeof address;
+    bind(fd, reinterpret_cast<sockaddr *>(&address), length);
+    getsockname(fd, reinterpret_cast<sockaddr *>(&address), &length);
+    close(fd);
+    return ntohs(address.sin_port);
+}
+
+template <typename Condition>
+bool waitFor(Condition condition) {
+    for (int i = 0; i < 600; i++) {
+        if (condition()) {
+            return true;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
+    return false;
+}
+
+class Program {
+public:
+    Program(const std::string &file, const fs::path &directory) : _directory(directory) {
+        _pid = fork();
+        if (_pid == 0) {
+            int out = open((directory / "out.txt").c_str(), O_WRONLY | O_CREAT | O_APPEND, 0600);
+            dup2(out, 1);
+            dup2(out, 2);
+            if (chdir(directory.c_str()) == 0) {
+                execl(file.c_str(), file.c_str(), static_cast<char *>(nullptr));
+            }
+            _exit(127);
+        }
+    }
+
+    ~Program() {
+        if (_pid > 0) {
+            kill(_pid, SIGKILL);
+            waitpid(_pid, nullptr, 0);
+        }
+    }
+
+    /** The exit status, or -1 when it did not end by itself. */
+    int end(int signal) {
+        kill(_pid, signal);
+        int status = 0;
+        if (!waitFor([&] { return waitpid(_pid, &status, WNOHANG) == _pid; })) {
+            return -1;
+        }
+        _pid = 0;
+        return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+    }
+
+    std::string output() const { return read(_directory / "out.txt"); }
+
+private:
+    fs::path _directory;
+    pid_t _pid;
+};
+
+/** A socket, with TLS or without. */
+class Connection {
+public:
+    explicit Connection(int port) : _fd(socket(AF_INET, SOCK_STREAM, 0)) {
+        timeval timeout{30, 0};
+        setsockopt(_fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof timeout);
+        sockaddr_in address{};
+        address.sin_family = AF_INET;
+        address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        address.sin_port = htons(port);
+        if (connect(_fd, reinterpret_cast<sockaddr *>(&address), sizeof address) != 0) {
+            close(_fd);
+            throw std::runtime_error("cannot connect");
+        }
+    }
+
+    ~Connection() {
+        if (_ssl) {
+            SSL_shutdown(_ssl);
+            SSL_free(_ssl);
+        }
+        close(_fd);
+    }
+
+    void startTls() {
+        static SSL_CTX *context = SSL_CTX_new(TLS_client_method());
+        _ssl = SSL_new(context);
+        SSL_set_fd(_ssl, _fd);
+        if (SSL_connect(_ssl) != 1) {
+            throw std::runtime_error("no TLS");
+        }
+    }
+
+    void send(const std::string &data) {
+        for (size_t done = 0; done < data.size();) {
+            long n = _ssl ? SSL_write(_ssl, data.data() + done, static_cast<int>(data.size() - done))
+                          : ::send(_fd, data.data() + done, data.size() - done, MSG_NOSIGNAL);
+            if (n <= 0) {
+                throw std::runtime_error("cannot send");
+            }
+            done += static_cast<size_t>(n);
+        }
+    }
+
+    /** Empty at the end. */
+    std::string receive() {
+        char buffer[16384];
+        long n = _ssl ? SSL_read(_ssl, buffer, sizeof buffer) : recv(_fd, buffer, sizeof buffer, 0);
+        return {buffer, n > 0 ? static_cast<size_t>(n) : 0};
+    }
+
+private:
+    int _fd;
+    SSL *_ssl = nullptr;
+};
+
+class Client {
+public:
+    explicit Client(int port) : _control(port) { reply(); }
+
+    /** The whole reply, with \n between the lines. */
+    std::string reply() {
+        std::string result;
+        while (true) {
+            size_t end;
+            while ((end = _received.find("\r\n")) == std::string::npos) {
+                std::string more = _control.receive();
+                if (more.empty()) {
+                    return result; // closed
+                }
+                _received += more;
+            }
+            std::string line = _received.substr(0, end);
+            _received.erase(0, end + 2);
+            result += (result.empty() ? "" : "\n") + line;
+            if (line.size() >= 4 && isdigit(static_cast<unsigned char>(line[0])) && line[3] == ' ') {
+                return result;
+            }
+        }
+    }
+
+    std::string command(const std::string &line) {
+        _control.send(line + "\r\n");
+        return reply();
+    }
+
+    void secure() {
+        command("AUTH TLS");
+        _control.startTls();
+    }
+
+    std::string protect(bool on) {
+        _tls = on;
+        return command(on ? "PROT P" : "PROT C");
+    }
+
+    bool login(const std::string &user, const std::string &password) {
+        command("USER " + user);
+        if (!command("PASS " + password).starts_with("230")) {
+            return false;
+        }
+        command("PBSZ 0");
+        protect(true);
+        return true;
+    }
+
+    /** The last reply. Uploads the data, or puts there what came. */
+    std::string transfer(const std::string &line, std::string &data, bool upload, const std::string &before = "") {
+        std::string pret = command("PRET " + line); // only then does the master know the slave for PASV
+        if (!pret.starts_with("200")) {
+            return pret;
+        }
+        std::string passive = command("PASV");
+        int host[4], high, low;
+        if (sscanf(passive.c_str(), "227 %*[^(](%d,%d,%d,%d,%d,%d)", &host[0], &host[1], &host[2], &host[3], &high,
+                    &low) != 6) {
+            return passive;
+        }
+        auto connection = std::make_unique<Connection>(high * 256 + low);
+        if (!before.empty()) {
+            command(before);
+        }
+        std::string answer = command(line);
+        if (!answer.starts_with("150")) {
+            return answer;
+        }
+        if (_tls) {
+            connection->startTls();
+        }
+        if (upload) {
+            connection->send(data);
+        } else {
+            data.clear();
+            for (std::string part; !(part = connection->receive()).empty();) {
+                data += part;
+            }
+        }
+        connection.reset();
+        return reply();
+    }
+
+private:
+    Connection _control;
+    std::string _received;
+    bool _tls = false; // for the data connections
+};
+
+bool contains(const std::string &text, const std::string &part) {
+    return text.find(part) != std::string::npos;
+}
+
+void testFiles(Client &ftp) {
+    std::string content, back;
+    for (unsigned i = 0; i < 300000; i++) {
+        content += static_cast<char>(i * 7919 >> 5);
+    }
+    CHECK_EQUAL(ftp.command("MKD /dir").substr(0, 3), "257");
+    CHECK_EQUAL(ftp.transfer("STOR /dir/File.bin", content, true).substr(0, 3), "226");
+    CHECK_EQUAL(ftp.command("SIZE /dir/file.bin"), "213 300000");
+    CHECK_EQUAL(ftp.transfer("RETR /dir/file.bin", back, false).substr(0, 3), "226");
+    CHECK(back == content);
+    CHECK_EQUAL(ftp.transfer("RETR /dir/file.bin", back, false, "REST 299990").substr(0, 3), "226");
+    CHECK(back == content.substr(299990));
+    CHECK_EQUAL(ftp.transfer("STOR /dir/File.bin", content, true).substr(0, 3), "553");
+
+    CHECK_EQUAL(ftp.transfer("STOR /dir/second", content, true).substr(0, 3), "226");
+    CHECK(ftp.transfer("LIST /dir", back, false).starts_with("226"));
+    CHECK(contains(back, " 300000 ") && contains(back, " File.bin\r\n") && contains(back, " second\r\n"));
+    CHECK_EQUAL(ftp.protect(false).substr(0, 3), "200"); // which perms.conf forbids
+    CHECK_EQUAL(ftp.transfer("RETR /dir/second", back, false).substr(0, 3), "530");
+    ftp.protect(true);
+
+    CHECK_EQUAL(ftp.command("RNFR /dir/second").substr(0, 3), "350");
+    CHECK_EQUAL(ftp.command("RNTO /dir/renamed").substr(0, 3), "250");
+    CHECK_EQUAL(ftp.command("DELE /dir/File.bin").substr(0, 3), "250");
+    CHECK_EQUAL(ftp.command("SIZE /dir/File.bin").substr(0, 3), "550");
+    CHECK_EQUAL(ftp.command("SIZE").substr(0, 3), "501");
+    CHECK_EQUAL(ftp.command("NIX").substr(0, 3), "502");
+}
+
+void testUsers(Client &ftp, int port) {
+    CHECK_EQUAL(ftp.command("SITE ADDGROUP NoGroup").substr(0, 3), "200");
+    CHECK_EQUAL(ftp.command("SITE ADDUSER bob ABcd1efgh! *@127.0.0.1").substr(0, 3), "200");
+    CHECK(contains(ftp.command("SITE USERS"), "bob"));
+    {
+        Client bob(port);
+        bob.secure();
+        CHECK(!bob.login("bob", "wrong"));
+    }
+    Client bob(port);
+    bob.secure();
+    CHECK(bob.login("bob", "ABcd1efgh!"));
+    CHECK_EQUAL(bob.command("SITE DELUSER drftpd").substr(0, 3), "500");
+    CHECK_EQUAL(bob.command("DELE /dir/renamed").substr(0, 3), "530");
+    CHECK_EQUAL(bob.command("MKD /bobs").substr(0, 3), "257");
+}
+
+void testPlugin(Client &ftp, const fs::path &config) {
+    std::string data = "x";
+    ftp.command("CWD /dir");
+    CHECK(contains(ftp.transfer("STOR a.txt", data, true), "Thank you, drftpd!"));
+    CHECK_EQUAL(ftp.transfer("STOR b.exe", data, true), "553 Files with .exe are not wanted here");
+    // the three uploads of this directory; events come a little later
+    CHECK(waitFor([&] { return ftp.command("SITE UPLOADS") == "200 /dir: 3 uploads"; }));
+    CHECK(ftp.transfer("LIST", data, false).starts_with("226"));
+    CHECK(contains(data, " [ 3 uploads ]\r\n"));
+    CHECK(contains(ftp.command("SITE HELP SITE UPLOADS"), "SITE UPLOADS [<directory>]"));
+    write(config / "plugins/example.conf", "refused=.txt\n");
+    CHECK_EQUAL(ftp.command("SITE RELOAD").substr(0, 3), "200");
+    data = "x";
+    CHECK_EQUAL(ftp.transfer("STOR c.txt", data, true).substr(0, 3), "553");
+    CHECK_EQUAL(ftp.transfer("STOR c.exe", data, true).substr(0, 3), "226");
+}
+
+void test(const fs::path &programs, const fs::path &source, const fs::path &site) {
+    const fs::path master = site / "master", slave = site / "slave";
+    const fs::path masterConfig = source / "src/core/master/src/main/resources/master/config";
+    const fs::path slaveConfig = source / "src/core/slave/src/main/resources/slave/config";
+    fs::create_directories(master / "plugins");
+    fs::create_directories(slave / "site");
+    fs::copy(masterConfig, master / "config", fs::copy_options::recursive);
+    fs::copy(slaveConfig, slave / "config", fs::copy_options::recursive);
+    writeKeystore(master / "config/drftpd.key");
+    writeKeystore(slave / "config/drftpd.key");
+    const std::string slavePort = std::to_string(freePort());
+    const int port = freePort();
+    configure(masterConfig / "master.conf.dist", master / "config/master.conf",
+            {{"master.port", std::to_string(port)}, {"master.bindport", slavePort}});
+    configure(slaveConfig / "slave.conf.dist", slave / "config/slave.conf",
+            {{"slave.name", "s1"}, {"master.host", "127.0.0.1"}, {"master.bindport", slavePort}});
+
+    // The plugin, as its documentation says
+    fs::copy(programs / "plugins/example.so", master / "plugins/example.so");
+    fs::create_directories(master / "config/plugins");
+    write(master / "config/plugins.conf", "plugin.1=example\n");
+    write(master / "config/plugins/example.conf", "refused=.exe .tmp\n");
+    write(master / "config/commands/ftp/example.conf",
+            "SITE UPLOADS {\n    handler example.uploads\n    perms *\n    help Shows uploads.\n"
+            "    help.specific SITE UPLOADS [<directory>]\n}\n");
+
+    const std::string masterProgram = programs / "drftpd-master", slaveProgram = programs / "drftpd-slave";
+    auto listens = [&] {
+        try {
+            Client client(port);
+            return true;
+        } catch (const std::exception &) {
+            return false;
+        }
+    };
+    std::string answer;
+    auto online = [&answer](Client &ftp) {
+        std::string data = "x";
+        answer = ftp.transfer("STOR /probe", data, true);
+        ftp.command("DELE /probe");
+        return answer.starts_with("226");
+    };
+    {
+        Program running(masterProgram, master);
+        if (!waitFor(listens)) {
+            throw std::runtime_error("the master does not start:\n" + running.output());
+        }
+        {
+            Client open(port);
+            CHECK(!open.login("drftpd", "drftpd")); // perms.conf wants TLS
+        }
+        Client ftp(port);
+        ftp.secure();
+        CHECK(ftp.login("drftpd", "drftpd"));
+        CHECK_EQUAL(ftp.command("SITE ADDSLAVE s1").substr(0, 3), "200");
+        CHECK_EQUAL(ftp.command("SITE SLAVE s1 ADDMASK *@127.0.0.1").substr(0, 3), "200");
+        Program slaveRunning(slaveProgram, slave);
+        if (!waitFor([&] { return online(ftp); })) {
+            throw std::runtime_error("the slave does not come online: " + answer + "\n" + "\n" + slaveRunning.output() + running.output());
+        }
+        testFiles(ftp);
+        testUsers(ftp, port);
+        testPlugin(ftp, master / "config");
+        CHECK_EQUAL(running.end(SIGTERM), 0);
+    }
+    { // all of it is still there
+        write(slave / "site/dir/new", "12345");
+        Program running(masterProgram, master);
+        CHECK(waitFor(listens));
+        Client ftp(port);
+        ftp.secure();
+        CHECK(ftp.login("bob", "ABcd1efgh!"));
+        CHECK_EQUAL(ftp.command("SIZE /dir/renamed"), "213 300000");
+        CHECK_EQUAL(ftp.command("SITE UPLOADS /dir"), "200 /dir: 4 uploads");
+        Program slaveRunning(slaveProgram, slave);
+        CHECK(waitFor([&] { return ftp.command("SIZE /dir/new") == "213 5"; }));
+        CHECK(waitFor([&] { return online(ftp); }));
+        std::string data;
+        CHECK_EQUAL(ftp.transfer("RETR /dir/new", data, false), "550 Not enough credits");
+        Client siteop(port);
+        siteop.secure();
+        CHECK(siteop.login("drftpd", "drftpd"));
+        CHECK_EQUAL(siteop.command("SITE GIVE bob 1MB").substr(0, 3), "200");
+        CHECK_EQUAL(ftp.transfer("RETR /dir/new", data, false).substr(0, 3), "226");
+        CHECK_EQUAL(data, "12345");
+        CHECK_EQUAL(running.end(SIGTERM), 0);
+    }
+    { // a plugin that can not be loaded stops the start
+        write(master / "plugins/broken.so", "not a library");
+        write(master / "config/plugins.conf", "plugin.1=example\nplugin.2=broken\n");
+        fs::remove(master / "out.txt");
+        Program running(masterProgram, master);
+        CHECK_EQUAL(running.end(0), 1);
+        CHECK(contains(running.output(), "broken"));
+    }
+}
+
+} // namespace
+
+/** site_test <directory of the programs> <root of the source> */
+int main(int argc, char **argv) {
+    if (argc != 3) {
+        return 2;
+    }
+    signal(SIGPIPE, SIG_IGN); // SSL_write
+    char directory[] = "/tmp/drftpd-site-XXXXXX";
+    if (!mkdtemp(directory)) {
+        return 2;
+    }
+    try {
+        test(fs::absolute(argv[1]), fs::absolute(argv[2]), directory);
+    } catch (const std::exception &e) {
+        std::cerr << e.what() << "\n";
+        failures++;
+    }
+    std::cout << checks << " checks, " << failures << " failed\n";
+    if (failures) {
+        std::cout << "The site is in " << directory << "\n";
+        return 1;
+    }
+    fs::remove_all(directory);
+    return 0;
+}

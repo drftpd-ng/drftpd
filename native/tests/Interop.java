@@ -81,6 +81,9 @@ public class Interop {
             }
             return "[" + b + "]";
         }
+        if (o instanceof String[] texts) {
+            return "String" + java.util.Arrays.toString(texts);
+        }
         if (o instanceof HashMap<?, ?> m) {
             return "HashMap" + new TreeMap<>(m);
         }

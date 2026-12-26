@@ -18,6 +18,8 @@
 #include "check.h"
 #include "json.h"
 #include "permissions.h"
+#include "selection.h"
+#include "text.h"
 #include "vfs.h"
 
 #include <cstring>
@@ -372,6 +374,45 @@ void testAccounts() {
     CHECK(!accounts.user("berta"));
 }
 
+void testText() {
+    CHECK_EQUAL(formatBytes(999), "999B");
+    CHECK_EQUAL(formatBytes(1536000000), "1.5GB");
+    CHECK_EQUAL(formatDuration(1500), "1.5s");
+    CHECK_EQUAL(formatDuration(252000), "4m 12s");
+    CHECK_EQUAL(formatDuration(3660000), "1h  1m");
+    CHECK_EQUAL(formatChecksum(0xAB), "000000ab");
+    CHECK_EQUAL(formatTime(-1, "%Y-%m-%d", true), "1969-12-31");
+    CHECK_THROWS(parseDate("2026-13-01"), std::invalid_argument);
+    const Values values{{"a", "äbc"}, {"n", "7"}};
+    CHECK_EQUAL(fillTemplate("[${a}] [${a,5}] [${a,-5}] [${a,5.2}] ${n}", values), "[äbc] [  äbc] [äbc  ] [äb] 7");
+}
+
+void testSelection() {
+    auto candidate = [](const char *name, int64_t speed, int64_t free, int64_t last) {
+        Candidate c;
+        c.name = name;
+        c.status.free = free;
+        c.status.uploadSpeed = speed;
+        c.lastTransfer = last;
+        return c;
+    };
+    const int64_t GB = 1000000000;
+    std::vector<Candidate> candidates{candidate("busy", 50000000, 900 * GB, 1), candidate("full", 0, 1000, 2),
+            candidate("free", 0, 900 * GB, 3), candidate("rested", 0, 900 * GB, 2)};
+    auto best = [&](const char *settings, const char *path = "/x/y") {
+        Selection selection(Properties::parse(settings), Selection::builtIn());
+        int index = selection.best(candidates, {Direction::Upload, path});
+        return index < 0 ? std::string("none") : candidates[size_t(index)].name;
+    };
+    CHECK_EQUAL(best("1.filter=bandwidth\n1.multiplier=1\n2.filter=minfreespace\n2.multiplier=0\n"
+                     "2.minfreespace=1GB\n3.filter=cycle\n"), "rested");
+    CHECK_EQUAL(best("1.filter=minfreespace\n1.multiplier=0\n1.minfreespace=2TB\n"), "none");
+    CHECK_EQUAL(best("1.filter=matchdir\n1.assign=full+100\n1.match=/x/*\n"), "full");
+    CHECK_EQUAL(best("1.filter=matchdir\n1.assign=busy+100\n1.match=/x/*\n2.filter=cycle\n", "/z"), "busy");
+    CHECK_THROWS(best("1.filter=nix\n"), std::runtime_error);
+    CHECK_THROWS(parseMultiplier("x"), std::exception);
+}
+
 void testPermissions() {
     TemporaryDirectory tmp;
     Accounts accounts(tmp.path, PasswordFormat::Plain, 60000);
@@ -485,6 +526,8 @@ int main() {
     testPatterns();
     testAccounts();
     testPermissions();
+    testText();
+    testSelection();
     testSiteData();
     std::cout << checks << " checks, " << failures << " failed\n";
     return failures ? 1 : 0;

@@ -1,0 +1,7 @@
+# The plugins of the C++ master, from the directory "plugins" of the master: plugin.1=example loads
+# plugins/example.so. They are loaded in this order when the master starts. SITE RELOAD makes them read their
+# settings again, but does not load new ones.
+#
+# A plugin is a program that the master trusts: it can do everything that the master can do.
+#
+# plugin.1=example

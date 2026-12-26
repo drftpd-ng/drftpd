@@ -36,7 +36,8 @@ if(DRFTPD_TSAN)
 endif()
 
 # What the slave and the master both need
-add_library(common STATIC src/crc32.cpp src/javastream.cpp src/link.cpp src/net.cpp src/tls.cpp src/util.cpp)
+add_library(common STATIC src/crc32.cpp src/javastream.cpp src/link.cpp src/net.cpp src/requests.cpp
+        src/tls.cpp src/util.cpp)
 target_include_directories(common PUBLIC src ${CMAKE_CURRENT_BINARY_DIR}/generated)
 target_link_libraries(common PUBLIC OpenSSL::SSL OpenSSL::Crypto ZLIB::ZLIB Threads::Threads)
 
@@ -69,9 +70,18 @@ if(BUILD_TESTING)
     target_link_libraries(unit_test PRIVATE slavecore)
     add_test(NAME unit COMMAND unit_test)
 
+    add_library(example MODULE plugins/example.cpp)
+    target_include_directories(example PRIVATE include)
+    set_target_properties(example PROPERTIES PREFIX "" LIBRARY_OUTPUT_DIRECTORY plugins)
+
     add_executable(master_test tests/master_test.cpp)
     target_link_libraries(master_test PRIVATE mastercore)
     add_test(NAME master COMMAND master_test)
+
+    add_executable(site_test tests/site_test.cpp)
+    target_link_libraries(site_test PRIVATE OpenSSL::SSL OpenSSL::Crypto Threads::Threads)
+    add_dependencies(site_test drftpd-master drftpd-slave example)
+    add_test(NAME site COMMAND site_test ${CMAKE_CURRENT_BINARY_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/..)
 
     # Needs a Java 25 on the PATH and a build of the Java part.
     set(DRFTPD_RUNTIME "${CMAKE_CURRENT_SOURCE_DIR}/../runtime" CACHE PATH "The runtime directory of a Java build")
