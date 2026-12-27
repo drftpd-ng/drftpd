@@ -204,6 +204,27 @@ public class NukeUtils {
         return nukedPath + _nukePrefix + nukeDir;
     }
 
+    /**
+     * Looks for the data that a nuke leaves on the directory. The name does not count: anybody who may create
+     * directories can give one the nuke prefix.
+     *
+     * @return true if the directory, or one it is in, is nuked: the nuke already took the credits and the
+     * upload statistics of the files in it
+     */
+    public static boolean isInNukedDirectory(DirectoryHandle dir) throws FileNotFoundException {
+        while (true) {
+            try {
+                dir.getPluginMetaData(NukeData.NUKEDATA);
+                return true;
+            } catch (KeyNotFoundException e) {
+                if (dir.isRoot()) {
+                    return false;
+                }
+                dir = dir.getParent();
+            }
+        }
+    }
+
     /*
      * Core functionality to nuke a directory.
      * Adds NukeData to nukelog and as directory metadata.
