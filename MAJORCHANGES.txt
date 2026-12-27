@@ -1,4 +1,40 @@
 ==== 5.0
+* Security (GHSA-2pgj-qqcv-qh69): an IP mask that can't work, such as x@[.example.com, is refused by SITE
+  ADDIP, ADDUSER, GADDUSER and SITE SLAVE addmask. A saved one is ignored, with a warning in the log. Before,
+  one was enough to keep everybody from logging in, and group admins could add it. Also in 4.0.16. See
+  UPGRADING.txt and https://github.com/drftpd-ng/drftpd/security/advisories/GHSA-2pgj-qqcv-qh69
+* Security (GHSA-jqfc-qp8h-92c4): a directory can no longer be moved into itself (RNTO, 553). Any user who may
+  rename could take slaves offline with it. Also in 4.0.16. See
+  https://github.com/drftpd-ng/drftpd/security/advisories/GHSA-jqfc-qp8h-92c4
+* Security (GHSA-qwmf-wx8f-6j9p): a FLAC file with a track tag such as 1/12, or a damaged one, no longer takes
+  the slave offline. The fix is in the slaves: upgrade them too. Also in 4.0.16. See
+  https://github.com/drftpd-ng/drftpd/security/advisories/GHSA-qwmf-wx8f-6j9p
+* Security (GHSA-25p5-w5vm-rv57): creditloss, creditcheck, creditlimit, nostatsup and nostatsdn (perms.conf)
+  follow the directory of the file. They followed the directory the user was in, so RETR with a path could be
+  free. Also in 4.0.16. See UPGRADING.txt and
+  https://github.com/drftpd-ng/drftpd/security/advisories/GHSA-25p5-w5vm-rv57
+* Security (GHSA-rq5m-ff7p-c724): SITE FIND -delete takes back the uploader's credits and upload statistics,
+  the same way as DELE. It took back nothing before, so users could keep the credits of files they deleted.
+  Also in 4.0.16. See UPGRADING.txt and
+  https://github.com/drftpd-ng/drftpd/security/advisories/GHSA-rq5m-ff7p-c724
+* Security (GHSA-vc4x-mg34-8w48): max_logins and max_logins_ip also hold for connections that log in at the
+  same time. They were only checked at USER, so a user could open several connections first and log in on all
+  of them. Also in 4.0.16. See https://github.com/drftpd-ng/drftpd/security/advisories/GHSA-vc4x-mg34-8w48
+* Security (GHSA-928m-h5rg-gq4c): dupecheck no longer shows the path of a dupe that is hidden from the user
+  (privpath). The upload is still refused. Also in 4.0.16. See UPGRADING.txt and
+  https://github.com/drftpd-ng/drftpd/security/advisories/GHSA-928m-h5rg-gq4c
+* Security (GHSA-fpp2-3fmp-ggh6): a user who is deleted or purged is disconnected within a second, with every
+  transfer. A user who was logged in could go on before. Also in 4.0.16. See UPGRADING.txt and
+  https://github.com/drftpd-ng/drftpd/security/advisories/GHSA-fpp2-3fmp-ggh6
+* Security (GHSA-8x5m-vmmr-mxp8): a tiny MP3 file whose ID3v2 tag claims to be up to 256 MB no longer makes
+  the slave reserve that memory, which could take it offline. The fix is in the slaves: upgrade them too. Also
+  in 4.0.16. See https://github.com/drftpd-ng/drftpd/security/advisories/GHSA-8x5m-vmmr-mxp8
+* Zipscript: a good zip with a file name in an older encoding (not UTF-8, for example an accent) is no longer
+  deleted as corrupt. The slaves check the zips: upgrade them too. Also in 4.0.16.
+* SiteBot: the bot keeps trying when an IRC server resets the connection or refuses it during login, for
+  example because the nick is not available. It gave up until SITE IRC connect or a restart. The wait starts
+  at connect.delay and doubles after every failure, up to one hour. Also in 4.0.16.
+* Trial: the daily and monthly trials also run on January 1st. They were skipped on that day. Also in 4.0.16.
 * Security (GHSA-vc9w-mfgq-57g9): seven permission and validation fixes. Upgrade as soon as possible: some
   of the bugs could be used by any user with an account on the shipped configuration. Some commands that
   worked before can now be refused, see UPGRADING.txt.
@@ -238,8 +274,6 @@
   way round. A release does not stop the jobs of another one whose name starts the same.
 * speedtest: a path in speedtest.conf no longer matches a directory whose name only starts the same, so
   uploads to /SPEEDTEST2 are not deleted because of path.1=/SPEEDTEST. See UPGRADING.txt.
-* SITE FIND -delete takes back the uploader's credits and upload statistics, the same way as DELE. It
-  took back nothing before. See UPGRADING.txt.
 * The name and version an FTP client gives with CLNT are now kept for its session: logged once per login in
   master.log, available as ${client} in the SITE WHO and SWHO themes only, and announced to the sysops on IRC
   when CLIENT is turned on in sysop.conf (off by default). It is whatever the client claims. CLNT is now

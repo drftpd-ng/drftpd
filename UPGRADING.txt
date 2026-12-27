@@ -1397,3 +1397,29 @@ SITE FIND -delete now takes back from the uploader what DELE takes back for the 
 on nostatsup paths). Before, it took back nothing: it read the file after deleting it. This needs the
 statistics plugin, as with DELE. Deleting other users' files with it now costs them credits. SITE WIPE
 and SITE FIND -wipe take back nothing, as before.
+
+### Credits follow the directory of the file (5.0, also in 4.0.16, security fix GHSA-25p5-w5vm-rv57)
+
+The creditloss, creditcheck, creditlimit, nostatsup and nostatsdn lines of perms.conf are now matched with
+the directory the file is in. Before, they were matched with the directory the user was in, which can be
+another one when RETR, STOR or DELE is used with a path. No configuration change is needed, but a user who
+downloaded with a path from a directory with a cheaper creditloss now pays the price of the file's own
+directory.
+
+### Invalid IP masks (5.0, also in 4.0.16, security fix GHSA-2pgj-qqcv-qh69)
+
+An IP mask with a "[" that is not closed, or another mistake that makes it unusable, is refused when it is
+added. One that is already in a user file matches nobody, and the log says "Ignoring the invalid IP mask"
+each time someone connects: remove it with SITE DELIP <user> <mask>.
+
+### Deleted users are disconnected (5.0, also in 4.0.16, security fix GHSA-fpp2-3fmp-ggh6)
+
+SITE DELUSER, SITE PURGE and every other way to delete a user (expired users, trials) now also close the
+connections of that user, and stop the transfers. The user gets "421 Your account has been deleted".
+
+### Dupecheck and hidden directories (5.0, also in 4.0.16, security fix GHSA-928m-h5rg-gq4c)
+
+When a dupe is in a directory that privpath hides from the user, the reply is now "DUPE: this name is
+already on the site", without the path. The upload is still refused, so a user can still find out that a
+name is on the site. To avoid that too, exempt the directory of the upload in the dupecheck lines of
+perms.conf.
