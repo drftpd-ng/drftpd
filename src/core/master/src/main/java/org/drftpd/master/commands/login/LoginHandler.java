@@ -153,7 +153,11 @@ public class LoginHandler extends CommandInterface {
 
         // login failure - close connection
         if (conn.getUserNullUnchecked().checkPassword(pass)) {
-            conn.setAuthenticated(true);
+            FtpReply refused = GlobalContext.getConnectionManager().completeLogin(conn, conn.getUserNullUnchecked());
+            if (refused != null) {
+                request.getSession().setObject(BaseFtpConnection.FAILEDREASON, "PASS Max-Logins");
+                return new CommandResponse(refused.getCode(), refused.getMessage());
+            }
             GlobalContext.getEventService().publishAsync(new UserEvent(conn.getUserNull(), "LOGIN", System.currentTimeMillis()));
 
             CommandResponse response = new CommandResponse(230, conn.jprintf(_bundle, "pass.success", conn.getUsername()));
