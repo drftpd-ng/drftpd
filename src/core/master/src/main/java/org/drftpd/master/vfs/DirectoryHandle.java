@@ -616,6 +616,17 @@ public class DirectoryHandle extends InodeHandle implements DirectoryHandleInter
         }
     }
 
+    private boolean isUnreadable(String name) {
+        try {
+            getInodeHandleUnchecked(name);
+        } catch (UnreadableInodeException e) {
+            return true;
+        } catch (FileNotFoundException e) {
+            // a new one
+        }
+        return false;
+    }
+
     public void remerge(List<LightRemoteInode> files, RemoteSlave remoteSlave, long lastModified) throws IOException {
         logger.debug("[{}][{}] Handling remerge request", getPath(), remoteSlave.getName());
         long remergeStartedAt = remoteSlave.getRemergeStartedAt();
@@ -624,6 +635,11 @@ public class DirectoryHandle extends InodeHandle implements DirectoryHandleInter
         List<InodeHandle> destinationList = null;
         try {
             destinationList = new ArrayList<>(getInodeHandlesUnchecked());
+        } catch (UnreadableInodeException e) {
+            // the slave stays online with what the master knew about this directory
+            logger.error("[{}][{}] Skipping the listing: the master can't read this directory", getPath(),
+                    remoteSlave.getName());
+            return;
         } catch (FileNotFoundException e) {
             if (pathMovedAwayDuringRemerge(remergeStartedAt)) {
                 // the slave listed it before it was moved: its files are under the new path now, do not create the
@@ -700,6 +716,9 @@ public class DirectoryHandle extends InodeHandle implements DirectoryHandleInter
                     if (movedAwayDuringRemerge(source.getName(), remergeStartedAt)) {
                         logger.debug("[{}][{}] Not creating {} again: moved after the remerge started", getPath(),
                                 remoteSlave.getName(), source.getName());
+                    } else if (isUnreadable(source.getName())) {
+                        logger.error("[{}][{}] Skipping {}: the master can't read it", getPath(),
+                                remoteSlave.getName(), source.getName());
                     } else if (source.isFile()) {
                         try {
                             createRemergedFile(source, remoteSlave, false);
@@ -751,6 +770,9 @@ public class DirectoryHandle extends InodeHandle implements DirectoryHandleInter
                 if (movedAwayDuringRemerge(source.getName(), remergeStartedAt)) {
                     // the listing predates the rename of this name: not a new file, and not a missing directory
                     logger.debug("[{}][{}] Not creating {} again: moved after the remerge started", getPath(),
+                            remoteSlave.getName(), source.getName());
+                } else if (isUnreadable(source.getName())) {
+                    logger.error("[{}][{}] Skipping {}: the master can't read it", getPath(),
                             remoteSlave.getName(), source.getName());
                 } else if (source.isFile()) {
                     // add the file
