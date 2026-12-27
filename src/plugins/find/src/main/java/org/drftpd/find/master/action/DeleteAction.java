@@ -23,6 +23,7 @@ import org.drftpd.common.io.PermissionDeniedException;
 import org.drftpd.master.GlobalContext;
 import org.drftpd.master.commands.CommandRequest;
 import org.drftpd.master.commands.ImproperUsageException;
+import org.drftpd.master.commands.nuke.NukeUtils;
 import org.drftpd.master.event.UploadRevokedEvent;
 import org.drftpd.master.usermanager.NoSuchUserException;
 import org.drftpd.master.usermanager.User;
@@ -56,9 +57,10 @@ public class DeleteAction implements ActionInterface {
             // check permission
             User user = request.getSession().getUserNull(request.getUser());
 
-            // As DELE does: only a file takes back credits and stats, and its details are read before it is gone
+            // Only a file takes back credits and stats, and its details are read before it is gone.
+            // In a nuked release the nuke took them already.
             UploadRevokedEvent revoked = null;
-            if (inode.isFile()) {
+            if (inode.isFile() && !NukeUtils.isInNukedDirectory(inode.getParent())) {
                 FileHandle file = (FileHandle) inode;
                 revoked = new UploadRevokedEvent(file.getParent(), file.getName(), file.getUsername(),
                         file.getSize(), file.getXfertime(), file.lastModified());
