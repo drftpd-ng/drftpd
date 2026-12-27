@@ -419,11 +419,12 @@ public class DirectoryHandle extends InodeHandle implements DirectoryHandleInter
             return new DirectoryHandle("/");
         }
         logger.debug("getDirectory({})", name);
+        // the parent of the root is the root itself, as in any shell
         if (name.equals("..")) {
-            return getParent();
+            return isRoot() ? this : getParent();
         } else if (name.startsWith("../")) {
             // strip off the ../
-            return getParent().getDirectoryUnchecked(name.substring(3));
+            return (isRoot() ? this : getParent()).getDirectoryUnchecked(name.substring(3));
         } else if (name.equals(".")) {
             return this;
         } else if (name.startsWith("./")) {

@@ -71,10 +71,10 @@ public class SiteManagementHandler extends CommandInterface {
 
         List<InodeHandle> inodes;
         try {
-            if (target.isFile()) {
-                inodes = Collections.singletonList(dir);
+            if (target.isDirectory()) {
+                inodes = new ArrayList<>(((DirectoryHandle) target).getInodeHandles(user));
             } else {
-                inodes = new ArrayList<>(dir.getInodeHandles(user));
+                inodes = new ArrayList<>(Collections.singletonList(target));
             }
             Collections.sort(inodes);
 
