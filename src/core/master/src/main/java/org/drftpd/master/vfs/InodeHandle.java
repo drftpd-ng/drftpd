@@ -386,7 +386,38 @@ public abstract class InodeHandle implements InodeHandleInterface, Comparable<In
             }
         }
 
+        checkMoveTarget(user, toInode);
+
         renameToUnchecked(toInode);
+    }
+
+    /**
+     * Moving something to another directory puts it there, so it needs the same permission as creating it there:
+     * makedir for a directory, upload for a file. A new name in the same directory doesn't, and links have no
+     * permission of their own.
+     */
+    private void checkMoveTarget(User user, InodeHandle toInode) throws PermissionDeniedException, FileNotFoundException {
+        if (isLink()) {
+            return;
+        }
+        String parent = DirectoryHandle.realPath(VirtualFileSystem.stripLast(toInode.getPath()));
+        if (parent.equalsIgnoreCase(DirectoryHandle.realPath(VirtualFileSystem.stripLast(getPath())))) {
+            return;
+        }
+        String path = (parent.equals(VirtualFileSystem.separator) ? "" : parent) + VirtualFileSystem.separator + toInode.getName();
+        InodeHandle target;
+        String type;
+        if (isDirectory()) {
+            type = "makedir";
+            target = new DirectoryHandle(path);
+        } else {
+            type = "upload";
+            target = new FileHandle(path);
+        }
+        PermissionDecision decision = getVFSPermissions().checkPathPermissionDecision(type, user, target);
+        if (!decision.allowed()) {
+            throw new PathPermissionDeniedException("You are not allowed to move " + getPath() + " to " + parent, decision);
+        }
     }
 
     /**
