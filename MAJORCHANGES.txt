@@ -1,3 +1,33 @@
+==== 4.0.17
+* If you have not installed 4.0.16 yet, go straight to 4.0.17. It has everything of 4.0.16, so read the notes
+  of both, and corrects how SITE FIND -delete handles nuked releases.
+* Security (GHSA-p834-m7cp-m5q3): moving a file or directory to another directory (RNTO) also needs the
+  permission for the new place in perms.conf: upload for a file, makedir for a directory. Only the old place
+  was checked. See UPGRADING.txt and
+  https://github.com/drftpd-ng/drftpd/security/advisories/GHSA-p834-m7cp-m5q3
+* Security (GHSA-j7h6-6wcr-72fc): the rules of securepass.conf and ipsecurity.conf also hold when the argument
+  of SITE ADDUSER or GADDUSER has a tab in it. The password or IP mask was not checked then. See
+  https://github.com/drftpd-ng/drftpd/security/advisories/GHSA-j7h6-6wcr-72fc
+* DELE and SITE FIND -delete leave the credits and upload statistics of the uploader alone in a nuked release.
+  The nuke already took them, and they were taken a second time. See UPGRADING.txt.
+* The idle time counts from the end of a command. After a transfer longer than the idle limit the user was
+  disconnected at once.
+* A file of the VFS (userdata/vfs) that can't be read at the moment, for example with too many open files, is
+  left alone and read again later. It was replaced by an empty one, so a directory lost its content on the
+  site. The master does not start when the root of the VFS can't be read.
+* Users, groups, slaves, the VFS and the nuke log keep their old file when a save fails halfway. An unfinished
+  file could replace the good one.
+* Nuke: only the transfers in the nuked directory are aborted. Nuking /GAMES/Rel also aborted those in
+  /GAMES/Rel-Other. SITE NUKE / is refused, it took credits from everybody and then failed.
+* Disk selection: a disk that a filter removed (2+remove) is left out of the later filters. An upload could
+  hang when a filter such as randomspread picked it. The fix is in the slaves: upgrade them too.
+* Mirror: a file is also mirrored when too few slaves are online at the time of the upload. The job waits for
+  a slave, and jobs behind it go on.
+* MLSD and MLST with a path list that path. Names with accents keep their bytes in LIST and MLSD, they were
+  converted once too often. See UPGRADING.txt.
+* CWD .. in the root directory stays there, SITE LIST <path> lists that path, SITE SLAVES more lists the
+  slaves again, and the credits that SITE PRE awards are saved at once.
+
 ==== 4.0.16
 * Security (GHSA-2pgj-qqcv-qh69): an IP mask that can't work, such as x@[.example.com, is refused by SITE
   ADDIP, ADDUSER, GADDUSER and SITE SLAVE addmask. A saved one is ignored, with a warning in the log. Before,
