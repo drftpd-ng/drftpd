@@ -34,6 +34,7 @@ import org.drftpd.master.commands.CommandRequest;
 import org.drftpd.master.commands.CommandRequestInterface;
 import org.drftpd.master.commands.CommandResponse;
 import org.drftpd.master.commands.StandardCommandManager;
+import org.drftpd.master.commands.usermanagement.UserManagementHandler;
 import org.drftpd.master.commands.usermanagement.securepass.SecurePassManager;
 import org.drftpd.master.usermanager.NoSuchUserException;
 import org.drftpd.master.usermanager.User;
@@ -56,7 +57,8 @@ public class SecurePassHooks {
             return request;
         }
 
-        String[] args = request.getArgument().split(" ");
+        // the same words as the command itself uses
+        String[] args = newuser ? UserManagementHandler.newUserArguments(request.getArgument()) : request.getArgument().split(" ");
         if (args.length < passnum) {
             return request;
         }
