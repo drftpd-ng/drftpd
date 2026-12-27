@@ -113,7 +113,7 @@ public class DiskSelectionFilter extends DiskSelectionInterface {
      * Creates a new ScoreChart, process it and pick up the root with more
      * positive points.
      *
-     * @throws IOException
+     * @return the best root, null if the filters removed all of them
      */
     public Root getBestRoot(String path) {
 
@@ -132,7 +132,7 @@ public class DiskSelectionFilter extends DiskSelectionInterface {
             }
         }
 
-        return bestRoot.getRoot();
+        return bestRoot == null ? null : bestRoot.getRoot();
     }
 
     /**

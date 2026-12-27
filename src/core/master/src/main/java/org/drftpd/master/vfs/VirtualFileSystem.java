@@ -19,19 +19,17 @@ package org.drftpd.master.vfs;
 
 import com.cedarsoftware.util.io.JsonIoException;
 import com.cedarsoftware.util.io.JsonReader;
-import com.cedarsoftware.util.io.JsonWriter;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.drftpd.common.io.PermissionDeniedException;
 import org.drftpd.master.GlobalContext;
 import org.drftpd.master.exceptions.FatalException;
+import org.drftpd.master.io.JsonData;
 import org.drftpd.master.io.SafeFileOutputStream;
 import org.drftpd.master.vfs.event.*;
 
 import java.io.*;
 import java.util.Comparator;
-import java.util.HashMap;
-import java.util.Map;
 import java.util.Set;
 
 public class VirtualFileSystem {
@@ -227,7 +225,12 @@ public class VirtualFileSystem {
 
     /**
      * Accepts a String path that starts with "/" and unserializes the requested
-     * Inode
+     * Inode.<br>
+     * A file that is there but can't be read now (for example "Too many open files" or a disk error) is left alone,
+     * the next call tries again. Only a file that was read and is not valid is replaced (a directory) or removed.
+     *
+     * @throws UnreadableInodeException if the inode can't be read now.
+     * @throws FileNotFoundException if the inode doesn't exist.
      */
     protected VirtualFileSystemInode loadInode(String path)
             throws FileNotFoundException {
@@ -240,18 +243,34 @@ public class VirtualFileSystem {
             fullPath = fullPath + separator + dirName;
             jsonFile = new File(fullPath);
         }
-        try (InputStream in = new FileInputStream(fullPath);
-             JsonReader reader = new JsonReader(in)) {
-            VirtualFileSystemInode inode = (VirtualFileSystemInode) reader.readObject();
+        byte[] json = null;
+        String[] fileList = null;
+        try {
+            if (realDirectory != null) {
+                fileList = listFiles(realDirectory);
+            }
+            json = readFile(jsonFile);
+        } catch (IOException e) {
+            logger.error("Unable to read {}, it is left as it is", fullPath, e);
+            if (getLast(path).equals(separator)) {
+                throw new FatalException("Unable to read the root of the filesystem: " + fullPath, e);
+            }
+            throw new UnreadableInodeException(path, e);
+        }
+        try {
+            if (json == null) {
+                throw new FileNotFoundException(fullPath);
+            }
+            VirtualFileSystemInode inode = parseInode(json);
             inode.setName(getLast(path));
             if (inode.isDirectory()) {
                 VirtualFileSystemDirectory dir = (VirtualFileSystemDirectory) inode;
-                dir.setFiles(realDirectory.list(dirFilter));
+                dir.setFiles(fileList);
             }
             inode.inodeLoadCompleted();
             return inode;
         } catch (Exception e) {
-            boolean corruptedJsonFile = jsonFile.exists();
+            boolean corruptedJsonFile = json != null;
             if (corruptedJsonFile) {
                 // parsing error! Let's get rid of the offending bugger
                 jsonFile.delete();
@@ -276,7 +295,11 @@ public class VirtualFileSystem {
             if (realDirectory != null && realDirectory.exists()) {
                 // let's create the .dirProperties file from what we know since
                 // it should be there
-                parentInode.createDirectoryRaw(getLast(path), "drftpd", "drftpd");
+                VirtualFileSystemDirectory directory = parentInode.createDirectoryRaw(getLast(path), "drftpd", "drftpd");
+                if (fileList != null) {
+                    // what is in the directory is still there
+                    directory.setFiles(fileList);
+                }
                 return parentInode.getInodeByName(getLast(path));
             }
             if (corruptedJsonFile) {
@@ -287,6 +310,40 @@ public class VirtualFileSystem {
             }
             throw new FileNotFoundException();
         }
+    }
+
+    private static VirtualFileSystemInode parseInode(byte[] json) throws IOException {
+        try (JsonReader reader = new JsonReader(new ByteArrayInputStream(json))) {
+            return (VirtualFileSystemInode) reader.readObject();
+        }
+    }
+
+    /**
+     * @return the content of the file, or null if there is no such file
+     * @throws IOException if the file is there but can't be read
+     */
+    private static byte[] readFile(File file) throws IOException {
+        try (InputStream in = new FileInputStream(file)) {
+            return in.readAllBytes();
+        } catch (FileNotFoundException e) {
+            // also thrown when the file can't be opened, for example with too many open files
+            if (file.exists()) {
+                throw e;
+            }
+            return null;
+        }
+    }
+
+    /**
+     * @return the names in a directory of the VFS on the disk, or null if there is no such directory
+     * @throws IOException if the directory is there but can't be read
+     */
+    private static String[] listFiles(File directory) throws IOException {
+        String[] files = directory.list(dirFilter);
+        if (files == null && directory.exists()) {
+            throw new IOException("Unable to list " + directory);
+        }
+        return files;
     }
 
     /**
@@ -366,11 +423,8 @@ public class VirtualFileSystem {
         } else {
             new File(getRealPath(inode.getParent().getPath())).mkdirs();
         }
-        Map<String, Object> params = new HashMap<>();
-        params.put(JsonWriter.PRETTY_PRINT, true);
-        try (OutputStream out = new SafeFileOutputStream(fullPath);
-             JsonWriter writer = new JsonWriter(out, params)) {
-            writer.write(inode);
+        try (OutputStream out = new SafeFileOutputStream(fullPath)) {
+            JsonData.write(out, inode);
             logger.debug("Wrote fullPath {}", fullPath);
         } catch (IOException | JsonIoException e) {
             logger.error("Unable to write {} to disk", fullPath, e);

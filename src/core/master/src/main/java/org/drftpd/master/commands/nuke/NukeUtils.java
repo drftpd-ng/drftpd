@@ -235,6 +235,10 @@ public class NukeUtils {
         if (multiplier < 0) {
             throw new NukeException("Invalid multiplier: " + multiplier + " (must be 0 or greater)");
         }
+        if (nukeDir.isRoot()) {
+            // it can't be renamed, and that is only tried after the credits are taken
+            throw new NukeException("The root directory can't be nuked");
+        }
         synchronized (_lock) {
             //Start with checking if this dir is already nuked
             NukeData end = NukeBeans.getNukeBeans().findPath(getPathWithoutNukePrefix(nukeDir.getPath()));
