@@ -3,6 +3,7 @@ package org.drftpd.find.master.action;
 import org.bushe.swing.event.EventSubscriber;
 import org.drftpd.master.GlobalContext;
 import org.drftpd.master.commands.CommandRequest;
+import org.drftpd.master.commands.nuke.metadata.NukeData;
 import org.drftpd.master.commands.usermanagement.UserManagement;
 import org.drftpd.master.config.FindTestConfig;
 import org.drftpd.master.event.UploadRevokedEvent;
@@ -143,6 +144,37 @@ public class DeleteActionTest {
         assertEquals(1000L, event.getSize());
         assertEquals(250L, event.getXferTime());
         assertEquals(1_600_000_000_000L, event.getUploadTime());
+    }
+
+    @Test
+    void aFileInANukedReleaseRevokesNothing() throws Exception {
+        DirectoryHandle release = _base.createDirectoryUnchecked("[NUKED]-rel", "drftpd", "drftpd");
+        DirectoryHandle cd1 = release.createDirectoryUnchecked("CD1", "drftpd", "drftpd");
+        upload(release, "a.rar", "racer");
+        upload(cd1, "b.rar", "racer");
+        upload(_base, "c.rar", "racer");
+        _users.add("racer");
+        release.addPluginMetaData(NukeData.NUKEDATA, new NukeData());
+
+        assertEquals("Deleted " + release.getPath() + "/a.rar", exec(new DeleteAction(), release.getPath() + "/a.rar"));
+        assertEquals("Deleted " + cd1.getPath() + "/b.rar", exec(new DeleteAction(), cd1.getPath() + "/b.rar"));
+        assertFalse(exists("[NUKED]-rel/a.rar"));
+        assertFalse(exists("[NUKED]-rel/CD1/b.rar"));
+        assertTrue(_events.isEmpty(), "the nuke took the credits already");
+
+        exec(new DeleteAction(), BASE + "/c.rar");
+        assertEquals(1, _events.size(), "a file next to the nuked release is not nuked");
+    }
+
+    @Test
+    void theNukePrefixAloneIsNotANuke() throws Exception {
+        DirectoryHandle release = _base.createDirectoryUnchecked("[NUKED]-fake", "racer", "drftpd");
+        upload(release, "a.rar", "racer");
+        _users.add("racer");
+
+        exec(new DeleteAction(), release.getPath() + "/a.rar");
+
+        assertEquals(1, _events.size(), "anybody can create a directory with that name");
     }
 
     @Test
