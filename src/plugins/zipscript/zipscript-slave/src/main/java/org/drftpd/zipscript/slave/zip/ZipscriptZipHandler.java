@@ -33,6 +33,7 @@ import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.Enumeration;
@@ -51,6 +52,9 @@ import java.util.zip.ZipFile;
  */
 public class ZipscriptZipHandler extends AbstractHandler {
     private static final Logger logger = LogManager.getLogger(ZipscriptZipHandler.class);
+    // for names that are not marked as UTF-8 in the zip (usually code page 437). Every byte is a character in
+    // ISO-8859-1, with UTF-8 the zip can't be opened when such a name has an accent
+    private static final Charset NAME_CHARSET = StandardCharsets.ISO_8859_1;
     // same match as before: a FILE_ID.DIZ in any directory of the zip, any case
     private static final Pattern DIZ_NAME = Pattern.compile("(?i).*file_id.diz");
 
@@ -100,7 +104,7 @@ public class ZipscriptZipHandler extends AbstractHandler {
     static void checkZip(File zip) throws IOException {
         final byte[] buff = new byte[16384];
         int files = 0;
-        try (ZipFile zipFile = new ZipFile(zip)) {
+        try (ZipFile zipFile = new ZipFile(zip, NAME_CHARSET)) {
             Enumeration<? extends ZipEntry> entries = zipFile.entries();
             while (entries.hasMoreElements()) {
                 ZipEntry entry = entries.nextElement();
@@ -148,7 +152,7 @@ public class ZipscriptZipHandler extends AbstractHandler {
      */
     static DizInfo readDiz(File zip) throws IOException {
         DizInfo dizInfo = new DizInfo();
-        try (ZipFile zipFile = new ZipFile(zip)) {
+        try (ZipFile zipFile = new ZipFile(zip, NAME_CHARSET)) {
             Enumeration<? extends ZipEntry> entries = zipFile.entries();
             while (entries.hasMoreElements()) {
                 ZipEntry entry = entries.nextElement();
