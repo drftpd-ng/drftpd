@@ -161,6 +161,15 @@ public class UserManagementHandler extends CommandInterface {
      *
      * @throws ImproperUsageException
      */
+    /**
+     * Splits the argument of SITE ADDUSER and SITE GADDUSER the same way as {@link #doGenericAddUser}: at spaces and
+     * tabs, several count as one. Checks made before the command (password and IP rules) must use this, or they look at
+     * other words than the command.
+     */
+    public static String[] newUserArguments(String argument) {
+        return Collections.list(new StringTokenizer(argument)).toArray(new String[0]);
+    }
+
     public CommandResponse doGenericAddUser(boolean isGAdduser, CommandRequest request) throws ImproperUsageException {
 
         Session session = request.getSession();
@@ -179,7 +188,7 @@ public class UserManagementHandler extends CommandInterface {
             return StandardCommandManager.genericResponse("RESPONSE_530_ACCESS_DENIED");
         }
 
-        // Start the string tokenizer
+        // Start the string tokenizer, see newUserArguments()
         StringTokenizer st = new StringTokenizer(request.getArgument());
 
         Group g = null;
