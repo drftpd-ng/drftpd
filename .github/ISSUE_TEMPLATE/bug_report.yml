@@ -30,7 +30,7 @@ body:
     attributes:
       label: DrFTPD version
       description: The reply of `SITE VERSION`, or the release, branch or commit you built.
-      placeholder: 4.0.16
+      placeholder: 4.0.17
     validations:
       required: true
   - type: dropdown
