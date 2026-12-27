@@ -40,6 +40,7 @@ import org.drftpd.master.network.RemoteTransfer;
 import org.drftpd.master.protocol.AbstractBasicIssuer;
 import org.drftpd.master.protocol.MasterProtocolCentral;
 import org.drftpd.master.vfs.DirectoryHandle;
+import org.drftpd.master.vfs.VirtualFileSystem;
 import org.drftpd.slave.exceptions.ObjectNotFoundException;
 
 import javax.net.ssl.SSLServerSocket;
@@ -542,7 +543,7 @@ public class SlaveManager extends SslConfigurationLoader implements Runnable, Ti
     }
 
     /**
-     * Cancels all transfers in directory
+     * Cancels all transfers in this directory and the directories below it
      */
     public void cancelTransfersInDirectory(DirectoryHandle dir) {
         for (RemoteSlave rs : getSlaves()) {
@@ -550,7 +551,7 @@ public class SlaveManager extends SslConfigurationLoader implements Runnable, Ti
                 for (RemoteTransfer rt : rs.getTransfers()) {
                     String path = rt.getPathNull();
                     if (path != null) {
-                        if (path.startsWith(dir.getPath())) {
+                        if (isInDirectory(path, dir.getPath())) {
                             rt.abort("Directory is nuked");
                         }
                     }
@@ -558,6 +559,14 @@ public class SlaveManager extends SslConfigurationLoader implements Runnable, Ti
             } catch (SlaveUnavailableException ignore) {
             }
         }
+    }
+
+    /**
+     * @return true if the path is the directory or something below it. The VFS ignores case, so this does too.
+     */
+    static boolean isInDirectory(String path, String directory) {
+        String prefix = directory.endsWith(VirtualFileSystem.separator) ? directory : directory + VirtualFileSystem.separator;
+        return path.equalsIgnoreCase(directory) || path.regionMatches(true, 0, prefix, 0, prefix.length());
     }
 
     /**
