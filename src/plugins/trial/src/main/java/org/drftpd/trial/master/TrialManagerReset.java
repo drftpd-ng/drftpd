@@ -78,10 +78,11 @@ public class TrialManagerReset implements UserResetPreHookInterface {
     }
 
     /*
-     * Not Needed
+     * On January 1st only this is called, not resetMonth() or resetDay(): a month and a day end there too
      */
     @Override
     public void resetYear(Date d) {
+        resetMonth(d);
     }
 
     /*
