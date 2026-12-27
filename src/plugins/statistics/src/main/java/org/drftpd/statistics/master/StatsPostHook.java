@@ -25,11 +25,14 @@ import org.drftpd.master.commands.CommandRequest;
 import org.drftpd.master.commands.CommandResponse;
 import org.drftpd.master.commands.dataconnection.DataConnectionHandler;
 import org.drftpd.master.commands.dir.Dir;
+import org.drftpd.master.commands.nuke.NukeUtils;
 import org.drftpd.master.usermanager.NoSuchUserException;
 import org.drftpd.master.usermanager.User;
 import org.drftpd.master.usermanager.UserFileException;
 import org.drftpd.master.vfs.DirectoryHandle;
 import org.drftpd.master.vfs.FileHandle;
+
+import java.io.FileNotFoundException;
 
 
 /**
@@ -103,6 +106,14 @@ public class StatsPostHook {
 
         // the directory the file was in, as when the credits were given: DELE takes a path
         DirectoryHandle dir = response.getObject(Dir.DIRECTORY, request.getCurrentDirectory());
+        try {
+            if (NukeUtils.isInNukedDirectory(dir)) {
+                // the nuke already took the credits and stats
+                return;
+            }
+        } catch (FileNotFoundException e) {
+            // the directory went right after the file: take the upload back as usual
+        }
         String userName = response.getObject(Dir.USERNAME, null);
         long fileSize = response.getObjectLong(Dir.FILESIZE);
         long xferTime = response.getObjectLong(Dir.XFERTIME);
