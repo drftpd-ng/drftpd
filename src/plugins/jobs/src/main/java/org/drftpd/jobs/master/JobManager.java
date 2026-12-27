@@ -137,12 +137,37 @@ public class JobManager implements PluginInterface {
                 continue;
             }
 
+            if (!canBeSent(tempJob)) {
+                continue; // waits for a slave, the jobs after it don't have to
+            }
+
             if (!busySlaves.containsAll(availableSlaves)) {
                 return tempJob;
             }
         }
 
         return null;
+    }
+
+    /**
+     * @return false if the job has to wait, because all the slaves that still need the file are offline or remerging
+     */
+    private static boolean canBeSent(Job job) {
+        if (job.checkIfArchived()) {
+            // only the cleanup is left
+            return true;
+        }
+        try {
+            for (RemoteSlave slave : withoutRemergingSlaves(job.getSlaveObjects(job.getSlavesToTransferTo()))) {
+                if (slave.isAvailable()) {
+                    return true;
+                }
+            }
+            return false;
+        } catch (FileNotFoundException | ObjectNotFoundException e) {
+            // processJob() ends the job
+            return true;
+        }
     }
 
     public boolean isStopped() {
