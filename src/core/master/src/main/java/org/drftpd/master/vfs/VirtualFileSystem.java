@@ -224,7 +224,12 @@ public class VirtualFileSystem {
 
     /**
      * Accepts a String path that starts with "/" and unserializes the requested
-     * Inode
+     * Inode.<br>
+     * A file that is there but can't be read now (for example "Too many open files" or a disk error) is left alone,
+     * the next call tries again. Only a file that was read and is not valid is replaced (a directory) or removed.
+     *
+     * @throws UnreadableInodeException if the inode can't be read now.
+     * @throws FileNotFoundException if the inode doesn't exist.
      */
     protected VirtualFileSystemInode loadInode(String path)
             throws FileNotFoundException {
@@ -237,17 +242,34 @@ public class VirtualFileSystem {
             fullPath = fullPath + separator + dirName;
             jsonFile = new File(fullPath);
         }
-        try (InputStream in = new FileInputStream(fullPath)) {
-            VirtualFileSystemInode inode = JsonData.read(in, VirtualFileSystemInode.class);
+        byte[] json = null;
+        String[] fileList = null;
+        try {
+            if (realDirectory != null) {
+                fileList = listFiles(realDirectory);
+            }
+            json = readFile(jsonFile);
+        } catch (IOException e) {
+            logger.error("Unable to read {}, it is left as it is", fullPath, e);
+            if (getLast(path).equals(separator)) {
+                throw new FatalException("Unable to read the root of the filesystem: " + fullPath, e);
+            }
+            throw new UnreadableInodeException(path, e);
+        }
+        try {
+            if (json == null) {
+                throw new FileNotFoundException(fullPath);
+            }
+            VirtualFileSystemInode inode = JsonData.read(new ByteArrayInputStream(json), VirtualFileSystemInode.class);
             inode.setName(getLast(path));
             if (inode.isDirectory()) {
                 VirtualFileSystemDirectory dir = (VirtualFileSystemDirectory) inode;
-                dir.setFiles(realDirectory.list(dirFilter));
+                dir.setFiles(fileList);
             }
             inode.inodeLoadCompleted();
             return inode;
         } catch (Exception e) {
-            boolean corruptedJsonFile = jsonFile.exists();
+            boolean corruptedJsonFile = json != null;
             if (corruptedJsonFile) {
                 // parsing error! Let's get rid of the offending bugger
                 logger.warn("Error loading {}, deleting the file: {}", fullPath, e.toString(), e);
@@ -273,7 +295,11 @@ public class VirtualFileSystem {
             if (realDirectory != null && realDirectory.exists()) {
                 // let's create the .dirProperties file from what we know since
                 // it should be there
-                parentInode.createDirectoryRaw(getLast(path), "drftpd", "drftpd");
+                VirtualFileSystemDirectory directory = parentInode.createDirectoryRaw(getLast(path), "drftpd", "drftpd");
+                if (fileList != null) {
+                    // what is in the directory is still there
+                    directory.setFiles(fileList);
+                }
                 return parentInode.getInodeByName(getLast(path));
             }
             if (corruptedJsonFile) {
@@ -283,6 +309,34 @@ public class VirtualFileSystem {
             }
             throw new FileNotFoundException();
         }
+    }
+
+    /**
+     * @return the content of the file, or null if there is no such file
+     * @throws IOException if the file is there but can't be read
+     */
+    private static byte[] readFile(File file) throws IOException {
+        try (InputStream in = new FileInputStream(file)) {
+            return in.readAllBytes();
+        } catch (FileNotFoundException e) {
+            // also thrown when the file can't be opened, for example with too many open files
+            if (file.exists()) {
+                throw e;
+            }
+            return null;
+        }
+    }
+
+    /**
+     * @return the names in a directory of the VFS on the disk, or null if there is no such directory
+     * @throws IOException if the directory is there but can't be read
+     */
+    private static String[] listFiles(File directory) throws IOException {
+        String[] files = directory.list(dirFilter);
+        if (files == null && directory.exists()) {
+            throw new IOException("Unable to list " + directory);
+        }
+        return files;
     }
 
     /**
