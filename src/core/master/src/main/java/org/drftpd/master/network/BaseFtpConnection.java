@@ -76,6 +76,8 @@ public class BaseFtpConnection extends Session implements Runnable {
 
     private static final Logger logger = LogManager.getLogger(BaseFtpConnection.class);
 
+    private static final String ACCOUNT_DELETED = "Your account has been deleted";
+
     /**
      * Is the current password authenticated?
      */
@@ -271,6 +273,25 @@ public class BaseFtpConnection extends Session implements Runnable {
         return null;
     }
 
+    /**
+     * @return true if the user who is logged in on this connection has been deleted or purged since the login
+     */
+    boolean isAccountDeleted() {
+        String username = getUsername();
+        if (username == null) {
+            return false;
+        }
+        try {
+            return getGlobalContext().getUserManager().getUserByNameUnchecked(username).isDeleted();
+        } catch (NoSuchUserException e) {
+            // purged, unless SITE RENUSER has just given this connection the new name
+            return username.equals(getUsername());
+        } catch (UserFileException e) {
+            logger.warn("User {} cannot be loaded", username, e);
+            return false;
+        }
+    }
+
     public boolean isAuthenticated() {
         return _authenticated;
     }
@@ -441,6 +462,10 @@ public class BaseFtpConnection extends Session implements Runnable {
                         stop("Socket unexpectedly closed");
                         break;
                     }
+                    if (isAccountDeleted()) {
+                        stop(ACCOUNT_DELETED);
+                        break;
+                    }
                     int idleTime;
                     try {
                         idleTime = getUser().getIdleTime();
@@ -462,6 +487,11 @@ public class BaseFtpConnection extends Session implements Runnable {
                 }
 
                 if (_stopRequest) {
+                    break;
+                }
+
+                if (isAccountDeleted()) {
+                    stop(ACCOUNT_DELETED);
                     break;
                 }
 
