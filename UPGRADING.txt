@@ -1398,6 +1398,12 @@ on nostatsup paths). Before, it took back nothing: it read the file after deleti
 statistics plugin, as with DELE. Deleting other users' files with it now costs them credits. SITE WIPE
 and SITE FIND -wipe take back nothing, as before.
 
+Since 4.0.17, DELE and SITE FIND -delete take back nothing for a file in a nuked release or in a directory
+below one: the nuke took the credits and statistics already. The data that the nuke left on the directory
+counts, not the [NUKED]- prefix of the name. Before, DELE took them a second time, and in 4.0.16
+SITE FIND -delete did too. SITE UNNUKE gives back everything the nuke took, also for files that were
+deleted in between.
+
 ### Credits follow the directory of the file (5.0, also in 4.0.16, security fix GHSA-25p5-w5vm-rv57)
 
 The creditloss, creditcheck, creditlimit, nostatsup and nostatsdn lines of perms.conf are now matched with
@@ -1423,3 +1429,15 @@ When a dupe is in a directory that privpath hides from the user, the reply is no
 already on the site", without the path. The upload is still refused, so a user can still find out that a
 name is on the site. To avoid that too, exempt the directory of the upload in the dupecheck lines of
 perms.conf.
+
+### Moving needs the permission of the new place (4.0.17 and later, security fix GHSA-p834-m7cp-m5q3)
+
+Users who move a file or directory to another directory need upload (file) or makedir (directory) there, in
+perms.conf. Before, renameown or rename at the old place was enough. If somebody gets "530 Access denied" for a
+move that should work, add a makedir or upload line for the new place. A new name in the same directory is not
+affected.
+
+### Names with accents (4.0.17 and later)
+
+LIST and MLSD send names with accents back with the bytes the client used. Before, they were converted to UTF-8
+once more. If you set up a client to undo that, put it back to its normal setting.
