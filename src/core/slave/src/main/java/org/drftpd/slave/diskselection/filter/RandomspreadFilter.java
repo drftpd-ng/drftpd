@@ -18,9 +18,8 @@
 
 package org.drftpd.slave.diskselection.filter;
 
-import org.drftpd.slave.vfs.Root;
-
 import java.security.SecureRandom;
+import java.util.List;
 import java.util.Properties;
 
 /**
@@ -39,8 +38,10 @@ public class RandomspreadFilter extends DiskFilter {
     }
 
     public void process(ScoreChart sc, String path) {
-        int i = _rand.nextInt(getRootList().size());
-        Root root = getRootList().get(i);
-        sc.addScore(root, 1);
+        // only the roots that earlier filters left in the chart
+        List<ScoreChart.RootScore> roots = sc.getScoreList();
+        if (!roots.isEmpty()) {
+            roots.get(_rand.nextInt(roots.size())).addScore(1);
+        }
     }
 }
