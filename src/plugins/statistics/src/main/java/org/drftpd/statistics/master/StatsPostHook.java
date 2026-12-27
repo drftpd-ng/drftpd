@@ -40,11 +40,13 @@ public class StatsPostHook {
 
     @CommandHook(commands = "doRETR", priority = 100, type = HookType.POST)
     public void doRETRPostHook(CommandRequest request, CommandResponse response) {
-        DirectoryHandle dir = request.getCurrentDirectory();
         User user = request.getSession().getUserNull(request.getUser());
 
         TransferStatus status = response.getObject(DataConnectionHandler.XFER_STATUS, null);
-        if (status != null) {
+        FileHandle transferFile = response.getObject(DataConnectionHandler.TRANSFER_FILE, null);
+        if (status != null && transferFile != null) {
+            // not the current directory, RETR takes a path
+            DirectoryHandle dir = transferFile.getParent();
             // creditloss routine.
             float ratio = StatsManager.getStatsManager().getCreditLossRatio(dir, user);
             long transferredSize = status.getTransfered();
@@ -64,12 +66,13 @@ public class StatsPostHook {
 
     @CommandHook(commands = "doSTOR", priority = 999999, type = HookType.POST)
     public void doSTORPostHook(CommandRequest request, CommandResponse response) {
-        DirectoryHandle dir = request.getCurrentDirectory();
         User user = request.getSession().getUserNull(request.getUser());
 
         TransferStatus status = response.getObject(DataConnectionHandler.XFER_STATUS, null);
         FileHandle transferFile = response.getObject(DataConnectionHandler.TRANSFER_FILE, null);
         if (status != null && transferFile != null && transferFile.exists()) {
+            // not the current directory, STOR takes a path
+            DirectoryHandle dir = transferFile.getParent();
             // creditcheck routine.
             float ratio = StatsManager.getStatsManager().getCreditCheckRatio(dir, user);
             long transferredSize = status.getTransfered();
@@ -98,13 +101,15 @@ public class StatsPostHook {
             return;
         }
 
+        // the directory the file was in, as when the credits were given: DELE takes a path
+        DirectoryHandle dir = response.getObject(Dir.DIRECTORY, request.getCurrentDirectory());
         String userName = response.getObject(Dir.USERNAME, null);
         long fileSize = response.getObjectLong(Dir.FILESIZE);
         long xferTime = response.getObjectLong(Dir.XFERTIME);
         long uploadTime = response.getObject(Dir.LASTMODIFIED, System.currentTimeMillis());
 
         try {
-            StatsManager.getStatsManager().revokeUpload(request.getCurrentDirectory(), userName, fileSize, xferTime,
+            StatsManager.getStatsManager().revokeUpload(dir, userName, fileSize, xferTime,
                     uploadTime);
         } catch (UserFileException e) {
             response.addComment("Error updating credits & stats: " + e.getMessage());
