@@ -18,9 +18,9 @@
 package org.drftpd.master.usermanager.javabeans;
 
 import com.cedarsoftware.util.io.JsonIoException;
-import com.cedarsoftware.util.io.JsonWriter;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.drftpd.master.io.JsonData;
 import org.drftpd.master.io.SafeFileOutputStream;
 import org.drftpd.master.usermanager.AbstractGroup;
 import org.drftpd.master.usermanager.AbstractUserManager;
@@ -29,8 +29,6 @@ import org.drftpd.master.vfs.CommitManager;
 
 import java.io.IOException;
 import java.io.OutputStream;
-import java.util.HashMap;
-import java.util.Map;
 
 /**
  * @author mikevg
@@ -86,11 +84,8 @@ public class BeanGroup extends AbstractGroup {
     }
 
     private void writeFile() throws IOException {
-        Map<String, Object> params = new HashMap<>();
-        params.put(JsonWriter.PRETTY_PRINT, true);
-        try (OutputStream out = new SafeFileOutputStream(_um.getGroupFile(getName()));
-             JsonWriter writer = new JsonWriter(out, params)) {
-            writer.write(this);
+        try (OutputStream out = new SafeFileOutputStream(_um.getGroupFile(getName()))) {
+            JsonData.write(out, this);
             logger.debug("Wrote groupfile for {}", this.getName());
         } catch (IOException | JsonIoException e) {
             throw new IOException("Unable to write " + _um.getGroupFile(getName()) + " to disk", e);
