@@ -9,6 +9,7 @@ This is where DrFTPD 6.0 is written. The plan and the open questions are in
   bundled plugins named below, with the IRC bot.
 
 Both are development versions: try them on a test site, the master on a copy of the site.
+[Trying DrFTPD 6.0 on a copy of your site](../docs/trying-6.0.md) has the steps.
 
 ## Build
 
@@ -19,8 +20,8 @@ A C++20 compiler (GCC or Clang), CMake 3.16, OpenSSL 3 and zlib.
     ninja -C build/native
     ctest --test-dir build/native
 
-Built and tested on Linux x86-64 with GCC and Clang. The code is meant for macOS and ARM too, but nobody has built it
-there yet. Windows is not supported.
+Built and tested on Linux x86-64 with GCC and Clang. The build for Linux on 64-bit ARM passes the tests in an emulator.
+The code also compiles for macOS on Apple silicon, but has not run there yet. Windows is not supported.
 
 `-DDRFTPD_SANITIZE=ON` builds with the address and undefined behaviour sanitizers, `-DDRFTPD_TSAN=ON` with the thread
 sanitizer. The test `site` starts a master and a slave with the plugins and uses them through FTP and IRC. The test
@@ -48,7 +49,7 @@ Extra settings of this slave: `log.debug=true` for more log lines. `SIGHUP` reop
 
 ## Run the master
 
-Start it in a copy of a master directory of 5.0. It reads the same `config/` (or the `.dist` files), the same
+Start it in a copy of a master directory of 5.0 (one of 4.0.16 works, too). It reads the same `config/` (or the `.dist` files), the same
 `userdata/` and the same `config/drftpd.key`, and writes `logs/master.log`.
 
     cd runtime/master

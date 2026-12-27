@@ -59,7 +59,7 @@ Sending the list of 100,000 existing files at slave start took about two minutes
 4. **Plugins**, the most used first: zipscript, dupecheck, autonuke, jobs and mirror, statistics, sitebot; then the others. They are part of the master program. Done.
 5. **A new wire format.** Once no Java part is left on the connection, a small binary format replaces Java serialization. Master and slave of different versions then agree on a protocol version when they connect.
 
-A 6.0.0 release comes after step 4. Until then the versions from this branch are for testing.
+A 6.0.0 release comes after step 4. Until then the versions from this branch are for testing, see [Trying DrFTPD 6.0 on a copy of your site](../trying-6.0.md).
 
 ### Dependencies
 

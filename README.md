@@ -35,6 +35,12 @@ The slave does however require exclusive write access to the storage area, other
 The slave is kept thin/dumb and isn't told anything about users. It simply processes the instructions that are given to the master and knows nothing about the ftp protocol.
 This is an advantage as it simplifies administration of the slaves.
 
+## DrFTPD 6.0 in C++
+
+This branch is where DrFTPD 6.0 is written, in C++ and without Java. It is not released yet. The code and its description
+are in [native](native/README.md), and [docs/trying-6.0.md](docs/trying-6.0.md) has the steps to try it on a copy of your
+site. The rest of this README is about the Java version.
+
 ## How to get started
 
 ### Requirements
