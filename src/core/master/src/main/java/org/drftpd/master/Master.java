@@ -172,17 +172,7 @@ public class Master {
             // Load our hostsmasks from the user manager
             getConnectionManager().refreshIPMasks();
 
-            while (true) {
-                try {
-                    getConnectionManager().start(server.accept());
-                } catch(SocketTimeoutException e) {
-                    // Ignore
-                } catch(IOException e) {
-                    logger.error("Caught IOException while accepting new connection", e);
-                    break;
-                }
-            }
-            logger.error("Reached the end of 'main' thread");
+            acceptLoop(server);
 
             // catches subclasses of Error and Exception
         } catch (Throwable th) {
@@ -190,6 +180,70 @@ public class Master {
             logger.error("", th);
             System.exit(1);
         }
+    }
+
+    private static void acceptLoop(ServerSocket server) {
+        while (true) {
+            Socket sock;
+            try {
+                sock = server.accept();
+            } catch (SocketTimeoutException e) {
+                continue;
+            } catch (Throwable e) {
+                if (!acceptFailed(server, e)) {
+                    System.exit(1);
+                }
+                continue;
+            }
+            startConnection(sock, getConnectionManager()::start);
+        }
+    }
+
+    /** What to do with an accepted connection, see {@link #start(Socket)}. */
+    @FunctionalInterface
+    interface ConnectionStarter {
+        void start(Socket sock) throws IOException;
+    }
+
+    /**
+     * Hands an accepted connection over. Whatever goes wrong with one connection only closes that connection: an
+     * exception or Error here must not stop the master or its listener.
+     */
+    static void startConnection(Socket sock, ConnectionStarter starter) {
+        try {
+            starter.start(sock);
+        } catch (Throwable t) {
+            logger.error("Could not start the connection from {}, closing it",
+                    GlobalContext.getConfig().getHideIps() ? "<iphidden>" : sock.getRemoteSocketAddress(), t);
+            try {
+                sock.close();
+            } catch (IOException ignored) {
+            }
+        }
+    }
+
+    /**
+     * An accept() that fails on an open listener (for example when the process is out of file descriptors) is
+     * logged and retried after a second: the master keeps taking connections once the cause is gone. A listener
+     * that is closed can't be used again: the master stops rather than keep running without it.
+     *
+     * @return true to keep accepting on this listener, false when the master must stop
+     */
+    static boolean acceptFailed(ServerSocket server, Throwable e) {
+        if (server.isClosed()) {
+            logger.fatal("The FTP listener on port {} is closed and can't accept connections any more, stopping the"
+                    + " master", server.getLocalPort(), e);
+            return false;
+        }
+        logger.error("Error while accepting a new connection on port {}, retrying in 1 second",
+                server.getLocalPort(), e);
+        try {
+            Thread.sleep(1000);
+        } catch (InterruptedException ie) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
+        return true;
     }
 
     public static GlobalContext getGlobalContext() {
