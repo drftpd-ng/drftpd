@@ -82,7 +82,7 @@ public class BaseFtpConnection extends Session implements Runnable {
     /**
      * time when last command from the client finished execution
      */
-    protected long _lastActive;
+    protected volatile long _lastActive;
     protected PrintWriter _out;
     protected FtpRequest _request;
     /**
@@ -471,9 +471,10 @@ public class BaseFtpConnection extends Session implements Runnable {
                         idleTime = 60;
                         // user not logged in yet
                     }
+                    // isExecuting() comes first: a command that ends now has already set _lastActive
                     if (idleTime > 0
-                            && ((System.currentTimeMillis() - _lastActive) / 1000 >= idleTime)
-                            && !isExecuting()) {
+                            && !isExecuting()
+                            && ((System.currentTimeMillis() - _lastActive) / 1000 >= idleTime)) {
                         logger.warn("idleTimeout... isExecuting: {}, _lastActive: {}, idleTime: {}, diff: {}", isExecuting(), _lastActive, idleTime, (System.currentTimeMillis() - _lastActive) / 1000);
                         stop("IdleTimeout");
                         break;
@@ -743,7 +744,7 @@ public class BaseFtpConnection extends Session implements Runnable {
 
         private final BaseFtpConnection _conn;
 
-        private CommandThread(FtpRequest ftpRequest, BaseFtpConnection conn) {
+        CommandThread(FtpRequest ftpRequest, BaseFtpConnection conn) {
             _ftpRequest = ftpRequest;
             _conn = conn;
         }
@@ -753,7 +754,12 @@ public class BaseFtpConnection extends Session implements Runnable {
                 logger.warn("The executor should be single threaded, this should not be possible unless an \"ABOR\" command was issued");
             }
             logger.debug("CommandThread started. _commandCount: {}", _commandCount.get());
-            _conn.executeFtpCommand(_ftpRequest);
+            try {
+                _conn.executeFtpCommand(_ftpRequest);
+            } finally {
+                // the idle time starts when a command ends: a transfer can take longer than the idle limit
+                _conn._lastActive = System.currentTimeMillis();
+            }
             logger.debug("CommandThread finished. _commandCount: {}", _commandCount.get());
         }
     }
