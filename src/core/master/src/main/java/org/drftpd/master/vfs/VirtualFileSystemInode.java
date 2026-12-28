@@ -113,6 +113,15 @@ public abstract class VirtualFileSystemInode implements Commitable {
     }
 
     /**
+     * Records that this inode is about to be deleted on the slaves too, so that a running remerge does not create it
+     * again from a listing the slave made before. Not for a file that only lost its last slave: another slave that
+     * is remerging can still have it.
+     */
+    void recordDeleted() {
+        _parent.recordMovedAway(_name, System.currentTimeMillis());
+    }
+
+    /**
      * Deletes a file, directory, or link, RemoteSlave handles issues with
      * slaves being offline and queued deletes
      */

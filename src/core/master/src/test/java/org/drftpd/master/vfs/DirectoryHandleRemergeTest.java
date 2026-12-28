@@ -725,6 +725,102 @@ public class DirectoryHandleRemergeTest {
         assertEquals(Set.of("rmAddB"), slavesOf("/RemergeOwnAdd/x.rar"));
     }
 
+    private static LightRemoteInode listedDir(String name) {
+        return new LightRemoteInode(name, "drftpd", "drftpd", true, LONG_AGO, 0L);
+    }
+
+    /**
+     * A release wiped after its listing was processed: the listing of its parent still names it. That used to take
+     * the slave offline.
+     */
+    @Test
+    public void testDirectoryDeletedBeforeTheListingOfItsParent() throws Exception {
+        RemoteSlave slave = new RemoteSlave("wipeA");
+        VirtualFileSystemDirectory dir = createDir(vfs.getRoot(), "RemergeWipe");
+        for (String name : List.of("First", "Last")) {
+            makeOld(createFile(createDir(dir, name), "a.rar", 100L, "wipeA"));
+        }
+        makeOld(createFile(dir, "Middle.nfo", 10L, "wipeA"));
+        slave.setRemerging(true);
+        remerge("/RemergeWipe/First", slave, new LightRemoteInode("a.rar", LONG_AGO, 100L));
+        remerge("/RemergeWipe/Last", slave, new LightRemoteInode("a.rar", LONG_AGO, 100L));
+        // First sorts before what is left in the VFS, Last after it
+        new DirectoryHandle("/RemergeWipe/First").deleteUnchecked();
+        new DirectoryHandle("/RemergeWipe/Last").deleteUnchecked();
+
+        remerge("/RemergeWipe", slave, listedDir("First"), listedDir("Last"),
+                new LightRemoteInode("Middle.nfo", LONG_AGO, 10L));
+
+        assertEquals(Set.of("Middle.nfo"), dir.getInodeNames());
+        assertEquals(Set.of("wipeA"), slavesOf("/RemergeWipe/Middle.nfo"));
+    }
+
+    /** A release or file deleted before its listing is processed must not come back from that listing. */
+    @Test
+    public void testDeletedDuringRemergeIsNotCreatedAgain() throws Exception {
+        RemoteSlave slave = new RemoteSlave("delA");
+        VirtualFileSystemDirectory dir = createDir(vfs.getRoot(), "RemergeDelete");
+        VirtualFileSystemDirectory release = createDir(dir, "Release");
+        makeOld(createFile(createDir(release, "Sample"), "s.mkv", 10L, "delA"));
+        makeOld(createFile(release, "a.rar", 100L, "delA"));
+        makeOld(createFile(dir, "file.nfo", 10L, "delA"));
+        makeOld(createFile(dir, "keep.nfo", 10L, "delA"));
+        slave.setRemerging(true);
+        new DirectoryHandle("/RemergeDelete/Release").deleteUnchecked();
+        new FileHandle("/RemergeDelete/file.nfo").deleteUnchecked();
+
+        remerge("/RemergeDelete/Release/Sample", slave, new LightRemoteInode("s.mkv", LONG_AGO, 10L));
+        remerge("/RemergeDelete/Release", slave, new LightRemoteInode("a.rar", LONG_AGO, 100L), listedDir("Sample"));
+        remerge("/RemergeDelete", slave, new LightRemoteInode("file.nfo", LONG_AGO, 10L),
+                new LightRemoteInode("keep.nfo", LONG_AGO, 10L), listedDir("Release"));
+
+        assertEquals(Set.of("keep.nfo"), dir.getInodeNames());
+
+        // a file that is still on the slave is indexed again by the next remerge
+        RemergeWindows.close("delA");
+        clockPast(System.currentTimeMillis());
+        slave.setRemerging(true);
+        remerge("/RemergeDelete", slave, new LightRemoteInode("file.nfo", LONG_AGO, 10L),
+                new LightRemoteInode("keep.nfo", LONG_AGO, 10L));
+        assertTrue(exists("/RemergeDelete/file.nfo"));
+    }
+
+    /** A release uploaded again after it was deleted is kept, whatever the older listings have. */
+    @Test
+    public void testDirectoryUploadedAgainAfterItsDeletionIsKept() throws Exception {
+        RemoteSlave slave = new RemoteSlave("againA");
+        VirtualFileSystemDirectory dir = createDir(vfs.getRoot(), "RemergeAgain");
+        makeOld(createFile(createDir(dir, "Release"), "a.rar", 100L, "againA"));
+        slave.setRemerging(true);
+        new DirectoryHandle("/RemergeAgain/Release").deleteUnchecked();
+        createFile(createDir(dir, "Release"), "b.rar", 50L, "againA");
+
+        remerge("/RemergeAgain", slave, listedDir("Release"));
+
+        assertEquals(Set.of("againA"), slavesOf("/RemergeAgain/Release/b.rar"));
+    }
+
+    /**
+     * Two slaves remerge, the first no longer has a file. Its remerge removes the file with its last known slave;
+     * the second one, which has it too, must still bring it back.
+     */
+    @Test
+    public void testFileLostByOneSlaveIsStillAddedForAnother() throws Exception {
+        RemoteSlave first = new RemoteSlave("lostA");
+        RemoteSlave second = new RemoteSlave("lostB");
+        VirtualFileSystemDirectory dir = createDir(vfs.getRoot(), "RemergeLost");
+        makeOld(createFile(dir, "x.rar", 100L, "lostA"));
+        makeOld(createFile(dir, "other.rar", 100L, "lostA"));
+        first.setRemerging(true);
+        second.setRemerging(true);
+
+        remerge("/RemergeLost", first, new LightRemoteInode("other.rar", LONG_AGO, 100L));
+        assertFalse(exists("/RemergeLost/x.rar"));
+        remerge("/RemergeLost", second, new LightRemoteInode("x.rar", LONG_AGO, 100L));
+
+        assertEquals(Set.of("lostB"), slavesOf("/RemergeLost/x.rar"));
+    }
+
     /** Outside a remerge, renames, uploads and copies keep nothing in memory. */
     @Test
     public void testNothingRecordedWithoutARemerge() throws Exception {
