@@ -64,6 +64,9 @@ public class BasicHandlerRemergeTest {
 
         List<AsyncResponse> sent;
         RootCollection roots;
+        boolean offline;
+        // run once, right after the first listing was sent: the remerge goes on only when it returns
+        Runnable afterFirstListing;
 
         @Override
         public RootCollection getRoots() {
@@ -72,7 +75,7 @@ public class BasicHandlerRemergeTest {
 
         @Override
         public boolean isOnline() {
-            return true;
+            return !offline;
         }
 
         @Override
@@ -84,6 +87,11 @@ public class BasicHandlerRemergeTest {
         public void sendResponse(AsyncResponse response) {
             synchronized (sent) {
                 sent.add(response);
+            }
+            if (response instanceof AsyncResponseRemerge && afterFirstListing != null) {
+                Runnable hook = afterFirstListing;
+                afterFirstListing = null;
+                hook.run();
             }
         }
     }
@@ -511,6 +519,101 @@ public class BasicHandlerRemergeTest {
 
         assertCompleted(remerge(true, cutoff));
         assertFalse(byPath().containsKey("/rel"));
+    }
+
+    /** Without waiting for the end of the walk, with several roots too: /b is only read after /a was sent. */
+    @Test
+    public void directoriesAreSentDuringTheWalk() throws Exception {
+        roots("r1", "r2");
+        write("r1/a/one", "1");
+        write("r2/a/two", "1");
+        write("r1/b/one", "1");
+        write("r2/b/two", "1");
+        _slave.afterFirstListing = () -> writeUnchecked("r2/b/late");
+
+        assertCompleted(remerge(false, 0L));
+        assertEquals(List.of("/a", "/b", "/"), listings().stream().map(AsyncResponseRemerge::getPath).toList());
+        assertEquals(List.of("one", "two"), names(byPath().get("/a")));
+        assertEquals(List.of("late", "one", "two"), names(byPath().get("/b")));
+    }
+
+    /** The master refuses a listing that names a subdirectory it does not know. */
+    @Test
+    public void aDirectoryDeletedDuringTheWalkIsNotNamedByItsParent() throws Exception {
+        roots("r1", "r2");
+        write("r1/a/f", "1");
+        mkdir("r1/b");
+        mkdir("r1/c");
+        mkdir("r2/c");
+        _slave.afterFirstListing = () -> {
+            try {
+                Files.delete(tmp.resolve("r1/b"));
+                // still in the other root
+                Files.delete(tmp.resolve("r1/c"));
+            } catch (IOException e) {
+                throw new RuntimeException(e);
+            }
+        };
+
+        assertCompleted(remerge(false, 0L));
+        Map<String, AsyncResponseRemerge> m = byPath();
+        assertEquals(Set.of("/a", "/c", "/"), m.keySet());
+        assertEquals(List.of("a", "c"), names(m.get("/")));
+        assertTrue(sitebotMessages().stream().noneMatch(t -> t.contains("check permissions")),
+                sitebotMessages().toString());
+    }
+
+    @Test
+    public void nothingMoreIsSentOnceTheSlaveIsOffline() throws Exception {
+        roots("r1");
+        write("r1/a/f", "1");
+        write("r1/b/f", "1");
+        _slave.afterFirstListing = () -> _slave.offline = true;
+
+        assertNull(remerge(false, 0L));
+        assertEquals(Set.of("/a"), byPath().keySet());
+    }
+
+    @Test
+    public void aPauseHoldsUpTheWalk() throws Exception {
+        roots("r1");
+        write("r1/a/f", "1");
+        write("r1/b/f", "1");
+        write("r1/c/f", "1");
+        AsyncCommandArgument ac = new AsyncCommandArgument("0b", "remergePause", "");
+        List<String> whilePaused = new ArrayList<>();
+        Thread resume = new Thread(() -> {
+            try {
+                Thread.sleep(500);
+            } catch (InterruptedException e) {
+                // resume at once
+            }
+            listings().forEach(l -> whilePaused.add(l.getPath()));
+            // the walk stops before it sends /b, so /c is only read after the resume
+            writeUnchecked("r1/c/late");
+            new TestHandler().handleRemergeResume(ac);
+        });
+        _slave.afterFirstListing = () -> {
+            new TestHandler().handleRemergePause(ac);
+            resume.start();
+        };
+
+        try {
+            assertCompleted(remerge(false, 0L));
+            resume.join();
+        } finally {
+            new TestHandler().handleRemergeResume(ac);
+        }
+        assertEquals(List.of("/a"), whilePaused);
+        assertEquals(List.of("f", "late"), names(byPath().get("/c")));
+    }
+
+    private void writeUnchecked(String rel) {
+        try {
+            write(rel, "1");
+        } catch (IOException e) {
+            throw new RuntimeException(e);
+        }
     }
 
     /** Takes away the right to list a directory, returns how to give it back; skips the test where it cannot. */
