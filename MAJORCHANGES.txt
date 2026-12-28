@@ -244,8 +244,8 @@
   the address the slave connected from. So a slave linked over a VPN needs no pasv_addr any more. A
   private address is not used when the slave connects from a public one (NAT). SITE SLAVE <name>
   shows them. No change with bind.data.ip unset or pasv_addr set. See UPGRADING.txt.
-* Slave remerge (#441, by 17ggy6tf5d): the slave walks each root once and reads only the attributes
-  of each entry, in one thread. The settings threadedremerge, threadedthreads, rootCollectionThreads
+* Slave remerge (#441, by 17ggy6tf5d): the slave walks its roots once, side by side, and reads only the
+  attributes of each entry, in one thread. It sends each directory as soon as it was walked. The settings threadedremerge, threadedthreads, rootCollectionThreads
   and concurrent.root.iteration in slave.conf are no longer used. See UPGRADING.txt.
 * The day, week and month transfer counters of the slaves are reset again at the start of each day,
   week and month. They only ever grew, so a slave that reached the limit of the monthlytraffic filter

@@ -968,14 +968,14 @@ or "all interfaces"); use ${net.listen} to get the new format.
 
 ### Slave remerge in one thread (5.0)
 
-The slave now walks each root once with Files.walkFileTree and reads only the attributes of each entry,
-in one thread, then sends the directories to the master as before. What the master receives does not
-change: the same listings, in the same order. Nothing to configure.
+The slave now walks its roots once, side by side, and reads only the attributes of each entry, in one
+thread. It sends each directory to the master as soon as it and its subdirectories were walked. What the
+master receives does not change: the same listings, each directory after its subdirectories. Nothing to
+configure.
 
 - threadedremerge, threadedthreads, rootCollectionThreads and concurrent.root.iteration in slave.conf
   are no longer used. You can remove them; a slave that still has one logs a WARN at start naming it.
-- The slave sends its first listing once it has walked all its roots, no longer while it walks. On a
-  large slave the master may see nothing for a while at the start of a remerge.
+- When the master pauses the remerge because it can't keep up, the slave stops reading its disks too.
 - An entry that can't be read (a directory without permission, a file deleted during the walk) is
   logged and reported to the sitebot, and the remerge goes on, as before. A directory that can't be
   opened is listed empty, so the master drops that slave from what it had there, as before.
