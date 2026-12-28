@@ -42,7 +42,7 @@ public class VirtualFileSystemDirectory extends VirtualFileSystemInode {
             new CaseInsensitiveTreeMap<String, SoftReference<VirtualFileSystemInode>>();
     private boolean _placeHolderLastModified;
     private Map<String, Integer> _slaveRefCounts = new TreeMap<>();
-    // Names renamed or moved out of this directory while a remerge was open, and when (master clock). Not saved,
+    // Names renamed, moved out of or deleted from this directory while a remerge was open, and when (master clock). Not saved,
     // null when empty, see RemergeWindows
     private transient TreeMap<String, Long> _movedAway;
 
@@ -352,8 +352,8 @@ public class VirtualFileSystemDirectory extends VirtualFileSystemInode {
     }
 
     /**
-     * Records that the inode with this name was renamed or moved out of this directory at the given time (master
-     * clock), until a new inode takes the name. A slave's listing of this directory taken before the move still has
+     * Records that the inode with this name was renamed, moved out of or deleted from this directory at the given
+     * time (master clock), until a new inode takes the name. A slave's listing of this directory taken before still has
      * the name: the remerge uses this record not to create it again.
      */
     protected void recordMovedAway(String name, long movedAt) {
@@ -397,7 +397,7 @@ public class VirtualFileSystemDirectory extends VirtualFileSystemInode {
     }
 
     /**
-     * @return when (master clock) the inode with this name was renamed or moved out of this directory, 0 if not since
+     * @return when (master clock) the inode with this name was renamed, moved out of or deleted from this directory, 0 if not since
      * the master started or if a new inode took the name since
      */
     public synchronized long getMovedAwayAt(String name) {
