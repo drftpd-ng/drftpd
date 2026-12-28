@@ -1,4 +1,7 @@
 ==== 5.0
+* SITE REMERGE, and a slave that remerges while it is online: deleting or wiping a release meanwhile no longer
+  takes the slave offline, and what was deleted does not come back from the older file list of the slave.
+  Also in 4.0.18.
 * Security (GHSA-p834-m7cp-m5q3): moving a file or directory to another directory (RNTO) also needs the
   permission for the new place in perms.conf: upload for a file, makedir for a directory. Only the old place
   was checked. Also in 4.0.17. See UPGRADING.txt and

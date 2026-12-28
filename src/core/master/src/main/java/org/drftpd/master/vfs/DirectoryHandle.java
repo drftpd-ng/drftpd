@@ -555,8 +555,9 @@ public class DirectoryHandle extends InodeHandle implements DirectoryHandleInter
     }
 
     /**
-     * True if a name the slave listed in this directory, which the VFS does not have, was renamed or moved away
-     * after the remerge started: the listing predates the move and the slave's copy is under the new name now.
+     * True if a name the slave listed in this directory, which the VFS does not have, was renamed, moved away or
+     * deleted after the remerge started: the listing predates that, and the slave's copy is under the new name now
+     * or gone.
      */
     private boolean movedAwayDuringRemerge(String name, long remergeStartedAt) {
         if (remergeStartedAt <= 0L) {
@@ -570,8 +571,8 @@ public class DirectoryHandle extends InodeHandle implements DirectoryHandleInter
     }
 
     /**
-     * True if this directory, which the VFS does not have, or one of its parents was renamed or moved away after
-     * the remerge started: the slave's listing of it predates the move.
+     * True if this directory, which the VFS does not have, or one of its parents was renamed, moved away or deleted
+     * after the remerge started: the slave's listing of it predates that.
      */
     private boolean pathMovedAwayDuringRemerge(long remergeStartedAt) {
         if (remergeStartedAt <= 0L) {
@@ -619,6 +620,16 @@ public class DirectoryHandle extends InodeHandle implements DirectoryHandleInter
         }
     }
 
+    /**
+     * The slave sends every directory before its parent, so a directory it names here was in the VFS and is gone
+     * again, for example because another slave's remerge removed the last file in it. Nothing is lost by going on:
+     * its files, if any, come with its own listing. This must not take the slave offline.
+     */
+    private void logUnknownDirectory(LightRemoteInode source, RemoteSlave remoteSlave) {
+        logger.warn("[{}][{}] Skipping directory {}: the slave listed it, but it is not in the VFS any more", getPath(),
+                remoteSlave.getName(), source.getName());
+    }
+
     private boolean isUnreadable(String name) {
         try {
             getInodeHandleUnchecked(name);
@@ -645,9 +656,9 @@ public class DirectoryHandle extends InodeHandle implements DirectoryHandleInter
             return;
         } catch (FileNotFoundException e) {
             if (pathMovedAwayDuringRemerge(remergeStartedAt)) {
-                // the slave listed it before it was moved: its files are under the new path now, do not create the
-                // old one again
-                logger.debug("[{}][{}] Skipping the listing: the directory was moved after the remerge started",
+                // the slave listed it before it was moved or deleted: its files are under the new path now or gone,
+                // do not create the old one again
+                logger.debug("[{}][{}] Skipping the listing: the directory was moved or deleted after the remerge started",
                         getPath(), remoteSlave.getName());
                 return;
             }
@@ -745,9 +756,7 @@ public class DirectoryHandle extends InodeHandle implements DirectoryHandleInter
                             }
                         }
                     } else {
-                        throw new IOException("[" + getPath() + "][" + remoteSlave.getName() + "] case 2 - " +
-                                "source " + source.getName() + " is not a file -- this shouldn't happen. " +
-                                "This source should already be created through a previous remerge process");
+                        logUnknownDirectory(source, remoteSlave);
                     }
                     if (sourceItr.hasNext()) {
                         source = sourceItr.next();
@@ -798,9 +807,7 @@ public class DirectoryHandle extends InodeHandle implements DirectoryHandleInter
                         }
                     }
                 } else {
-                    throw new IOException("[" + getPath() + "][" + remoteSlave.getName() + "] case 3 - " +
-                            "source " + source.getName() + " is not a file -- this shouldn't happen. " +
-                            "This source should already be created through a previous remerge process");
+                    logUnknownDirectory(source, remoteSlave);
                 }
                 // advance one runner
                 if (sourceItr.hasNext()) {
@@ -1288,6 +1295,7 @@ public class DirectoryHandle extends InodeHandle implements DirectoryHandleInter
     @Override
     public void deleteUnchecked() throws FileNotFoundException {
         abortAllTransfers("Directory " + getPath() + " is being deleted");
+        getInode().recordDeleted();
         GlobalContext.getGlobalContext().getSlaveManager().deleteOnAllSlaves(this);
         super.deleteUnchecked();
     }
