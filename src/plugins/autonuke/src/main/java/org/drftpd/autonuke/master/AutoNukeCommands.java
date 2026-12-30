@@ -111,6 +111,7 @@ public class AutoNukeCommands extends CommandInterface {
 
         if (!request.hasArgument()) {
             env.put("items", "" + DirsToNuke.getDirsToNuke().clear());
+            DirsToNuke.getDirsToNuke().removedByUser();
             return new CommandResponse(200, session.jprintf(
                     _bundle, "autonukes.del.clear", env, request.getUser()));
         }
@@ -135,6 +136,7 @@ public class AutoNukeCommands extends CommandInterface {
         env.put("dir", dir.getName());
 
         if (DirsToNuke.getDirsToNuke().del(dir)) {
+            DirsToNuke.getDirsToNuke().removedByUser();
             return new CommandResponse(200, session.jprintf(
                     _bundle, "autonukes.del.success", env, request.getUser()));
         }

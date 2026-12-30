@@ -566,6 +566,26 @@ class EnforcementTest {
         assertEquals(1, RulesCheckManager.stored(release).getOverrides().size(), "the one of the other set stays");
     }
 
+    /** A stop of the master does not stop the plugins: what was removed is saved at once */
+    @Test
+    void siteDelqueueIsSavedAtOnce() throws Exception {
+        DirsToNuke queue = DirsToNuke.getDirsToNuke();
+        new AutoNuker().onRemoval(_manager::forgetRemoved);
+        try {
+            _manager.checkAndStore(release(BAD), "bob");
+            _manager.checkAndStore(release("/TV/Bad2"), "bob");
+            scan();
+            assertTrue(queue.del(BAD));
+            queue.removedByUser();
+        } finally {
+            new AutoNuker().onRemoval(null);
+        }
+        RulesCheckManager restarted = newManager(RULES, "actions.max=nuke");
+        restarted.getNukes().load();
+        assertEquals(1, restarted.getNukes().size());
+        assertNull(restarted.getNukes().get(BAD));
+    }
+
     /** SITE DELQUEUE, then a stop before the plugin looks at the queue again */
     @Test
     void siteDelqueueJustBeforeAStop() throws Exception {

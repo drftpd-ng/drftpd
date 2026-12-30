@@ -31,6 +31,9 @@ public class DirsToNuke {
     private static DirsToNuke ref;
     private final ConcurrentLinkedQueue<NukeItem> _dirsToNuke;
 
+    /** Told when a user removed items, see {@link #removedByUser()} */
+    private volatile Runnable _removalListener;
+
     private DirsToNuke() {
         _dirsToNuke = new ConcurrentLinkedQueue<>();
     }
@@ -44,6 +47,23 @@ public class DirsToNuke {
 
     public ConcurrentLinkedQueue<NukeItem> get() {
         return _dirsToNuke;
+    }
+
+    /**
+     * For a plugin that keeps the releases it handed over in a file of its own.
+     *
+     * @param listener run after SITE DELQUEUE removed items, null for none
+     */
+    public void setRemovalListener(Runnable listener) {
+        _removalListener = listener;
+    }
+
+    /** To be called after SITE DELQUEUE removed items. At once, because the master can be stopped right after it */
+    public void removedByUser() {
+        Runnable listener = _removalListener;
+        if (listener != null) {
+            listener.run();
+        }
     }
 
     public boolean add(NukeItem ni) {

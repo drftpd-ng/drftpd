@@ -187,6 +187,7 @@ public class RulesCheckManager implements PluginInterface {
         loadConf();
         _queue.load();
         _nukes.load();
+        _nuker.onRemoval(this::forgetRemoved);
         startTimer();
         AnnotationProcessor.process(this);
         if (MediaInfoPlugin.isPresent()) {
@@ -229,9 +230,8 @@ public class RulesCheckManager implements PluginInterface {
         }
         stopTimer();
         _queue.save();
-        // What SITE DELQUEUE removed since the last look must not come back with the next start
-        _nukes.due(Long.MAX_VALUE).forEach(this::forgetIfDone);
-        _nukes.save();
+        _nuker.onRemoval(null);
+        forgetRemoved();
         logger.debug("Unloaded the rules check plugin successfully");
     }
 
@@ -855,6 +855,12 @@ public class RulesCheckManager implements PluginInterface {
                 _nukes.replace(entry, next);
             }
         }
+        _nukes.save();
+    }
+
+    /** What SITE DELQUEUE removed must not come back with the next start, which can be before the next look */
+    void forgetRemoved() {
+        _nukes.due(Long.MAX_VALUE).forEach(this::forgetIfDone);
         _nukes.save();
     }
 

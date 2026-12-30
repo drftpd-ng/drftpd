@@ -31,4 +31,8 @@ interface Nuker {
     void queue(DirectoryHandle release);
 
     boolean isQueued(String path);
+
+    /** @param listener run after a user removed releases from the queue (SITE DELQUEUE), null for none */
+    default void onRemoval(Runnable listener) {
+    }
 }

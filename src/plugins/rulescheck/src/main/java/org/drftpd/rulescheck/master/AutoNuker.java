@@ -70,4 +70,13 @@ final class AutoNuker implements Nuker {
                 || DirsToNuke.getDirsToNuke().get().stream().anyMatch(n ->
                 n.getHandOverType() == RulesCheckConfig.class && n.getDir().getPath().equalsIgnoreCase(path));
     }
+
+    @Override
+    public void onRemoval(Runnable listener) {
+        try {
+            DirsToNuke.getDirsToNuke().setRemovalListener(listener);
+        } catch (LinkageError e) {
+            // no autonuke plugin, so there is no queue
+        }
+    }
 }
