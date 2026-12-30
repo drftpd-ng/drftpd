@@ -17,11 +17,13 @@
  */
 package org.drftpd.master.slavemanagement;
 
+import org.drftpd.master.vfs.FileHandle;
 import org.drftpd.master.vfs.RemergeWindows;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Field;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -67,5 +69,28 @@ public class RemoteSlaveRemergeThreadTest {
 
         assertFalse(thread.isAlive());
         assertFalse(RemergeWindows.isOpen("remergeslave"));
+    }
+
+    /** The thread waits for the crc queue before it ends: a remerge queued meanwhile must not be left behind. */
+    @Test
+    public void remergeQueuedWhileTheThreadEndsIsProcessed() throws Exception {
+        QuietSlave slave = new QuietSlave();
+        // put there directly, so that no crc thread takes it
+        slave.getCRCQueue().add(new FileHandle("/file"));
+        slave.putRemergeQueue(new RemergeMessage(slave));
+        waitUntilEmpty(slave);
+        slave.putRemergeQueue(new RemergeMessage(slave));
+        assertFalse(slave.getRemergeQueue().isEmpty());
+
+        slave.getCRCQueue().clear();
+        waitUntilEmpty(slave);
+    }
+
+    private static void waitUntilEmpty(RemoteSlave slave) throws InterruptedException {
+        long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (!slave.getRemergeQueue().isEmpty() && System.nanoTime() < end) {
+            Thread.sleep(5);
+        }
+        assertTrue(slave.getRemergeQueue().isEmpty(), "entries left in the remerge queue");
     }
 }
