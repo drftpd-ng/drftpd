@@ -4,6 +4,8 @@
 * SITE REMERGE answers when the file list of the slave is processed. It answered as soon as one of its two
   queues was empty, and a second SITE REMERGE could start while the first one was still running. When nothing
   moves for 10 minutes it gives up and says so.
+* A slave no longer goes offline while it connects because another slave, connecting at the same time, removed the
+  same missing file from the site first.
 
 ==== 4.0.17
 * If you have not installed 4.0.16 yet, go straight to 4.0.17. It has everything of 4.0.16, so read the notes
