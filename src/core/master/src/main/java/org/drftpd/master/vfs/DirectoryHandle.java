@@ -594,11 +594,27 @@ public class DirectoryHandle extends InodeHandle implements DirectoryHandleInter
     }
 
     /**
+     * {@link #removeSlaveFromUnlisted}, for an inode that can be gone by now: when several slaves remerge at the same
+     * time, each of them removes itself, and the last one deletes the file. That is no reason to take this slave
+     * offline.
+     */
+    private void removeSlaveForRemerge(InodeHandle inode, RemoteSlave remoteSlave, long remergeStartedAt)
+            throws FileNotFoundException {
+        try {
+            removeSlaveFromUnlisted(inode, remoteSlave, remergeStartedAt);
+        } catch (UnreadableInodeException e) {
+            throw e;
+        } catch (FileNotFoundException e) {
+            logger.debug("[{}][{}] {} is already gone", getPath(), remoteSlave.getName(), inode.getPath());
+        }
+    }
+
+    /**
      * {@link InodeHandle#removeSlave(RemoteSlave)} for an inode the slave did not list, except for what
      * {@link #keepSlaveDuringRemerge} keeps. A directory is walked the same way as by
      * {@link #removeSlave(RemoteSlave)}, so the files kept inside it keep the slave as well.
      */
-    private void removeSlaveForRemerge(InodeHandle inode, RemoteSlave remoteSlave, long remergeStartedAt)
+    private void removeSlaveFromUnlisted(InodeHandle inode, RemoteSlave remoteSlave, long remergeStartedAt)
             throws FileNotFoundException {
         if (keepSlaveDuringRemerge(inode, remoteSlave, remergeStartedAt)) {
             return;
