@@ -48,7 +48,8 @@ On the master you will need to:
 On the slaves you will need to:
 - Install Java SE or OpenJDK 25 (LTS).
 - Optional: install MediaInfo, the command line version (CLI). Without it the slave works, but there is no media info (video, audio, subtitles) for the files on it. The Docker image contains it
-  - Run `./install-deps.sh` for Linux, macOS and FreeBSD or `install-deps.bat` for Windows in the slave's directory, once per slave. It shows the command for your system and asks before it runs it (`--yes`: don't ask, `--dry-run`: only show it)
+  - Set `deps.install=true` in `config/slave.conf`: `slave.sh` (`slave.bat`) then installs it by itself at the start, with the package manager of the system. `install-deps.sh` tells how to allow this with sudo for a slave that does not run as root
+  - Or run `./install-deps.sh` for Linux, macOS and FreeBSD or `install-deps.bat` for Windows in the slave's directory, once per slave. It shows the command for your system and asks before it runs it (`--yes`: don't ask, `--dry-run`: only show it)
   - Or run the command yourself:
     - Debian, Ubuntu: `apt-get install mediainfo`
     - Fedora: `dnf install mediainfo`. RHEL, Rocky, Alma: the same, after enabling [EPEL](https://docs.fedoraproject.org/en-US/epel/)
@@ -56,8 +57,9 @@ On the slaves you will need to:
     - Arch: `pacman -S mediainfo`
     - Alpine: `apk add mediainfo`
     - macOS (Homebrew): `brew install media-info`
+    - macOS (MacPorts): `port install mediainfo`
     - FreeBSD: `pkg install mediainfo`
-    - Windows: `winget install --id MediaArea.MediaInfo --exact` (`MediaArea.MediaInfo.GUI` is the version with a window, which does not work here)
+    - Windows: `winget install --id MediaArea.MediaInfo --exact` (`MediaArea.MediaInfo.GUI` is the version with a window, which does not work here), `choco install mediainfo-cli` or `scoop install mediainfo`
   - Or see https://mediaarea.net/en/MediaInfo
   - `SITE DOCTOR` on the master shows which slaves have it
 

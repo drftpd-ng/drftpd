@@ -725,11 +725,17 @@ MediaInfo is the only program outside of DrFTPD that a slave uses. Until now a s
 refused by the master. Now the slave connects and works, only the media info of its files is missing:
 one WARN in the log of the slave tells what is missing and how to install it.
 
-- To install it, run ./install-deps.sh (install-deps.bat on Windows) in the directory of the slave, once
-  per slave. It uses the package manager of the system (winget on Windows), shows the command and asks
-  first. --dry-run only shows the command. With Docker there is nothing to do.
-- DrFTPD never installs anything by itself. That needs root rights a slave should not have, and it would
-  run programs nobody has checked. This stays the choice of the admin.
+- To have it installed without doing anything on each slave, set the new deps.install=true in slave.conf.
+  slave.sh (slave.bat on Windows) then installs a missing MediaInfo at the start, in the background, with
+  the package manager of the system: apt-get, dnf, yum, zypper, pacman, apk, brew, port, pkg, or winget,
+  Chocolatey, Scoop on Windows. The result is in logs/install-deps.log. After a failure it is tried again
+  a day later at the earliest. With Docker there is nothing to do.
+- It is off by default: what to install and to trust is the choice of the admin. A slave should not run as
+  root. Allow its user only this one command with sudo, without a password, for example:
+    slaveusername ALL=(root) NOPASSWD: /usr/bin/apt-get install -y mediainfo
+- A service that starts java itself, not slave.sh or slave.bat, does not use deps.install.
+- Or run ./install-deps.sh (install-deps.bat) once by hand. It shows the command and asks first. --dry-run
+  only shows the command.
 - The slave looks in its PATH, then in the usual places of the system. For another place set the new
   mediainfo.path in slave.conf. A wrong mediainfo.path is not replaced by a search: the log tells.
 - A MediaInfo that is installed, updated or removed later is noticed without a restart, at the latest

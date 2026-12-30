@@ -248,6 +248,14 @@ public class MediaInfoBinaryTest {
         assertEquals(7, places.size(), "and the directory of the slave: " + places);
     }
 
+    @Test
+    public void placesOfChocolateyAndScoop() {
+        Map<String, String> env = Map.of("ProgramData", "C:\\ProgramData", "USERPROFILE", "C:\\Users\\me");
+        assertEquals(List.of("C:\\ProgramData\\chocolatey\\bin\\mediainfo.exe",
+                        "C:\\Users\\me\\scoop\\apps\\mediainfo\\current\\mediainfo.exe"),
+                List.copyOf(MediaInfoBinary.candidates(true, env::get)).subList(0, 2));
+    }
+
     /** winget makes a link only when it may; without it, the program is in the directory of its package. */
     @Test
     @EnabledOnOs(OS.WINDOWS)

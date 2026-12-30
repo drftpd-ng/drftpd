@@ -86,7 +86,7 @@ public class InstallDepsScriptTest {
     private void prepareSh(int userId) throws Exception {
         String sh = sh();
         assumeTrue(sh != null, "no sh on this machine");
-        for (String tool : List.of("sed", "grep", "dirname", "cat")) {
+        for (String tool : List.of("sed", "grep", "dirname", "cat", "find", "mkdir", "rm", "date", "head", "sh")) {
             Process p = new ProcessBuilder(sh, "-c", "command -v " + tool).start();
             String real = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
             fake(tool, "exec '" + real + "' \"$@\"");
@@ -276,6 +276,87 @@ public class InstallDepsScriptTest {
         assertEquals(0, _exitCode);
     }
 
+    @Test
+    public void macPortsIsOnlyUsedOnMacOs() throws Exception {
+        prepareSh(0);
+        manager("port");
+        assertTrue(runSh("", "--dry-run").contains("no known package manager found"));
+        fake("uname", "echo Darwin");
+        assertTrue(runSh("", "--dry-run").contains("\n  port install mediainfo\n"));
+        assertTrue(runSh("", "--dry-run", "--yes").contains("\n  port -N install mediainfo\n"));
+    }
+
+    @Test
+    public void autoNeverAsksForAPassword() throws Exception {
+        prepareSh(1000);
+        manager("apt-get");
+        manager("sudo");
+        String out = runSh("", "--auto");
+        assertFalse(out.contains("Run it now?"), out);
+        assertEquals("sudo -n apt-get install -y mediainfo", started());
+        assertEquals(1, _exitCode);
+    }
+
+    @Test
+    public void autoTriesAgainADayAfterAFailure() throws Exception {
+        prepareSh(0);
+        manager("apt-get");
+        assertTrue(runSh("", "--auto").contains("but mediainfo does not work"));
+        assertEquals("", runSh("", "--auto"), "a slave that restarts all the time");
+        assertEquals("apt-get install -y mediainfo", started(), "started once");
+        Path failed = _slave.resolve("logs/install-deps.failed");
+        assertTrue(failed.toFile().setLastModified(System.currentTimeMillis() - TimeUnit.HOURS.toMillis(49)));
+        runSh("", "--auto");
+        assertEquals("apt-get install -y mediainfo\napt-get install -y mediainfo", started());
+
+        fake("mediainfo", WORKING);
+        assertEquals("", runSh("", "--auto"), "nothing to do");
+        assertEquals(0, _exitCode);
+    }
+
+    @Test
+    public void autoLeavesTheSettingOfTheAdminAlone() throws Exception {
+        prepareSh(0);
+        manager("apt-get");
+        Files.writeString(Files.createDirectory(_slave.resolve("config")).resolve("slave.conf"), "mediainfo.path=/opt/x\n");
+        assertEquals("", runSh("", "--auto"));
+        assertEquals("", started());
+    }
+
+    /** slave.sh with a java that ends at once */
+    @Test
+    public void theSlaveInstallsOnlyWithTheSetting() throws Exception {
+        prepareSh(0);
+        manager("apt-get");
+        fake("java", "echo 'openjdk version \"25.0.5\"' >&2");
+        for (String name : List.of("slave.sh", "install-deps.sh")) {
+            Files.writeString(_slave.resolve(name),
+                    Files.readString(Path.of("src/main/resources/slave", name)).replace("\r\n", "\n"));
+        }
+        Path conf = Files.createDirectory(_slave.resolve("config")).resolve("slave.conf");
+        Path log = _slave.resolve("logs/install-deps.log");
+        for (String off : List.of("", "#deps.install=true\n", "deps.install=false\n")) {
+            Files.writeString(conf, off);
+            runSlave();
+            assertFalse(Files.exists(log), off);
+        }
+        Files.writeString(conf, "slave.name=x\r\ndeps.install = true\r\n");
+        runSlave();
+        long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+        while (!(Files.exists(log) && Files.readString(log).contains("mediainfo does not work"))) {
+            assertTrue(System.nanoTime() < end, "not installed in the background");
+            Thread.sleep(50);
+        }
+        assertEquals("apt-get install -y mediainfo", started());
+    }
+
+    private void runSlave() throws Exception {
+        ProcessBuilder builder = new ProcessBuilder(sh(), "slave.sh");
+        builder.environment().remove("JAVA_HOME");
+        String out = run("", builder, _bin.toString());
+        assertEquals(0, _exitCode, out);
+    }
+
     // ---- install-deps.bat
 
     private String runBat(String answer, String... options) throws Exception {
@@ -284,12 +365,18 @@ public class InstallDepsScriptTest {
         ProcessBuilder builder = new ProcessBuilder("cmd.exe", "/c", ".\\install-deps.bat " + String.join(" ", options));
         builder.environment().put("LOCALAPPDATA", _tmp.resolve("local").toString());
         builder.environment().put("ProgramFiles", _tmp.resolve("programs").toString());
+        builder.environment().put("ProgramData", _tmp.resolve("data").toString());
+        builder.environment().put("USERPROFILE", _tmp.resolve("home").toString());
         String system = System.getenv("SystemRoot") + "\\System32";
         return run(answer, builder, _bin + ";" + system + ";" + system + "\\WindowsPowerShell\\v1.0");
     }
 
     private void winget(int exitCode) throws IOException {
-        Files.writeString(_bin.resolve("winget.bat"), "@echo winget %*>> \"%STARTED%\"\r\n@exit /b " + exitCode + "\r\n");
+        batch("winget", exitCode);
+    }
+
+    private void batch(String name, int exitCode) throws IOException {
+        Files.writeString(_bin.resolve(name + ".bat"), "@echo " + name + " %*>> \"%STARTED%\"\r\n@exit /b " + exitCode + "\r\n");
     }
 
     @Test
@@ -297,7 +384,7 @@ public class InstallDepsScriptTest {
     public void windows() throws Exception {
         String command = "winget install --id MediaArea.MediaInfo --exact --source winget";
         String out = runBat("");
-        assertTrue(out.contains("ERROR: winget was not found"), out);
+        assertTrue(out.contains("ERROR: no known package manager found"), out);
         assertEquals(1, _exitCode);
 
         winget(0);
@@ -322,5 +409,35 @@ public class InstallDepsScriptTest {
         assertEquals(command + " --accept-source-agreements --accept-package-agreements", started());
         assertTrue(out.contains("ERROR: the command failed"), out);
         assertEquals(1, _exitCode);
+    }
+
+    @Test
+    @EnabledOnOs(OS.WINDOWS)
+    public void windowsWithoutWinget() throws Exception {
+        batch("scoop", 0);
+        assertTrue(runBat("", "--dry-run").contains("\n  scoop install mediainfo\r\n"));
+        batch("choco", 0);
+        assertTrue(runBat("", "--dry-run").contains("\n  choco install mediainfo-cli\r\n"));
+        assertTrue(runBat("", "--dry-run", "--yes").contains("\n  choco install mediainfo-cli -y\r\n"));
+        winget(0);
+        assertTrue(runBat("", "--dry-run").contains("\n  winget install "));
+    }
+
+    @Test
+    @EnabledOnOs(OS.WINDOWS)
+    public void windowsAuto() throws Exception {
+        batch("choco", 0);
+        String out = runBat("", "--auto");
+        assertFalse(out.contains("Run it now?"), out);
+        assertEquals("choco install mediainfo-cli -y", started());
+        assertEquals("", runBat("", "--auto"), "a slave that restarts all the time");
+        assertEquals("choco install mediainfo-cli -y", started(), "started once");
+        assertTrue(_slave.resolve("logs/install-deps.failed").toFile()
+                .setLastModified(System.currentTimeMillis() - TimeUnit.HOURS.toMillis(49)));
+        assertFalse(runBat("", "--auto").isEmpty());
+
+        Files.writeString(Files.createDirectory(_slave.resolve("config")).resolve("slave.conf"), "mediainfo.path=C:/x.exe\r\n");
+        assertEquals("", runBat("", "--auto"));
+        assertEquals(0, _exitCode);
     }
 }

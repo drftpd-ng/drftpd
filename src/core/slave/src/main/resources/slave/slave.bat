@@ -131,6 +131,15 @@ set "JVM_ARGS=%JVM_OPTS%"
 if defined DRFTPD_JVM_OPTS set "JVM_ARGS=%DRFTPD_JVM_OPTS%"
 if exist "slave.jvmoptions" set "JVM_ARGS=@slave.jvmoptions"
 
+rem deps.install=true: install MediaInfo when it is missing. In the background, so that the slave does not wait
+rem for it, and with nothing to ask: see logs\install-deps.log.
+if not exist install-deps.bat goto :start
+findstr /r /c:"^ *deps\.install *[=:] *true" config\slave.conf >nul 2>&1
+if errorlevel 1 goto :start
+if not exist logs mkdir logs
+start "" /b cmd /c ".\install-deps.bat --auto <nul >>logs\install-deps.log 2>&1"
+
+:start
 "%JAVA%" %JVM_ARGS% -classpath "%CLASSPATH%" %OPTIONS% %PROGRAM%
 set RC=%ERRORLEVEL%
 if "%RC%"=="0" exit /b 0

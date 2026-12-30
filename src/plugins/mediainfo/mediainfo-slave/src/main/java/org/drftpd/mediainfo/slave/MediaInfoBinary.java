@@ -135,9 +135,10 @@ final class MediaInfoBinary {
             }
         } else if (!status.equals(before)) {
             logger.warn("MediaInfo does not work on this slave ({}). The slave works without it, but there will be no"
-                    + " media info (video, audio, subtitles) for the files on it. To get it, install the command line"
-                    + " version of MediaInfo (https://mediaarea.net/en/MediaInfo) or set {} in slave.conf to the"
-                    + " program. An installed MediaInfo is found within a minute, without a restart",
+                    + " media info (video, audio, subtitles) for the files on it. To get it, set deps.install=true in"
+                    + " slave.conf and restart the slave, run install-deps.sh (install-deps.bat on Windows) in its"
+                    + " directory, or install the command line version of MediaInfo (https://mediaarea.net/en/MediaInfo)"
+                    + " yourself and set {} in slave.conf when it is not found. An installed MediaInfo is found within a minute, without a restart",
                     status.problem(), SETTING);
         }
     }
@@ -262,6 +263,14 @@ final class MediaInfoBinary {
             String programs = env.apply("ProgramFiles");
             if (programs != null) {
                 wingetDirs(programs + "\\WinGet", dirs);
+            }
+            String data = env.apply("ProgramData");
+            if (data != null) {
+                dirs.add(data + "\\chocolatey\\bin");
+            }
+            String home = env.apply("USERPROFILE");
+            if (home != null) {
+                dirs.add(home + "\\scoop\\apps\\mediainfo\\current");
             }
             // Windows also looks in the directory of the slave when a program is started by its name
             dirs.add(new File("").getAbsolutePath());
