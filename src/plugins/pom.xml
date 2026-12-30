@@ -77,7 +77,7 @@
                             <goal>copy-dependencies</goal>
                         </goals>
                         <configuration>
-                            <excludeScope>provided</excludeScope>
+                            <includeScope>runtime</includeScope>
                             <outputDirectory>${session.executionRootDirectory}/runtime/master/lib</outputDirectory>
                         </configuration>
                     </execution>
@@ -88,7 +88,7 @@
                             <goal>copy-dependencies</goal>
                         </goals>
                         <configuration>
-                            <excludeScope>provided</excludeScope>
+                            <includeScope>runtime</includeScope>
                             <outputDirectory>${session.executionRootDirectory}/runtime/slave/lib</outputDirectory>
                         </configuration>
                     </execution>
