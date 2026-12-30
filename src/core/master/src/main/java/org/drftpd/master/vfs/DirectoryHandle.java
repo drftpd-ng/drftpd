@@ -419,11 +419,12 @@ public class DirectoryHandle extends InodeHandle implements DirectoryHandleInter
             return new DirectoryHandle("/");
         }
         logger.debug("getDirectory({})", name);
+        // the parent of the root is the root itself, as in any shell
         if (name.equals("..")) {
-            return getParent();
+            return isRoot() ? this : getParent();
         } else if (name.startsWith("../")) {
             // strip off the ../
-            return getParent().getDirectoryUnchecked(name.substring(3));
+            return (isRoot() ? this : getParent()).getDirectoryUnchecked(name.substring(3));
         } else if (name.equals(".")) {
             return this;
         } else if (name.startsWith("./")) {
@@ -554,8 +555,9 @@ public class DirectoryHandle extends InodeHandle implements DirectoryHandleInter
     }
 
     /**
-     * True if a name the slave listed in this directory, which the VFS does not have, was renamed or moved away
-     * after the remerge started: the listing predates the move and the slave's copy is under the new name now.
+     * True if a name the slave listed in this directory, which the VFS does not have, was renamed, moved away or
+     * deleted after the remerge started: the listing predates that, and the slave's copy is under the new name now
+     * or gone.
      */
     private boolean movedAwayDuringRemerge(String name, long remergeStartedAt) {
         if (remergeStartedAt <= 0L) {
@@ -569,8 +571,8 @@ public class DirectoryHandle extends InodeHandle implements DirectoryHandleInter
     }
 
     /**
-     * True if this directory, which the VFS does not have, or one of its parents was renamed or moved away after
-     * the remerge started: the slave's listing of it predates the move.
+     * True if this directory, which the VFS does not have, or one of its parents was renamed, moved away or deleted
+     * after the remerge started: the slave's listing of it predates that.
      */
     private boolean pathMovedAwayDuringRemerge(long remergeStartedAt) {
         if (remergeStartedAt <= 0L) {
@@ -618,6 +620,27 @@ public class DirectoryHandle extends InodeHandle implements DirectoryHandleInter
         }
     }
 
+    /**
+     * The slave sends every directory before its parent, so a directory it names here was in the VFS and is gone
+     * again, for example because another slave's remerge removed the last file in it. Nothing is lost by going on:
+     * its files, if any, come with its own listing. This must not take the slave offline.
+     */
+    private void logUnknownDirectory(LightRemoteInode source, RemoteSlave remoteSlave) {
+        logger.warn("[{}][{}] Skipping directory {}: the slave listed it, but it is not in the VFS any more", getPath(),
+                remoteSlave.getName(), source.getName());
+    }
+
+    private boolean isUnreadable(String name) {
+        try {
+            getInodeHandleUnchecked(name);
+        } catch (UnreadableInodeException e) {
+            return true;
+        } catch (FileNotFoundException e) {
+            // a new one
+        }
+        return false;
+    }
+
     public void remerge(List<LightRemoteInode> files, RemoteSlave remoteSlave, long lastModified) throws IOException {
         logger.debug("[{}][{}] Handling remerge request", getPath(), remoteSlave.getName());
         long remergeStartedAt = remoteSlave.getRemergeStartedAt();
@@ -626,11 +649,16 @@ public class DirectoryHandle extends InodeHandle implements DirectoryHandleInter
         List<InodeHandle> destinationList = null;
         try {
             destinationList = new ArrayList<>(getInodeHandlesUnchecked());
+        } catch (UnreadableInodeException e) {
+            // the slave stays online with what the master knew about this directory
+            logger.error("[{}][{}] Skipping the listing: the master can't read this directory", getPath(),
+                    remoteSlave.getName());
+            return;
         } catch (FileNotFoundException e) {
             if (pathMovedAwayDuringRemerge(remergeStartedAt)) {
-                // the slave listed it before it was moved: its files are under the new path now, do not create the
-                // old one again
-                logger.debug("[{}][{}] Skipping the listing: the directory was moved after the remerge started",
+                // the slave listed it before it was moved or deleted: its files are under the new path now or gone,
+                // do not create the old one again
+                logger.debug("[{}][{}] Skipping the listing: the directory was moved or deleted after the remerge started",
                         getPath(), remoteSlave.getName());
                 return;
             }
@@ -702,6 +730,9 @@ public class DirectoryHandle extends InodeHandle implements DirectoryHandleInter
                     if (movedAwayDuringRemerge(source.getName(), remergeStartedAt)) {
                         logger.debug("[{}][{}] Not creating {} again: moved after the remerge started", getPath(),
                                 remoteSlave.getName(), source.getName());
+                    } else if (isUnreadable(source.getName())) {
+                        logger.error("[{}][{}] Skipping {}: the master can't read it", getPath(),
+                                remoteSlave.getName(), source.getName());
                     } else if (source.isFile()) {
                         try {
                             createRemergedFile(source, remoteSlave, false);
@@ -725,9 +756,7 @@ public class DirectoryHandle extends InodeHandle implements DirectoryHandleInter
                             }
                         }
                     } else {
-                        throw new IOException("[" + getPath() + "][" + remoteSlave.getName() + "] case 2 - " +
-                                "source " + source.getName() + " is not a file -- this shouldn't happen. " +
-                                "This source should already be created through a previous remerge process");
+                        logUnknownDirectory(source, remoteSlave);
                     }
                     if (sourceItr.hasNext()) {
                         source = sourceItr.next();
@@ -754,6 +783,9 @@ public class DirectoryHandle extends InodeHandle implements DirectoryHandleInter
                     // the listing predates the rename of this name: not a new file, and not a missing directory
                     logger.debug("[{}][{}] Not creating {} again: moved after the remerge started", getPath(),
                             remoteSlave.getName(), source.getName());
+                } else if (isUnreadable(source.getName())) {
+                    logger.error("[{}][{}] Skipping {}: the master can't read it", getPath(),
+                            remoteSlave.getName(), source.getName());
                 } else if (source.isFile()) {
                     // add the file
                     try {
@@ -775,9 +807,7 @@ public class DirectoryHandle extends InodeHandle implements DirectoryHandleInter
                         }
                     }
                 } else {
-                    throw new IOException("[" + getPath() + "][" + remoteSlave.getName() + "] case 3 - " +
-                            "source " + source.getName() + " is not a file -- this shouldn't happen. " +
-                            "This source should already be created through a previous remerge process");
+                    logUnknownDirectory(source, remoteSlave);
                 }
                 // advance one runner
                 if (sourceItr.hasNext()) {
@@ -1265,6 +1295,7 @@ public class DirectoryHandle extends InodeHandle implements DirectoryHandleInter
     @Override
     public void deleteUnchecked() throws FileNotFoundException {
         abortAllTransfers("Directory " + getPath() + " is being deleted");
+        getInode().recordDeleted();
         GlobalContext.getGlobalContext().getSlaveManager().deleteOnAllSlaves(this);
         super.deleteUnchecked();
     }

@@ -17,6 +17,8 @@
  */
 package org.drftpd.zipscript.slave.flac;
 
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 import org.drftpd.common.exceptions.AsyncResponseException;
 import org.drftpd.common.network.AsyncCommandArgument;
 import org.drftpd.common.network.AsyncResponse;
@@ -34,6 +36,7 @@ import java.io.IOException;
  * @author norox
  */
 public class ZipscriptFlacHandler extends AbstractHandler {
+    private static final Logger logger = LogManager.getLogger(ZipscriptFlacHandler.class);
 
     public ZipscriptFlacHandler(SlaveProtocolCentral central) {
         super(central);
@@ -50,6 +53,11 @@ public class ZipscriptFlacHandler extends AbstractHandler {
                     getFlacFile(getSlaveObject(), ac.getArgs()));
         } catch (IOException e) {
             return new AsyncResponseException(ac.getIndex(), e);
+        } catch (RuntimeException e) {
+            // The decoder can throw anything on a damaged file. The master takes a slave offline on every
+            // exception that is not an IOException, one bad file must not do that
+            logger.warn("Could not read the FLAC file {}", ac.getArgs(), e);
+            return new AsyncResponseException(ac.getIndex(), new IOException("Not a valid FLAC file: " + e));
         }
     }
 

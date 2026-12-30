@@ -145,6 +145,7 @@ public class Pre extends CommandInterface {
             User owner = entry.getKey();
             Long award = entry.getValue();
             owner.updateCredits(award);
+            owner.commit();
             response.addComment("Awarded " + Bytes.formatBytes(award) + " to " + owner.getName());
         }
 

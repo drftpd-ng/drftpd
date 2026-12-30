@@ -51,7 +51,7 @@ public class SiteBotSaslConnectTest {
 
     private static final String PASSWORD = "s3cret";
 
-    enum Mode { SASL_OK, SASL_FAIL, NO_CAP, BARE_451, CLOSE_AFTER_REGISTER, CLOSE_AFTER_WELCOME }
+    enum Mode { SASL_OK, SASL_FAIL, NO_CAP, BARE_451, CLOSE_AFTER_REGISTER, CLOSE_AFTER_WELCOME, RESET, NICK_UNAVAILABLE }
 
     private ServerSocket _serverSocket;
     private Thread _serverThread;
@@ -235,6 +235,27 @@ public class SiteBotSaslConnectTest {
 
     @Test
     @Timeout(20)
+    public void errorsDuringTheLoginAreRetried() throws Exception {
+        // the server resets the first connection and refuses the nick on the second one, the third one works
+        startServer(Mode.RESET, Mode.NICK_UNAVAILABLE, Mode.NO_CAP);
+        Properties p = baseProperties(_serverSocket.getLocalPort(), false);
+        p.setProperty("server.1.sasl.allow_plaintext", "true");
+        _bot = new SiteBot("unused/");
+        setField(_bot, "_config", new SiteBotConfig(p));
+        _bot.setEncoding("UTF-8");
+
+        _bot.keepConnecting(false);
+
+        assertEquals(3, _connections.size());
+        assertTrue(_bot.isConnected());
+        assertEquals("drftpd!drftpd@test.host", _bot.getHostMask());
+        // connected: nothing to do
+        _bot.keepConnecting(false);
+        assertEquals(3, _connections.size());
+    }
+
+    @Test
+    @Timeout(20)
     public void welcomeThenRegistrationSucceeds() throws Exception {
         startServer(Mode.NO_CAP);
         connectBot(false);
@@ -242,6 +263,14 @@ public class SiteBotSaslConnectTest {
         assertEquals(1, _connections.size());
         assertTrue(_connections.get(0).contains("WHOIS drftpd"));
         assertEquals("drftpd!drftpd@test.host", _bot.getHostMask());
+    }
+
+    @Test
+    @Timeout(20)
+    public void connectReportsAFailedLoginAndLeavesTheBotDisconnected() throws Exception {
+        startServer(Mode.NICK_UNAVAILABLE);
+        assertThrows(IrcException.class, () -> connectBot(false));
+        assertFalse(_bot.isConnected());
     }
 
     private void connectBot(boolean required) throws Exception {
@@ -340,6 +369,15 @@ public class SiteBotSaslConnectTest {
             String line;
             while ((line = in.readLine()) != null) {
                 received.add(line);
+                if (mode == Mode.RESET) {
+                    s.setSoLinger(true, 0); // close() sends a reset
+                    return;
+                }
+                if (mode == Mode.NICK_UNAVAILABLE && line.startsWith("USER ")) {
+                    out.write(":fake.ircd 437 * drftpd :Nick/channel is temporarily unavailable\r\n");
+                    out.flush();
+                    continue;
+                }
                 List<String> reply = new ArrayList<>();
                 if (mode == Mode.CLOSE_AFTER_REGISTER || mode == Mode.CLOSE_AFTER_WELCOME) {
                     // no CAP handling: wait for the whole registration, then close (before or after 001..004)

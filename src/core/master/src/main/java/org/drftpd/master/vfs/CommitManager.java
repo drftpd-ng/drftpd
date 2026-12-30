@@ -24,9 +24,11 @@ import org.drftpd.common.util.PropertyHelper;
 import org.drftpd.master.GlobalContext;
 
 import java.io.IOException;
-import java.util.Iterator;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Properties;
-import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.locks.ReentrantLock;
 
 /**
@@ -57,16 +59,21 @@ public class CommitManager {
         }
     }
 
-    private final ConcurrentLinkedQueue<CommitableWrapper> _commitQueue;
+    /**
+     * The queued objects, oldest first, each mapped to itself; guarded by its own monitor. A map, so that looking an
+     * object up does not walk the queue: every change of an inode looks up the inode and its parents, and a remerge
+     * queues every file of a slave within the commit delay.
+     */
+    private final Map<CommitableWrapper, CommitableWrapper> _commitQueue;
     private boolean _isStarted;
     private volatile boolean _drainQueue;
     private Thread _commitThread;
 
     /**
-     * Private constructor in order to make this class a Singleton.
+     * This class is a Singleton, see {@link #getCommitManager()}: only tests create another one.
      */
-    private CommitManager() {
-        _commitQueue = new ConcurrentLinkedQueue<>();
+    CommitManager() {
+        _commitQueue = new LinkedHashMap<>();
     }
 
     /**
@@ -108,11 +115,10 @@ public class CommitManager {
      * @param object The Commitable object
      */
     public void add(Commitable object) {
-        if (contains(object)) {
-            return;
-            // object already queued to write
+        CommitableWrapper cw = new CommitableWrapper(object);
+        synchronized (_commitQueue) {
+            _commitQueue.putIfAbsent(cw, cw);
         }
-        _commitQueue.offer(new CommitableWrapper(object));
     }
 
     /**
@@ -134,14 +140,10 @@ public class CommitManager {
      */
     public boolean remove(Commitable object) {
         if (object == null) return false;
-        for (Iterator<CommitableWrapper> iter = _commitQueue.iterator(); iter.hasNext(); ) {
-            CommitableWrapper cw = iter.next();
-            if (cw != null && cw.equals(object)) {
-                // Only report a removal if this call removed it: the commit thread may have just done so
-                return _commitQueue.remove(cw);
-            }
+        synchronized (_commitQueue) {
+            // Only reports a removal if this call removed it: the commit thread may have just done so
+            return _commitQueue.remove(new CommitableWrapper(object)) != null;
         }
-        return false;
     }
 
     /**
@@ -151,23 +153,21 @@ public class CommitManager {
     public boolean contains(Commitable object) {
         if (object == null) return false;
 
-        for (CommitableWrapper cw : _commitQueue) {
-            if (cw != null && cw.equals(object)) {
-                return true;
-            }
+        synchronized (_commitQueue) {
+            return _commitQueue.containsKey(new CommitableWrapper(object));
         }
-        return false;
     }
 
     /**
      * @return the number of outstanding objects to commit.
      * Counted from the queue itself: a separate counter drifted (and could go negative) when the commit
-     * thread and {@link #remove(Commitable)} removed the same entry at the same time, because
-     * {@link java.util.concurrent.ConcurrentLinkedQueue}'s iterator remove() is a silent no-op when the
-     * entry is already gone but both sides decremented. The shutdown code waits on this value.
+     * thread and {@link #remove(Commitable)} removed the same entry at the same time and both sides
+     * decremented. The shutdown code waits on this value.
      */
     public int getQueueSize() {
-        return _commitQueue.size();
+        synchronized (_commitQueue) {
+            return _commitQueue.size();
+        }
     }
 
     /**
@@ -208,19 +208,50 @@ public class CommitManager {
         while (true) {
             long delay = getCommitDelay();
             long time = System.currentTimeMillis() - delay;
-            for (Iterator<CommitableWrapper> iter = _commitQueue.iterator(); iter.hasNext(); ) {
-                CommitableWrapper cw = iter.next();
-                if (cw.getTime() < time || _drainQueue) {
-                    if (writeCommitable(cw.getCommitable())) {
-                        iter.remove();
-                    }
-                }
+            boolean written = writeQueued(time);
+
+            if (_drainQueue && written && getQueueSize() > 0) {
+                // shutting down: what was queued during this pass does not wait for the next one
+                continue;
             }
 
             try {
                 Thread.sleep(delay);
             } catch (InterruptedException e) {
             }
+        }
+    }
+
+    /**
+     * Writes what was queued before the given time, or everything when the queue is drained.
+     *
+     * @return whether anything was written
+     */
+    boolean writeQueued(long time) {
+        List<CommitableWrapper> queued;
+        synchronized (_commitQueue) {
+            queued = new ArrayList<>(_commitQueue.values());
+        }
+        boolean written = false;
+        for (CommitableWrapper cw : queued) {
+            // not one that was removed since: a deleted inode must not be written again
+            if ((cw.getTime() < time || _drainQueue) && isQueued(cw) && writeCommitable(cw.getCommitable())) {
+                written = true;
+                synchronized (_commitQueue) {
+                    // the object can have been removed and queued again while it was written: that entry stays
+                    if (isQueued(cw)) {
+                        _commitQueue.remove(cw);
+                    }
+                }
+            }
+        }
+        return written;
+    }
+
+    /** Whether this very entry is still queued, not a later one of the same object. */
+    private boolean isQueued(CommitableWrapper cw) {
+        synchronized (_commitQueue) {
+            return _commitQueue.get(cw) == cw;
         }
     }
 
@@ -270,7 +301,7 @@ public class CommitManager {
          */
         @Override
         public boolean equals(Object obj) {
-            return obj == this || obj == _object;
+            return obj instanceof CommitableWrapper cw && cw._object == _object;
         }
 
         @Override

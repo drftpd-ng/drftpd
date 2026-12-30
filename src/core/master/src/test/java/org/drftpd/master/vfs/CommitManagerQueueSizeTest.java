@@ -17,6 +17,9 @@ public class CommitManagerQueueSizeTest {
 
     private static class Item implements Commitable {
         private final String _name;
+        private int _writes;
+        private Runnable _onWrite = () -> {
+        };
 
         Item(String name) {
             _name = name;
@@ -28,6 +31,8 @@ public class CommitManagerQueueSizeTest {
 
         @Override
         public void writeToDisk() {
+            _writes++;
+            _onWrite.run();
         }
 
         @Override
@@ -92,5 +97,54 @@ public class CommitManagerQueueSizeTest {
         // Every item is reported removed by exactly one thread, and the size ends where it began
         assertEquals(items.size(), removed.get());
         assertEquals(before, cm.getQueueSize());
+    }
+
+    @Test
+    public void onlyWhatIsOldEnoughIsWrittenAndLeavesTheQueue() {
+        CommitManager cm = new CommitManager();
+        Item item = new Item("item");
+        cm.add(item);
+
+        cm.writeQueued(Long.MIN_VALUE);
+        assertEquals(0, item._writes);
+        assertTrue(cm.contains(item));
+
+        cm.writeQueued(Long.MAX_VALUE);
+        assertEquals(1, item._writes);
+        assertFalse(cm.contains(item));
+        assertEquals(0, cm.getQueueSize());
+    }
+
+    @Test
+    public void anItemRemovedDuringThePassIsNotWritten() {
+        CommitManager cm = new CommitManager();
+        Item first = new Item("first");
+        Item deleted = new Item("deleted");
+        first._onWrite = () -> cm.remove(deleted);
+        cm.add(first);
+        cm.add(deleted);
+
+        cm.writeQueued(Long.MAX_VALUE);
+        assertEquals(1, first._writes);
+        assertEquals(0, deleted._writes);
+    }
+
+    @Test
+    public void anItemRemovedAndQueuedAgainDuringItsWriteStaysQueued() {
+        CommitManager cm = new CommitManager();
+        Item item = new Item("item");
+        item._onWrite = () -> {
+            if (item._writes == 1) {
+                cm.remove(item);
+                cm.add(item);
+            }
+        };
+        cm.add(item);
+
+        cm.writeQueued(Long.MAX_VALUE);
+        assertTrue(cm.contains(item), "the second change would never be written");
+        cm.writeQueued(Long.MAX_VALUE);
+        assertEquals(2, item._writes);
+        assertFalse(cm.contains(item));
     }
 }
