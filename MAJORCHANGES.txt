@@ -1,6 +1,8 @@
 ==== 4.0.18
 * SITE REMERGE, and a slave that remerges while it is online: deleting or wiping a release meanwhile no longer
   takes the slave offline, and what was deleted does not come back from the older file list of the slave.
+* The first login of a new user no longer fails now and then with "540 Command execution failed". A user, a
+  group, a file or a directory whose data changes while it is saved is saved all the same.
 
 ==== 4.0.17
 * If you have not installed 4.0.16 yet, go straight to 4.0.17. It has everything of 4.0.16, so read the notes

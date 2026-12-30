@@ -85,7 +85,7 @@ public class BeanGroup extends AbstractGroup {
 
     private void writeFile() throws IOException {
         try (OutputStream out = new SafeFileOutputStream(_um.getGroupFile(getName()))) {
-            JsonData.write(out, this);
+            JsonData.write(out, this, getKeyedMap());
             logger.debug("Wrote groupfile for {}", this.getName());
         } catch (IOException | JsonIoException e) {
             throw new IOException("Unable to write " + _um.getGroupFile(getName()) + " to disk", e);
