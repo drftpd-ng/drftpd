@@ -56,7 +56,7 @@ import java.util.function.BooleanSupplier;
  */
 public class SlaveManagement extends CommandInterface {
 
-    // SITE REMERGE stops waiting when the remerge and CRC queues have not shrunk for this long
+    // SITE REMERGE stops waiting when the remerge and CRC queues have not changed for this long
     static final long REMERGE_DRAIN_NO_PROGRESS_MILLIS = 10 * 60 * 1000L;
 
     protected static final Logger logger = LogManager.getLogger(SlaveManagement.class);
@@ -388,7 +388,8 @@ public class SlaveManagement extends CommandInterface {
      *
      * @param stillCurrent returns false once waiting no longer makes sense (slave offline or reconnected)
      * @return true if both queues drained, false if stopped early (no longer current, or interrupted;
-     * the interrupt flag is restored in that case)
+     * the interrupt flag is restored in that case). Queues that are empty because the slave went offline, which
+     * clears them, did not drain.
      */
     static boolean waitForRemergeQueuesToDrain(Queue<?> remerge, Queue<?> crc, BooleanSupplier stillCurrent,
                                                long pollMillis) {
@@ -396,14 +397,14 @@ public class SlaveManagement extends CommandInterface {
     }
 
     /**
-     * @param noProgressMillis give up (return false) when the total size of both queues has not gone down for
+     * @param noProgressMillis give up (return false) when the total size of both queues has not changed for
      *                         this long; 0 waits as long as the slave stays current
      * @return true when both queues are empty, false when the slave is no longer current, the thread was
      * interrupted or the queues made no progress for noProgressMillis
      */
     static boolean waitForRemergeQueuesToDrain(Queue<?> remerge, Queue<?> crc, BooleanSupplier stillCurrent,
                                                long pollMillis, long noProgressMillis) {
-        int lowest = Integer.MAX_VALUE;
+        int last = -1;
         long lastProgress = System.currentTimeMillis();
         while (!remerge.isEmpty() || !crc.isEmpty()) {
             if (!stillCurrent.getAsBoolean()) {
@@ -411,8 +412,9 @@ public class SlaveManagement extends CommandInterface {
             }
             int size = remerge.size() + crc.size();
             long now = System.currentTimeMillis();
-            if (size < lowest) {
-                lowest = size;
+            // a processed directory can add many files to the CRC queue: a growing total is progress too
+            if (size != last) {
+                last = size;
                 lastProgress = now;
             } else if (noProgressMillis > 0 && now - lastProgress >= noProgressMillis) {
                 logger.warn("Remerge queues made no progress for {} ms ({} entries left), giving up the wait",
@@ -426,7 +428,7 @@ public class SlaveManagement extends CommandInterface {
                 return false;
             }
         }
-        return true;
+        return stillCurrent.getAsBoolean();
     }
 
     /**
