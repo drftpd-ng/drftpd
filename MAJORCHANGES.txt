@@ -1,6 +1,9 @@
 ==== 4.0.18
 * SITE REMERGE, and a slave that remerges while it is online: deleting or wiping a release meanwhile no longer
   takes the slave offline, and what was deleted does not come back from the older file list of the slave.
+* SITE REMERGE answers when the file list of the slave is processed. It answered as soon as one of its two
+  queues was empty, and a second SITE REMERGE could start while the first one was still running. When nothing
+  moves for 10 minutes it gives up and says so.
 
 ==== 4.0.17
 * If you have not installed 4.0.16 yet, go straight to 4.0.17. It has everything of 4.0.16, so read the notes
