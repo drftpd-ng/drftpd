@@ -34,8 +34,13 @@ public class KeyedMap<K extends Key<?>, V> extends Hashtable<K, V> {
         super();
     }
 
+    /** Copies a map. Another thread can change it at the same time, as long as it locks the map as a KeyedMap does. */
     public KeyedMap(Map<? extends K, ? extends V> map) {
-        super(map);
+        super(Math.max(2 * map.size(), 11));
+        // putAll reads the map without its lock: a key added meanwhile ended in a ConcurrentModificationException
+        synchronized (map) {
+            putAll(map);
+        }
     }
 
     @SuppressWarnings("unchecked")

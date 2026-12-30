@@ -417,7 +417,7 @@ public class VirtualFileSystem {
             new File(getRealPath(inode.getParent().getPath())).mkdirs();
         }
         try (OutputStream out = new SafeFileOutputStream(fullPath)) {
-            JsonData.write(out, inode);
+            JsonData.write(out, inode, inode.getKeyedMap(), inode.getPluginMap());
             logger.debug("Wrote fullPath {}", fullPath);
         } catch (IOException | JsonIoException e) {
             logger.error("Unable to write {} to disk", fullPath, e);
