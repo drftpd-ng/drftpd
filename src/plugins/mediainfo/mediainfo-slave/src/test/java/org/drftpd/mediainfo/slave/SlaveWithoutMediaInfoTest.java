@@ -21,6 +21,7 @@ import org.apache.logging.log4j.Level;
 import org.apache.logging.log4j.core.config.Configurator;
 import org.drftpd.common.network.AsyncCommandArgument;
 import org.drftpd.common.network.AsyncResponse;
+import org.drftpd.common.util.BindAddressList;
 import org.drftpd.mediainfo.common.AsyncResponseMediaInfo;
 import org.drftpd.mediainfo.common.AsyncResponseMediaInfoStatus;
 import org.drftpd.slave.Slave;
@@ -61,6 +62,11 @@ public class SlaveWithoutMediaInfoTest {
             // the search would find a MediaInfo installed on the machine that runs the tests
             cfg.setProperty("mediainfo.path", "no/such/mediainfo");
             return cfg;
+        }
+
+        @Override
+        public BindAddressList getDataBindIPs() {
+            return BindAddressList.of("bind.ip");
         }
 
         @Override
