@@ -386,17 +386,56 @@ public abstract class InodeHandle implements InodeHandleInterface, Comparable<In
             }
         }
 
+        checkMoveTarget(user, toInode);
+
         renameToUnchecked(toInode);
+    }
+
+    /**
+     * Moving something to another directory puts it there, so it needs the same permission as creating it there:
+     * makedir for a directory, upload for a file. A new name in the same directory doesn't, and links have no
+     * permission of their own.
+     */
+    private void checkMoveTarget(User user, InodeHandle toInode) throws PermissionDeniedException, FileNotFoundException {
+        if (isLink()) {
+            return;
+        }
+        String parent = DirectoryHandle.realPath(VirtualFileSystem.stripLast(toInode.getPath()));
+        if (parent.equalsIgnoreCase(DirectoryHandle.realPath(VirtualFileSystem.stripLast(getPath())))) {
+            return;
+        }
+        String path = (parent.equals(VirtualFileSystem.separator) ? "" : parent) + VirtualFileSystem.separator + toInode.getName();
+        InodeHandle target;
+        String type;
+        if (isDirectory()) {
+            type = "makedir";
+            target = new DirectoryHandle(path);
+        } else {
+            type = "upload";
+            target = new FileHandle(path);
+        }
+        PermissionDecision decision = getVFSPermissions().checkPathPermissionDecision(type, user, target);
+        if (!decision.allowed()) {
+            throw new PathPermissionDeniedException("You are not allowed to move " + getPath() + " to " + parent, decision);
+        }
     }
 
     /**
      * Renames the Inode.
      *
      * @param toInode
-     * @throws FileExistsException   if the destination inode already exists.
+     * @throws FileExistsException   if the destination inode already exists, or is inside this directory.
      * @throws FileNotFoundException if the source inode does not exist.
      */
     public void renameToUnchecked(InodeHandle toInode) throws FileExistsException, FileNotFoundException {
+        if (getInode().isDirectory()) {
+            // The slaves can't do this rename and go offline on it, and the VFS would lose the directory
+            String inside = getInode().getPath() + VirtualFileSystem.separator;
+            String target = DirectoryHandle.realPath(toInode.getPath());
+            if (target.regionMatches(true, 0, inside, 0, inside.length())) {
+                throw new FileExistsException("Cannot move " + getPath() + " into itself");
+            }
+        }
         if (toInode.exists() && toInode.isFile()) {
             /**
              * not relevant here, check is done in code below, maybe should refactor this slightly!

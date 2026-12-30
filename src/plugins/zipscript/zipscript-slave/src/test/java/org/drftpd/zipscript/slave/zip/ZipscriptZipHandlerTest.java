@@ -25,6 +25,7 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.RandomAccessFile;
+import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -160,5 +161,29 @@ public class ZipscriptZipHandlerTest {
         } finally {
             pool.shutdownNow();
         }
+    }
+
+    @Test
+    public void namesInAnOlderCodePageAreValid() throws Exception {
+        // what most zip programs write for a name with an accent: code page 437, not marked as UTF-8
+        File f = dir.resolve("cp437.zip").toFile();
+        try (ZipOutputStream out = new ZipOutputStream(new FileOutputStream(f), Charset.forName("IBM437"))) {
+            out.putNextEntry(new ZipEntry("caf\u00e9.txt"));
+            out.write("text".getBytes(StandardCharsets.ISO_8859_1));
+            out.closeEntry();
+            out.putNextEntry(new ZipEntry("FILE_ID.DIZ"));
+            out.write("Some.Release [01/05]\r\n".getBytes(StandardCharsets.ISO_8859_1));
+            out.closeEntry();
+        }
+
+        assertDoesNotThrow(() -> ZipscriptZipHandler.checkZip(f));
+        assertEquals(5, ZipscriptZipHandler.readDiz(f).getTotal());
+    }
+
+    @Test
+    public void namesInUtf8AreValid() throws Exception {
+        File f = zip("utf8.zip", "caf\u00e9-\u65e5\u672c.txt", "text");
+
+        assertDoesNotThrow(() -> ZipscriptZipHandler.checkZip(f));
     }
 }

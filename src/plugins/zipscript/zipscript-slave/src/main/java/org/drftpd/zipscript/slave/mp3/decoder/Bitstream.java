@@ -92,8 +92,6 @@ public final class Bitstream implements BitstreamErrors {
     private boolean single_ch_mode;
     private final Crc16[] crc = new Crc16[1];
 
-    private byte[] rawid3v2 = null;
-
     private boolean firstframe = true;
 
 
@@ -106,7 +104,7 @@ public final class Bitstream implements BitstreamErrors {
     public Bitstream(InputStream in) {
         if (in == null) throw new NullPointerException("in");
         in = new BufferedInputStream(in);
-        loadID3v2(in);
+        skipID3v2(in);
         firstframe = true;
         source = new PushbackInputStream(in, BUFFER_INT_SIZE * 4);
 
@@ -123,12 +121,13 @@ public final class Bitstream implements BitstreamErrors {
     }
 
     /**
-     * Load ID3v2 frames.
+     * Skip ID3v2 frames. They are not used, and the size is what the file claims (up to 256 MB): never
+     * reserve memory for it.
      *
      * @param in MP3 InputStream.
      * @author JavaZOOM
      */
-    private void loadID3v2(InputStream in) {
+    private void skipID3v2(InputStream in) {
         int size = -1;
         try {
             // Read ID3v2 header (10 bytes).
@@ -143,13 +142,12 @@ public final class Bitstream implements BitstreamErrors {
             } catch (IOException e) {
             }
         }
-        // Load ID3v2 tags.
         try {
             if (size > 0) {
-                rawid3v2 = new byte[size];
-                in.read(rawid3v2, 0, rawid3v2.length);
+                in.skipNBytes(size);
             }
         } catch (IOException e) {
+            // the file is shorter than that: no frame will be found
         }
     }
 
@@ -172,20 +170,6 @@ public final class Bitstream implements BitstreamErrors {
             size = (id3header[0] << 21) + (id3header[1] << 14) + (id3header[2] << 7) + (id3header[3]);
         }
         return (size + 10);
-    }
-
-    /**
-     * Return raw ID3v2 frames + header.
-     *
-     * @return ID3v2 InputStream or null if ID3v2 frames are not available.
-     */
-    public InputStream getRawID3v2() {
-        if (rawid3v2 == null) {
-            return null;
-        }
-        ByteArrayInputStream bain = new ByteArrayInputStream(rawid3v2);
-
-        return bain;
     }
 
     /**

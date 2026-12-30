@@ -120,6 +120,17 @@ public class HostMask {
         return !isIdentMaskSignificant() || GlobPattern.matches(getIdentMask(), ident);
     }
 
+    /**
+     * Checks that both parts of the mask can be used to match. A mask such as "x@[.a.example" can't: it has a
+     * "[" without its "]".
+     *
+     * @throws PatternSyntaxException when the ident or the host part is not a valid pattern
+     */
+    public void checkSyntax() throws PatternSyntaxException {
+        GlobPattern.compile(getIdentMask());
+        GlobPattern.compile(getHostMask());
+    }
+
     public String toString() {
         return _identMask + "@" + _hostMask;
     }

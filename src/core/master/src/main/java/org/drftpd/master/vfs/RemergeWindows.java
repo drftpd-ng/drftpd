@@ -26,7 +26,7 @@ import java.util.Set;
 
 /**
  * The remerges whose directory listings can still be processed: from the start of a slave's remerge until its remerge
- * queue is drained, or the slave goes offline. Names renamed or moved out of a directory are only recorded while one
+ * queue is drained, or the slave goes offline. Names renamed, moved out of or deleted from a directory are only recorded while one
  * is open (a listing older than the move can only come from one), and are dropped when no open remerge needs them,
  * so renames outside a remerge keep nothing in memory.
  */

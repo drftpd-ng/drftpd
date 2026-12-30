@@ -33,7 +33,6 @@ import org.drftpd.master.commands.CommandRequestInterface;
 import org.drftpd.master.commands.CommandResponse;
 import org.drftpd.master.commands.pre.Pre;
 import org.drftpd.master.event.ReloadEvent;
-import org.drftpd.master.exceptions.NoAvailableSlaveException;
 import org.drftpd.master.sections.SectionInterface;
 import org.drftpd.master.slavemanagement.RemoteSlave;
 import org.drftpd.master.vfs.DirectoryHandle;
@@ -224,9 +223,10 @@ public class MirrorHooks {
             return;
         }
 
-        List<String> mirrorSlaves;
+        // a set: the slaves of the file are among the others too
+        Set<String> mirrorSlaves;
         try {
-            mirrorSlaves = new ArrayList<>(file.getSlaveNames());
+            mirrorSlaves = new LinkedHashSet<>(file.getSlaveNames());
         } catch (FileNotFoundException e) {
             // file deleted, no problem, just exit
             return;
@@ -234,16 +234,12 @@ public class MirrorHooks {
         if (activeSetting.getSlaves().size() > 0) {
             mirrorSlaves.addAll(activeSetting.getSlaves());
         } else {
-            try {
-                for (RemoteSlave slave : GlobalContext.getGlobalContext().getSlaveManager().getAvailableSlaves()) {
-                    mirrorSlaves.add(slave.getName());
-                }
-            } catch (NoAvailableSlaveException e) {
-                // No need to continue
-                return;
+            // offline slaves count too, the job waits until there is one it can use
+            for (RemoteSlave slave : GlobalContext.getGlobalContext().getSlaveManager().getSlaves()) {
+                mirrorSlaves.add(slave.getName());
             }
             if (activeSetting.getExcludedSlaves().size() > 0) {
-                mirrorSlaves.removeAll(activeSetting.getExcludedSlaves());
+                activeSetting.getExcludedSlaves().forEach(mirrorSlaves::remove);
             }
         }
 
@@ -252,7 +248,8 @@ public class MirrorHooks {
             logger.debug("Adding {} to job queue with {} slaves {}", file.getPath(), mirrorSlaves.size(), mirrorSlaves.toString());
             getJobManager().addJobToQueue(new Job(file, mirrorSlaves, activeSetting.getPriority(), activeSetting.getNbrOfMirrors()));
         } else {
-            logger.warn("Not adding {} to job queue, not enough slaves available.", file.getPath());
+            logger.warn("Not adding {} to job queue, {} copies are wanted and there are only {} slaves for it: {}",
+                    file.getPath(), activeSetting.getNbrOfMirrors(), mirrorSlaves.size(), mirrorSlaves);
         }
     }
 

@@ -204,6 +204,27 @@ public class NukeUtils {
         return nukedPath + _nukePrefix + nukeDir;
     }
 
+    /**
+     * Looks for the data that a nuke leaves on the directory. The name does not count: anybody who may create
+     * directories can give one the nuke prefix.
+     *
+     * @return true if the directory, or one it is in, is nuked: the nuke already took the credits and the
+     * upload statistics of the files in it
+     */
+    public static boolean isInNukedDirectory(DirectoryHandle dir) throws FileNotFoundException {
+        while (true) {
+            try {
+                dir.getPluginMetaData(NukeData.NUKEDATA);
+                return true;
+            } catch (KeyNotFoundException e) {
+                if (dir.isRoot()) {
+                    return false;
+                }
+                dir = dir.getParent();
+            }
+        }
+    }
+
     /*
      * Core functionality to nuke a directory.
      * Adds NukeData to nukelog and as directory metadata.
@@ -213,6 +234,10 @@ public class NukeUtils {
             throws NukeException {
         if (multiplier < 0) {
             throw new NukeException("Invalid multiplier: " + multiplier + " (must be 0 or greater)");
+        }
+        if (nukeDir.isRoot()) {
+            // it can't be renamed, and that is only tried after the credits are taken
+            throw new NukeException("The root directory can't be nuked");
         }
         synchronized (_lock) {
             //Start with checking if this dir is already nuked

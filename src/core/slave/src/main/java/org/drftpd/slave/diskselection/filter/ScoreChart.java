@@ -51,10 +51,11 @@ public class ScoreChart {
 
     /**
      * @param root
-     * @return {@code root} score.
+     * @return {@code root} score, 0 if it was removed from the chart.
      */
     public long getRootScore(Root root) {
-        return getRootScoreObject(root).getScore();
+        RootScore rootScore = getRootScoreObject(root);
+        return rootScore == null ? 0 : rootScore.getScore();
     }
 
     /**
@@ -65,13 +66,16 @@ public class ScoreChart {
     }
 
     /**
-     * Adds <code>score</score> to {@code root}.
+     * Adds <code>score</code> to {@code root}. A root that an earlier filter removed stays removed.
      *
      * @param root
      * @param score
      */
     public void addScore(Root root, long score) {
-        getRootScoreObject(root).addScore(score);
+        RootScore rootScore = getRootScoreObject(root);
+        if (rootScore != null) {
+            rootScore.addScore(score);
+        }
     }
 
     /**
@@ -87,6 +91,7 @@ public class ScoreChart {
      * Iterates thought the ScoreChart and trying to match {@code root}
      *
      * @param root
+     * @return the score of {@code root}, null if it was removed from the chart
      */
     public RootScore getRootScoreObject(Root root) {
         if (root == null) {
@@ -98,7 +103,6 @@ public class ScoreChart {
             if (o.equals(root))
                 return rootScore;
         }
-        // should never happen;
         return null;
     }
 

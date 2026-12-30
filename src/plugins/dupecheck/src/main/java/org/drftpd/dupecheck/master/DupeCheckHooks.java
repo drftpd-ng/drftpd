@@ -41,6 +41,8 @@ import org.drftpd.master.vfs.InodeHandle;
 import org.drftpd.master.vfs.VirtualFileSystem;
 
 import java.io.FileNotFoundException;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 import java.util.regex.Matcher;
@@ -147,6 +149,23 @@ public class DupeCheckHooks {
         return true;
     }
 
+    /**
+     * The reply for a dupe: the path of the first one the user may see. A dupe that is hidden from the user
+     * (privpath) still counts, but its path is not told.
+     */
+    static String dupeMessage(List<InodeHandle> dupes, User user) {
+        for (InodeHandle dupe : dupes) {
+            try {
+                if (!dupe.isHidden(user)) {
+                    return "DUPE: " + dupe.getPath();
+                }
+            } catch (FileNotFoundException e) {
+                // deleted in the meantime
+            }
+        }
+        return "DUPE: this name is already on the site";
+    }
+
     /*
      * Checks to see if file/dir is already in database
      * Then checks to see if user has permission to upload file/dir
@@ -167,6 +186,7 @@ public class DupeCheckHooks {
             logger.debug("From the index we found {} items to check", inodes.size());
 
             if (!inodes.isEmpty()) {
+                List<InodeHandle> dupes = new ArrayList<>();
                 for (Map.Entry<String, String> item : inodes.entrySet()) {
                     boolean isDupe = false;
 
@@ -185,12 +205,14 @@ public class DupeCheckHooks {
                     }
 
                     if (isDupe) {
-                        ConfigInterface config = GlobalContext.getConfig();
-                        if (config.checkPathPermission("dupecheck", user, request.getCurrentDirectory())) {
-                            request.setDeniedResponse(new CommandResponse(400, "DUPE: " + inode.getPath()));
-                            request.setAllowed(false);
-                            return request;
-                        }
+                        dupes.add(inode);
+                    }
+                }
+                if (!dupes.isEmpty()) {
+                    ConfigInterface config = GlobalContext.getConfig();
+                    if (config.checkPathPermission("dupecheck", user, request.getCurrentDirectory())) {
+                        request.setDeniedResponse(new CommandResponse(400, dupeMessage(dupes, user)));
+                        request.setAllowed(false);
                     }
                 }
             }

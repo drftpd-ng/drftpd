@@ -158,7 +158,7 @@ protocol.2=TLSv1.3
 # Default: [false]
 ignore.partialremerge=false
 
-# The remerge walks each root once, in one thread. The settings threadedremerge, threadedthreads,
+# The remerge walks all roots side by side, in one thread. The settings threadedremerge, threadedthreads,
 # rootCollectionThreads and concurrent.root.iteration of older versions are no longer used.
 
 master.ssl.supported_protocols.1=TLSv1.3
