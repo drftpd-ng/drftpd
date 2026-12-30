@@ -37,6 +37,8 @@ import org.drftpd.master.vfs.*;
 
 import java.io.*;
 import java.net.Socket;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
@@ -173,13 +175,17 @@ public class ListHandler extends CommandInterface {
                     throw new ImproperUsageException();
                 }
 
+                String facts;
                 try {
                     // a hidden file gets the same reply as a missing one
-                    conn.getCurrentDirectory().getInodeHandle(request.getArgument(),
-                            request.getSession().getUserNull(request.getUser()));
+                    facts = toMLST(Collections.singletonList(conn.getCurrentDirectory().getInodeHandle(request.getArgument(),
+                            request.getSession().getUserNull(request.getUser()))));
                 } catch (FileNotFoundException e) {
                     return StandardCommandManager.genericResponse("RESPONSE_550_REQUESTED_ACTION_NOT_TAKEN");
                 }
+                conn.printOutput("250- Listing " + request.getArgument() + NEWLINE);
+                conn.printOutput(facts);
+                return new CommandResponse(250, "End");
             }
 
             DirectoryHandle directoryFile;
@@ -197,17 +203,12 @@ public class ListHandler extends CommandInterface {
             } else {
                 directoryFile = conn.getCurrentDirectory();
             }
-            Writer os = null;
+            OutputStream dataOut = null;
             Socket dataSocket = null;
 
             if (isStat) {
                 response = new CommandResponse(213, "End of STAT");
                 conn.printOutput("213-STAT" + NEWLINE);
-                os = conn.getControlWriter();
-            } else if (isMlst) {
-                response = new CommandResponse(250, "End");
-                conn.printOutput("250- Listing " + request.getArgument() + NEWLINE);
-                os = conn.getControlWriter();
             } else {
                 if (!ts.getSendFilesEncrypted() && GlobalContext.getConfig().checkPermission("denydiruncrypted", conn.getUserNull())) {
                     return new CommandResponse(550, "Secure Listing Required");
@@ -217,7 +218,7 @@ public class ListHandler extends CommandInterface {
 
                 try {
                     dataSocket = ts.getDataSocketForLIST();
-                    os = new PrintWriter(new OutputStreamWriter(dataSocket.getOutputStream()));
+                    dataOut = new BufferedOutputStream(dataSocket.getOutputStream());
                 } catch (IOException ex) {
                     logger.warn(ex);
                     closeQuietly(dataSocket);
@@ -234,22 +235,30 @@ public class ListHandler extends CommandInterface {
                 return new CommandResponse(450, e.getMessage());
             }
 
+            Set<InodeHandleInterface> entries = Collections.newSetFromMap(new IdentityHashMap<>());
+            entries.addAll(container.getElements());
+
             // execute list addons.
             for (AddListElementsInterface listAddon : _listAddons) {
                 container = listAddon.addElements(directoryFile, container);
             }
 
             try {
-                if (isStat || isList) {
-                    os.write("total 0" + NEWLINE);
-                    os.write(toList(container.getElements(), fulldate, slavenames));
-                } else {
-                    os.write(toMLST(container.getElements(), request.getArgument()));
-                }
-                if (isStat || isMlst)
+                if (isStat) {
+                    Writer control = conn.getControlWriter();
+                    control.write("total 0" + NEWLINE);
+                    control.write(toList(container.getElements(), fulldate, slavenames));
                     return response;
+                }
+                if (isList) {
+                    dataOut.write(encode("total 0" + NEWLINE, true));
+                }
+                for (InodeHandleInterface inode : container.getElements()) {
+                    List<InodeHandleInterface> one = Collections.singletonList(inode);
+                    dataOut.write(encode(isList ? toList(one, fulldate, slavenames) : toMLST(one), entries.contains(inode)));
+                }
                 // flush, then close the socket itself so an SSL data connection sends close_notify
-                os.flush();
+                dataOut.flush();
                 SocketCloser.closeGracefully(dataSocket);
                 response = StandardCommandManager.genericResponse("RESPONSE_226_CLOSING_DATA_CONNECTION");
                 response.addComment(conn.status());
@@ -263,6 +272,18 @@ public class ListHandler extends CommandInterface {
             BaseFtpConnection conn = (BaseFtpConnection) request.getSession();
             conn.getTransferState().reset();
         }
+    }
+
+    /**
+     * The control connection reads and writes names with one byte for each char, so a name typed in UTF-8 is stored as
+     * its bytes. The listing has to give those bytes back, or the client gets a name it can't use. The lines of the
+     * list addons (status bars) are normal text, and so is a name from a slave that has other characters.
+     *
+     * @param entry true for a file, directory or link, false for a line of a list addon
+     */
+    static byte[] encode(String line, boolean entry) {
+        boolean bytes = entry && line.chars().allMatch(c -> c <= 0xFF);
+        return line.getBytes(bytes ? StandardCharsets.ISO_8859_1 : Charset.defaultCharset());
     }
 
     private static void closeQuietly(Socket sock) {
@@ -326,69 +347,67 @@ public class ListHandler extends CommandInterface {
         return container;
     }
 
-    private String toMLST(Collection<InodeHandleInterface> listElements, String filename) {
+    static String toMLST(Collection<? extends InodeHandleInterface> listElements) {
         StringBuilder output = new StringBuilder();
 
         for (InodeHandleInterface inode : listElements) {
-            if (filename.isEmpty() || inode.getName().equals(filename)) {
-                try {
-                    StringBuilder line = new StringBuilder();
-                    if (inode.isLink()) {
-                        line.append("type=OS.unix=slink:" + ((LinkHandle) inode).getTargetString() + ";");
-                    } else if (inode.isFile()) {
-                        line.append("type=file;");
-                    } else if (inode.isDirectory()) {
-                        line.append("type=dir;");
-                    } else {
-                        throw new RuntimeException("type");
-                    }
-
-                    FileHandle file = null;
-                    boolean isFileHandle = false;
-                    if (inode.isFile() && inode instanceof FileHandle) {
-                        file = (FileHandle) inode;
-                        isFileHandle = true;
-                    }
-
-                    try {
-                        if (isFileHandle && file.getCheckSum() != 0) {
-                            line.append("x.crc32=" + Checksum.formatChecksum(file.getCheckSum()) + ";");
-                        }
-                    } catch (NoAvailableSlaveException e) {
-                        logger.debug("Unable to fetch checksum for: {}", inode.getPath());
-                    }
-
-                    line.append("size=" + inode.getSize() + ";");
-                    line.append("modify=" + MLSTTIME.format(Instant.ofEpochMilli(inode.lastModified())) + ";");
-
-                    line.append("unix.owner=" + inode.getUsername() + ";");
-                    line.append("unix.group=" + inode.getGroup() + ";");
-
-                    if (isFileHandle) {
-                        Iterator<RemoteSlave> iter = file.getSlaves().iterator();
-                        line.append("x.slaves=");
-
-                        if (iter.hasNext()) {
-                            line.append(iter.next().getName());
-
-                            while (iter.hasNext()) {
-                                line.append("," + iter.next().getName());
-                            }
-                        }
-
-                        line.append(";");
-                    }
-
-                    if (isFileHandle && file.getXfertime() != 0) {
-                        line.append("x.xfertime=" + file.getXfertime() + ";");
-                    }
-
-                    line.append(" " + inode.getName());
-                    line.append(NEWLINE);
-                    output.append(line.toString());
-                } catch (FileNotFoundException e) {
-                    // entry was deleted whilst listing the dir, it will simply be omitted
+            try {
+                StringBuilder line = new StringBuilder();
+                if (inode.isLink()) {
+                    line.append("type=OS.unix=slink:" + ((LinkHandle) inode).getTargetString() + ";");
+                } else if (inode.isFile()) {
+                    line.append("type=file;");
+                } else if (inode.isDirectory()) {
+                    line.append("type=dir;");
+                } else {
+                    throw new RuntimeException("type");
                 }
+
+                FileHandle file = null;
+                boolean isFileHandle = false;
+                if (inode.isFile() && inode instanceof FileHandle) {
+                    file = (FileHandle) inode;
+                    isFileHandle = true;
+                }
+
+                try {
+                    if (isFileHandle && file.getCheckSum() != 0) {
+                        line.append("x.crc32=" + Checksum.formatChecksum(file.getCheckSum()) + ";");
+                    }
+                } catch (NoAvailableSlaveException e) {
+                    logger.debug("Unable to fetch checksum for: {}", inode.getPath());
+                }
+
+                line.append("size=" + inode.getSize() + ";");
+                line.append("modify=" + MLSTTIME.format(Instant.ofEpochMilli(inode.lastModified())) + ";");
+
+                line.append("unix.owner=" + inode.getUsername() + ";");
+                line.append("unix.group=" + inode.getGroup() + ";");
+
+                if (isFileHandle) {
+                    Iterator<RemoteSlave> iter = file.getSlaves().iterator();
+                    line.append("x.slaves=");
+
+                    if (iter.hasNext()) {
+                        line.append(iter.next().getName());
+
+                        while (iter.hasNext()) {
+                            line.append("," + iter.next().getName());
+                        }
+                    }
+
+                    line.append(";");
+                }
+
+                if (isFileHandle && file.getXfertime() != 0) {
+                    line.append("x.xfertime=" + file.getXfertime() + ";");
+                }
+
+                line.append(" " + inode.getName());
+                line.append(NEWLINE);
+                output.append(line.toString());
+            } catch (FileNotFoundException e) {
+                // entry was deleted whilst listing the dir, it will simply be omitted
             }
         }
         return output.toString();

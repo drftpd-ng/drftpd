@@ -465,6 +465,7 @@ public class FileHandle extends InodeHandle implements FileHandleInterface {
     public void deleteUnchecked() throws FileNotFoundException {
         synchronized (getInode()) {
             abortTransfers("File " + getPath() + " is being deleted");
+            getInode().recordDeleted();
             for (RemoteSlave rslave : getSlaves()) {
                 rslave.simpleDelete(getPath());
             }

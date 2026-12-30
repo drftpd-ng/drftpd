@@ -76,6 +76,8 @@ public class BaseFtpConnection extends Session implements Runnable {
 
     private static final Logger logger = LogManager.getLogger(BaseFtpConnection.class);
 
+    private static final String ACCOUNT_DELETED = "Your account has been deleted";
+
     /**
      * Is the current password authenticated?
      */
@@ -85,7 +87,7 @@ public class BaseFtpConnection extends Session implements Runnable {
     /**
      * time when last command from the client finished execution
      */
-    protected long _lastActive;
+    protected volatile long _lastActive;
     protected PrintWriter _out;
     protected FtpRequest _request;
     /**
@@ -271,6 +273,25 @@ public class BaseFtpConnection extends Session implements Runnable {
         return null;
     }
 
+    /**
+     * @return true if the user who is logged in on this connection has been deleted or purged since the login
+     */
+    boolean isAccountDeleted() {
+        String username = getUsername();
+        if (username == null) {
+            return false;
+        }
+        try {
+            return getGlobalContext().getUserManager().getUserByNameUnchecked(username).isDeleted();
+        } catch (NoSuchUserException e) {
+            // purged, unless SITE RENUSER has just given this connection the new name
+            return username.equals(getUsername());
+        } catch (UserFileException e) {
+            logger.warn("User {} cannot be loaded", username, e);
+            return false;
+        }
+    }
+
     public boolean isAuthenticated() {
         return _authenticated;
     }
@@ -441,6 +462,10 @@ public class BaseFtpConnection extends Session implements Runnable {
                         stop("Socket unexpectedly closed");
                         break;
                     }
+                    if (isAccountDeleted()) {
+                        stop(ACCOUNT_DELETED);
+                        break;
+                    }
                     int idleTime;
                     try {
                         idleTime = getUser().getIdleTime();
@@ -451,9 +476,10 @@ public class BaseFtpConnection extends Session implements Runnable {
                         idleTime = 60;
                         // user not logged in yet
                     }
+                    // isExecuting() comes first: a command that ends now has already set _lastActive
                     if (idleTime > 0
-                            && ((System.currentTimeMillis() - _lastActive) / 1000 >= idleTime)
-                            && !isExecuting()) {
+                            && !isExecuting()
+                            && ((System.currentTimeMillis() - _lastActive) / 1000 >= idleTime)) {
                         logger.warn("idleTimeout... isExecuting: {}, _lastActive: {}, idleTime: {}, diff: {}", isExecuting(), _lastActive, idleTime, (System.currentTimeMillis() - _lastActive) / 1000);
                         stop("IdleTimeout");
                         break;
@@ -462,6 +488,11 @@ public class BaseFtpConnection extends Session implements Runnable {
                 }
 
                 if (_stopRequest) {
+                    break;
+                }
+
+                if (isAccountDeleted()) {
+                    stop(ACCOUNT_DELETED);
                     break;
                 }
 
@@ -718,7 +749,7 @@ public class BaseFtpConnection extends Session implements Runnable {
 
         private final BaseFtpConnection _conn;
 
-        private CommandThread(FtpRequest ftpRequest, BaseFtpConnection conn) {
+        CommandThread(FtpRequest ftpRequest, BaseFtpConnection conn) {
             _ftpRequest = ftpRequest;
             _conn = conn;
         }
@@ -728,7 +759,12 @@ public class BaseFtpConnection extends Session implements Runnable {
                 logger.warn("The executor should be single threaded, this should not be possible unless an \"ABOR\" command was issued");
             }
             logger.debug("CommandThread started. _commandCount: {}", _commandCount.get());
-            _conn.executeFtpCommand(_ftpRequest);
+            try {
+                _conn.executeFtpCommand(_ftpRequest);
+            } finally {
+                // the idle time starts when a command ends: a transfer can take longer than the idle limit
+                _conn._lastActive = System.currentTimeMillis();
+            }
             logger.debug("CommandThread finished. _commandCount: {}", _commandCount.get());
         }
     }

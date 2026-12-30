@@ -26,17 +26,16 @@ import org.drftpd.common.network.AsyncResponse;
 import org.drftpd.common.network.InetAddressUtils;
 import org.drftpd.common.network.PassiveConnection;
 import org.drftpd.common.slave.ConnectInfo;
-import org.drftpd.common.slave.LightRemoteInode;
 import org.drftpd.common.slave.SystemInfo;
 import org.drftpd.common.slave.TransferIndex;
 import org.drftpd.common.slave.TransferStatus;
 import org.drftpd.common.util.BindAddressList;
 import org.drftpd.slave.Slave;
 import org.drftpd.slave.network.*;
+import org.drftpd.slave.vfs.RemergeWalk;
 import org.drftpd.slave.vfs.Root;
 import org.drftpd.slave.vfs.RootCollection;
 
-import java.io.File;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
@@ -287,88 +286,21 @@ public class BasicHandler extends AbstractHandler {
 
             logger.debug("Remerging start");
 
-            var roots = getSlaveObject().getRoots().getRootList();
-
-            Map<String, Root.DirectoryContent> inodeTree = new HashMap<>();
-            for (Root root : roots) {
-                logger.debug("Getting file list for root {}", root);
-                try {
-                    root.getAllInodes(basePath, inodeTree, () -> !getSlaveObject().isOnline(),
-                            problem -> sendResponse(new AsyncResponseSiteBotMessage(problem)));
-                } catch (IOException e) {
-                    // one bad root does not stop the remerge of the others
-                    logger.error("Error listing root {}", root, e);
-                    sendResponse(new AsyncResponseSiteBotMessage("Error listing root " + root.getPath()));
-                }
-            }
-
-            String baseKey = Root.treeKey(basePath);
-            if (!inodeTree.containsKey(baseKey)) {
-                // no root has it: sent empty so that the master drops this slave from what it had there, as the
-                // threaded remerge did
-                inodeTree.put(baseKey, null);
-            }
-
-            // DirectoryHandle.remerge() on the master needs every subdirectory to be known before the listing of
-            // its parent: deepest directories first
-            List<String> dirs = new ArrayList<>(inodeTree.keySet());
-            Map<String, Long> depths = new HashMap<>();
-            for (String dir : dirs) {
-                depths.put(dir, dir.chars().filter(ch -> ch == File.separatorChar).count());
-            }
-            dirs.sort(Comparator.comparing((String dir) -> depths.get(dir)).reversed()
-                    .thenComparing(String.CASE_INSENSITIVE_ORDER));
-
             final long cutoff = skipAgeCutoff;
-            for (String dir : dirs) {
-                // each listing is built when it is sent and the directory dropped, to keep less in memory
-                Root.DirectoryContent dirContent = inodeTree.remove(dir);
-                if (dirContent == null) {
-                    if (!partialRemerge) {
-                        sendResponse(new AsyncResponseRemerge(basePath, new ArrayList<>(), 0L));
-                    }
-                    continue;
-                }
+            // Each directory is sent as soon as it was walked, a pause of the remerge also holds up the walk
+            RemergeWalk walk = new RemergeWalk(getSlaveObject().getRoots().getRootList(),
+                    () -> !getSlaveObject().isOnline(),
+                    problem -> sendResponse(new AsyncResponseSiteBotMessage(problem)),
+                    listing -> sendListing(listing, partialRemerge, cutoff));
+            boolean found = walk.walk(basePath);
 
-                // Create a list of inodes sorted by name only, case insensitive: DirectoryHandle.remerge() on the
-                // master walks it side by side with the VFS directory sorted that way. Directories first would make
-                // it drop every file that sorts before a subdirectory and create it again without owner and CRC.
-                List<LightRemoteInode> sortedInodes = new ArrayList<>(dirContent.inodes.size());
-                dirContent.inodes.forEach((name, attr) -> sortedInodes.add(new LightRemoteInode(name, "drftpd",
-                        "drftpd", attr.isDirectory(), attr.lastModifiedTime().toMillis(), attr.size())));
-                sortedInodes.sort(Comparator.comparing(LightRemoteInode::getName, String.CASE_INSENSITIVE_ORDER));
-
-                long lastModified = dirContent.dirAttributes.lastModifiedTime().toMillis();
-                // A file rewritten in place does not change the time of its directory: a directory is skipped only
-                // when neither it nor anything in it changed after the cutoff, as the threaded remerge did
-                if (partialRemerge && lastModified <= cutoff
-                        && sortedInodes.stream().allMatch(inode -> inode.lastModified() <= cutoff)) {
-                    logger.trace("Partial remerge skipping {}, lastModified {} <= cutoff {}", dir, lastModified,
-                            cutoff);
-                    continue;
-                }
-                AsyncResponseRemerge remergeItem = new AsyncResponseRemerge(dir.isEmpty() ? "/" : dir, sortedInodes,
-                        lastModified);
-
-                while (remergePaused.get() && getSlaveObject().isOnline()) {
-                    logger.debug("Remerging paused, sleeping");
-                    synchronized (remergeWaitObj) {
-                        try {
-                            remergeWaitObj.wait(1000);
-                        } catch (InterruptedException e) {
-                            // Either we have been woken properly in which case we will exit the
-                            // loop or we have not in which case we will wait again.
-                        }
-                    }
-                }
-
-                if (!getSlaveObject().isOnline()) {
-                    // Slave has shut down, no need to continue with remerge
-                    return null;
-                }
-
-                logger.trace("Sending {} to the master", remergeItem.getPath());
-                sendResponse(remergeItem);
+            if (!getSlaveObject().isOnline()) {
+                // Slave has shut down, no need to continue with remerge
+                return null;
+            }
+            if (!found && !partialRemerge) {
+                // no root has it: sent empty so that the master drops this slave from what it had there
+                sendResponse(new AsyncResponseRemerge(basePath, new ArrayList<>(), 0L));
             }
 
             logger.debug("Remerging done");
@@ -381,6 +313,37 @@ public class BasicHandler extends AbstractHandler {
         } finally {
             _remerging.set(false);
         }
+    }
+
+    private void sendListing(RemergeWalk.Listing listing, boolean partialRemerge, long cutoff) {
+        // A file rewritten in place does not change the time of its directory: a directory is skipped only
+        // when neither it nor anything in it changed after the cutoff
+        if (partialRemerge && listing.lastModified() <= cutoff
+                && listing.inodes().stream().allMatch(inode -> inode.lastModified() <= cutoff)) {
+            logger.trace("Partial remerge skipping {}, lastModified {} <= cutoff {}", listing.path(),
+                    listing.lastModified(), cutoff);
+            return;
+        }
+
+        while (remergePaused.get() && getSlaveObject().isOnline()) {
+            logger.debug("Remerging paused, sleeping");
+            synchronized (remergeWaitObj) {
+                try {
+                    remergeWaitObj.wait(1000);
+                } catch (InterruptedException e) {
+                    // Either we have been woken properly in which case we will exit the
+                    // loop or we have not in which case we will wait again.
+                }
+            }
+        }
+
+        if (!getSlaveObject().isOnline()) {
+            // Slave has shut down, the walk ends too
+            return;
+        }
+
+        logger.trace("Sending {} to the master", listing.path());
+        sendResponse(new AsyncResponseRemerge(listing.path(), listing.inodes(), listing.lastModified()));
     }
 
     // RENAME

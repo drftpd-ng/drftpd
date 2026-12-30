@@ -52,6 +52,7 @@ public class Dir extends CommandInterface {
     public static final Key<String> USERNAME = new Key<>(Dir.class, "username");
     public static final Key<Long> FILESIZE = new Key<>(Dir.class, "fileSize");
     public static final Key<String> FILENAME = new Key<>(Dir.class, "fileName");
+    public static final Key<DirectoryHandle> DIRECTORY = new Key<>(Dir.class, "directory");
     public static final Key<Boolean> ISFILE = new Key<>(Dir.class, "isFile");
     public static final Key<Long> XFERTIME = new Key<>(Dir.class, "xferTime");
     public static final Key<Long> LASTMODIFIED = new Key<>(Dir.class, "lastModified");
@@ -123,6 +124,7 @@ public class Dir extends CommandInterface {
     private void addVictimInformationToResponse(InodeHandle victim,
                                                 CommandResponse response) throws FileNotFoundException {
         response.setObject(FILENAME, victim.getName());
+        response.setObject(DIRECTORY, victim.getParent());
         response.setObject(FILESIZE, victim.getSize());
         response.setObject(USERNAME, victim.getUsername());
         response.setObject(ISFILE, victim.isFile());

@@ -187,7 +187,11 @@ public class LoginHandler extends CommandInterface {
      * @param code 230, or 232 when no password is needed (RFC 2228)
      */
     private CommandResponse completeLogin(BaseFtpConnection conn, CommandRequest request, int code) {
-        conn.setAuthenticated(true);
+        FtpReply refused = GlobalContext.getConnectionManager().completeLogin(conn, conn.getUserNullUnchecked());
+        if (refused != null) {
+            conn.setObject(BaseFtpConnection.FAILEDREASON, "PASS Max-Logins");
+            return new CommandResponse(refused.getCode(), refused.getMessage());
+        }
         ClientName.loggedIn(conn);
         GlobalContext.getEventService().publishAsync(new UserEvent(conn.getUserNull(), "LOGIN", System.currentTimeMillis()));
 
