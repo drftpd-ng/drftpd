@@ -30,8 +30,8 @@
 #
 # It uses the package manager of the system and downloads nothing itself. Without deps.install=true DrFTPD
 # never runs it: what to install and to trust is the choice of the admin. Most package managers need root
-# rights. A slave should not run as root: give its user this one command in sudoers, without a password, e.g.
-#   slaveusername ALL=(root) NOPASSWD: /usr/bin/apt-get install -y mediainfo
+# rights. A slave should not run as root: give its user only this command in sudoers, without a password, e.g.
+#   slaveusername ALL=(root) NOPASSWD: /usr/bin/apt-get install -y mediainfo, /usr/bin/apt-get update
 #
 # Exit codes: 0 MediaInfo works (or --dry-run), 1 it does not, 2 wrong option.
 
@@ -40,6 +40,7 @@ URL=https://mediaarea.net/en/MediaInfo
 YES=
 DRY_RUN=
 AUTO=
+SUDO=
 for OPTION in "$@"; do
     case $OPTION in
         -y|--yes) YES=1 ;;
@@ -92,6 +93,7 @@ if [ -n "$AUTO" ]; then
     # A slave that is restarted again and again must not start the package manager each time.
     [ -f "$FAILED" ] && [ -n "$(find "$FAILED" -mtime -1)" ] && exit 1
     echo "$(date) install-deps.sh --auto (deps.install=true in slave.conf)"
+    echo "If it fails it is tried again in a day. To try at the next start, delete logs/install-deps.failed."
     mkdir -p "$DIR/logs"
     : > "$FAILED"
 fi
@@ -170,7 +172,20 @@ if [ -z "$YES" ]; then
     esac
 fi
 
-if ! "$@"; then
+# The package lists of a new machine are empty or old: get them, then try once more.
+install_package() {
+    "$@" && return 0
+    [ -n "$YES" ] || return 1
+    case "$*" in
+        *apt-get\ install*) ;;
+        *) return 1 ;;
+    esac
+    echo "Trying again after apt-get update."
+    # shellcheck disable=SC2086
+    ${SUDO:-} apt-get update && "$@"
+}
+
+if ! install_package "$@"; then
     echo "ERROR: the command failed, see above. Other ways to install MediaInfo: $URL" >&2
     exit 1
 fi

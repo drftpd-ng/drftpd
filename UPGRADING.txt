@@ -729,10 +729,11 @@ one WARN in the log of the slave tells what is missing and how to install it.
   slave.sh (slave.bat on Windows) then installs a missing MediaInfo at the start, in the background, with
   the package manager of the system: apt-get, dnf, yum, zypper, pacman, apk, brew, port, pkg, or winget,
   Chocolatey, Scoop on Windows. The result is in logs/install-deps.log. After a failure it is tried again
-  a day later at the earliest. With Docker there is nothing to do.
+  a day later, or at the next start when you delete logs/install-deps.failed. With Docker there is nothing
+  to do.
 - It is off by default: what to install and to trust is the choice of the admin. A slave should not run as
-  root. Allow its user only this one command with sudo, without a password, for example:
-    slaveusername ALL=(root) NOPASSWD: /usr/bin/apt-get install -y mediainfo
+  root. Allow its user only this command with sudo, without a password, for example:
+    slaveusername ALL=(root) NOPASSWD: /usr/bin/apt-get install -y mediainfo, /usr/bin/apt-get update
 - A service that starts java itself, not slave.sh or slave.bat, does not use deps.install.
 - Or run ./install-deps.sh (install-deps.bat) once by hand. It shows the command and asks first. --dry-run
   only shows the command.

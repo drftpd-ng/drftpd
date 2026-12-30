@@ -133,7 +133,8 @@ slave.timeout=60000
 # Install MediaInfo by itself when it is missing. slave.sh (slave.bat on Windows) then runs install-deps.sh --auto
 # at the start, with the package manager of the system: apt-get, dnf, yum, zypper, pacman, apk, brew, port, pkg,
 # or on Windows winget, Chocolatey, Scoop. The slave does not wait for it. The result is in logs/install-deps.log.
-# Most of them need root rights: install-deps.sh tells how to allow only this one command with sudo.
+# Most of them need root rights: install-deps.sh tells how to allow only this command with sudo.
+# After a failure it is tried again in a day, or at the next start when logs/install-deps.failed is deleted.
 # Not used when mediainfo.path is set. To install it by hand instead, run ./install-deps.sh once.
 # Default: [false]
 #deps.install=true

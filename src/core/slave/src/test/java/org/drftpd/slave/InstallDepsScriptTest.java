@@ -212,8 +212,10 @@ public class InstallDepsScriptTest {
     @Test
     public void aFailedInstallationIsReported() throws Exception {
         prepareSh(0);
-        fake("apt-get", "exit 100");
-        String out = runSh("", "--yes");
+        fake("apt-get", "echo \"apt-get $*\" >> \"$STARTED\"\nexit 100");
+        String out = runSh("y\n");
+        assertEquals("apt-get install mediainfo", started(), "no more than what was asked for");
+        out = runSh("", "--yes");
         assertTrue(out.contains("ERROR: the command failed"), out);
         assertEquals(1, _exitCode);
         manager("apt-get");
@@ -277,6 +279,19 @@ public class InstallDepsScriptTest {
     }
 
     @Test
+    public void thePackageListsOfANewMachineAreFetched() throws Exception {
+        prepareSh(1000);
+        fake("sudo", "echo \"sudo $*\" >> \"$STARTED\"\n[ \"$1\" = -n ] && shift\nexec \"$@\"");
+        String lists = "\"${0%/*}/lists\"";
+        fake("apt-get", "if [ \"$1\" = update ]; then echo x > " + lists + "; exit 0; fi\n[ -f " + lists + " ] || exit 100");
+        String out = runSh("", "--auto");
+        assertTrue(out.contains("Trying again after apt-get update."), out);
+        assertEquals("sudo -n apt-get install -y mediainfo\nsudo -n apt-get update\nsudo -n apt-get install -y mediainfo",
+                started());
+        assertFalse(out.contains("ERROR: the command failed"), out);
+    }
+
+    @Test
     public void macPortsIsOnlyUsedOnMacOs() throws Exception {
         prepareSh(0);
         manager("port");
@@ -301,9 +316,11 @@ public class InstallDepsScriptTest {
     public void autoTriesAgainADayAfterAFailure() throws Exception {
         prepareSh(0);
         manager("apt-get");
-        assertTrue(runSh("", "--auto").contains("but mediainfo does not work"));
+        String first = runSh("", "--auto");
+        assertTrue(first.contains("but mediainfo does not work"), first);
         assertEquals("", runSh("", "--auto"), "a slave that restarts all the time");
         assertEquals("apt-get install -y mediainfo", started(), "started once");
+        assertTrue(first.contains("delete logs/install-deps.failed"), first);
         Path failed = _slave.resolve("logs/install-deps.failed");
         assertTrue(failed.toFile().setLastModified(System.currentTimeMillis() - TimeUnit.HOURS.toMillis(49)));
         runSh("", "--auto");

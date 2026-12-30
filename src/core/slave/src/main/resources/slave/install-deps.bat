@@ -65,6 +65,7 @@ forfiles /p "%~dp0logs" /m install-deps.failed /d -1 >nul 2>&1
 if errorlevel 1 exit /b 1
 :mark
 echo %DATE% %TIME% install-deps.bat --auto (deps.install=true in slave.conf)
+echo If it fails it is tried again in a day. To try at the next start, delete logs\install-deps.failed.
 if not exist "%~dp0logs" mkdir "%~dp0logs"
 type nul > "%FAILED%"
 
