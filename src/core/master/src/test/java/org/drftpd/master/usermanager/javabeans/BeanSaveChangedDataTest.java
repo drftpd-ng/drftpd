@@ -64,6 +64,14 @@ public class BeanSaveChangedDataTest {
     }
 
     @Test
+    public void userWithoutData() throws Exception {
+        BeanUser bob = new BeanUser(_um, "bob");
+        bob.setKeyedMap(null);
+        bob.writeToDisk();
+        assertTrue(_um.getUserFile("bob").length() > 0);
+    }
+
+    @Test
     public void group() throws Exception {
         BeanGroup team = new BeanGroup(_um, "team");
         team.setKeyedMap(_data);

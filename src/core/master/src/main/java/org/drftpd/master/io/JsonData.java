@@ -250,7 +250,9 @@ public final class JsonData {
     private static void toJson(ByteArrayOutputStream json, Object object, KeyedMap<?, ?>[] data, int locked)
             throws IOException {
         if (locked < data.length) {
-            synchronized (data[locked]) {
+            KeyedMap<?, ?> map = data[locked];
+            // a file can have null for a map
+            synchronized (map != null ? map : json) {
                 toJson(json, object, data, locked + 1);
             }
             return;
