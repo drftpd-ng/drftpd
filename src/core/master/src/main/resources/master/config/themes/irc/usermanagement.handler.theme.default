@@ -1,4 +1,4 @@
-addgroup.success=${color}15${bold}ADDGROUP{coloroff}: Group ${targetgroup} created.
+addgroup.success=${color}15${bold}ADDGROUP${coloroff}: Group ${targetgroup} created.
 
 addip.dupe=${color}15${bold}ADDID${coloroff}: IP ${mask} already added to ${targetuser}.
 addip.specify=${color}15${bold}ADDIP${coloroff}: You need to specify a Ident@IP to add.

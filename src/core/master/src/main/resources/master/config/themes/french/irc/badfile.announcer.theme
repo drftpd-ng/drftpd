@@ -1,0 +1,5 @@
+# French texts for badfile.announcer.theme.default
+zipscript.badfile.crc=${color}4${bold}BADCRC${bold}${coloroff} dans ${color}${sectioncolor}${bold}${section}${bold}${coloroff}: -> ${bold}${path}${bold}/${bold}${file}${bold} par ${bold}${user}${bold}${color}14${bold}/${bold}${coloroff}${group} - checksum incorrect ${detail}, fichier supprime.
+zipscript.badfile.zero=${color}4${bold}0BYTE${bold}${coloroff} dans ${color}${sectioncolor}${bold}${section}${bold}${coloroff}: -> ${bold}${path}${bold}/${bold}${file}${bold} par ${bold}${user}${bold}${color}14${bold}/${bold}${coloroff}${group} - fichier de zero octet, supprime.
+zipscript.badfile.notinsfv=${color}4${bold}NOTINSFV${bold}${coloroff} dans ${color}${sectioncolor}${bold}${section}${bold}${coloroff}: -> ${bold}${path}${bold}/${bold}${file}${bold} par ${bold}${user}${bold}${color}14${bold}/${bold}${coloroff}${group} - fichier absent du sfv, upload refuse.
+zipscript.badfile.other=${color}4${bold}BADFILE${bold}${coloroff} dans ${color}${sectioncolor}${bold}${section}${bold}${coloroff}: -> ${bold}${path}${bold}/${bold}${file}${bold} par ${bold}${user}${bold}${color}14${bold}/${bold}${coloroff}${group} - ${detail}

@@ -1,0 +1,3 @@
+# French texts for autofreespace.theme.default
+afs.announce=${color}04${bold}AutoFreeSpace:${coloroff} Peu d'espace disque sur ${bold}${slave}${bold}, ${bold}${slavesize}${bold} libres.
+afs.delete=${color}04${bold}AutoFreeSpace:${coloroff} ${bold}${path}${bold} supprime(${size} - ${date}) pour liberer de l'espace sur ${bold}${slave}${bold}, ${bold}${slavesize}${bold} libres.

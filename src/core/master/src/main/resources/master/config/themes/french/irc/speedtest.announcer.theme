@@ -1,0 +1,2 @@
+# French texts for speedtest.announcer.theme.default
+speedtest=${color}15${bold}SPEEDTEST${bold}${coloroff}: -> ${bold}${transferfile}${bold} (${size}) envoye par ${bold}${user}${bold}${color}14${bold}/${bold}${coloroff}${group} @ ${bold}${speed}${bold} vers ${slave}.

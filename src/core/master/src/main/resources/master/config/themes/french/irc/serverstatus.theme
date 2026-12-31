@@ -1,0 +1,27 @@
+# French texts for serverstatus.theme.default
+status.classes=${color}15${bold}CLASSES${coloroff}: ${bold}${loaded.classes}${bold} chargees actuellement / ${bold}${unloaded.classes}${bold} dechargees / ${bold}${total.classes}${bold} chargees au total depuis le demarrage.
+status.gcinfo=${color}15${bold}GC${coloroff}: Execute ${bold}${collection.count}x${bold}, pour une duree de ${bold}${collection.time}${bold}.
+status.heap=${color}15${bold}HEAP${coloroff}: ${bold}${heap.used}${bold} utilisee / ${bold}${heap.available}${bold} disponible / ${bold}${heap.max}${bold} maximum.
+status.master.uptime=${color}15${bold}EN LIGNE${bold}${coloroff}: Master en ligne depuis ${uptime}.
+status.nonheap=${color}15${bold}NON-HEAP${coloroff}: ${bold}${nonheap.used}${bold} utilisee / ${bold}${nonheap.available}${bold} disponible / ${bold}${nonheap.max}${bold} maximum.
+status.slave.notfound=${color}15${bold}${slave}${coloroff}: ${color}4${bold}INTROUVABLE${bold}${coloroff}.
+status.slave.offline=${color}15${bold}${slave}${coloroff}: ${color}4${bold}HORS LIGNE${bold}${coloroff}.
+status.slave.uptime=${color}15${bold}EN LIGNE${bold}${coloroff}: ${bold}${slave}${bold} est en ligne depuis ${uptime}.
+status.threads=${color}15${bold}THREADS${coloroff}: ${bold}${current.threads}${bold} actifs (pic: ${bold}${max.threads}${bold}) / Threads crees depuis le demarrage: ${bold}${total.threads}${bold}.
+status.vminfo=${color}15${bold}JVM${coloroff}: ${bold}${vm.name}${bold} vers. ${bold}${vm.version}${bold} par ${bold}${vm.vendor}.
+status.cminfo=${color}15${bold}CM${coloroff}: Taille de la file: ${bold}${cm.queue}${bold}. Etat du thread: ${bold}${cm.state}${bold}.
+status.cpuinfo=${color}15${bold}CPU${bold}${coloroff}: ${bold}${cpu.cores}${bold} coeur(s) (${bold}${cpu.arch}${bold}), charge moyenne: ${bold}${cpu.load}${bold}.
+status.netinfo=${color}15${bold}RESEAU${bold}${coloroff}: port FTP ${bold}${net.port}${bold}. Slaves: ${bold}${net.slaves.online}${bold} en ligne / ${bold}${net.slaves.total}${bold} au total.
+status.hw.summary=${color}15${bold}${hw.name}${bold}${coloroff}: ${bold}${hw.os}${bold} (${hw.os.arch}), ${bold}${hw.cores}${bold} coeur(s), CPU ${bold}${hw.cpu}${bold}, RAM ${bold}${hw.ram.used}${bold} / ${bold}${hw.ram.total}${bold}, disques ${bold}${hw.disk.used}${bold} / ${bold}${hw.disk.total}${bold} utilises
+status.hw.offline=${color}15${bold}${hw.name}${bold}${coloroff}: ${color}4${bold}HORS LIGNE${bold}${coloroff}
+status.hw.unsupported=${color}15${bold}${hw.name}${bold}${coloroff}: sysinfo non pris en charge par ce slave (version plus ancienne)
+status.hw.timeout=${color}15${bold}${hw.name}${bold}${coloroff}: pas de reponse sysinfo a temps (slave occupe ou bloque; nouvelle demande une fois qu'il aura repondu)
+status.hw.error=${color}15${bold}${hw.name}${bold}${coloroff}: echec de sysinfo, voir le log du master
+status.hw.notfound=${color}15${bold}${hw.name}${coloroff}: ${color}4${bold}INTROUVABLE${bold}${coloroff}
+status.hw.detail.header=${color}15${bold}MATERIEL${bold}${coloroff} de ${bold}${hw.name}${bold} (${hw.version}):
+status.hw.detail.os=${color}15${bold}OS${bold}${coloroff}: ${bold}${hw.os}${bold} vers. ${bold}${hw.os.version}${bold} (${bold}${hw.os.arch}${bold}), ${bold}${hw.cores}${bold} coeur(s), charge moyenne: ${bold}${hw.loadavg}${bold}
+status.hw.detail.cpu=${color}15${bold}CPU${bold}${coloroff}: systeme ${bold}${hw.cpu}${bold} / processus DrFTPD ${bold}${hw.cpu.process}${bold}
+status.hw.detail.memory=${color}15${bold}RAM${bold}${coloroff}: ${bold}${hw.ram.used}${bold} utilisee / ${bold}${hw.ram.total}${bold} au total (${hw.ram.percent}). Swap: ${bold}${hw.swap.used}${bold} utilise / ${bold}${hw.swap.total}${bold} au total
+status.hw.detail.jvm=${color}15${bold}JVM${bold}${coloroff}: Java ${bold}${hw.java.version}${bold} par ${bold}${hw.java.vendor}${bold}, heap ${bold}${hw.heap.used}${bold} / ${bold}${hw.heap.max}${bold}, processus en ligne depuis ${bold}${hw.uptime}${bold}
+status.hw.detail.disks=${color}15${bold}DISQUES${bold}${coloroff}: ${bold}${hw.disk.used}${bold} utilises / ${bold}${hw.disk.total}${bold} au total (${hw.disk.percent}), ${bold}${hw.disk.free}${bold} libres sur ${bold}${hw.roots}${bold} racine(s), ${bold}${hw.filesystems}${bold} systeme(s) de fichiers
+status.hw.detail.root=${color}15${bold}${hw.root.label}${bold}${coloroff}: ${bold}${hw.root.used}${bold} utilises / ${bold}${hw.root.total}${bold} au total (${hw.root.percent}), ${bold}${hw.root.free}${bold} libres

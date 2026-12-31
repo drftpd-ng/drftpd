@@ -1,0 +1,8 @@
+# German texts for approve.theme.default
+approve.approved=${path} wurde bereits genehmigt.
+approve.error.path=Der angegebene Pfad existiert nicht, ${path}.
+approve.remove=Genehmigung fuer ${path} von ${user} zurueckgezogen.
+approve.search.empty=Kein Verzeichnis gefunden fuer: ${searchstr}.
+approve.search.end=Ende der Suche. 'approve' mit vollem Pfad verwenden.
+approve.search.start=Mehrere Verzeichnisse gefunden fuer: ${searchstr}.
+approve.success=${path} genehmigt von ${user}.

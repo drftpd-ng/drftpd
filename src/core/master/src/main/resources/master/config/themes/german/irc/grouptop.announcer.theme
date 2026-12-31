@@ -1,0 +1,5 @@
+# German texts for grouptop.announcer.theme.default
+grouptop.header=${color}04${bold}Gruppen-Trial ${underline}${name}${underline} ist jetzt beendet
+grouptop.passed=-${color}03${bold}[${bold}BESTANDEN${color}03${bold}] - ${color}03[${bold}${coloroff}${num}${color}03${bold}] - ${color}03[${bold}${coloroff}${name}${color}03${bold}] - ${color}03[${bold}${coloroff}${files} Dateien${color}03${bold}] - ${color}03[${bold}${coloroff}${bytes}${color}03${bold}]${coloroff}
+grouptop.failed=-${color}04${bold}[${bold}NICHT BESTANDEN${color}04${bold}] - ${color}04[${bold}${coloroff}${num}${color}04${bold}] - ${color}04[${bold}${coloroff}${name}${color}04${bold}] - ${color}04[${bold}${coloroff}${files} Dateien${color}04${bold}] - ${color}04[${bold}${coloroff}${bytes}${color}04${bold}]${coloroff}
+grouptop.empty=${color}03In diesem Trial-Zeitraum war keine Gruppe

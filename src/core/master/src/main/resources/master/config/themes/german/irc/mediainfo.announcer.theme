@@ -1,0 +1,4 @@
+# German texts for mediainfo.announcer.theme.default
+mediainfo.nok=${bold}${color}04-iNC-${color}${bold} - Erwartet ${cal_filesize}, aber ${real_filesize} erhalten
+mediainfo.unreadable=${bold}${color}04-DEFEKT-${color}${bold} ${real_filesize} erhalten, aber die Integritaet der Datei ist nicht pruefbar
+mediainfo.type.missmatch=${bold}${color}04-UMBENANNT-${color}${bold} ${real_format} umbenannt in ${renamed_format}!

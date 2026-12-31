@@ -153,6 +153,14 @@ delete.upload.on.abort=false
 # Default: [0]
 epsv_prefer_ipv6=0
 
+# The language of the replies to users and of the texts of the IRC bot: english, german or french.
+# It is the name of a directory in config/themes. Your own .theme files in config/themes/ftp and
+#  config/themes/irc go first, and a text without a translation stays in English.
+# Umlauts and accents are written without them (ae, e), every client shows those.
+# SITE RELOAD applies a change.
+# Default: [english]
+theme.language=english
+
 # This sets the first day of the week for reset days.
 # true = Monday for the first day of the week
 # false = Sunday for the first day of the week

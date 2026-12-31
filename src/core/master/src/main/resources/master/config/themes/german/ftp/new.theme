@@ -1,0 +1,5 @@
+# German texts for new.theme.default
+header=----+-------+-----------+-------------+----------------------------------------\n\
+      \ ## | Alter | Besitzer  | Dat Groesse | Verzeichnis\n\
+       ----+-------+-----------+-------------+----------------------------------------
+new.empty=In keiner Sektion wurden Verzeichnisse im aktuellen Sektionsverzeichnis gefunden!

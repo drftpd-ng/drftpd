@@ -1,0 +1,4 @@
+# French texts for find.theme.default
+find.header=${results} entrees trouvees dans l'index (limite ${limit}):
+find.empty=Aucun resultat!
+find.dupe.header=${results} doublon(s) trouve(s) dans l'index (limite ${limit}), KEEP n'est jamais touche, les actions ne visent que les copies DUPE:

@@ -1,0 +1,5 @@
+# German texts for request.announcer.theme.default
+request=${color}15${bold}REQUEST${bold}${coloroff}: ${bold}${requestname}${bold} von ${bold}${owner}${bold}${color}14${bold}/${bold}${coloroff}${ownerGroup}.
+reqfilled=${color}15${bold}ERFUELLT${bold}${coloroff}: ${bold}${issuer}${bold}${color}14${bold}/${bold}${coloroff}${issuerGroup} hat ${bold}${requestname}${bold} erfuellt, angelegt von ${bold}${owner}${bold}${color}14${bold}/${bold}${coloroff}${ownerGroup}.
+reqfilled.uploaders=${color}15${bold}ERFUELLT${bold}${coloroff}: ${bold}${issuer}${bold}${color}14${bold}/${bold}${coloroff}${issuerGroup} hat ${bold}${requestname}${bold} erfuellt, angelegt von ${bold}${owner}${bold}${color}14${bold}/${bold}${coloroff}${ownerGroup}. Gutgeschrieben an ${bold}${credited}${bold}.
+reqdel=${color}15${bold}REQDEL${bold}${coloroff}: ${bold}${issuer}${bold}${color}14${bold}/${bold}${coloroff}${issuerGroup} hat ${bold}${requestname}${bold} geloescht, angelegt von ${bold}${owner}${bold}${color}14${bold}/${bold}${coloroff}${ownerGroup}.

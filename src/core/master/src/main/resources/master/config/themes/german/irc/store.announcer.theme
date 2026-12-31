@@ -1,0 +1,2 @@
+# German texts for store.announcer.theme.default
+store=${color}15${bold}${extUpperCase}${bold}${coloroff} in ${color}${sectioncolor}${bold}${section}${bold}${coloroff}: -> ${path}/${bold}${file}${bold} gesendet von ${bold}${user}${bold}${color}14${bold}/${bold}${coloroff}${group} @ ${bold}${speed}${bold}.

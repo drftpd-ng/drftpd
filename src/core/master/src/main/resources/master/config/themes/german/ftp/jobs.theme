@@ -1,0 +1,6 @@
+# German texts for jobs.theme.default
+addjob.success=Job ${job} wurde zur Liste hinzugefuegt
+listjobrunning=${count,7}. ${job} Speed=${speed} Fortschritt=${progress}/${total} ${srcslave} --> ${destslave}
+sizeofjobs=Anzahl Jobs insgesamt: ${total}
+removejob.fail=Job mit dem Dateinamen ${filename} kann nicht entfernt werden
+removejob.success=Job ${job} entfernt

@@ -1,0 +1,2 @@
+# German texts for new.raceleader.announcer.theme.default
+store.newraceleader=${color}15${bold}NEUER RACE-LEADER${bold}${coloroff} in ${color}15${bold}${section}${bold}${coloroff}: -> ${bold}${dir} : ${prevuser}${bold} wurde ueberholt von ${bold}${leaduser}${bold} [${size}/${files}F/${percent}%/${speed}/s], noch ${bold}${filesleft}${bold} Dateien offen.

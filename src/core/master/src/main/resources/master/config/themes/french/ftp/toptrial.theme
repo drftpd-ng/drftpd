@@ -1,0 +1,14 @@
+# French texts for toptrial.theme.default
+toptrial.place.passed=[ ${name} ] ${usernick}/${usergroup} est actuellement en reussite - Rang : ${rank} ( ${up} Up ) ${place}
+toptrial.place.failed=[ ${name} ] ${usernick}/${usergroup} est actuellement en echec - Rang : ${rank} ( ${up} Up ) ${place}
+toptrial.place.notfound=Utilisateur: ${name} introuvable
+toptrial.place.winning=Actuellement gagnant, encore ${time}
+toptrial.place.losing=Il faut uploader ${diff} en moins de ${time} pour battre ${userlead}.
+toptrial.top.header=[ ${name} - ${racers} racers - les ${keep} premiers restent - (${time} restant) ]
+toptrial.top.header.min=[ ${name} - ${racers} racers - les ${keep} premiers restent - (${time} restant) (Min ${min} et ${percent}% du monthup du #1) ]
+toptrial.cut.header=[ ${name} - ${racers} racers, ces personnes ne passeront pas (${time} restant) ]
+toptrial.cut.header.min=[ ${name} - ${racers} racers, ces personnes ne passeront pas (${time} restant) (Min ${min} et ${percent}% du monthup du #1) ]
+toptrial.top.passed=[ ${rank} ] ${usernick}/${usergroup} ( ${upbytes} Up ) ( ${above} au-dessus du quota ) est actuellement EN REUSSITE.
+toptrial.top.failed=[ ${rank} ] ${usernick}/${usergroup} ( ${upbytes} Up ) ( ${missing} manquant ) ( ${perc_missing} manquant ) ( ${perc_complete} complet ) est actuellement EN ECHEC.
+toptrial.cut.failed=[ ${rank} ] ${usernick}/${usergroup} ( ${upbytes} Up ) ( ${missing} manquant ) ( ${perc_missing} manquant ) ( ${perc_complete} complet ) est actuellement EN ECHEC.
+toptrial.cut.empty=Personne ne sera retire de cette liste

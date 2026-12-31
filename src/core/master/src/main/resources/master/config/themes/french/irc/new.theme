@@ -1,0 +1,3 @@
+# French texts for new.theme.default
+new=${color}15${bold}NOUVEAU${bold}${coloroff}: [${pos,2}] ${age,7} ${diruser,-12} ${bold}${files,3}F ${size,7} ${name,-40}${bold}.
+new.empty=${color}15${bold}ERREUR${bold}${coloroff}: Aucun repertoire trouve dans la section actuelle, quelle que soit la section!

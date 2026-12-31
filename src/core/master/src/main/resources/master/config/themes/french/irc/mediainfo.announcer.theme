@@ -1,0 +1,4 @@
+# French texts for mediainfo.announcer.theme.default
+mediainfo.nok=${bold}${color}04-iNC-${color}${bold} - ${cal_filesize} attendu mais ${real_filesize} recu
+mediainfo.unreadable=${bold}${color}04-CORROMPU-${color}${bold} ${real_filesize} recu mais impossible de verifier l'integrite du fichier
+mediainfo.type.missmatch=${bold}${color}04-RENOMME-${color}${bold} ${real_format} renomme en ${renamed_format}!

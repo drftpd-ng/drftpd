@@ -1,0 +1,13 @@
+# German texts for archive.theme.default
+archivequeuedetail=${uuid} - ${archivetypename} hat ${jobs} Jobs
+archivequeuestats=Archiv-Aktionen in der Warteschlange insgesamt: ${totaljobs}, davon werden ${activejobs} ausgefuehrt
+badarchivetype=ArchiveType ${archivetypename} konnte nicht initialisiert werden - ${exception}
+baddir=Verzeichnis ${baddir} wurde nicht gefunden
+badslave=${slavename} kann nicht zur slaveList hinzugefuegt werden
+incompatible=ArchiveType ${archivetypename} ist mit dieser Version von DrFTPD nicht kompatibel
+loadarchive=Das Archive-Plugin muss geladen sein, dazu SITE LOADPLUGIN Archive verwenden
+success=ArchiveHandler fuer ${archivetypename} auf ${dirname} gestartet
+archive.failed=${color}04${bold}ARCHIVIERUNG-FEHLGESCHLAGEN:${bold}${coloroff} '${color}15${srcdir}/${rls}${coloroff}' Grund: '${color}15${reason}${coloroff}'
+archive.finish=${color}15${bold}ARCHIVIERT:${bold}${coloroff} '${color}15${srcdir}/${rls}${coloroff}' In ${color}15${time}${coloroff}
+archive.start=${color}15${bold}ARCHIVIERE:${bold}${coloroff} '${color}15${srcdir}/${rls}${coloroff}' (${color}15${files}${coloroff} Datei(en))
+archive.finish.move=${color}15${bold}ARCHIVIERT:${bold}${coloroff} '${color}15${rls}${coloroff}' Von '${color}15${srcdir}${coloroff}' Nach '${color}15${destdir}${coloroff}' In ${color}15${time}${coloroff}

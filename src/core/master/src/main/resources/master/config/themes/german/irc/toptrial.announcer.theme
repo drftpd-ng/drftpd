@@ -1,0 +1,5 @@
+# German texts for toptrial.announcer.theme.default
+toptrial.header=${color}04${bold}Trial ${underline}${name}${underline} ist jetzt beendet
+toptrial.passed=-${color}03${bold}[${bold}BESTANDEN${color}03${bold}] - ${color}03[${bold}${coloroff}${num}${color}03${bold}] - ${color}03[${bold}${coloroff}${name}${color}03${bold}] - ${color}03[${bold}${coloroff}${files} Dateien${color}03${bold}] - ${color}03[${bold}${coloroff}${bytes}${color}03${bold}]${coloroff}
+toptrial.failed=-${color}04${bold}[${bold}NICHT BESTANDEN${color}04${bold}] - ${color}04[${bold}${coloroff}${num}${color}04${bold}] - ${color}04[${bold}${coloroff}${name}${color}04${bold}] - ${color}04[${bold}${coloroff}${files} Dateien${color}04${bold}] - ${color}04[${bold}${coloroff}${bytes}${color}04${bold}]${coloroff}
+toptrial.empty=${color}03In diesem Trial-Zeitraum war niemand

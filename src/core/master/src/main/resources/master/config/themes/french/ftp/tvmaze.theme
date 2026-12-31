@@ -1,0 +1,26 @@
+# French texts for tvmaze.theme.default
+tv.none=Aucune info trouvee pour ${searchstr} :: ${error}
+tv.show=${tvname} - ${tvurl}\nDebut: ${premiered} - Duree: ${runtime}m - Pays: ${country} - Langue: ${language}\nGenre: ${genres} - Chaine: ${network} - Statut: ${status} - Type: ${type}\n${summary}\n${prevep}\n${nextep}
+tv.show.verbose=${tvname} - ${tvurl}\nDebut: ${premiered} - Duree: ${runtime}m - Pays: ${country} - Langue: ${language}\nGenre: ${genres} - Chaine: ${network} - Statut: ${status} - Type: ${type}\n${summary}\n${prevep}\n${nextep}
+tv.prevep=Episode precedent: ${prevepseason}x${prevepnumber} - ${prevepname} - Diffuse il y a ${prevepage} (${prevepairdate}) - ${prevepurl}
+tv.prevep.verbose=Episode precedent: ${prevepseason}x${prevepnumber} - ${prevepname} - Diffuse il y a ${prevepage} (${prevepairdate}) - ${prevepurl}
+tv.nextep=Episode suivant: ${nextepseason}x${nextepnumber} - ${nextepname} - Diffusion dans ${nextepage} (${nextepairdate}) - ${nextepurl}
+tv.nextep.verbose=Episode suivant: ${nextepseason}x${nextepnumber} - ${nextepname} - Diffusion dans ${nextepage} (${nextepairdate}) - ${nextepurl}
+tv.ep=${tvname}\n${epseason}x${epnumber} - ${epname} - ${epurl}\nDiffusion: ${epairtime} sur ${network} - Age: ${epage} (${epairdate})\n${release}
+tv.ep.verbose=${tvname}\n${epseason}x${epnumber} - ${epname} - ${epurl}\nDiffusion: ${epairtime} sur ${network} - Age: ${epage} (${epairdate})\n${release}
+tv.ep.release= Present dans :: SD: ${foundSD}, HD: ${foundHD} :: ${results} resultat(s) trouve(s)
+tv.ep.release.verbose= Present dans :: SD: ${foundSD}, HD: ${foundHD} :: ${results} resultat(s) trouve(s)
+tv.ep.season.header=${tvname} - Genre: ${genres} - Chaine: ${network} - Statut: ${status} - Type: ${type}
+tv.ep.season.header.verbose=${tvname} - Genre: ${genres} - Chaine: ${network} - Statut: ${status} - Type: ${type}
+tv.ep.season=${epseason}x${epnumber} - ${epname} - Diffuse il y a ${epage} (${epairdate}) - ${epurl}
+tv.ep.season.verbose=${epseason}x${epnumber} - ${epname} - Diffuse il y a ${epage} (${epairdate}) - ${epurl}
+createtvmaze.add=Metadonnees TvMaze ajoutees a ${dirpath}
+createtvmaze.cache=Metadonnees TvMaze deja ajoutees a ${dirpath}
+createtvmaze.start=Creation des metadonnees TvMaze demarree sur ${dirpath}
+createtvmaze.complete=Creation des metadonnees TvMaze terminee sur ${dirpath}
+createtvmaze.aborted=La creation des metadonnees TvMaze a ete interrompue avant la fin
+removetvmaze.remove=Metadonnees TvMaze retirees pour ${dirpath}
+removetvmaze.start=Suppression des metadonnees TvMaze demarree sur ${dirpath}
+removetvmaze.complete=Suppression des metadonnees TvMaze terminee sur ${dirpath}
+removetvmaze.aborted=La suppression des metadonnees TvMaze a ete interrompue avant la fin
+tv.queue=Elements en file: ${size}

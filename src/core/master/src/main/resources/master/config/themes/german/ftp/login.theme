@@ -1,0 +1,5 @@
+# German texts for login.theme.default
+user.success=Passwort fuer ${user} erforderlich.
+pass.success=${user} erfolgreich angemeldet.
+pass.fail=Falsches Passwort fuer ${user}.
+quit.success=Auf Wiedersehen!

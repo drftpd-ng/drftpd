@@ -1,0 +1,2 @@
+# French texts for flac.announcer.theme.default
+vorbistag=${color}15${bold}FLAC${bold}${coloroff} pour ${bold}${path}${bold} [${bold}${genre}${bold} de ${bold}${year}${bold}, echantillonnage ${bold}${samplerate} Hz${bold}, canaux ${bold}${channels}${bold}]

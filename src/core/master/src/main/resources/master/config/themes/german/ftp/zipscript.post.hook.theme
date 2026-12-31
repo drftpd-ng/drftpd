@@ -1,0 +1,4 @@
+# German texts for zipscript.post.hook.theme.default
+cwd.racers.header   = \u00b3    --- Benutzer ---               \u00b3          \u00b3         \u00b3            \u00b3        \u00b3
+cwd.groups.header   = \u00b3   --- Gruppen ---                 \u00b3          \u00b3         \u00b3            \u00b3        \u00b3
+cwd.totals.body     = \u00b3                            GESAMT \u00b3 ${completefiles,7}F \u00b3 ${totalbytes,7} \u00b3 ${totalspeed,10} \u00b3 ${totalpercent,6} \u00b3

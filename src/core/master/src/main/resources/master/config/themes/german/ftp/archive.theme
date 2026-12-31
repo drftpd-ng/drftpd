@@ -1,0 +1,9 @@
+# German texts for archive.theme.default
+archivequeuedetail=${uuid} - ${archivetypename} hat ${jobs} Jobs
+archivequeuestats=Archivierungsaktionen in der Warteschlange insgesamt: ${totaljobs}. ${activejobs} werden ausgefuehrt
+badarchivetype=ArchiveType ${archivetypename} konnte nicht initialisiert werden - ${exception}
+baddir=Verzeichnis ${baddir} wurde nicht gefunden
+badslave=${slavename} kann nicht zur slaveList hinzugefuegt werden
+incompatible=ArchiveType ${archivetypename} ist mit dieser Version von DrFTPD nicht kompatibel
+loadarchive=Das Archive-Plugin muss geladen sein, dazu SITE LOADPLUGIN Archive verwenden
+success=ArchiveHandler fuer ${archivetypename} auf ${dirname} gestartet

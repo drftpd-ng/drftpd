@@ -1,0 +1,11 @@
+# German texts for autonuke.theme.default
+autonukes.empty=Warteschlange leer
+autonukes.section.empty=Warteschlange fuer Sektion ${bold}${section} ist leer. ${nbrtotal}${bold} Verzeichnisse in der Warteschlange aller Sektionen.
+autonukes.item=${bold}${path}${bold} [ AutoNuke: ${color}10${timeleft}${coloroff} ] [ ${bold}${multiplier}X${bold} mit Grund: ${bold}${reason}${bold} ]
+autonukes.del.success=${bold}${dir}${bold} wurde aus der AutoNuke-Warteschlange entfernt.
+autonukes.del.notfound=${bold}${path}${bold} wurde in der AutoNuke-Warteschlange nicht gefunden.
+autonukes.del.clear=AutoNuke-Warteschlange geleert, ${bold}${items}${bold} Eintraege entfernt.
+autonukes.del.error=Fehler beim Abruf von ${bold}${path}${bold}, ungueltiges Verzeichnis bzw. ungueltiger Pfad.
+autonukescan.start=AutoNuke-Scan in ${bold}${section}${bold} gestartet\n
+autonukescan.complete=Nuke-Scan der Sektion(en) abgeschlossen
+autonukescan.aborted=AutoNuke-Scan vor dem Abschluss abgebrochen

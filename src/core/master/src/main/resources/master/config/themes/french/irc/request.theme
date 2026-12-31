@@ -1,0 +1,26 @@
+# French texts for request.theme.default
+request.exists=${color}15${bold}REQUEST${bold}${coloroff} -> ${bold}${request.name}${bold} est deja en request
+request.error=${color}15${bold}REQUEST${bold}${coloroff} -> Erreur a la creation du repertoire de request dans ${bold}${request.root}${bold}, consulter les logs
+reqfilled.error=${color}15${bold}REQFILLED${bold}${coloroff} -> Une erreur est survenue en remplissant ${bold}${request.name}${bold}, consulter les logs
+reqfilled.exists=${color}15${bold}REQFILLED${bold}${coloroff} -> ${bold}${request.name}${bold} est deja remplie pour ${bold}${user}${bold}, request en double detectee
+reqfilled.notfound=${color}15${bold}REQUEST${bold}${coloroff} -> Impossible de remplir une request inexistante - ${bold}${request.name}${bold}
+reqfilled.root.notfound=${color}15${bold}REQUEST${bold}${coloroff} -> ${bold}${request.root}${bold} n'existe pas, impossible de remplir la request
+reqfilled.empty=${color}15${bold}REQFILLED${bold}${coloroff} -> ${bold}${request.name}${bold} est vide, uploader la release dedans avant de remplir la request
+reqfilled.toosmall=${color}15${bold}REQFILLED${bold}${coloroff} -> Pas assez d'upload dans ${bold}${request.name}${bold} pour la remplir, il faut au moins ${bold}${request.minsize}${bold}
+reqfilled.notuploader=${color}15${bold}REQFILLED${bold}${coloroff} -> Aucun upload de votre part dans ${bold}${request.name}${bold}, impossible de la remplir
+reqfilled.incomplete=${color}15${bold}REQFILLED${bold}${coloroff} -> ${bold}${request.name}${bold} est incomplete, ${bold}${request.sfvdir}${bold} contient ${bold}${request.sfvpresent}${bold} des ${bold}${request.sfvtotal}${bold} fichiers de son SFV
+reqfilled.sfvpending=${color}15${bold}REQFILLED${bold}${coloroff} -> ${bold}${request.name}${bold} est incomplete, le SFV dans ${bold}${request.sfvdir}${bold} est encore en cours d'upload
+reqfilled.nouploader=${color}15${bold}REQFILLED${bold}${coloroff} -> Aucun utilisateur encore existant n'a envoye au moins ${bold}${request.minsize}${bold} de ${bold}${request.name}${bold} (seuls les fichiers listes dans son SFV comptent s'il y en a un), impossible de la remplir
+reqfilled.sfverror=${color}15${bold}REQFILLED${bold}${coloroff} -> Impossible de verifier le SFV dans ${bold}${request.sfvdir}${bold}, reessayer plus tard
+reqfilled.credited=${color}15${bold}REQFILLED${bold}${coloroff} -> Credit attribue aux uploaders: ${bold}${request.credited}${bold}
+reqfilled.nocredit=${color}15${bold}REQFILLED${bold}${coloroff} -> Aucun uploader de ${bold}${request.name}${bold} n'a droit au credit (utilisateur encore existant avec au moins ${bold}${request.minsize}${bold} de fichiers comptes), personne n'a ete credite
+reqfilled.sfvignored.notuploader=${color}15${bold}REQFILLED${bold}${coloroff} -> Le SFV dans ${bold}${request.sfvdir}${bold} a ete ignore: la personne qui l'a envoye n'a pas envoye la plupart des fichiers qu'il liste et de son repertoire
+reqfilled.sfvignored.nothingpresent=${color}15${bold}REQFILLED${bold}${coloroff} -> Le SFV dans ${bold}${request.sfvdir}${bold} a ete ignore: aucun des fichiers qu'il liste n'est present
+reqfilled.sfvignored.unknownowner=${color}15${bold}REQFILLED${bold}${coloroff} -> Le SFV dans ${bold}${request.sfvdir}${bold} a ete ignore: son uploader est inconnu
+reqfilled.sfvignored.pendingnotuploader=${color}15${bold}REQFILLED${bold}${coloroff} -> Le .sfv inacheve dans ${bold}${request.sfvdir}${bold} a ete ignore: la personne qui l'a envoye n'a pas envoye la plupart des fichiers de son repertoire
+requests.list=${color}15[${coloroff}${num}${color}15]${coloroff} ${request.name} par ${bold}${request.user}${bold} le ${bold}${request.date}${bold}
+requests.footer=${color}15${bold}REQUESTS${bold}${coloroff}: Utiliser !reqfilled <nom> apres avoir rempli une request.
+reqdel.notfound=${color}15${bold}REQDEL${bold}${coloroff} -> ${bold}${request.name}${bold} est introuvable.
+reqdel.notowner=${color}15${bold}REQDEL${bold}${coloroff} -> ${bold}${request.name}${bold} appartient a un autre utilisateur
+reqdel.root.notfound=${color}15${bold}REQDEL${bold}${coloroff} -> ${bold}${request.root}${bold} n'existe pas, impossible de supprimer la request
+reqdel.error=${color}15${bold}REQUEST${bold}${coloroff} -> Erreur a la suppression de la request dans ${bold}${request.root}${bold}

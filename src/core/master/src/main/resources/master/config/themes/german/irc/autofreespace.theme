@@ -1,0 +1,3 @@
+# German texts for autofreespace.theme.default
+afs.announce=${color}04${bold}AutoFreeSpace:${coloroff} Wenig Speicherplatz auf ${bold}${slave}${bold}, ${bold}${slavesize}${bold} frei.
+afs.delete=${color}04${bold}AutoFreeSpace:${coloroff} ${bold}${path}${bold} geloescht(${size} - ${date}), um Platz zu schaffen auf ${bold}${slave}${bold}, ${bold}${slavesize}${bold} frei.

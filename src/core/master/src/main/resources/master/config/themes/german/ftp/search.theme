@@ -1,0 +1,3 @@
+# German texts for search.theme.default
+search.header=${results} Eintraege im Index gefunden (Limit ${limit}):
+search.empty=Nichts gefunden!

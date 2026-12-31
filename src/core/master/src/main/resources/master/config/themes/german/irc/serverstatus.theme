@@ -1,0 +1,25 @@
+# German texts for serverstatus.theme.default
+status.classes=${color}15${bold}KLASSEN${coloroff}: ${bold}${loaded.classes}${bold} derzeit geladen / ${bold}${unloaded.classes}${bold} entladen / ${bold}${total.classes}${bold} insgesamt seit dem Start geladen.
+status.gcinfo=${color}15${bold}GC${coloroff}: ${bold}${collection.count}x${bold} ausgefuehrt, ${bold}${collection.time}${bold} dafuer benoetigt.
+status.heap=${color}15${bold}HEAP${coloroff}: ${bold}${heap.used}${bold} belegt / ${bold}${heap.available}${bold} verfuegbar / ${bold}${heap.max}${bold} maximal.
+status.master.uptime=${color}15${bold}LAUFZEIT${bold}${coloroff}: Master ist seit ${uptime} online.
+status.nonheap=${color}15${bold}NON-HEAP${coloroff}: ${bold}${nonheap.used}${bold} belegt / ${bold}${nonheap.available}${bold} verfuegbar / ${bold}${nonheap.max}${bold} maximal.
+status.slave.notfound=${color}15${bold}${slave}${coloroff}: ${color}4${bold}NICHT GEFUNDEN${bold}${coloroff}.
+status.slave.uptime=${color}15${bold}LAUFZEIT${bold}${coloroff}: ${bold}${slave}${bold} ist seit ${uptime} online.
+status.threads=${color}15${bold}THREADS${coloroff}: ${bold}${current.threads}${bold} aktiv (Spitze: ${bold}${max.threads}${bold}) / Seit dem Start erzeugte Threads: ${bold}${total.threads}${bold}.
+status.vminfo=${color}15${bold}JVM${coloroff}: ${bold}${vm.name}${bold} vers. ${bold}${vm.version}${bold} von ${bold}${vm.vendor}.
+status.cminfo=${color}15${bold}CM${coloroff}: Warteschlange: ${bold}${cm.queue}${bold}. Thread-Status: ${bold}${cm.state}${bold}.
+status.cpuinfo=${color}15${bold}CPU${bold}${coloroff}: ${bold}${cpu.cores}${bold} Kern(e) (${bold}${cpu.arch}${bold}), Load Average: ${bold}${cpu.load}${bold}.
+status.netinfo=${color}15${bold}NETZWERK${bold}${coloroff}: FTP-Port ${bold}${net.port}${bold}. Slaves: ${bold}${net.slaves.online}${bold} online / ${bold}${net.slaves.total}${bold} insgesamt.
+status.hw.summary=${color}15${bold}${hw.name}${bold}${coloroff}: ${bold}${hw.os}${bold} (${hw.os.arch}), ${bold}${hw.cores}${bold} Kern(e), CPU ${bold}${hw.cpu}${bold}, RAM ${bold}${hw.ram.used}${bold} / ${bold}${hw.ram.total}${bold}, Platten ${bold}${hw.disk.used}${bold} / ${bold}${hw.disk.total}${bold} belegt
+status.hw.unsupported=${color}15${bold}${hw.name}${bold}${coloroff}: sysinfo wird von diesem Slave nicht unterstuetzt (aeltere Version)
+status.hw.timeout=${color}15${bold}${hw.name}${bold}${coloroff}: keine sysinfo-Antwort in der Zeit (Slave ausgelastet oder haengt; die naechste Abfrage folgt nach seiner Antwort)
+status.hw.error=${color}15${bold}${hw.name}${bold}${coloroff}: sysinfo fehlgeschlagen, siehe Master-Log
+status.hw.notfound=${color}15${bold}${hw.name}${coloroff}: ${color}4${bold}NICHT GEFUNDEN${bold}${coloroff}
+status.hw.detail.header=${color}15${bold}HARDWARE${bold}${coloroff} von ${bold}${hw.name}${bold} (${hw.version}):
+status.hw.detail.os=${color}15${bold}OS${bold}${coloroff}: ${bold}${hw.os}${bold} vers. ${bold}${hw.os.version}${bold} (${bold}${hw.os.arch}${bold}), ${bold}${hw.cores}${bold} Kern(e), Load Average: ${bold}${hw.loadavg}${bold}
+status.hw.detail.cpu=${color}15${bold}CPU${bold}${coloroff}: System ${bold}${hw.cpu}${bold} / DrFTPD-Prozess ${bold}${hw.cpu.process}${bold}
+status.hw.detail.memory=${color}15${bold}RAM${bold}${coloroff}: ${bold}${hw.ram.used}${bold} belegt / ${bold}${hw.ram.total}${bold} insgesamt (${hw.ram.percent}). Swap: ${bold}${hw.swap.used}${bold} belegt / ${bold}${hw.swap.total}${bold} insgesamt
+status.hw.detail.jvm=${color}15${bold}JVM${bold}${coloroff}: Java ${bold}${hw.java.version}${bold} von ${bold}${hw.java.vendor}${bold}, Heap ${bold}${hw.heap.used}${bold} / ${bold}${hw.heap.max}${bold}, Prozess laeuft seit ${bold}${hw.uptime}${bold}
+status.hw.detail.disks=${color}15${bold}PLATTEN${bold}${coloroff}: ${bold}${hw.disk.used}${bold} belegt / ${bold}${hw.disk.total}${bold} insgesamt (${hw.disk.percent}), ${bold}${hw.disk.free}${bold} frei auf ${bold}${hw.roots}${bold} Root(s), ${bold}${hw.filesystems}${bold} Dateisystem(e)
+status.hw.detail.root=${color}15${bold}${hw.root.label}${bold}${coloroff}: ${bold}${hw.root.used}${bold} belegt / ${bold}${hw.root.total}${bold} insgesamt (${hw.root.percent}), ${bold}${hw.root.free}${bold} frei

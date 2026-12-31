@@ -1,0 +1,2 @@
+# German texts for dataconnection.theme.default
+transfer.err.maxsim=Die maximale Anzahl gleichzeitiger ${direction}s (${maxsim}) ist erreicht. Transfer verweigert.

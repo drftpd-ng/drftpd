@@ -1,0 +1,19 @@
+# German texts for grouptop.theme.default
+place.failed=[ ${rank} ] ${grpname}: ${upBytesPU}/Benutzer hochgeladen -> Gruppenquota nicht bestanden ( ${size} Benutzer, ${upBytes} hochgeladen [min. ${min}]).
+place.losing=[ ${rank} ] ${grpname}: ${upBytesPU}/Benutzer hochgeladen -> Gruppenquota nicht bestanden ( ${size} Benutzer, ${upBytes} hochgeladen [min. ${min}]).
+place.notfound==Gruppe: ${name} nicht gefunden.
+place.passed=[ ${rank} ] ${grpname}: ${upBytesPU}/Benutzer hochgeladen -> Gruppenquota bestanden ( ${size} Benutzer, ${upBytes} hochgeladen).
+place.winning=[ ${rank} ] ${grpname}: ${upBytesPU}/Benutzer hochgeladen -> Gruppenquota bestanden ( ${size} Benutzer, ${upBytes} hochgeladen).
+grouptop.cut.empty=Von dieser Liste wird niemand gestrichen.
+grouptop.cut.failed=[ ${rank} ] ${usernick}/${usergroup} ( ${upbytes} Up ) liegt derzeit NICHT IM SOLL.
+grouptop.cut.header=[ ${bold}${name}${bold} - ${groups} Gruppen, diese Gruppen schaffen es NICHT - (noch ${time}) ].
+grouptop.cut.header.min=[ ${bold}${name}${bold} - ${groups} Gruppen, diese Gruppen schaffen es NICHT - (noch ${time}) (Min ${min}) und ${percent}% vom Monats-Upload von #1) ].
+grouptop.top.header=[ ${bold}${name}${bold} - ${groups} Gruppen, die Top ${keep} bleiben - (noch ${time}) ].
+grouptop.top.header.min=[ ${bold}${name}${bold} - ${grps} Gruppen, die Top ${keep} bleiben - (noch ${time}) (Min ${min}) und ${percent}% vom Monats-Upload von #1) ].
+grouptop.top.passed=[ ${rank} ] ${grpname}: ${avgbytes}/Benutzer hochgeladen => bestanden (${grpsize} Benutzer, ${grpbytes} hochgeladen).
+grouptop.top.failed=[ ${rank} ] ${grpname}: ${avgbytes}/Benutzer hochgeladen => nicht bestanden (${grpsize} Benutzer, ${grpbytes} hochgeladen [min. ${min}]).
+grouptop.passed.failed=|+| ${rank}. ${usernick}: ${up} hochgeladen.
+grouptop.passed.failed.header=[ ${rank} ] ${grpname}: ${upBytesPU}/Benutzer hochgeladen -> Gruppenquota nicht bestanden (${size} Benutzer, ${upBytes} hochgeladen [min. ${min}]).
+grouptop.passed.nosuchgroup=Gruppe: ${grpname} nicht gefunden.
+grouptop.passed.passed=|+| ${rank}. ${usernick}: ${up} hochgeladen.
+grouptop.passed.passed.header=[ ${rank} ] ${grpname}: ${upBytesPU}/Benutzer hochgeladen -> Gruppenquota bestanden (${size} Benutzer, ${upBytes} hochgeladen).

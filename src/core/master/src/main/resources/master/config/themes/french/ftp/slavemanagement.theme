@@ -1,0 +1,23 @@
+# French texts for slavemanagement.theme.default
+addslave.exists=${slavename} existe deja comme slave valide, ajout impossible.
+addslave.success=${slavename} ajoute avec succes.
+delslave.notfound=${slavename} n'est pas un slave valide, suppression impossible.
+delslave.success=${slavename} retire avec succes.
+diskfree=ESPACE LIBRE: ${diskfree}/${disktotal}.
+slave.addmask.dupe=Impossible d'ajouter ${mask} a ${slavename}, ${mask} existe deja.
+slave.addmask.success=${mask} a bien ete ajoute a ${slavename}.
+slave.data.header=            Cle            Valeur
+slave.dataip=${slavename}: bind.data.ip du slave: ${slavedataip}.
+slave.delmask.failed=Impossible de retirer ${mask} de ${slavename}, verifier que le masque est dans ${slavename}.
+slave.delmask.success=${mask} a bien ete retire de ${slavename}.
+slave.offline=${slavename}: HORS LIGNE.
+slave.masks=Masques valides: ${masks}
+slave.none=Aucun slave charge actuellement.
+slave.notfound=${slavename} n'est pas un slave valide.
+slave.pasvaddr=${slavename}: les transferts passifs donnent aux clients ${slaveip} (source: ${slaveipsource}).
+slave.pasvaddr6=${slavename}: les clients IPv6 utilisant EPSV ADDRESS recoivent ${slaveip6} (depuis pasv_addr6).
+slave.queues=Tailles des files de ${slavename}\nFile rename: ${renamesize,14}\nFile remerge: ${remergesize,13}\nFile remerge(CRC): ${remergecrcsize,8}.
+slave.remerging=${slavename}: REMERGE EN COURS.
+slave.set.success=${key} a ete defini sur ${value}.
+slave.unset.failure=Impossible de retirer ${key} du slave, la cle n'existe pas.
+slave.unset.success=${key} avec la valeur ${value} retire.

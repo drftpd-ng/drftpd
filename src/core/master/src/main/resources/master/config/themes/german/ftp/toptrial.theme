@@ -1,0 +1,14 @@
+# German texts for toptrial.theme.default
+toptrial.place.passed=[ ${name} ] ${usernick}/${usergroup} liegt derzeit im Soll - Platz : ${rank} ( ${up} Up ) ${place}
+toptrial.place.failed=[ ${name} ] ${usernick}/${usergroup} liegt derzeit nicht im Soll - Platz : ${rank} ( ${up} Up ) ${place}
+toptrial.place.notfound=Benutzer: ${name} nicht gefunden
+toptrial.place.winning=Derzeit vorn, noch ${time}
+toptrial.place.losing=Noch ${diff} Upload innerhalb von ${time} noetig, um ${userlead} zu schlagen.
+toptrial.top.header=[ ${name} - ${racers} Racer - Die Top ${keep} bleiben - (noch ${time}) ]
+toptrial.top.header.min=[ ${name} - ${racers} Racer - Die Top ${keep} bleiben - (noch ${time}) (Min ${min} und ${percent}% vom Monats-Upload von #1) ]
+toptrial.cut.header=[ ${name} - ${racers} Racer, diese schaffen es nicht (noch ${time}) ]
+toptrial.cut.header.min=[ ${name} - ${racers} Racer, diese schaffen es nicht (noch ${time}) (Min ${min} und ${percent}% vom Monats-Upload von #1) ]
+toptrial.top.passed=[ ${rank} ] ${usernick}/${usergroup} ( ${upbytes} Up ) ( ${above} ueber Quota ) liegt derzeit IM SOLL.
+toptrial.top.failed=[ ${rank} ] ${usernick}/${usergroup} ( ${upbytes} Up ) ( ${missing} fehlen ) ( ${perc_missing} Prozent fehlen ) ( ${perc_complete} erreicht ) liegt derzeit NICHT IM SOLL.
+toptrial.cut.failed=[ ${rank} ] ${usernick}/${usergroup} ( ${upbytes} Up ) ( ${missing} fehlen ) ( ${perc_missing} Prozent fehlen ) ( ${perc_complete} erreicht ) liegt derzeit NICHT IM SOLL.
+toptrial.cut.empty=Von dieser Liste wird niemand gestrichen

@@ -1,0 +1,18 @@
+# German texts for slavemanagement.theme.default
+addslave.exists=${slavename} existiert bereits als gueltiger Slave und konnte nicht hinzugefuegt werden.
+addslave.success=${slavename} wurde hinzugefuegt.
+delslave.notfound=${slavename} ist kein gueltiger Slave und kann nicht geloescht werden.
+delslave.success=${slavename} wurde entfernt.
+diskfree=${color}15${bold}DISKFREE${bold}${coloroff}: ${bold}${diskfree}${bold} frei, bei insgesamt ${bold}${disktotal}${bold} Speicherplatz. Insgesamt ${diskfreepercent} frei auf ${slavesonline} von ${slavestotal} Slaves.
+slave.addmask.dupe=${mask} konnte nicht zu ${slavename} hinzugefuegt werden, ${mask} existiert bereits.
+slave.addmask.success=${mask} wurde zu ${slavename} hinzugefuegt.
+slave.data.header=            Key             Wert
+slave.delmask.failed=${mask} konnte nicht von ${slavename} entfernt werden; bitte pruefen, ob die Maske bei ${slavename} vorhanden ist.
+slave.delmask.success=${mask} wurde von ${slavename} entfernt.
+slave.masks=Gueltige Masken: ${masks}
+slave.none=Derzeit sind keine Slaves geladen.
+slave.notfound=${slavename} ist kein gueltiger Slave.
+slave.queues=Warteschlangen von ${slavename}\nRename-Queue: ${renamesize,14}\nRemerge-Queue: ${remergesize,13}\nRemerge(CRC)-Queue: ${remergecrcsize,8}.
+slave.set.success=${key} wurde auf ${value} gesetzt.
+slave.unset.failure=${key} kann nicht vom Slave entfernt werden, der Key existiert nicht.
+slave.unset.success=${key} mit dem Wert ${value} wurde entfernt.

@@ -1,0 +1,26 @@
+# German texts for request.theme.default
+request.exists=${color}15${bold}REQUEST${bold}${coloroff} -> ${bold}${request.name}${bold} wurde bereits angefragt
+request.error=${color}15${bold}REQUEST${bold}${coloroff} -> Fehler beim Anlegen des Request-Verzeichnisses in ${bold}${request.root}${bold}, bitte die Logs pruefen
+reqfilled.error=${color}15${bold}REQFILLED${bold}${coloroff} -> Beim Erfuellen von ${bold}${request.name}${bold} ist ein Fehler aufgetreten, bitte die Logs pruefen
+reqfilled.exists=${color}15${bold}REQFILLED${bold}${coloroff} -> ${bold}${request.name}${bold} ist bereits fuer ${bold}${user}${bold} erfuellt, doppelter Request erkannt
+reqfilled.notfound=${color}15${bold}REQUEST${bold}${coloroff} -> Ein nicht vorhandener Request kann nicht erfuellt werden - ${bold}${request.name}${bold}
+reqfilled.root.notfound=${color}15${bold}REQUEST${bold}${coloroff} -> ${bold}${request.root}${bold} existiert nicht, der Request kann nicht erfuellt werden
+reqfilled.empty=${color}15${bold}REQFILLED${bold}${coloroff} -> ${bold}${request.name}${bold} ist leer, vor dem Erfuellen erst das Release hineinladen
+reqfilled.toosmall=${color}15${bold}REQFILLED${bold}${coloroff} -> Nicht genug in ${bold}${request.name}${bold} hochgeladen, mindestens ${bold}${request.minsize}${bold} sind noetig
+reqfilled.notuploader=${color}15${bold}REQFILLED${bold}${coloroff} -> Ohne eigenen Upload in ${bold}${request.name}${bold} ist das Erfuellen nicht moeglich
+reqfilled.incomplete=${color}15${bold}REQFILLED${bold}${coloroff} -> ${bold}${request.name}${bold} ist nicht komplett, ${bold}${request.sfvdir}${bold} hat ${bold}${request.sfvpresent}${bold} der ${bold}${request.sfvtotal}${bold} Dateien aus der SFV
+reqfilled.sfvpending=${color}15${bold}REQFILLED${bold}${coloroff} -> ${bold}${request.name}${bold} ist nicht komplett, die SFV in ${bold}${request.sfvdir}${bold} wird noch hochgeladen
+reqfilled.nouploader=${color}15${bold}REQFILLED${bold}${coloroff} -> Niemand, der noch Benutzer ist, hat mindestens ${bold}${request.minsize}${bold} von ${bold}${request.name}${bold} hochgeladen (mit SFV zaehlen nur darin gelistete Dateien), Erfuellen nicht moeglich
+reqfilled.sfverror=${color}15${bold}REQFILLED${bold}${coloroff} -> Die SFV in ${bold}${request.sfvdir}${bold} konnte nicht geprueft werden, bitte spaeter erneut versuchen
+reqfilled.credited=${color}15${bold}REQFILLED${bold}${coloroff} -> Den Uploadern gutgeschrieben: ${bold}${request.credited}${bold}
+reqfilled.nocredit=${color}15${bold}REQFILLED${bold}${coloroff} -> Kein Uploader von ${bold}${request.name}${bold} erfuellt die Bedingungen (noch Benutzer, mindestens ${bold}${request.minsize}${bold} an gezaehlten Dateien), niemand erhielt eine Gutschrift
+reqfilled.sfvignored.notuploader=${color}15${bold}REQFILLED${bold}${coloroff} -> Die SFV in ${bold}${request.sfvdir}${bold} wurde ignoriert: wer sie hochgeladen hat, hat nicht die meisten der gelisteten Dateien und des Verzeichnisses hochgeladen
+reqfilled.sfvignored.nothingpresent=${color}15${bold}REQFILLED${bold}${coloroff} -> Die SFV in ${bold}${request.sfvdir}${bold} wurde ignoriert: keine der gelisteten Dateien ist vorhanden
+reqfilled.sfvignored.unknownowner=${color}15${bold}REQFILLED${bold}${coloroff} -> Die SFV in ${bold}${request.sfvdir}${bold} wurde ignoriert: unbekannt, wer sie hochgeladen hat
+reqfilled.sfvignored.pendingnotuploader=${color}15${bold}REQFILLED${bold}${coloroff} -> Die unfertige .sfv in ${bold}${request.sfvdir}${bold} wurde ignoriert: wer sie hochgeladen hat, hat nicht die meisten Dateien des Verzeichnisses hochgeladen
+requests.list=${color}15[${coloroff}${num}${color}15]${coloroff} ${request.name} von ${bold}${request.user}${bold} am ${bold}${request.date}${bold}
+requests.footer=${color}15${bold}REQUESTS${bold}${coloroff}: Nach dem Erfuellen eines Requests !reqfilled <name> verwenden.
+reqdel.notfound=${color}15${bold}REQDEL${bold}${coloroff} -> ${bold}${request.name}${bold} wurde nicht gefunden.
+reqdel.notowner=${color}15${bold}REQDEL${bold}${coloroff} -> ${bold}${request.name}${bold} gehoert einem anderen Benutzer
+reqdel.root.notfound=${color}15${bold}REQDEL${bold}${coloroff} -> ${bold}${request.root}${bold} existiert nicht, der Request kann nicht geloescht werden
+reqdel.error=${color}15${bold}REQUEST${bold}${coloroff} -> Fehler beim Loeschen des Requests in ${bold}${request.root}${bold}

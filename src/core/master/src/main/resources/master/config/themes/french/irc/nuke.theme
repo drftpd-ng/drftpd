@@ -1,0 +1,8 @@
+# French texts for nuke.theme.default
+nuke.search.empty=Aucun repertoire trouve avec ce nom.
+nuke.search.end=Fin des repertoires correspondants. Utiliser !nuke avec le chemin complet pour nuker.
+nukes=[NUKE] - Chemin: ${path} - Multiplicateur: ${multiplier} - Utilisateurs nukes: ${usersnuked} - Taille: ${size} - Raison: ${reason}.
+nukes.empty=Nukelog vide.
+nukes.empty.section=Nukelog vide pour la section ${section}.
+unnuke.search.empty=Aucun repertoire trouve avec ce nom.
+unnuke.search.end=Fin des repertoires correspondants. Utiliser !unnuke avec le chemin complet pour unnuker.

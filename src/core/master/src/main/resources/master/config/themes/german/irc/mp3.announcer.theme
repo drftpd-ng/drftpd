@@ -1,0 +1,2 @@
+# German texts for mp3.announcer.theme.default
+id3tag=${color}15${bold}iD3${bold}${coloroff} in ${color}${sectioncolor}${bold}${section}${bold}${coloroff}: -> ${bold}${path}${bold} [${bold}${genre}${bold} aus ${bold}${year}${bold} mit ${bold}${bitrate} ${stereomode}${bold}]

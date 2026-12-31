@@ -1,0 +1,19 @@
+# German texts for grouptop.theme.default
+place.passed=[ ${color}03${rank}${coloroff} ]${color}7 ${grpname}${coloroff} mit ${upBytesPU}/Benutzer -> Gruppenquota ${color}03bestanden${coloroff} ( ${size} Benutzer, ${upBytes} hochgeladen)
+place.failed=[ ${color}04 ${rank} ${coloroff} ]${color}7 ${grpname}${coloroff} mit ${upBytesPU}/Benutzer -> Gruppenquota ${color}04nicht bestanden${coloroff} ( ${size} Benutzer, ${upBytes} hochgeladen [min. ${min}])
+place.notfound==${color}04Gruppe:${coloroff} ${color}7 ${name}${coloroff} nicht gefunden
+place.winning=[ ${color}03${rank}${coloroff} ]${color}7 ${grpname}${coloroff} mit ${upBytesPU}/Benutzer -> Gruppenquota ${color}03bestanden${coloroff} ( ${size} Benutzer, ${upBytes} hochgeladen)
+place.losing=[ ${color}04 ${rank} ${coloroff} ]${color}7 ${grpname}${coloroff} mit ${upBytesPU}/Benutzer -> Gruppenquota ${color}04nicht bestanden${coloroff} ( ${size} Benutzer, ${upBytes} hochgeladen [min. ${min}])
+grouptop.top.header=[ ${bold}${name}${bold} - ${groups} Gruppen, die Top ${keep} bleiben - (noch ${time}) ]
+grouptop.top.header.min=[ ${bold}${name}${bold} - ${grps} Gruppen, die Top ${keep} bleiben - (noch ${time}) (Min ${min}) und ${percent}% von #1 monthup) ]
+grouptop.cut.header=[ ${bold}${name}${bold} - ${groups} Gruppen, diese Gruppen schaffen es NICHT - (noch ${time}) ]
+grouptop.cut.header.min=[ ${bold}${name}${bold} - ${groups} Gruppen, diese Gruppen schaffen es NICHT - (noch ${time}) (Min ${min}) und ${percent}% von #1 monthup) ]
+grouptop.top.passed=[ ${color}03${rank}${coloroff} ]${color}7 ${grpname}${coloroff} mit ${avgbytes}/Benutzer => ${color}03bestanden${coloroff} (${grpsize} Benutzer, ${grpbytes} hochgeladen)
+grouptop.top.failed=[ ${color}04 ${rank} ${coloroff} ]${color}7 ${grpname}${coloroff} mit ${avgbytes}/Benutzer => ${color}04nicht bestanden${coloroff} (${grpsize} Benutzer, ${grpbytes} hochgeladen [min. ${min}])
+grouptop.cut.failed=[ ${color}04${rank}${coloroff} ] ${usernick}/${usergroup} ( ${upbytes} Up ) liegt derzeit ${color}04NICHT IM SOLL${coloroff}.
+grouptop.cut.empty=Aus dieser Liste faellt niemand heraus
+grouptop.passed.failed=|+| ${color}04${rank}.${coloroff}${color}7 ${usernick}${coloroff} hochgeladen: ${up}
+grouptop.passed.failed.header=[ ${color}04 ${rank} ${coloroff} ]${color}7 ${grpname}${coloroff} mit ${upBytesPU}/Benutzer -> Gruppenquota ${color}04nicht bestanden${coloroff} (${size} Benutzer, ${upBytes} hochgeladen [min. ${min}])
+grouptop.passed.nosuchgroup=Gruppe: ${grpname} nicht gefunden
+grouptop.passed.passed=|+| ${color}03${rank}.${coloroff}${color}7 ${usernick}${coloroff} hochgeladen: ${up}
+grouptop.passed.passed.header=[ ${color}03${rank}${coloroff} ]${color}7 ${grpname}${coloroff} mit ${upBytesPU}/Benutzer -> Gruppenquota ${color}03bestanden${coloroff} (${size} Benutzer, ${upBytes} hochgeladen)

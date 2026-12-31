@@ -1,0 +1,19 @@
+# German texts for imdb.theme.default
+announce=${bold}IMDB${bold} -> ${bold}${title}${bold} (${year})\n${bold}IMDB${bold} -> Sprache: ${bold}${language}${bold} Land: ${bold}${country}${bold}\n${bold}IMDB${bold} -> Regie: ${bold}${director}${bold}\n${bold}IMDB${bold} -> Bewertung: ${bold}${rating}${bold} (${bold}${votes}${bold} Stimmen)\n${bold}IMDB${bold} -> Laufzeit: ${bold}${runtime}${bold} min\n${bold}IMDB${bold} -> Genres: ${bold}${genres}${bold}\n${bold}IMDB${bold} -> Handlung: ${bold}${plot}${bold}\n${bold}IMDB${bold} -> URL: ${bold}${url}${bold}\n${bold}IMDB${bold} -> ${release}
+announce.verbose=${bold}IMDB${bold} -> ${bold}${title}${bold} (${year})\n${bold}IMDB${bold} -> Regie: ${bold}${director}${bold}\n${bold}IMDB${bold} -> Bewertung: ${bold}${rating}${bold} (${bold}${votes}${bold} Stimmen)\n${bold}IMDB${bold} -> Laufzeit: ${bold}${runtime}${bold} min\n${bold}IMDB${bold} -> Genres: ${bold}${genres}${bold}\n${bold}IMDB${bold} -> Handlung: ${bold}${plot}${bold}\n${bold}IMDB${bold} -> URL: ${bold}${url}${bold}\n${bold}IMDB${bold} -> ${release}
+announce.release=Vorhanden in :: SD: ${foundSD}, HD: ${foundHD} :: ${results} Treffer
+announce.release.verbose=Vorhanden in :: SD: ${foundSD}, HD: ${foundHD} :: ${results} Treffer
+notfound=${bold}IMDB${bold} -> Keine IMDB-Infos gefunden zu ${bold}${searchstr}${bold}
+notfound.nosearch=${bold}IMDB${bold} -> Die IMDB-Suche ist nicht konfiguriert, der Site-Admin muss omdb.apikey setzen (oder search.enabled=true mit search.tmdb.apikey bzw. search.source=suggest) in imdb.conf
+notfound.busy=${bold}IMDB${bold} -> Zu viele IMDB-Suchen, bitte in einer Minute erneut versuchen
+createimdb.add=IMDB-Metadaten zu ${dirpath} hinzugefuegt
+createimdb.cache=IMDB-Metadaten sind bei ${dirpath} bereits vorhanden
+createimdb.fail=IMDB-Metadaten fuer ${dirpath} konnten nicht abgerufen werden
+createimdb.start=Erstellung der IMDB-Metadaten fuer ${dirpath} gestartet
+createimdb.complete=Erstellung der IMDB-Metadaten fuer ${dirpath} abgeschlossen
+createimdb.aborted=Erstellung der IMDB-Metadaten vor dem Abschluss abgebrochen
+removeimdb.remove=IMDB-Metadaten fuer ${dirpath} entfernt
+removeimdb.start=Loeschen der IMDB-Metadaten fuer ${dirpath} gestartet
+removeimdb.complete=Entfernen der IMDB-Metadaten fuer ${dirpath} abgeschlossen
+removeimdb.aborted=Loeschen der IMDB-Metadaten vor dem Abschluss abgebrochen
+imdb.queue=Eintraege in der Warteschlange: ${size}
