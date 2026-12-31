@@ -31,6 +31,9 @@ public class DirsToNuke {
     private static DirsToNuke ref;
     private final ConcurrentLinkedQueue<NukeItem> _dirsToNuke;
 
+    /** Told when a user removed items, see {@link #removedByUser()} */
+    private volatile Runnable _removalListener;
+
     private DirsToNuke() {
         _dirsToNuke = new ConcurrentLinkedQueue<>();
     }
@@ -46,9 +49,26 @@ public class DirsToNuke {
         return _dirsToNuke;
     }
 
+    /**
+     * For a plugin that keeps the releases it handed over in a file of its own.
+     *
+     * @param listener run after SITE DELQUEUE removed items, null for none
+     */
+    public void setRemovalListener(Runnable listener) {
+        _removalListener = listener;
+    }
+
+    /** To be called after SITE DELQUEUE removed items. At once, because the master can be stopped right after it */
+    public void removedByUser() {
+        Runnable listener = _removalListener;
+        if (listener != null) {
+            listener.run();
+        }
+    }
+
     public boolean add(NukeItem ni) {
         for (NukeItem tmpni : _dirsToNuke) {
-            if (tmpni.getDir().equals(ni.getDir())) {
+            if (tmpni.getDir().equals(ni.getDir()) && tmpni.getHandOverType() == ni.getHandOverType()) {
                 // Dir already exist in nuke queue
                 return false;
             }
@@ -57,23 +77,37 @@ public class DirsToNuke {
         return true;
     }
 
+    /** Puts another item in place of this one, unless it was removed meanwhile */
+    void replace(NukeItem from, NukeItem to) {
+        // In this order, so that the directory is in the queue all the time
+        _dirsToNuke.add(to);
+        if (!_dirsToNuke.remove(from)) {
+            _dirsToNuke.remove(to);
+        }
+    }
+
     public boolean del(DirectoryHandle dir) {
         return del(dir.getPath());
     }
 
+    /** Removes the item of this directory, and those of the types that have an item of their own for it */
     public boolean del(String path) {
+        boolean found = false;
+        boolean foundShared = false;
         for (Iterator<NukeItem> iter = _dirsToNuke.iterator(); iter.hasNext(); ) {
             NukeItem ni = iter.next();
             DirectoryHandle dir = ni.getDir();
             if (ni.isSubdir()) {
                 dir = dir.getParent();
             }
-            if (dir.getPath().equals(path)) {
+            boolean shared = ni.getHandOverType() == null;
+            if (dir.getPath().equals(path) && !(shared && foundShared)) {
                 iter.remove();
-                return true;
+                found = true;
+                foundShared |= shared;
             }
         }
-        return false;
+        return found;
     }
 
     public int clear() {

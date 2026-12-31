@@ -750,9 +750,10 @@ a slave without the srr jars. Upgrade the slaves together with the master.
 
 ### Release rules check (5.0)
 
-New master plugin src/plugins/rulescheck (jar drftpd-rulescheck-master), phase 1 of RFC 0011. It checks
-the names of releases against rule sets you write, and only reports. It is part of the default build and
-off: without a change to its configuration no release is checked and nothing is stored.
+New master plugin src/plugins/rulescheck (jar drftpd-rulescheck-master), RFC 0011. It checks the names, the
+packaging and the media data of releases against rule sets you write. It only reports, unless you let rules
+nuke (see below). It is part of the default build and off: without a change to its configuration no release
+is checked and nothing is stored.
 
 To use it:
 - Copy config/plugins/rulescheck/example-tv-hd.rules.dist to a name of your own ending in .rules and edit
@@ -771,7 +772,43 @@ Good to know:
   Set its destination to null to keep it off IRC.
 - The result is stored with the release directory (.dirProperties). If the plugin is removed later the
   directories still load, and the stored results are no longer used.
-- A name is checked on MKD and SITE PRE only. After a rename, run SITE RULESCHECK <dir> to update it.
+- A name is checked on MKD, on SITE PRE and after a rename (RNTO).
+- The pack.* rules (phase 2) run when the last file of the SFV arrives, and their result is final pack.settle
+  minutes later (10 by default). Zip releases need stor.zip.integrity.check.enabled=true in zipscript.conf.
+  A release whose SFV is uploaded last is only checked by SITE RULESCHECK <dir>.
+- The releases waiting for their final result are kept in userdata/rulescheck.json. The file can be deleted
+  while the master is stopped: these releases then keep the provisional result.
+- Files and directories hidden by a privpath line count for the pack.* rules, but their names are not shown.
+  A release that is hidden itself is not announced, logs/rulescheck.log has a NOT ANNOUNCED line.
+  A privpath line with a * at the end (*, or !=leech *) hides nothing here.
+- The media.* rules (phase 3) need the mediainfo plugin to read the samples: extensions= in mediainfo.conf is
+  empty by default. Archives are not opened, so for a packed release only the sample is seen. List every
+  video extension you use: a release with a video file that was not read never fails a media.* rule.
+- Without the mediainfo plugin a rule file with media.* rules is rejected, everything else works.
+- bar.enabled=true adds an entry like [RULES: tv-hd 2026-1 | 2 warn] to the listing of a checked release.
+
+To let rules nuke (phase 4), all of these are needed:
+- rule.N.action=nuke in the rule file, for each rule that may nuke.
+- actions.max=nuke in rulescheck.conf (the default is warn).
+- An entry x.type=RulesCheck in autonuke.conf. Its section, minage, nuke.delay and nuke.mult apply. While
+  debug=true in autonuke.conf (the default) nukes are only logged.
+The reason of the nuke is the rule, for example "rules tv-hd/2026-1 P2: Archive volumes have an unexpected
+size". Nothing is nuked while a rule file of the site is rejected, or when a check gives no result. To keep a
+release: SITE APPROVE, or SITE RULESCHECK -override <dir> <rule id|all> <reason>. The path permission
+rulescheckexempt in perms.conf names users whose releases are only reported.
+If you have your own config/commands/ftp/rulescheck.conf, add the override.perms line of the shipped one
+(without it only siteops can override).
+The nukes of the rules check are separate from those of the other autonuke types: SITE AUTONUKES can show
+both for one release (SITE DELQUEUE removes both), and SITE AUTONUKESCAN does nothing for this type. The
+time of the nuke is set once the release was left unchanged for minage minutes (120 by default), and later
+changes do not postpone it. With minage=0 it is set right away.
+A nuke is dropped for good when autonuke looks at the release while a rule file is rejected or the rule
+gives no result (a pack.* rule gives none while a slave with a file of the release is offline; name.* and
+media.* rules do not need the slaves). After you fixed that, only SITE RULESCHECK <dir> queues it again.
+Queued nukes are announced where rules.fail goes, also when that is null. To send them elsewhere, or to
+silence only them, give the type rules.nuke lines of its own. The type autonuke is separate: it announces
+the nuke too if you set x.irc in autonuke.conf.
+Overrides end with the version of the rule set. Moving a release out of its section and back keeps them.
 
 ### MediaInfo on the slaves (5.0)
 

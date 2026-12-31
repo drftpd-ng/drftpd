@@ -209,6 +209,20 @@ pre	/pre/* =siteop
 #                                                                                                  #
 ####################################################################################################
 
+####################################################################################################
+#                                                                                                  #
+# Release rules check (rulescheck plugin). OFF unless you add a line.                              #
+#                                                                                                  #
+# rulescheckexempt /PATH* <who is exempt>                                                          #
+#   Releases made by these users are still checked and reported, but never nuked by the rules check.#
+#                                                                                                  #
+# The first line whose path matches the release directory wins. Without a line nobody is exempt.   #
+#                                                                                                  #
+# EXAMPLES:                                                                                        #
+# rulescheckexempt /TV/* =siteop -uploader                                                         #
+#                                                                                                  #
+####################################################################################################
+
 # The below directives allow you to manage
 #  who can FXP *from* and *to* this FTP.
 #deny_upfxp /PATH* =group -user

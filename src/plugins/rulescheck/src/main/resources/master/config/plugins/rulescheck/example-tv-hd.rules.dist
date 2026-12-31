@@ -18,7 +18,8 @@
 #
 # rule.N.id       short name of the rule, unique in the file
 # rule.N.check    one of the checks below
-# rule.N.action   info (default) or warn, see actions.max in rulescheck.conf
+# rule.N.action   info (default), warn or nuke, see actions.max in rulescheck.conf. Try a rule with warn first.
+#                 nuke is not possible for media.bitrate
 # rule.N.message  text for users
 #
 # Checks and their settings (rule.N.<setting>):
@@ -30,7 +31,29 @@
 #   name.length    min= and/or max= length of the name
 #   name.group     pattern=regex    the name ends with -GROUP, and the group matches (optional)
 #   name.regex     pattern=regex    the name matches, or with mode=reject does not
+#   pack.count         glob=*.nfo  min= and/or max=   files in the release directory, not in its subdirectories
+#   pack.subdir.count  subdir=Sample  glob=*.mkv  min= and/or max=   files in a subdirectory
+#   pack.forbidden     globs=*.exe *.url   no such file, in subdirectories neither
+#   pack.subdirs       allowed=Sample Subs CD[1-9]   no other subdirectories
+#   pack.archive       glob=*.rar *.r[0-9][0-9]  sizes=50, 100  max.volumes=99   volumes of each archive: all but the
+#                      last have the same size, one of sizes (in MiB, or in bytes with a B: 50000000B), and there are
+#                      not too many. sizes and max.volumes are optional
+# The pack.* checks run when the race is complete, see pack.settle in rulescheck.conf. Their globs are separated by
+# spaces and ignore case. They give no result while an upload runs, a slave with a file is offline or a file is missing.
 # A regex matches anywhere in the text unless it has ^ and $, and is case sensitive unless it starts with (?i).
+#
+#   media.resolution  map=1080p:1920x1080, ...     the width or the height of the video is the one of the tag
+#   media.codec       map=x264:AVC+x264, H264:AVC  the video format mediainfo names, and with + its writing library
+#   media.hdr         map=DV:dolbyvision, HDR:hdr  hdr (any), hdr10, hdr10plus, dolbyvision or hlg
+#   media.audio       multi=MULTi                  tags for at least two audio streams in different languages
+#                     map=FRENCH:French            tags for an audio stream in this language (name or ISO 639 code).
+#                                                  multi and map can be used together or alone
+#   media.framerate   allowed=23.976, 25           frame rate of the video
+#   media.bitrate     min=2000                     bit rate of the video in kb/s. Of a short sample it is only a guess
+#   media.container   allowed=Matroska             container format as mediainfo names it
+# The media.* checks compare the tags of the name with what the mediainfo plugin found in the sample or in an unpacked
+# file. A name without the tag passes. They give no result when there is no media data, when mediainfo did not print the
+# value, or when the media files of a release contradict each other. A tag with a dot (H.264) must be in a vocabulary.
 
 name=example-tv-hd
 version=2026-1
@@ -64,3 +87,28 @@ rule.4.check=name.group
 rule.4.pattern=^[A-Za-z0-9]{2,20}$
 rule.4.action=warn
 rule.4.message=Missing or malformed -GROUP suffix
+
+rule.5.id=P1
+rule.5.check=pack.count
+rule.5.glob=*.nfo
+rule.5.min=1
+rule.5.max=1
+rule.5.message=Exactly one NFO is expected
+
+rule.6.id=P2
+rule.6.check=pack.archive
+rule.6.glob=*.rar *.r[0-9][0-9]
+rule.6.sizes=50, 100
+rule.6.max.volumes=200
+rule.6.message=Archive volumes have an unexpected size or count
+
+rule.7.id=M1
+rule.7.check=media.resolution
+rule.7.map=720p:1280x720, 1080p:1920x1080, 2160p:3840x2160
+rule.7.action=warn
+rule.7.message=Resolution tag does not match the video stream
+
+rule.8.id=M2
+rule.8.check=media.codec
+rule.8.map=x264:AVC+x264, x265:HEVC+x265, H264:AVC, H.264:AVC, H265:HEVC, H.265:HEVC
+rule.8.message=Codec tag does not match the video stream

@@ -31,14 +31,52 @@ public class NukeItem {
     private final int _mult;
     private final boolean _isSubdir;
     private final boolean _debug;
+    private final Config _config;
+    private final long _created;
 
     public NukeItem(long time, DirectoryHandle dir, String reason, int mult, boolean isSubdir, boolean debug) {
+        this(time, dir, reason, mult, isSubdir, debug, null, 0L);
+    }
+
+    /**
+     * @param config  the type that made this item, null if not known
+     * @param created when the release directory was created, to tell it from another one with the same name
+     */
+    public NukeItem(long time, DirectoryHandle dir, String reason, int mult, boolean isSubdir, boolean debug,
+                    Config config, long created) {
         _time = time;
         _dir = dir;
         _reason = reason;
         _mult = mult;
         _isSubdir = isSubdir;
         _debug = debug;
+        _config = config;
+        _created = created;
+    }
+
+    public Config getConfig() {
+        return _config;
+    }
+
+    /**
+     * @return the type that alone decides about this item, see {@link Config#isHandOverOnly()}. Null for an item of the
+     * other types, which all share one item for a directory
+     */
+    public Class<? extends Config> getHandOverType() {
+        return _config != null && _config.isHandOverOnly() ? _config.getClass() : null;
+    }
+
+    /**
+     * @return whether the release directory was created after the one of the other item. The creation time of a
+     * directory only goes back, when something older is moved into it, so changing a release does not make it newer
+     */
+    boolean isNewerDirThan(NukeItem other) {
+        return _created > other._created;
+    }
+
+    /** @return this item, due at that time */
+    NukeItem dueAt(long time) {
+        return new NukeItem(time, _dir, _reason, _mult, _isSubdir, _debug, _config, _created);
     }
 
     public long getTime() {

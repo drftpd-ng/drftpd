@@ -87,7 +87,6 @@ class RuleSetLoaderTest {
             "vocab.a b=X                      | invalid vocabulary name",
             "exempt.groups=A,                 | empty item",
             "rule.1.action=ban                | unknown rule.1.action 'ban'",
-            "rule.1.action=nuke               | not available in this version",
             "rule.1.message=                  | is empty",
             "rule.1.min=3                     | unknown key 'rule.1.min' for name.required",
             "rule.2.id=N2                     | rule.2.check is missing",
@@ -105,7 +104,23 @@ class RuleSetLoaderTest {
     @TestFactory
     Stream<DynamicTest> badRuleIsReportedWithItsLine() {
         return TestTable.of(c -> badRuleIsReportedWithItsLine(c[0], c[1]),
-            "check=pack.count                              | unknown check 'pack.count'",
+            "check=pack.volumes                            | unknown check 'pack.volumes'",
+            "check=pack.count;min=1;glob=CD1/*.nfo         | '/' is not allowed",
+            "check=pack.forbidden;globs=[z-a]              | invalid glob",
+            "check=pack.subdirs;allowed=                   | is empty",
+            "check=pack.archive;glob=*.rar;sizes=50, big   | 'big' is not a size",
+            "check=pack.archive;glob=*.rar;sizes=0         | '0' is not a size",
+            "check=pack.archive;glob=*.rar;max.volumes=x   | max.volumes is not a number",
+            "check=media.codec;map=x264                    | 'x264' is not valid for media.codec",
+            "check=media.codec;map=x264:AVC+               | 'x264:AVC+' is not valid for media.codec",
+            "check=media.codec;map=x264:AVC, X264:HEVC     | 'X264' is listed twice",
+            "check=media.codec;map=H.264:AVC               | contains a separator",
+            "check=media.codec;map=:AVC                    | a tag is missing",
+            "check=media.resolution;map=720p:1280          | '720p:1280' is not valid",
+            "check=media.hdr;map=DV:dolby                  | 'DV:dolby' is not valid",
+            "check=media.framerate;allowed=25, fast        | 'fast' is not a frame rate",
+            "check=media.bitrate;min=2 Mb/s                | min is not a number",
+            "check=media.bitrate;min=1;action=nuke         | 'nuke' is not possible for media.bitrate",
             "check=name.order;classes=source, codec        | there is no vocab.codec",
             "check=name.order;classes=source, source       | listed twice",
             "check=name.regex;pattern=(                    | invalid regular expression",
@@ -142,6 +157,10 @@ class RuleSetLoaderTest {
         assertTrue(rejected("name=a\nversion=1\nbind.1=/A/*").getMessage().contains("no rules"));
         assertTrue(rejected(valid() + "rule.2.id=L\nrule.2.check=name.length").getMessage()
                 .contains("needs min or max"));
+        assertTrue(rejected(valid() + "rule.2.id=L\nrule.2.check=pack.count\nrule.2.glob=*").getMessage()
+                .contains("pack.count needs min or max"));
+        assertTrue(rejected(valid() + "rule.2.id=L\nrule.2.check=pack.count\nrule.2.min=1").getMessage()
+                .contains("glob is missing"));
     }
 
     @Test

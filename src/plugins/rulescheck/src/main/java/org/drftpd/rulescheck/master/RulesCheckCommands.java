@@ -26,7 +26,9 @@ import org.drftpd.master.usermanager.NoSuchUserException;
 import org.drftpd.master.usermanager.UserFileException;
 import org.drftpd.master.vfs.DirectoryHandle;
 import org.drftpd.master.vfs.ObjectNotValidException;
+import org.drftpd.rulescheck.master.metadata.RuleOverride;
 import org.drftpd.rulescheck.master.metadata.RuleViolation;
+import org.drftpd.rulescheck.master.metadata.RulesCheckResult;
 import org.drftpd.rulescheck.master.metadata.StageResult;
 import org.drftpd.rulescheck.master.rules.RegexBudget.NoResultException;
 import org.drftpd.rulescheck.master.rules.RuleSet;
@@ -36,6 +38,7 @@ import org.drftpd.rulescheck.master.rules.RuleSetRegistry.Slot;
 import java.io.FileNotFoundException;
 import java.util.ArrayDeque;
 import java.util.Deque;
+import java.util.Map;
 
 /**
  * SITE RULESET shows the rules of a directory, SITE RULESCHECK checks a release or a name.
@@ -63,7 +66,7 @@ public class RulesCheckCommands extends CommandInterface {
         try {
             set = manager.getRuleSet(path);
         } catch (NoResultException e) {
-            return new CommandResponse(550, "Cannot find the rule set of this directory: " + e.getMessage());
+            return noRuleSetFound(e);
         }
         if (set == null) {
             return new CommandResponse(200, "No rule set applies to " + RulesCheckManager.clean(path));
@@ -123,6 +126,9 @@ public class RulesCheckCommands extends CommandInterface {
             String parent = resolve(request.getCurrentDirectory(), nameAndPath.length > 1 ? nameAndPath[1] : "");
             return checkOnly(manager, (parent.equals("/") ? "" : parent) + "/" + nameAndPath[0]);
         }
+        if (option.equals("-override")) {
+            return override(manager, request, rest);
+        }
         boolean dryRun = option.equals("-n");
         String argument = dryRun ? rest : request.getArgument().trim();
         if (argument.isEmpty()) {
@@ -130,45 +136,114 @@ public class RulesCheckCommands extends CommandInterface {
         }
         DirectoryHandle dir;
         try {
-            dir = request.getCurrentDirectory().getDirectory(argument, request.getUserObject());
-        } catch (FileNotFoundException | ObjectNotValidException | NoSuchUserException | UserFileException e) {
-            return new CommandResponse(550, "No such directory: " + RulesCheckManager.clean(argument));
-        }
-        if (!RulesCheckManager.isRelease(dir)) {
-            return new CommandResponse(550, RulesCheckManager.clean(dir.getPath()) + " is not a release directory");
-        }
-        if (dryRun || !manager.getSettings().enabled()) {
-            return checkOnly(manager, dir.getPath());
+            dir = release(request, argument);
+        } catch (NoReleaseException e) {
+            return new CommandResponse(550, e.getMessage());
         }
         try {
-            return report(manager, dir.getPath(), manager.checkAndStore(dir, request.getUser()));
+            return report(manager, dir.getPath(), dryRun || !manager.getSettings().enabled() ? manager.checkAll(dir)
+                    : manager.checkAllAndStore(dir, request.getUser()));
+        } catch (NoResultException e) {
+            return noRuleSetFound(e);
         } catch (FileNotFoundException e) {
             return new CommandResponse(550, "No such directory: " + RulesCheckManager.clean(argument));
         }
     }
 
-    static CommandResponse checkOnly(RulesCheckManager manager, String path) {
-        try {
-            return report(manager, path, manager.checkName(path));
-        } catch (NoResultException e) {
-            return new CommandResponse(550, "Cannot find the rule set of this directory: " + e.getMessage());
+    private static class NoReleaseException extends Exception {
+        NoReleaseException(String message) {
+            super(message);
         }
     }
 
-    private static CommandResponse report(RulesCheckManager manager, String path, StageResult result) {
-        if (result == null) {
+    private static DirectoryHandle release(CommandRequest request, String argument) throws NoReleaseException {
+        DirectoryHandle dir;
+        try {
+            dir = request.getCurrentDirectory().getDirectory(argument, request.getUserObject());
+        } catch (FileNotFoundException | ObjectNotValidException | NoSuchUserException | UserFileException e) {
+            throw new NoReleaseException("No such directory: " + RulesCheckManager.clean(argument));
+        }
+        if (!RulesCheckManager.isRelease(dir)) {
+            throw new NoReleaseException(RulesCheckManager.clean(dir.getPath()) + " is not a release directory");
+        }
+        return dir;
+    }
+
+    /** SITE RULESCHECK -override &lt;dir&gt; &lt;rule id|all&gt; &lt;reason&gt; */
+    private CommandResponse override(RulesCheckManager manager, CommandRequest request, String arguments)
+            throws ImproperUsageException {
+        if (!checkCustomPermission(request, "override.perms", "=siteop")) {
+            return StandardCommandManager.genericResponse("RESPONSE_530_ACCESS_DENIED");
+        }
+        String[] words = arguments.split("\\s+", 3);
+        if (words.length < 3 || words[2].isBlank()) {
+            throw new ImproperUsageException();
+        }
+        try {
+            return override(manager, release(request, words[0]), words[1], request.getUser(), words[2]);
+        } catch (NoReleaseException e) {
+            return new CommandResponse(550, e.getMessage());
+        }
+    }
+
+    static CommandResponse override(RulesCheckManager manager, DirectoryHandle dir, String ruleId, String username,
+                                    String reason) {
+        String path = RulesCheckManager.clean(dir.getPath());
+        try {
+            String id = manager.override(dir, ruleId, username, reason);
+            if (id == null) {
+                return new CommandResponse(550, "No rule set of " + path + " has the rule "
+                        + RulesCheckManager.clean(ruleId) + ", see SITE RULESET " + path);
+            }
+            return new CommandResponse(200, (id.equals(RuleOverride.ALL) ? "All rules are" : "Rule " + id + " is")
+                    + " overridden for " + path);
+        } catch (NoResultException e) {
+            return noRuleSetFound(e);
+        } catch (FileNotFoundException e) {
+            return new CommandResponse(550, "No such directory: " + path);
+        }
+    }
+
+    static CommandResponse checkOnly(RulesCheckManager manager, String path) {
+        try {
+            StageResult result = manager.checkName(path);
+            return report(manager, path, result == null ? Map.of() : Map.of(RulesCheckResult.STAGE_NAME, result));
+        } catch (NoResultException e) {
+            return noRuleSetFound(e);
+        }
+    }
+
+    private static CommandResponse noRuleSetFound(NoResultException e) {
+        return new CommandResponse(550, "Cannot find the rule set of this directory: " + e.getMessage());
+    }
+
+    static CommandResponse report(RulesCheckManager manager, String path, Map<String, StageResult> results) {
+        if (results.isEmpty()) {
             return new CommandResponse(200, "No rule set applies to " + RulesCheckManager.clean(path));
         }
+        RulesCheckResult found = null;
+        try {
+            found = RulesCheckManager.stored(new DirectoryHandle(path));
+        } catch (FileNotFoundException | ClassCastException e) {
+            // only a name to try
+        }
+        RulesCheckResult stored = found;
         CommandResponse response = StandardCommandManager.genericResponse("RESPONSE_200_COMMAND_OK");
         response.addComment(RulesCheckManager.clean(path));
-        response.addComment("Rule set " + result.getRuleSet() + ", version " + result.getVersion() + ": name "
-                + result.getStatus());
-        for (RuleViolation violation : result.getViolations()) {
-            response.addComment(violation);
-        }
-        if (!result.getUnknownRules().isEmpty()) {
-            response.addComment("No result: " + String.join(", ", result.getUnknownRules()));
-        }
+        results.forEach((stage, result) -> {
+            response.addComment("Rule set " + result.getRuleSet() + ", version " + result.getVersion() + ": " + stage
+                    + " " + result.getStatus());
+            for (RuleViolation violation : result.getViolations()) {
+                RuleOverride override = stored == null ? null : stored.getOverride(result, violation);
+                response.addComment(violation + (violation.getLimit() == null ? ""
+                        : ", weaker than the rule says: " + violation.getLimit())
+                        + (override == null ? "" : ", overridden by " + override.getUsername() + ": "
+                        + override.getReason()));
+            }
+            if (!result.getUnknownRules().isEmpty()) {
+                response.addComment("No result: " + String.join(", ", result.getUnknownRules()));
+            }
+        });
         addDisabledNote(manager, response);
         return response;
     }

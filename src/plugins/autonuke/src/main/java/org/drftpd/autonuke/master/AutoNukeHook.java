@@ -54,43 +54,53 @@ public class AutoNukeHook {
             logger.error("Failed getting DirectoryHandle for {}", request.getArgument(), e);
             return;
         }
-        // Get section for this mkd
+        if (isEligible(newDir)) {
+            // Dir valid, add it to queue
+            DirsToCheck.getDirsToCheck().add(newDir);
+        }
+    }
+
+    /**
+     * @return whether autonuke looks at this directory: a release directory (in the section, or in a dated directory of
+     * it) that autonuke.conf does not exclude
+     */
+    public static boolean isEligible(DirectoryHandle newDir) {
+        // Get section for this directory
         SectionInterface section = GlobalContext.getGlobalContext().getSectionManager().lookup(newDir);
         // Section globaly excluded?
-        if (AutoNukeSettings.getSettings().getExcludedSections().contains(section)) return;
+        if (AutoNukeSettings.getSettings().getExcludedSections().contains(section)) return false;
         // Dir globaly excluded?
-        if (newDir.getName().matches(AutoNukeSettings.getSettings().getExcludedDirs())) return;
+        if (newDir.getName().matches(AutoNukeSettings.getSettings().getExcludedDirs())) return false;
         // Check if parent dir is section root or root of a dated dir, if not return
         try {
             if (section instanceof DatedSection) {
                 // Parents parent dir same as base directory?
                 if (!section.getBaseDirectory().equals(newDir.getParent().getParent())) {
                     // Not a release dir
-                    return;
+                    return false;
                 }
             } else {
                 if (!section.getBaseDirectory().equals(newDir.getParent())) {
                     // Not a release dir
-                    return;
+                    return false;
                 }
             }
         } catch (Exception e) {
             // Unable to check if this is a release dir or not
-            return;
+            return false;
         }
         // return if any matching sub directories exist in _excludeSubDirs
         try {
             for (DirectoryHandle subDir : newDir.getDirectoriesUnchecked()) {
                 if (subDir.getName().matches(AutoNukeSettings.getSettings().getExcludedSubDirs())) {
-                    return;
+                    return false;
                 }
             }
         } catch (FileNotFoundException e) {
             logger.warn("AutoNuke doMKDPostHook: FileNotFoundException - {}", newDir.getName());
-            return;
+            return false;
         }
-        // Dir valid, add it to queue
-        DirsToCheck.getDirsToCheck().add(newDir);
+        return true;
     }
 
     @CommandHook(commands = {"doRMD", "doSITE_WIPE"}, priority = 10, type = HookType.POST)

@@ -52,6 +52,10 @@ public final class Vocabulary {
         return _classes.contains(wordClass);
     }
 
+    boolean hasWord(List<String> parts) {
+        return _classByWord.containsKey(key(parts));
+    }
+
     /** @return the longest word starting at this token, null if there is none */
     Match matchAt(List<String> tokens, int start) {
         for (int n = Math.min(_maxTokens, tokens.size() - start); n > 0; n--) {

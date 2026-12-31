@@ -107,33 +107,11 @@ public abstract class Config {
      * @return true if dir has been processed by this config, else false
      */
     public boolean handleDirectory(ConfigData configData, DirectoryHandle dir) {
-        SectionInterface section = GlobalContext.getGlobalContext().getSectionManager().lookup(dir);
-        if (!_sections.contains(section)) {
+        if (!appliesTo(dir)) {
             return true;
         }
-        if (section instanceof DatedSection) {
-            if (_dated.containsKey(section.getName())) {
-                int days_back = _dated.get(section.getName());
-                if (days_back > 0) {
-                    SimpleDatePattern smf = SimpleDatePattern.of(_dated_format);
-                    Instant date = Instant.now();
-                    boolean datedDirValid = false;
-                    for (int i = days_back; i > 0; i--) {
-                        if (dir.getParent().getName().equals(smf.format(date))) {
-                            // Dated dir valid, set true and break
-                            datedDirValid = true;
-                        }
-                        date = date.minus(1, ChronoUnit.DAYS);
-                    }
-                    if (!datedDirValid) {
-                        // Dated day not valid, skip check
-                        return true;
-                    }
-                }
-            }
-        }
         try {
-            if (System.currentTimeMillis() > dir.lastModified() + _max_age) {
+            if (isTooOld(dir)) {
                 return true;
             }
             if (System.currentTimeMillis() > dir.lastModified() + _min_age) {
@@ -154,6 +132,80 @@ public abstract class Config {
             return true;
         }
         return false;
+    }
+
+    /** @return whether x.section and x.dated include this directory */
+    protected boolean appliesTo(DirectoryHandle dir) {
+        SectionInterface section = GlobalContext.getGlobalContext().getSectionManager().lookup(dir);
+        if (!_sections.contains(section)) {
+            return false;
+        }
+        if (section instanceof DatedSection) {
+            if (_dated.containsKey(section.getName())) {
+                int days_back = _dated.get(section.getName());
+                if (days_back > 0) {
+                    SimpleDatePattern smf = SimpleDatePattern.of(_dated_format);
+                    Instant date = Instant.now();
+                    boolean datedDirValid = false;
+                    for (int i = days_back; i > 0; i--) {
+                        if (dir.getParent().getName().equals(smf.format(date))) {
+                            // Dated dir valid, set true and break
+                            datedDirValid = true;
+                        }
+                        date = date.minus(1, ChronoUnit.DAYS);
+                    }
+                    if (!datedDirValid) {
+                        // Dated day not valid, skip check
+                        return false;
+                    }
+                }
+            }
+        }
+        return true;
+    }
+
+    /** @return whether x.maxage is over: the directory is not checked any more */
+    protected boolean isTooOld(DirectoryHandle dir) throws FileNotFoundException {
+        return System.currentTimeMillis() > dir.lastModified() + _max_age;
+    }
+
+    /**
+     * A plugin can bring a type that only looks at the directories that plugin hands over (with
+     * {@link DirsToCheck#handOver}), and that alone decides about them: other types never see them, and right before the
+     * nuke only this type is asked again, with its section, dated and maxage.
+     *
+     * @return false for the types that look at every new directory. Before the nuke all of these are asked again,
+     * whatever their sections and delays, and the first one that finds something names the reason
+     */
+    public boolean isHandOverOnly() {
+        return false;
+    }
+
+    /**
+     * Asks this type again right before the nuke.
+     *
+     * @param item the item whose time has come
+     * @return the item as it is now. Its time stays, whatever changed in the directory, or an uploader could postpone
+     * the nuke for ever. Only another directory with the same name, made later, gets the time of a new item. Null if it
+     * is not nuked
+     */
+    NukeItem checkAgain(NukeItem item, DirectoryHandle dir) {
+        try {
+            if (!appliesTo(dir) || isTooOld(dir)) {
+                return null;
+            }
+            ConfigData data = new ConfigData();
+            checkDirectory(data, dir);
+            NukeItem now = data.getNukeItem();
+            if (now == null) {
+                return null;
+            }
+            return now.dueAt(now.isNewerDirThan(item)
+                    ? Math.max(now.getTime(), dir.lastModified() + _min_age + 1) : item.getTime());
+        } catch (FileNotFoundException e) {
+            logger.debug("{} is gone", dir.getPath(), e);
+            return null;
+        }
     }
 
     public void checkDirectory(ConfigData configData, DirectoryHandle dir) {
@@ -187,13 +239,28 @@ public abstract class Config {
         if (!process(configData, dir)) {
             NukeItem ni;
             try {
-                ni = new NukeItem(dir.lastModified() + _nuke_delay, dir, _nuke_reason, _nuke_mult, isSubdir, _debug);
+                ni = new NukeItem(dir.lastModified() + _nuke_delay, dir, reasonFor(configData, dir), _nuke_mult, isSubdir, _debug, this,
+                        (isSubdir ? dir.getParent() : dir).creationTime());
             } catch (FileNotFoundException e) {
                 logger.warn("", e);
                 return;
             }
             configData.setNukeItem(ni);
         }
+    }
+
+    /**
+     * The reason of the nuke. Called after {@link #process} returned false, with the same arguments.
+     *
+     * @return x.nuke.reason; a type can name a reason of its own
+     */
+    protected String reasonFor(ConfigData configData, DirectoryHandle dir) {
+        return _nuke_reason;
+    }
+
+    /** @return whether the section of the directory is one of x.section and not excluded */
+    protected boolean coversSection(DirectoryHandle dir) {
+        return _sections.contains(GlobalContext.getGlobalContext().getSectionManager().lookup(dir));
     }
 
     public abstract boolean process(ConfigData configData, DirectoryHandle dir);

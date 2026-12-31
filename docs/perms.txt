@@ -41,6 +41,10 @@ downloadinc	/site/*			=siteop -uploader
 # who is exempt from the ban on deleting or wiping files inside a release that is complete
 # (zipscript; no line = no restriction, !* = nobody is exempt)
 deletecomplete	/site/*			=siteop
+
+# whose releases are checked by the rules check (rulescheck plugin) but never nuked by it
+# (no line = nobody is exempt)
+rulescheckexempt	/site/*			=siteop
 ----------------------------------------------------
 
 ex. The following denys users the ability to make a directory in the root directory.

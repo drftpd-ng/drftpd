@@ -1,5 +1,8 @@
-# Release rules check: compares the names of new releases with rules you write, when the directory is made and on
-# SITE PRE. It only reports. Nothing is refused, deleted or nuked.
+# Release rules check: compares releases with rules you write: the name when the directory is made, on SITE PRE and
+# after a rename, the packaging when the race is complete, and what mediainfo found in the sample (needs extensions= in
+# mediainfo.conf).
+# By default it only reports. Nothing is ever refused or deleted, and only rules with action=nuke can nuke, when
+# actions.max is nuke and autonuke.conf has a RulesCheck type.
 
 # Off until this is true and at least one rule set is listed. SITE RULESCHECK -name and -n work while it is off, to
 # try your rules first.
@@ -7,12 +10,35 @@ enabled=false
 
 # Rule set files in config/plugins/rulescheck/. A release is checked against the first one with a binding that matches.
 # example-tv-hd.rules.dist explains the format: copy it to a name of your own.
+# SITE RULESET -status shows files and lines that are not valid.
 #ruleset.1=example-tv-hd.rules
 
 # Strongest action taken, whatever the rules say:
 #  info - store the result, write logs/rulescheck.log, announce (type rules.fail in irc.announce.conf)
 #  warn - as info, and tell the user in the FTP reply
+#  nuke - as warn, and have autonuke nuke the release after its delay (needs x.type=RulesCheck in autonuke.conf, and
+#         user and debug set there). SITE APPROVE and SITE RULESCHECK -override keep a release. Nothing is nuked when a
+#         check gave no result, or while a rule file is rejected
 actions.max=warn
+
+# Minutes (0 to 1440) between the end of the race and the final result of the pack.* rules: the NFO and the sample often
+# come last. It waits longer while files are still added, an upload runs, a file is on a slave that is offline or the
+# release is not complete any more. Until then the result is provisional and not announced. The releases that wait are
+# kept in userdata/rulescheck.json, also over a restart.
+# The race is complete when the last file of the SFV arrives. Zip releases need stor.zip.integrity.check.enabled=true in
+# zipscript.conf. In other cases (SFV uploaded last, no SFV) use SITE RULESCHECK <dir>.
+pack.settle=10
+
+# Announce the provisional result at the end of the race too
+pack.announce.provisional=false
+
+# Entry with the result in the listing of a release, as [RULES: tv-hd 2026-1 | 2 warn], and whether it is a directory or
+# a file. The text is in themes/ftp/rulescheck.list.theme
+bar.enabled=false
+bar.directory=true
+
+# Most releases waiting for a check. More are not checked, with a line in the master log.
+queue.max=1000
 
 # Rules named in one announce, then "+N more"
 announce.max.rules=3

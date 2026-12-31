@@ -20,9 +20,11 @@ package org.drftpd.rulescheck.master;
 import org.drftpd.master.GlobalContext;
 import org.drftpd.master.commands.CommandResponse;
 import org.drftpd.master.sections.def.SectionManager;
+import org.drftpd.master.util.ReplacerUtils;
 import org.drftpd.master.vfs.DirectoryHandle;
 import org.drftpd.rulescheck.master.metadata.StageResult;
 import org.drftpd.rulescheck.master.rules.RuleAction;
+import org.drftpd.rulescheck.master.rules.RuleFileException;
 import org.drftpd.rulescheck.master.rules.RuleLimits;
 import org.drftpd.rulescheck.master.rules.RuleSetLoader;
 import org.drftpd.zipscript.master.RaceNameMasker;
@@ -34,10 +36,12 @@ import org.junit.jupiter.api.io.TempDir;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -172,13 +176,35 @@ class RulesCheckManagerTest {
         cfg.setProperty("ruleset.3", "../../perms.rules");
         cfg.setProperty("ruleset.4", "two.rules");
         cfg.setProperty("ruleset.5", "notes.txt");
-        cfg.setProperty("actions.max", "nuke");
+        cfg.setProperty("ruleset.01", "one.rules");
+        cfg.setProperty("actions.max", "nukes");
         cfg.setProperty("limits.rules", "-1");
         cfg.setProperty("limits.regex.millis", "x");
         settings = RulesCheckSettings.read(cfg);
-        assertEquals(List.of("two.rules", "ten.rules"), settings.files());
+        assertEquals(List.of("two.rules", "ruleset.3=../../perms.rules", "ruleset.5=notes.txt", "ten.rules",
+                "ruleset.01"), settings.files());
+        assertEquals(Set.of("ruleset.3=../../perms.rules", "ruleset.5=notes.txt", "ruleset.01"),
+                settings.invalid().keySet());
         assertEquals(RuleAction.WARN, settings.maxAction());
         assertEquals(RuleLimits.DEFAULT, settings.limits());
+
+        cfg.setProperty("actions.max", "Nuke");
+        assertEquals(RuleAction.NUKE, RulesCheckSettings.read(cfg).maxAction());
+    }
+
+    @Test
+    void anInvalidLineIsARejectedRuleSet() throws Exception {
+        Properties cfg = new Properties();
+        cfg.setProperty("ruleset.1", "../tv.rules");
+        List<String> asked = new ArrayList<>();
+        _manager.load(RulesCheckSettings.read(cfg), name -> {
+            asked.add(name);
+            throw new RuleFileException(name, 0, "test");
+        });
+        assertEquals(List.of(), asked, "the file is never opened");
+        assertEquals(List.of("ruleset.1=../tv.rules: DISABLED - ruleset.1=../tv.rules: expected the name of a .rules"
+                        + " file in config/plugins/rulescheck", "The rules check is off (enabled=false in"
+                        + " rulescheck.conf)"), comments(RulesCheckCommands.status(_manager)));
     }
 
     @Test
@@ -243,6 +269,16 @@ class RulesCheckManagerTest {
 
         load(RULES, "info");
         assertEquals(RulesCheckAnnouncer.KEY_INFO, RulesCheckAnnouncer.themeKey(_manager.checkName("/TV/Show")));
+
+        env.clear();
+        env.put("bold", "${b}");
+        RulesCheckAnnouncer.fillResult(env, _manager.checkName("/TV/Show.${path}"), 3);
+        RulesCheckAnnouncer.fillPath(env, "/TV/${user}$${ruleid}", "TV", "${bold}");
+        RulesCheckAnnouncer.fillUser(env, "${action}", "$", new RaceNameMasker(new Properties()), "TV");
+        assertEquals("/TV/${user}$${ruleid} ${bold} ${action} $ I, W",
+                ReplacerUtils.jprintf("${path} ${sectioncolor} ${user} ${group} ${ruleid}", env));
+        assertEquals("a ${message} b", ReplacerUtils.jprintf("a ${x} b",
+                Map.of("x", RulesCheckAnnouncer.escape("${message}"))));
 
         Properties hide = new Properties();
         hide.setProperty("hideuser.enabled", "true");

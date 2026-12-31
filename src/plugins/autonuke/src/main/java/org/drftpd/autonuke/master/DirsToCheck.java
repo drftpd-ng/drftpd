@@ -29,6 +29,11 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 public class DirsToCheck {
     private static DirsToCheck ref;
     private final ConcurrentLinkedQueue<DirectoryHandle> _dirsToCheck;
+    private final ConcurrentLinkedQueue<HandOver> _handedOver = new ConcurrentLinkedQueue<>();
+
+    /** A directory that only this type looks at, see {@link Config#isHandOverOnly()} */
+    public record HandOver(DirectoryHandle dir, Class<? extends Config> type) {
+    }
 
     private DirsToCheck() {
         _dirsToCheck = new ConcurrentLinkedQueue<>();
@@ -51,6 +56,16 @@ public class DirsToCheck {
 
     public void del(String path) {
         _dirsToCheck.removeIf(dir -> dir.getPath().equals(path));
+        _handedOver.removeIf(handOver -> handOver.dir().getPath().equals(path));
+    }
+
+    /** Has a directory checked by the entries of this type in autonuke.conf, and by no other type */
+    public void handOver(DirectoryHandle dir, Class<? extends Config> type) {
+        _handedOver.add(new HandOver(dir, type));
+    }
+
+    public ConcurrentLinkedQueue<HandOver> getHandedOver() {
+        return _handedOver;
     }
 
     public int clear() {

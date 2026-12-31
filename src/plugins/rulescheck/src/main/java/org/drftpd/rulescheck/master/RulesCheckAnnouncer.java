@@ -36,6 +36,8 @@ import org.drftpd.rulescheck.master.metadata.StageResult;
 import org.drftpd.rulescheck.master.rules.RuleAction;
 import org.drftpd.zipscript.master.RaceNameMasker;
 
+import java.util.Arrays;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -43,12 +45,16 @@ import java.util.ResourceBundle;
 import java.util.stream.Collectors;
 
 /**
- * Announces releases that fail the rules check, one line per release (announce type rules.fail).
+ * Announces releases that fail the rules check, one line per release: announce type rules.nuke when a nuke is
+ * queued and that type has a line of its own for the path, otherwise rules.fail.
  */
 public class RulesCheckAnnouncer extends AbstractAnnouncer {
 
     public static final String ANNOUNCE_TYPE = "rules.fail";
 
+    public static final String ANNOUNCE_TYPE_NUKE = "rules.nuke";
+
+    static final String KEY_NUKE = "rulescheck.fail.nuke";
     static final String KEY_INFO = "rulescheck.fail.info";
     static final String KEY_WARN = "rulescheck.fail.warn";
 
@@ -71,7 +77,7 @@ public class RulesCheckAnnouncer extends AbstractAnnouncer {
 
     @Override
     public String[] getEventTypes() {
-        return new String[]{ANNOUNCE_TYPE};
+        return new String[]{ANNOUNCE_TYPE, ANNOUNCE_TYPE_NUKE};
     }
 
     @Override
@@ -82,7 +88,7 @@ public class RulesCheckAnnouncer extends AbstractAnnouncer {
     @EventSubscriber
     public void onRulesCheckEvent(RulesCheckEvent event) {
         DirectoryHandle dir = event.getDirectory();
-        AnnounceWriter writer = _config.getPathWriter(ANNOUNCE_TYPE, dir);
+        AnnounceWriter writer = writer(_config, event.getResult(), dir);
         RulesCheckManager manager = RulesCheckManager.getManager();
         if (writer == null || manager == null) {
             return;
@@ -97,37 +103,64 @@ public class RulesCheckAnnouncer extends AbstractAnnouncer {
         Map<String, Object> env = new HashMap<>(SiteBot.GLOBAL_ENV);
         fillResult(env, event.getResult(), manager.getSettings().announceMaxRules());
         fillUser(env, event.getUsername(), group, RaceNameMasker.load(), RaceNameMasker.sectionOf(dir));
-        env.put("stage", event.getStage());
-        env.put("path", writer.getPath(dir));
-        env.put("section", writer.getSectionName(dir));
-        env.put("sectioncolor", GlobalContext.getGlobalContext().getSectionManager().lookup(dir).getColor());
+        fillPath(env, writer.getPath(dir), writer.getSectionName(dir),
+                GlobalContext.getGlobalContext().getSectionManager().lookup(dir).getColor());
+        env.put("stage", StageResult.PROVISIONAL.equals(event.getResult().getStatus())
+                ? event.getStage() + " (provisional)" : event.getStage());
         sayOutput(ReplacerUtils.jprintf(themeKey(event.getResult()), env, _bundle), writer);
+    }
+
+    /**
+     * @return where the result is announced, null for nowhere. The default type does not count for rules.nuke: a nuke
+     * must not appear in the default channel when rules.fail has another one, or is off
+     */
+    static AnnounceWriter writer(AnnounceConfig config, StageResult result, DirectoryHandle dir) {
+        AnnounceWriter writer = strongest(result) == RuleAction.NUKE
+                ? config.getOwnPathWriter(ANNOUNCE_TYPE_NUKE, dir) : null;
+        return writer != null ? writer : config.getPathWriter(ANNOUNCE_TYPE, dir);
+    }
+
+    /** Names are chosen by users: a variable in one is text, and is not replaced in the announce */
+    static String escape(String value) {
+        return value == null ? null : value.replace("${", "$${");
+    }
+
+    static void fillPath(Map<String, Object> env, String path, String section, String color) {
+        env.put("path", escape(path));
+        env.put("section", escape(section));
+        env.put("sectioncolor", color);
     }
 
     /** The user and group are masked as configured by hideuser.* in zipscript.conf */
     static void fillUser(Map<String, Object> env, String user, String group, RaceNameMasker masker, String section) {
-        env.put("user", masker.user(user, group, section));
-        env.put("group", masker.groupOf(user, group, section));
+        env.put("user", escape(masker.user(user, group, section)));
+        env.put("group", escape(masker.groupOf(user, group, section)));
     }
 
     static void fillResult(Map<String, Object> env, StageResult result, int maxRules) {
         List<RuleViolation> shown = result.getViolations().stream().limit(maxRules).toList();
         int more = result.getViolations().size() - shown.size();
         String suffix = more > 0 ? " +" + more + " more" : "";
-        env.put("ruleset", result.getRuleSet());
-        env.put("version", result.getVersion());
-        env.put("action", isWarning(result) ? RuleAction.WARN.configName() : RuleAction.INFO.configName());
+        env.put("ruleset", escape(result.getRuleSet()));
+        env.put("version", escape(result.getVersion()));
+        env.put("action", strongest(result).configName());
         env.put("ruleid", shown.stream().map(RuleViolation::getRuleId).collect(Collectors.joining(", ")) + suffix);
-        env.put("message", shown.stream()
+        env.put("message", escape(shown.stream()
                 .map(v -> v.getMessage() + (v.getDetail().isEmpty() ? "" : " (" + v.getDetail() + ")"))
-                .collect(Collectors.joining("; ")) + suffix);
+                .collect(Collectors.joining("; ")) + suffix));
     }
 
     static String themeKey(StageResult result) {
-        return isWarning(result) ? KEY_WARN : KEY_INFO;
+        return switch (strongest(result)) {
+            case NUKE -> KEY_NUKE;
+            case WARN -> KEY_WARN;
+            case INFO -> KEY_INFO;
+        };
     }
 
-    private static boolean isWarning(StageResult result) {
-        return result.getViolations().stream().anyMatch(v -> RuleAction.WARN.configName().equals(v.getAction()));
+    private static RuleAction strongest(StageResult result) {
+        return Arrays.stream(RuleAction.values())
+                .filter(a -> result.getViolations().stream().anyMatch(v -> a.configName().equals(v.getAction())))
+                .max(Comparator.naturalOrder()).orElse(RuleAction.INFO);
     }
 }

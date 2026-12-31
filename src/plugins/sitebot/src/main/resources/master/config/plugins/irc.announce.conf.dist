@@ -274,3 +274,9 @@ store.path.1.regex=true
 #rules.fail.path.1.destination=public
 #rules.fail.section.1=*
 #rules.fail.section.1.destination=public
+# The same for releases the rules check has queued for a nuke. Without these lines they are announced as rules.fail
+#  (the default.* entries are not used for them). The destination null silences only the nukes.
+#rules.nuke.path.1=/path/subpath/*
+#rules.nuke.path.1.destination=public
+#rules.nuke.section.1=*
+#rules.nuke.section.1.destination=public

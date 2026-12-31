@@ -68,7 +68,18 @@ public class NukeTask extends SafeTimerTask {
                     continue;
                 }
 
-                NukeItem updatedNI = AutoNukeManager.getANC().getConfigChain().simpleConfigCheck(dir);
+                ConfigChain chain = AutoNukeManager.getANC().getConfigChain();
+                NukeItem updatedNI;
+                if (ni.getHandOverType() == null) {
+                    updatedNI = chain.simpleConfigCheck(dir);
+                } else {
+                    updatedNI = chain.checkAgain(ni, dir);
+                    if (updatedNI != null && !isApproved && System.currentTimeMillis() < updatedNI.getTime()) {
+                        // Another directory with the same name, it has a delay of its own
+                        DirsToNuke.getDirsToNuke().replace(ni, updatedNI);
+                        continue;
+                    }
+                }
                 if (updatedNI != null && !isApproved) {
                     // Dir still not ok and not approved, nuke it!
                     if (AutoNukeSettings.getSettings().debug() || updatedNI.debug()) {

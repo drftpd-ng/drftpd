@@ -29,13 +29,15 @@ public class RuleViolation implements Serializable {
     private String _action;
     private String _message;
     private String _detail;
+    /** Null when the action is the one of the rule; also in results stored before this field existed */
+    private String _limit;
 
     /** For the json reader */
     public RuleViolation() {
     }
 
     /**
-     * @param action  the action taken (info, warn), after actions.max
+     * @param action  the action taken (info, warn, nuke), after actions.max
      * @param message the text of the rule
      * @param detail  what is wrong in this release
      */
@@ -44,6 +46,21 @@ public class RuleViolation implements Serializable {
         _action = action;
         _message = message;
         _detail = detail;
+    }
+
+    /**
+     * @param limit why the action is weaker than the one of the rule
+     * @return a copy with this action
+     */
+    public RuleViolation limitedTo(String action, String limit) {
+        RuleViolation copy = new RuleViolation(_ruleId, action, _message, _detail);
+        copy._limit = limit;
+        return copy;
+    }
+
+    /** @return why the action is weaker than the one of the rule, null if it is not */
+    public String getLimit() {
+        return _limit;
     }
 
     public String getRuleId() {

@@ -26,7 +26,9 @@ public enum RuleAction {
     /** Stored, logged and announced (when the announce type is configured) */
     INFO,
     /** As INFO, plus a comment in the FTP reply */
-    WARN;
+    WARN,
+    /** As WARN, plus a delayed nuke by the autonuke plugin */
+    NUKE;
 
     /** @return the weaker of the two */
     public RuleAction atMost(RuleAction max) {
