@@ -32,6 +32,7 @@ import org.drftpd.master.exceptions.SlaveUnavailableException;
 import org.drftpd.master.permissions.GlobPathPermission;
 import org.drftpd.master.permissions.Permission;
 import org.drftpd.master.usermanager.User;
+import org.drftpd.master.network.BaseFtpConnection;
 import org.drftpd.master.vfs.DirectoryHandle;
 import org.drftpd.master.vfs.FileHandle;
 import org.drftpd.zipscript.common.sfv.SFVInfo;

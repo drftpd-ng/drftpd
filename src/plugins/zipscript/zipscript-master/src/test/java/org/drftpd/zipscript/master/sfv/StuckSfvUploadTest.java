@@ -91,12 +91,14 @@ class StuckSfvUploadTest {
         CompletableFuture<Void> locked = new CompletableFuture<>();
         CompletableFuture<Void> release = new CompletableFuture<>();
         // like receiveFile() and sendFile() while the slave does not answer
-        Thread holder = Thread.ofPlatform().daemon().start(() -> {
+        Thread holder = new Thread(() -> {
             synchronized (other) {
                 locked.complete(null);
                 release.join();
             }
         });
+        holder.setDaemon(true);
+        holder.start();
         try {
             locked.get(10, TimeUnit.SECONDS);
             assertFalse(assertTimeoutPreemptively(Duration.ofSeconds(5),
