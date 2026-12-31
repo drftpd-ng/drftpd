@@ -39,40 +39,40 @@ public class HostMaskTest {
     @Test
     public void testMatchesHost() throws Exception {
         HostMask h = new HostMask("*@1.1.1.1");
-        assertTrue(h.matchesHost(InetAddress.getByName("1.1.1.1")));
-        assertFalse(h.matchesHost(InetAddress.getByName("1.1.1.2")));
+        assertTrue(h.matchesHost(ip("1.1.1.1")));
+        assertFalse(h.matchesHost(ip("1.1.1.2")));
         h = new HostMask("1.*.*.*");
-        assertTrue(h.matchesHost(InetAddress.getByName("1.2.3.4")));
-        assertFalse(h.matchesHost(InetAddress.getByName("2.2.3.4")));
+        assertTrue(h.matchesHost(ip("1.2.3.4")));
+        assertFalse(h.matchesHost(ip("2.2.3.4")));
         h = new HostMask("5.*.7.8");
-        assertTrue(h.matchesHost(InetAddress.getByName("5.6.7.8")));
-        assertFalse(h.matchesHost(InetAddress.getByName("6.6.7.8")));
+        assertTrue(h.matchesHost(ip("5.6.7.8")));
+        assertFalse(h.matchesHost(ip("6.6.7.8")));
         h = new HostMask("9.10.*.12");
-        assertTrue(h.matchesHost(InetAddress.getByName("9.10.11.12")));
-        assertFalse(h.matchesHost(InetAddress.getByName("9.10.11.5")));
+        assertTrue(h.matchesHost(ip("9.10.11.12")));
+        assertFalse(h.matchesHost(ip("9.10.11.5")));
     }
 
-    /** An IPv6 address with a fixed host name, so matching doesn't do a reverse DNS lookup. */
-    private static InetAddress v6(String literal) throws Exception {
+    /** An address with a fixed host name: a mask that doesn't match the address asks for the name (reverse DNS). */
+    private static InetAddress ip(String literal) throws Exception {
         return InetAddress.getByAddress("host.invalid", InetAddress.getByName(literal).getAddress());
     }
 
     @Test
     public void testMatchesIPv6ShortForm() throws Exception {
-        assertTrue(new HostMask("*@::1").matchesHost(v6("::1")));
-        assertTrue(new HostMask("*@2001:db8::1").matchesHost(v6("2001:db8:0:0:0:0:0:1")));
-        assertTrue(new HostMask("*@2001:db8:1:2:*").matchesHost(v6("2001:db8:1:2::5")));
-        assertFalse(new HostMask("*@2001:db8:1:2:*").matchesHost(v6("2001:db8:1:3::5")));
-        assertFalse(new HostMask("*@2001:db8::1").matchesHost(v6("2001:db8::2")));
+        assertTrue(new HostMask("*@::1").matchesHost(ip("::1")));
+        assertTrue(new HostMask("*@2001:db8::1").matchesHost(ip("2001:db8:0:0:0:0:0:1")));
+        assertTrue(new HostMask("*@2001:db8:1:2:*").matchesHost(ip("2001:db8:1:2::5")));
+        assertFalse(new HostMask("*@2001:db8:1:2:*").matchesHost(ip("2001:db8:1:3::5")));
+        assertFalse(new HostMask("*@2001:db8::1").matchesHost(ip("2001:db8::2")));
     }
 
     @Test
     public void testMatchesIPv6LongFormStillWorks() throws Exception {
         // Masks written in Java's full form, as shown in #19, keep working
-        assertTrue(new HostMask("*@0:0:0:0:0:0:0:1").matchesHost(v6("::1")));
+        assertTrue(new HostMask("*@0:0:0:0:0:0:0:1").matchesHost(ip("::1")));
         // A prefix whose zero groups the short form compresses only matches the long form:
         // 2001:db8:0:0:1:0:0:5 is "2001:db8::1:0:0:5" in short form
-        assertTrue(new HostMask("*@2001:db8:0:0:*").matchesHost(v6("2001:db8:0:0:1:0:0:5")));
+        assertTrue(new HostMask("*@2001:db8:0:0:*").matchesHost(ip("2001:db8:0:0:1:0:0:5")));
     }
 
     @Test
@@ -82,23 +82,23 @@ public class HostMaskTest {
 
     @Test
     public void testMatchesRange() throws Exception {
-        assertTrue(new HostMask("*@10.0.0.0/22").matchesHost(InetAddress.getByName("10.0.3.255")));
-        assertFalse(new HostMask("*@10.0.0.0/22").matchesHost(InetAddress.getByName("10.0.4.0")));
-        assertTrue(new HostMask("ident@2001:db8:1:200::/56").matchesHost(v6("2001:db8:1:2ff::5")));
-        assertFalse(new HostMask("ident@2001:db8:1:200::/56").matchesHost(v6("2001:db8:1:300::5")));
+        assertTrue(new HostMask("*@10.0.0.0/22").matchesHost(ip("10.0.3.255")));
+        assertFalse(new HostMask("*@10.0.0.0/22").matchesHost(ip("10.0.4.0")));
+        assertTrue(new HostMask("ident@2001:db8:1:200::/56").matchesHost(ip("2001:db8:1:2ff::5")));
+        assertFalse(new HostMask("ident@2001:db8:1:200::/56").matchesHost(ip("2001:db8:1:300::5")));
     }
 
     @Test
     public void testInvalidRangeMatchesNothing() throws Exception {
-        assertFalse(new HostMask("*@10.0.0.0/33").matchesHost(InetAddress.getByName("10.0.0.0")));
-        assertFalse(new HostMask("*@*/0").matchesHost(InetAddress.getByName("10.0.0.0")));
+        assertFalse(new HostMask("*@10.0.0.0/33").matchesHost(ip("10.0.0.0")));
+        assertFalse(new HostMask("*@*/0").matchesHost(ip("10.0.0.0")));
     }
 
     @Test
     public void testHostNameMasks() throws Exception {
         assertTrue(new HostMask("*@*.example.com").matchesHost(
                 InetAddress.getByAddress("a.example.com", new byte[]{1, 2, 3, 4})));
-        assertFalse(new HostMask("*@*.example.com").matchesHost(v6("::1")));
+        assertFalse(new HostMask("*@*.example.com").matchesHost(ip("::1")));
     }
 
     @Test

@@ -69,33 +69,46 @@ public class SampleRenameTest {
 
     @Test
     public void noRenameFailsOnAFastDisk() throws Exception {
-        renames(5);
+        renames(5, 15);
     }
 
     @Test
     public void noRenameFailsOnABusyDisk() throws Exception {
-        renames(30);
-        renames(100);
-        renames(250);
+        // most of the time is spent waiting: each speed has its own directory, so they can run together
+        CompletableFuture.allOf(start(30, 15), start(100, 10), start(250, 6)).get(2, TimeUnit.MINUTES);
     }
 
-    private void renames(long millis) throws Exception {
+    private CompletableFuture<Void> start(long millis, int count) {
+        CompletableFuture<Void> done = new CompletableFuture<>();
+        new Thread(() -> {
+            try {
+                renames(millis, count);
+                done.complete(null);
+            } catch (Throwable t) {
+                done.completeExceptionally(t);
+            }
+        }, "renames " + millis).start();
+        return done;
+    }
+
+    private void renames(long millis, int count) throws Exception {
         Method rename = Slave.class.getDeclaredMethod("mergeInto", File.class, File.class);
         rename.setAccessible(true);
-        Path release = Files.createDirectories(tmp.resolve("Rel-GRP"));
-        Path pre = tmp.resolve("PRE-GRP");
+        Path dir = Files.createDirectories(tmp.resolve(Long.toString(millis)));
+        Path release = Files.createDirectories(dir.resolve("Rel-GRP"));
+        Path pre = dir.resolve("PRE-GRP");
         Path sample = Files.createDirectories(release.resolve("Sample")).resolve("s.mkv");
         long size = 256L << 20;
         try (RandomAccessFile f = new RandomAccessFile(sample.toFile(), "rw")) {
             f.setLength(size);
         }
-        for (int i = 0; i < 15; i++) {
+        for (int i = 0; i < count; i++) {
             SlowFile file = new SlowFile(sample, millis);
             CompletableFuture<Void> reading = CompletableFuture.runAsync(() -> assertThrows(SampleChangedException.class,
                     () -> new SampleInput(file).skip(size, null)));
             assertTrue(file.started.await(10, TimeUnit.SECONDS));
             // another moment of the read each time
-            Thread.sleep(i * 7L);
+            Thread.sleep(i * Math.max(7L, millis / count));
             assertFalse(reading.isDone());
             try {
                 rename.invoke(null, release.toFile(), pre.toFile());
