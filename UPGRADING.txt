@@ -316,6 +316,10 @@ STOR/RETR gets a failed transfer and has to send PASV again.
 
 - 5.0 needs Java 25 or newer on the master and on every slave. The start scripts (master.sh, slave.sh,
   master.bat, slave.bat) refuse an older Java with a clear message; the Docker images use Java 25.
+- Update 25.0.5 or a later 25.0.x is recommended on the master and on every slave: TLS 1.3 connections
+  then use a post-quantum key exchange (X25519MLKEM768) by themselves, without any setting. The other
+  side must support it too (for example a client with OpenSSL 3.5 or newer), otherwise the connection
+  uses a classic key exchange as before. The certificates do not change.
 - Back up userdata/ (users, groups, the VFS in userdata/vfs) and config/ before the first start.
 - Going back to 4.x needs 4.0.13 or later, or that backup. 5.0 saves the per-slave file counts of a
   directory (.dirProperties in userdata/vfs) in a new format (#494). 4.0.13 and later read it (#701).
