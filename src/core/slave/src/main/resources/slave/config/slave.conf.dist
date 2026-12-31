@@ -107,6 +107,12 @@ enableuploadchecksums=true
 # Default: [true]
 enabledownloadchecksums=true
 
+# Write downloads in pieces of 16 KB, count the bytes once they are written, and report the progress to the
+# master while the client takes no data. x.stalltime of traffic.conf needs this to see stalled downloads.
+# false sends downloads as before 5.0: stalled downloads of this slave are then not noticed.
+# Default: [true]
+download.progress=true
+
 # BufferSize set at 0 lets the kernel handle the buffer sizes.
 # Default: [0]
 bufferSize=0

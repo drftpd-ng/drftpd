@@ -115,6 +115,8 @@ public class Slave {
 
     private boolean _downloadChecksums;
 
+    private boolean _downloadProgress;
+
     private RootCollection _roots;
 
     private SSLSocket _socket;
@@ -204,6 +206,7 @@ public class Slave {
 
         _uploadChecksums = p.getProperty("enableuploadchecksums", "true").equals("true");
         _downloadChecksums = p.getProperty("enabledownloadchecksums", "true").equals("true");
+        _downloadProgress = Boolean.parseBoolean(p.getProperty("download.progress", "true").trim());
         _bufferSize = Integer.parseInt(p.getProperty("bufferSize", "0"));
         _maxPathLength = Integer.parseInt(p.getProperty("maxPathLength", "4096"));
 
@@ -575,6 +578,13 @@ public class Slave {
 
     public boolean getDownloadChecksums() {
         return _downloadChecksums;
+    }
+
+    /**
+     * @return true when a download is written in small pieces and reported to the master while the client takes no data
+     */
+    public boolean getDownloadProgress() {
+        return _downloadProgress;
     }
 
     public RootCollection getRoots() {
