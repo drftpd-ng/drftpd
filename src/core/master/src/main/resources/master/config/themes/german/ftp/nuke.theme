@@ -1,0 +1,12 @@
+# German texts for nuke.theme.default
+nuke=NUKE ${multiplier}X in ${section}: -> ${relpath} [ NUKER : ${user} - GRUND : ${reason} ].
+nuke.nukees=GENUKT: ${user}/${group} mit ${nukedamount}.
+nuke.search.empty=Kein Verzeichnis mit diesem Namen gefunden.
+nuke.search.end=Ende der passenden Verzeichnisse. Zum Nuken SITE NUKE mit vollem Pfad verwenden.
+nukes=[NUKE] - Pfad: ${path} - Multiplikator: ${multiplier} - GenukteBenutzer: ${usersnuked} - Groesse: ${size} - Grund: ${reason}.
+nukes.empty=Nukelog ist leer.
+nukes.empty.section=Nukelog fuer Sektion ${section} ist leer.
+unnuke=UNNUKE in ${section}: -> ${relpath} [ UNNUKER : ${user} - GRUND : ${reason} ].
+unnuke.nukees=UNNUKE: ${user}/${group} : ${nukedamount} wiederhergestellt.
+unnuke.search.empty=Kein Verzeichnis mit diesem Namen gefunden.
+unnuke.search.end=Ende der passenden Verzeichnisse. Zum Unnuken SITE UNNUKE mit vollem Pfad verwenden.

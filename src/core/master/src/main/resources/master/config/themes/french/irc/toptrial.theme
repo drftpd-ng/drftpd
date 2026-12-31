@@ -1,0 +1,14 @@
+# French texts for toptrial.theme.default
+toptrial.place.passed=[ ${color}03${name}${coloroff} ] ${usernick}/${usergroup} est actuellement en reussite - Rang : ${color}03${rank}${coloroff} ( ${up} Up ) ${place}
+toptrial.place.failed=[ ${color}04${name}${coloroff} ] ${usernick}/${usergroup} est actuellement en echec - Rang : ${color}04${rank}${coloroff} ( ${up} Up ) ${place}
+toptrial.place.notfound=Utilisateur: ${name} introuvable
+toptrial.place.winning=Actuellement gagnant, encore ${time}
+toptrial.place.losing=Il faut uploader ${diff} en moins de ${time}
+toptrial.top.header=[ ${bold}${name}${bold} - ${racers} racers - les ${keep} premiers restent - (${time} restant) ]
+toptrial.top.header.min=[ ${bold}${name}${bold} - ${racers} racers - les ${keep} premiers restent - (${time} restant) (Min ${min}) et ${percent}% du monthup du #1) ]
+toptrial.cut.header=[ ${bold}${name}${bold} - ${racers} racers, ces personnes ne passeront PAS - (${time} restant) ]
+toptrial.cut.header.min=[ ${bold}${name}${bold} - ${racers} racers, ces personnes ne passeront PAS - (${time} restant) (Min ${min}) et ${percent}% du monthup du #1) ]
+toptrial.top.passed=[ ${color}03${rank}${coloroff} ] ${usernick}/${usergroup} ( ${upbytes} Up ) ( ${above} au-dessus du quota ) ( ${perc_above} ) est actuellement ${color}03EN REUSSITE${coloroff}.
+toptrial.top.failed=[ ${color}04${rank}${coloroff} ] ${usernick}/${usergroup} ( ${upbytes} Up ) ( ${missing} manquant ) ( ${perc_missing} manquant ) ( ${perc_complete} complet ) est actuellement ${color}04EN ECHEC${coloroff}.
+toptrial.cut.failed=[ ${color}04${rank}${coloroff} ] ${usernick}/${usergroup} ( ${upbytes} Up ) ( ${missing} manquant ) ( ${perc_missing} manquant ) ( ${perc_complete} complet ) est actuellement ${color}04EN ECHEC${coloroff}.
+toptrial.cut.empty=Personne ne sera retire de cette liste

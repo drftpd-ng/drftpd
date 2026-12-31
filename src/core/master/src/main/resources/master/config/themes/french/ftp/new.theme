@@ -1,0 +1,5 @@
+# French texts for new.theme.default
+header=----+-------+-----------+-------------+----------------------------------------\n\
+      \ ## |  Age  | Auteur    | Fich Taille | Repertoire\n\
+       ----+-------+-----------+-------------+----------------------------------------
+new.empty=Aucun repertoire trouve dans la section actuelle, quelle que soit la section!

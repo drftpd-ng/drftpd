@@ -1,0 +1,26 @@
+# German texts for tvmaze.theme.default
+tv.none=Keine Infos gefunden fuer ${searchstr} :: ${error}
+tv.show=${tvname} - ${tvurl}\nPremiere: ${premiered} - Laufzeit: ${runtime}m - Land: ${country} - Sprache: ${language}\nGenre: ${genres} - Sender: ${network} - Status: ${status} - Typ: ${type}\n${summary}\n${prevep}\n${nextep}
+tv.show.verbose=${tvname} - ${tvurl}\nPremiere: ${premiered} - Laufzeit: ${runtime}m - Land: ${country} - Sprache: ${language}\nGenre: ${genres} - Sender: ${network} - Status: ${status} - Typ: ${type}\n${summary}\n${prevep}\n${nextep}
+tv.prevep=Vorherige Episode: ${prevepseason}x${prevepnumber} - ${prevepname} - Ausgestrahlt vor ${prevepage} (${prevepairdate}) - ${prevepurl}
+tv.prevep.verbose=Vorherige Episode: ${prevepseason}x${prevepnumber} - ${prevepname} - Ausgestrahlt vor ${prevepage} (${prevepairdate}) - ${prevepurl}
+tv.nextep=Naechste Episode: ${nextepseason}x${nextepnumber} - ${nextepname} - Ausstrahlung in ${nextepage} (${nextepairdate}) - ${nextepurl}
+tv.nextep.verbose=Naechste Episode: ${nextepseason}x${nextepnumber} - ${nextepname} - Ausstrahlung in ${nextepage} (${nextepairdate}) - ${nextepurl}
+tv.ep=${tvname}\n${epseason}x${epnumber} - ${epname} - ${epurl}\nSendetermin: ${epairtime} auf ${network} - Alter: ${epage} (${epairdate})\n${release}
+tv.ep.verbose=${tvname}\n${epseason}x${epnumber} - ${epname} - ${epurl}\nSendetermin: ${epairtime} auf ${network} - Alter: ${epage} (${epairdate})\n${release}
+tv.ep.release=Vorhanden :: SD: ${foundSD}, HD: ${foundHD} :: ${results} Treffer
+tv.ep.release.verbose=Vorhanden :: SD: ${foundSD}, HD: ${foundHD} :: ${results} Treffer
+tv.ep.season.header=${tvname} - Genre: ${genres} - Sender: ${network} - Status: ${status} - Typ: ${type}
+tv.ep.season.header.verbose=${tvname} - Genre: ${genres} - Sender: ${network} - Status: ${status} - Typ: ${type}
+tv.ep.season=${epseason}x${epnumber} - ${epname} - Ausgestrahlt vor ${epage} (${epairdate}) - ${epurl}
+tv.ep.season.verbose=${epseason}x${epnumber} - ${epname} - Ausgestrahlt vor ${epage} (${epairdate}) - ${epurl}
+createtvmaze.add=TvMaze-Metadaten zu ${dirpath} hinzugefuegt
+createtvmaze.cache=TvMaze-Metadaten sind bei ${dirpath} bereits vorhanden
+createtvmaze.start=Erstellen der TvMaze-Metadaten fuer ${dirpath} gestartet
+createtvmaze.complete=Erstellen der TvMaze-Metadaten fuer ${dirpath} abgeschlossen
+createtvmaze.aborted=Erstellen der TvMaze-Metadaten vor dem Abschluss abgebrochen
+removetvmaze.remove=TvMaze-Metadaten fuer ${dirpath} entfernt
+removetvmaze.start=Loeschen der TvMaze-Metadaten fuer ${dirpath} gestartet
+removetvmaze.complete=Entfernen der TvMaze-Metadaten fuer ${dirpath} abgeschlossen
+removetvmaze.aborted=Loeschen der TvMaze-Metadaten vor dem Abschluss abgebrochen
+tv.queue=Eintraege in der Warteschlange: ${size}

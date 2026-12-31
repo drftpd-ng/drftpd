@@ -22,9 +22,8 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
 import java.io.File;
-import java.io.FileInputStream;
-import java.io.FileNotFoundException;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
@@ -53,12 +52,55 @@ class ThemeBundle {
 
 public class ThemeResourceBundle extends ResourceBundle {
     private static final Logger logger = LogManager.getLogger(ThemeResourceBundle.class);
+    /** The language of the .theme.default files. */
+    private static final String DEFAULT_LANGUAGE = "english";
+
     private final String _confDirectory;
+    private final String _language;
     private final Map<String, ThemeBundle> combined = new HashMap<>();
 
     public ThemeResourceBundle(String confDirectory) {
+        this(confDirectory, DEFAULT_LANGUAGE);
+    }
+
+    /**
+     * @param confDirectory the directory with the .theme.default and .theme files, such as config/themes/ftp
+     * @param language      a directory next to it, such as german for config/themes/german/ftp. Its .theme files
+     *                      are used for the keys that the .theme files of the site don't have. English, null or an
+     *                      empty name for the .theme.default files alone.
+     */
+    public ThemeResourceBundle(String confDirectory, String language) {
         _confDirectory = confDirectory;
+        _language = language == null || language.isBlank() ? DEFAULT_LANGUAGE : language.trim().toLowerCase(Locale.ROOT);
         loadProperties();
+    }
+
+    /**
+     * @return the directory with the texts of the language, null for English or when there is none
+     */
+    private Path languageDirectory(Path themes) {
+        if (_language.equals(DEFAULT_LANGUAGE)) {
+            return null;
+        }
+        // A name, not a path
+        if (_language.matches("[a-z0-9_-]+")) {
+            Path directory = themes.toAbsolutePath().resolveSibling(_language).resolve(themes.getFileName());
+            if (Files.isDirectory(directory)) {
+                return directory;
+            }
+        }
+        logger.error("theme.language={}: there are no texts in this language for {}, English is used", _language, themes);
+        return null;
+    }
+
+    private static ExtendedPropertyResourceBundle load(Path file, ExtendedPropertyResourceBundle parent) throws IOException {
+        try (InputStream in = Files.newInputStream(file)) {
+            ExtendedPropertyResourceBundle bundle = new ExtendedPropertyResourceBundle(in);
+            if (parent != null) {
+                bundle.setParent(parent);
+            }
+            return bundle;
+        }
     }
 
     private void loadProperties() {
@@ -70,28 +112,24 @@ public class ThemeResourceBundle extends ResourceBundle {
                 themeFiles = pathStream.filter(f -> f.getFileName().toString().endsWith(".theme.default"))
                         .collect(Collectors.toList());
             }
+            Path languageDirectory = languageDirectory(targetPath);
             for (Path themeFile : themeFiles) {
-                ExtendedPropertyResourceBundle bundle;
-                try (FileInputStream theme = new FileInputStream(themeFile.toFile())) {
-                    bundle = new ExtendedPropertyResourceBundle(theme);
+                String overrideName = themeFile.getFileName().toString().replace(".default", "");
+                // A key is looked up in the .theme of the site, then in the language, then in the .theme.default
+                ExtendedPropertyResourceBundle bundle = load(themeFile, null);
+                if (languageDirectory != null) {
+                    Path translation = languageDirectory.resolve(targetPath.relativize(themeFile)).resolveSibling(overrideName);
+                    if (Files.exists(translation)) {
+                        bundle = load(translation, bundle);
+                    }
                 }
-                List<String> keys = IteratorUtils.toList(bundle.getKeys().asIterator());
-                String currentThemeFile = themeFile.getFileName().toString();
-                String overrideThemeFileName = currentThemeFile.replace(".default", "");
-                File overrideThemeFile = new File(themeFile.getParent().toString() + "/" + overrideThemeFileName);
-                if (!overrideThemeFile.exists()) {
-                    // Nothing to do here, no override file available
-                    combineBundles(themeFile, bundle, keys);
-                    continue;
+                Path override = themeFile.resolveSibling(overrideName);
+                if (Files.exists(override)) {
+                    bundle = load(override, bundle);
                 }
-                ExtendedPropertyResourceBundle childBundle;
-                try (FileInputStream child = new FileInputStream(overrideThemeFile)) {
-                    childBundle = new ExtendedPropertyResourceBundle(child);
-                }
-                childBundle.setParent(bundle);
-                // The override can define keys the .default does not have (e.g. per-type variants)
-                List<String> allKeys = IteratorUtils.toList(childBundle.getKeys().asIterator());
-                combineBundles(themeFile, childBundle, allKeys);
+                // getKeys has the keys of the parents too. An override can define keys the .default does not
+                // have (e.g. per-type variants)
+                combineBundles(themeFile, bundle, IteratorUtils.toList(bundle.getKeys().asIterator()));
             }
         } catch (IOException e) {
             throw new RuntimeException(e);

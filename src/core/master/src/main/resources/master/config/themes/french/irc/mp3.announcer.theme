@@ -1,0 +1,2 @@
+# French texts for mp3.announcer.theme.default
+id3tag=${color}15${bold}iD3${bold}${coloroff} dans ${color}${sectioncolor}${bold}${section}${bold}${coloroff}: -> ${bold}${path}${bold} [${bold}${genre}${bold} de ${bold}${year}${bold} a ${bold}${bitrate} ${stereomode}${bold}]

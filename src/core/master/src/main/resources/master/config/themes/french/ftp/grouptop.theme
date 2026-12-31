@@ -1,0 +1,19 @@
+# French texts for grouptop.theme.default
+place.failed=[ ${rank} ] ${grpname} a envoye ${upBytesPU}/utilisateur -> quota groupe echoue ( ${size} utilisateur(s), ${upBytes} envoyes [min. ${min}]).
+place.losing=[ ${rank} ] ${grpname} a envoye ${upBytesPU}/utilisateur -> quota groupe echoue ( ${size} utilisateur(s), ${upBytes} envoyes [min. ${min}]).
+place.notfound==Groupe: ${name} introuvable.
+place.passed=[ ${rank} ] ${grpname} a envoye ${upBytesPU}/utilisateur -> quota groupe reussi ( ${size} utilisateur(s), ${upBytes} envoyes).
+place.winning=[ ${rank} ] ${grpname} a envoye ${upBytesPU}/utilisateur -> quota groupe reussi ( ${size} utilisateur(s), ${upBytes} envoyes).
+grouptop.cut.empty=Personne ne sera retire de cette liste.
+grouptop.cut.failed=[ ${rank} ] ${usernick}/${usergroup} ( ${upbytes} Up ) est actuellement EN ECHEC.
+grouptop.cut.header=[ ${bold}${name}${bold} - ${groups} groupes, ces groupes ne passeront PAS - (${time} restant) ].
+grouptop.cut.header.min=[ ${bold}${name}${bold} - ${groups} groupes, ces groupes ne passeront PAS - (${time} restant) (Min ${min}) et ${percent}% du monthup du #1) ].
+grouptop.top.header=[ ${bold}${name}${bold} - ${groups} groupes, les ${keep} premiers restent - (${time} restant) ].
+grouptop.top.header.min=[ ${bold}${name}${bold} - ${grps} groupes, les ${keep} premiers restent - (${time} restant) (Min ${min}) et ${percent}% du monthup du #1) ].
+grouptop.top.passed=[ ${rank} ] ${grpname} a envoye ${avgbytes}/utilisateur => reussi (${grpsize} utilisateurs, ${grpbytes} envoyes).
+grouptop.top.failed=[ ${rank} ] ${grpname} a envoye ${avgbytes}/utilisateur => echoue (${grpsize} utilisateurs, ${grpbytes} envoyes [min. ${min}]).
+grouptop.passed.failed=|+| ${rank}. ${usernick} a envoye ${up}.
+grouptop.passed.failed.header=[ ${rank} ] ${grpname} a envoye ${upBytesPU}/utilisateur -> quota groupe echoue (${size} utilisateur(s), ${upBytes} envoyes [min. ${min}]).
+grouptop.passed.nosuchgroup=Groupe: ${grpname} introuvable.
+grouptop.passed.passed=|+| ${rank}. ${usernick} a envoye ${up}.
+grouptop.passed.passed.header=[ ${rank} ] ${grpname} a envoye ${upBytesPU}/utilisateur -> quota groupe reussi (${size} utilisateur(s), ${upBytes} envoyes).

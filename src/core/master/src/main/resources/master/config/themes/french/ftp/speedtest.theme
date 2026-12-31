@@ -1,0 +1,12 @@
+# French texts for speedtest.theme.default
+speedtest.servers.refresh=Liste des serveurs speedtest.net mise a jour!
+speedtest.slave.server.list=${slave.name} :: Serveur -> ${server.sponsor} (${server.country}) [${distance} ${unit}] (${server.id})
+speedtest.start.test=Demarrage du test sur ${slave.name}
+speedtest.slave.result=${slave.name} :: Serveur -> ${server.sponsor} (${server.country}) [${distance} ${unit}] (${server.id}) : ${server.latency} ms\n${slave.name} :: Up -> ${speed.up} Mbit/s  <>  Down -> ${speed.down} Mbit/s
+speedtest.servers.null=Aucun serveur de test en cache, voir le message d'avertissement dans le log!
+speedtest.servers.empty=Aucun serveur speedtest.net trouve, actualiser la liste avec -refresh
+speedtest.slavename.error=${slave.name} introuvable, verifier l'orthographe!
+speedtest.slave.offline=${slave.name} est hors ligne, test de vitesse impossible
+speedtest.slave.geoip.error=Impossible de localiser ${slave.name}. Definir sa position avec SITE SLAVE ${slave.name} SET lat <latitude> et SITE SLAVE ${slave.name} SET lon <longitude>, ou laisser le slave choisir ses serveurs avec SITE SLAVE ${slave.name} SET speedtest.selection slave. Ne pas modifier pasv_addr pour cela: c'est l'adresse a laquelle les clients se connectent pour les transferts
+speedtest.server.id.error=${slave.name}: identifiant de serveur ${server.id} non valide!
+speedtest.selection.unknown=Valeur speedtest.selection inconnue '${selection.value}' ignoree pour le slave ${slave.name}, utiliser 'slave' ou 'geo' (ou SITE SLAVE <name> UNSET speedtest.selection)

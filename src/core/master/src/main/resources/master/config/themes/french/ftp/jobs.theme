@@ -1,0 +1,6 @@
+# French texts for jobs.theme.default
+addjob.success=Job ${job} ajoute a la liste
+listjobrunning=${count,7}. ${job} vitesse=${speed} progression=${progress}/${total} ${srcslave} --> ${destslave}
+sizeofjobs=Nombre total de jobs: ${total}
+removejob.fail=Impossible de retirer un job avec le nom de fichier ${filename}
+removejob.success=Job ${job} retire

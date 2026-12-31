@@ -1,0 +1,7 @@
+# French texts for statistics.theme.default
+stats=Cree le: ${created}\n\
+------------FICH.-----TAILLE--RANG\n\
+ALUP ${alupfiles,12} ${alupbytes,10} ${aluprank,5}\nALDN ${aldnfiles,12} ${aldnbytes,10} ${aldnrank,5}\n\
+MNUP ${mnupfiles,12} ${mnupbytes,10} ${mnuprank,5}\nMNDN ${mndnfiles,12} ${mndnbytes,10} ${mndnrank,5}\n\
+WKUP ${wkupfiles,12} ${wkupbytes,10} ${wkuprank,5}\nWKDN ${wkdnfiles,12} ${wkdnbytes,10} ${wkdnrank,5}\n\
+DAYUP ${dayupfiles,11} ${dayupbytes,10} ${dayuprank,5}\nDAYDN ${daydnfiles,11} ${daydnbytes,10} ${daydnrank,5}

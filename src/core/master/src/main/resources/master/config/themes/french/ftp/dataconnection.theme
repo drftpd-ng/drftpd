@@ -1,0 +1,2 @@
+# French texts for dataconnection.theme.default
+transfer.err.maxsim=Le maximum de ${maxsim} ${direction}s simultanes est atteint. Transfert refuse.

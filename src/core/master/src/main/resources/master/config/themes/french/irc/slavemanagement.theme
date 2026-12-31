@@ -1,0 +1,20 @@
+# French texts for slavemanagement.theme.default
+addslave.exists=${slavename} existe deja comme slave valide, ajout impossible.
+addslave.success=${slavename} ajoute avec succes.
+delslave.notfound=${slavename} n'est pas un slave valide, suppression impossible.
+delslave.success=${slavename} retire avec succes.
+diskfree=${color}15${bold}ESPACE LIBRE${bold}${coloroff}: ${bold}${diskfree}${bold} libres sur un espace disque total de ${bold}${disktotal}${bold}. Total: ${diskfreepercent} libres sur ${slavesonline} slaves sur ${slavestotal}.
+slave.addmask.dupe=Impossible d'ajouter ${mask} a ${slavename}, ${mask} existe deja.
+slave.addmask.success=${mask} a bien ete ajoute a ${slavename}.
+slave.data.header=            Cle            Valeur
+slave.delmask.failed=Impossible de retirer ${mask} de ${slavename}, verifier que le masque est dans ${slavename}.
+slave.delmask.success=${mask} a bien ete retire de ${slavename}.
+slave.offline=${color}15${bold}${slavename}${coloroff}: ${color}4${bold}HORS LIGNE${bold}${coloroff}.
+slave.masks=Masques valides: ${masks}
+slave.none=Aucun slave charge actuellement.
+slave.notfound=${slavename} n'est pas un slave valide.
+slave.queues=Tailles des files de ${slavename}\nFile rename: ${renamesize,14}\nFile remerge: ${remergesize,13}\nFile remerge(CRC): ${remergecrcsize,8}.
+slave.remerging=${color}15${bold}${slavename}${coloroff}: ${color}4${bold}REMERGE EN COURS${bold}${coloroff}.
+slave.set.success=${key} a ete defini sur ${value}.
+slave.unset.failure=Impossible de retirer ${key} du slave, la cle n'existe pas.
+slave.unset.success=${key} avec la valeur ${value} retire.

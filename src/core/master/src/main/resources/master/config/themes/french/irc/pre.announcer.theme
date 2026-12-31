@@ -1,0 +1,2 @@
+# French texts for pre.announcer.theme.default
+pre=${color}15${bold}PRE${bold}${coloroff} dans ${color}${sectioncolor}${bold}${section}${bold}${coloroff}: -> ${bold}${grpname}${bold} nous offre ${bold}${name}${bold} (${bold}${files} fichiers${bold} - ${bold}${bytes}${bold}).

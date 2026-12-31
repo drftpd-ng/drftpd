@@ -1,0 +1,5 @@
+# French texts for request.announcer.theme.default
+request=${color}15${bold}REQUEST${bold}${coloroff}: ${bold}${requestname}${bold} par ${bold}${owner}${bold}${color}14${bold}/${bold}${coloroff}${ownerGroup}.
+reqfilled=${color}15${bold}REMPLI${bold}${coloroff}: ${bold}${issuer}${bold}${color}14${bold}/${bold}${coloroff}${issuerGroup} a rempli ${bold}${requestname}${bold} creee par ${bold}${owner}${bold}${color}14${bold}/${bold}${coloroff}${ownerGroup}.
+reqfilled.uploaders=${color}15${bold}REMPLI${bold}${coloroff}: ${bold}${issuer}${bold}${color}14${bold}/${bold}${coloroff}${issuerGroup} a rempli ${bold}${requestname}${bold} creee par ${bold}${owner}${bold}${color}14${bold}/${bold}${coloroff}${ownerGroup}. Credit attribue a ${bold}${credited}${bold}.
+reqdel=${color}15${bold}REQDEL${bold}${coloroff}: ${bold}${issuer}${bold}${color}14${bold}/${bold}${coloroff}${issuerGroup} a supprime ${bold}${requestname}${bold} creee par ${bold}${owner}${bold}${color}14${bold}/${bold}${coloroff}${ownerGroup}.

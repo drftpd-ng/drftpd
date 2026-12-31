@@ -6,6 +6,9 @@
   the .sfv has to come first. See UPGRADING.txt.
 * Slaves: aborting a transfer whose TLS handshake is not answered ends it at once instead of after 10 seconds.
   Upgrade the slaves to get this.
+* The replies to users and the texts of the IRC bot are also there in German and French: set theme.language in
+  master.conf to german or french and use SITE RELOAD. The default stays English, and your own .theme files go
+  first. Replies that are not in the theme files stay in English.
 * SITE REMERGE, and a slave that remerges while it is online: deleting or wiping a release meanwhile no longer
   takes the slave offline, and what was deleted does not come back from the older file list of the slave.
   Also in 4.0.18.

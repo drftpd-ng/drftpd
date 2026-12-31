@@ -1,0 +1,8 @@
+# French texts for approve.theme.default
+approve.approved=${color}03${path}${coloroff} est deja approuve.
+approve.error.path=Le chemin indique n'existe pas, ${color}03${path}${coloroff}.
+approve.remove=Approbation de ${color}03${path}${coloroff} retiree par ${color}03${user}${coloroff}.
+approve.search.empty=Aucun repertoire trouve pour: ${color}03${searchstr}${coloroff}.
+approve.search.end=Fin de la recherche. Utiliser 'approve' avec le chemin complet.
+approve.search.start=Plusieurs repertoires trouves pour: ${color}03${searchstr}${coloroff}.
+approve.success=${color}03${path}${coloroff} approuve par ${color}03${user}${coloroff}.

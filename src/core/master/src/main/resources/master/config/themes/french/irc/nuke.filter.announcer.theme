@@ -1,0 +1,17 @@
+# French texts for nuke.filter.announcer.theme.default
+global.filter.string.announce=la chaine ${element} est interdite partout, retirer ${path}/${dir} de ${section} sous ${delay}s sinon nuke ${nukex}x
+global.enforce.string.announce=la chaine ${element} est obligatoire partout, retirer ${path}/${dir} de ${section} sous ${delay}s sinon nuke ${nukex}x
+global.filter.regex.announce=la regex ${element} est interdite partout, retirer ${path}/${dir} de ${section} sous ${delay}s sinon nuke ${nukex}x
+global.enforce.regex.announce=la regex ${element} est obligatoire partout, retirer ${path}/${dir} de ${section} sous ${delay}s sinon nuke ${nukex}x
+global.filter.year.announce=l'annee ${element} est interdite partout, retirer ${path}/${dir} de ${section} sous ${delay}s sinon nuke ${nukex}x
+global.enforce.year.announce=l'annee ${element} n'est pas dans la liste globale des annees imposees, retirer ${path}/${dir} de ${section} sous ${delay}s sinon nuke ${nukex}x
+global.filter.group.announce=le groupe ${element} est interdit partout, retirer ${path}/${dir} de ${section} sous ${delay}s sinon nuke ${nukex}x
+global.enforce.group.announce=le groupe ${element} n'est pas dans la liste globale des groupes imposes, retirer ${path}/${dir} de ${section} sous ${delay}s sinon nuke ${nukex}x
+section.filter.string.announce=la chaine ${element} est interdite dans ${section}, retirer ${path}/${dir} sous ${delay}s sinon nuke ${nukex}x
+section.enforce.string.announce=la chaine ${element} est obligatoire dans ${section}, retirer ${path}/${dir} sous ${delay}s sinon nuke ${nukex}x
+section.filter.regex.announce=la regex ${element} est interdite dans ${section}, retirer ${path}/${dir} sous ${delay}s sinon nuke ${nukex}x
+section.enforce.regex.announce=la regex ${element} est obligatoire dans ${section}, retirer ${path}/${dir} sous ${delay}s sinon nuke ${nukex}x
+section.filter.year.announce=l'annee ${element} est interdite dans ${section}, retirer ${path}/${dir} sous ${delay}s sinon nuke ${nukex}x
+section.enforce.year.announce=l'annee ${element} n'est pas dans la liste des annees imposees pour ${section}, retirer ${path}/${dir} sous ${delay}s sinon nuke ${nukex}x
+section.filter.group.announce=le groupe ${element} est interdit dans ${section}, retirer ${path}/${dir} sous ${delay}s sinon nuke ${nukex}x
+section.enforce.group.announce=le groupe ${element} n'est pas dans la liste des groupes imposes pour ${section}, retirer ${path}/${dir} sous ${delay}s sinon nuke ${nukex}x

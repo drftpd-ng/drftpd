@@ -1,0 +1,17 @@
+# German texts for nuke.filter.announcer.theme.default
+global.filter.string.announce=String ${element} ist global gesperrt, ${path}/${dir} innerhalb von ${delay}s aus ${section} entfernen, sonst Nuke ${nukex}x
+global.enforce.string.announce=String ${element} ist global vorgeschrieben, ${path}/${dir} innerhalb von ${delay}s aus ${section} entfernen, sonst Nuke ${nukex}x
+global.filter.regex.announce=Regex ${element} ist global gesperrt, ${path}/${dir} innerhalb von ${delay}s aus ${section} entfernen, sonst Nuke ${nukex}x
+global.enforce.regex.announce=Regex ${element} ist global vorgeschrieben, ${path}/${dir} innerhalb von ${delay}s aus ${section} entfernen, sonst Nuke ${nukex}x
+global.filter.year.announce=Jahr ${element} ist global gesperrt, ${path}/${dir} innerhalb von ${delay}s aus ${section} entfernen, sonst Nuke ${nukex}x
+global.enforce.year.announce=Jahr ${element} steht nicht auf der globalen Liste erlaubter Jahre, ${path}/${dir} innerhalb von ${delay}s aus ${section} entfernen, sonst Nuke ${nukex}x
+global.filter.group.announce=Gruppe ${element} ist global gesperrt, ${path}/${dir} innerhalb von ${delay}s aus ${section} entfernen, sonst Nuke ${nukex}x
+global.enforce.group.announce=Gruppe ${element} steht nicht auf der globalen Liste erlaubter Gruppen, ${path}/${dir} innerhalb von ${delay}s aus ${section} entfernen, sonst Nuke ${nukex}x
+section.filter.string.announce=String ${element} ist in ${section} gesperrt, ${path}/${dir} innerhalb von ${delay}s entfernen, sonst Nuke ${nukex}x
+section.enforce.string.announce=String ${element} ist in ${section} vorgeschrieben, ${path}/${dir} innerhalb von ${delay}s entfernen, sonst Nuke ${nukex}x
+section.filter.regex.announce=Regex ${element} ist in ${section} gesperrt, ${path}/${dir} innerhalb von ${delay}s entfernen, sonst Nuke ${nukex}x
+section.enforce.regex.announce=Regex ${element} ist in ${section} vorgeschrieben, ${path}/${dir} innerhalb von ${delay}s entfernen, sonst Nuke ${nukex}x
+section.filter.year.announce=Jahr ${element} ist in ${section} gesperrt, ${path}/${dir} innerhalb von ${delay}s entfernen, sonst Nuke ${nukex}x
+section.enforce.year.announce=Jahr ${element} steht nicht auf der Liste erlaubter Jahre fuer ${section}, ${path}/${dir} innerhalb von ${delay}s entfernen, sonst Nuke ${nukex}x
+section.filter.group.announce=Gruppe ${element} ist in ${section} gesperrt, ${path}/${dir} innerhalb von ${delay}s entfernen, sonst Nuke ${nukex}x
+section.enforce.group.announce=Gruppe ${element} steht nicht auf der Liste erlaubter Gruppen fuer ${section}, ${path}/${dir} innerhalb von ${delay}s entfernen, sonst Nuke ${nukex}x

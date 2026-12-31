@@ -1,0 +1,20 @@
+# German texts for slavemanagement.theme.default
+addslave.exists=${slavename} existiert bereits als Slave und konnte nicht hinzugefuegt werden.
+addslave.success=${slavename} erfolgreich hinzugefuegt.
+delslave.notfound=${slavename} ist kein gueltiger Slave und kann nicht geloescht werden.
+delslave.success=${slavename} erfolgreich entfernt.
+slave.addmask.dupe=${mask} konnte nicht zu ${slavename} hinzugefuegt werden, ${mask} existiert bereits.
+slave.addmask.success=${mask} wurde erfolgreich zu ${slavename} hinzugefuegt.
+slave.data.header=            Key            Wert
+slave.dataip=${slavename}: bind.data.ip des Slaves ist ${slavedataip}.
+slave.delmask.failed=${mask} konnte nicht von ${slavename} entfernt werden, bitte pruefen, ob die Maske in ${slavename} vorhanden ist.
+slave.delmask.success=${mask} wurde erfolgreich von ${slavename} entfernt.
+slave.masks=Gueltige Masken: ${masks}
+slave.none=Derzeit sind keine Slaves geladen.
+slave.notfound=${slavename} ist kein gueltiger Slave.
+slave.pasvaddr=${slavename}: passive Transfers geben Clients ${slaveip} an (aus ${slaveipsource}).
+slave.pasvaddr6=${slavename}: IPv6-Clients mit EPSV ADDRESS erhalten ${slaveip6} (aus pasv_addr6).
+slave.queues=${slavename} Laenge der Warteschlangen\nRename-Queue: ${renamesize,14}\nRemerge-Queue: ${remergesize,13}\nRemerge(CRC)-Queue: ${remergecrcsize,8}.
+slave.set.success=${key} wurde auf ${value} gesetzt.
+slave.unset.failure=${key} kann nicht vom Slave entfernt werden, der Key existiert nicht.
+slave.unset.success=${key} mit Wert ${value} entfernt.

@@ -1,0 +1,10 @@
+# German texts for speedtest.theme.default
+speedtest.servers.refresh=speedtest.net-Serverliste aktualisiert!
+speedtest.start.test=Test auf ${slave.name} wird gestartet
+speedtest.servers.null=Keine Testserver im Cache, Warnmeldung im Log pruefen!
+speedtest.servers.empty=Keine speedtest.net-Server gefunden, Liste mit -refresh neu laden
+speedtest.slavename.error=${slave.name} nicht gefunden, bitte die Schreibweise pruefen!
+speedtest.slave.offline=${slave.name} ist offline, Speedtest nicht moeglich
+speedtest.slave.geoip.error=Der Standort von ${slave.name} konnte nicht ermittelt werden. Mit SITE SLAVE ${slave.name} SET lat <latitude> und SITE SLAVE ${slave.name} SET lon <longitude> setzen, oder den Slave seine Server mit SITE SLAVE ${slave.name} SET speedtest.selection slave selbst waehlen lassen. Dafuer nicht pasv_addr aendern: das ist die Adresse, zu der sich Clients fuer Transfers verbinden
+speedtest.server.id.error=${slave.name}: Server-ID ${server.id} ist ungueltig!
+speedtest.selection.unknown=Unbekannter Wert '${selection.value}' fuer speedtest.selection bei Slave ${slave.name} wird ignoriert, 'slave' oder 'geo' verwenden (oder SITE SLAVE <name> UNSET speedtest.selection)

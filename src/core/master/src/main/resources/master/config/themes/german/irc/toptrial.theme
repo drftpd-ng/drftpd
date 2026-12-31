@@ -1,0 +1,14 @@
+# German texts for toptrial.theme.default
+toptrial.place.passed=[ ${color}03${name}${coloroff} ] ${usernick}/${usergroup} besteht derzeit - Rang : ${color}03${rank}${coloroff} ( ${up} Up ) ${place}
+toptrial.place.failed=[ ${color}04${name}${coloroff} ] ${usernick}/${usergroup} besteht derzeit nicht - Rang : ${color}04${rank}${coloroff} ( ${up} Up ) ${place}
+toptrial.place.notfound=Benutzer: ${name} nicht gefunden
+toptrial.place.winning=Liegt derzeit vorn, noch ${time}
+toptrial.place.losing=Muss noch ${diff} innerhalb von ${time} hochladen
+toptrial.top.header=[ ${bold}${name}${bold} - ${racers} Racer - die Top ${keep} bleiben - (noch ${time}) ]
+toptrial.top.header.min=[ ${bold}${name}${bold} - ${racers} Racer - die Top ${keep} bleiben - (noch ${time}) (Min ${min}) und ${percent}% von #1 monthup) ]
+toptrial.cut.header=[ ${bold}${name}${bold} - ${racers} Racer, diese Leute schaffen es NICHT - (noch ${time}) ]
+toptrial.cut.header.min=[ ${bold}${name}${bold} - ${racers} Racer, diese Leute schaffen es NICHT - (noch ${time}) (Min ${min}) und ${percent}% von #1 monthup) ]
+toptrial.top.passed=[ ${color}03${rank}${coloroff} ] ${usernick}/${usergroup} ( ${upbytes} Up ) ( ${above} ueber Quota ) ( ${perc_above} ) ist derzeit ${color}03BESTANDEN${coloroff}.
+toptrial.top.failed=[ ${color}04${rank}${coloroff} ] ${usernick}/${usergroup} ( ${upbytes} Up ) ( ${missing} fehlen ) ( ${perc_missing} fehlen ) ( ${perc_complete} erreicht ) ist derzeit ${color}04NICHT BESTANDEN${coloroff}.
+toptrial.cut.failed=[ ${color}04${rank}${coloroff} ] ${usernick}/${usergroup} ( ${upbytes} Up ) ( ${missing} fehlen ) ( ${perc_missing} fehlen ) ( ${perc_complete} erreicht ) ist derzeit ${color}04NICHT BESTANDEN${coloroff}.
+toptrial.cut.empty=Aus dieser Liste faellt niemand heraus

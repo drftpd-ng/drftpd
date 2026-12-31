@@ -1,0 +1,8 @@
+# German texts for nuke.theme.default
+nuke.search.empty=Kein Verzeichnis mit diesem Namen gefunden.
+nuke.search.end=Ende der passenden Verzeichnisse. !nuke mit vollem Pfad verwenden.
+nukes=[NUKE] - Pfad: ${path} - Multiplikator: ${multiplier} - Genukte Benutzer: ${usersnuked} - Groesse: ${size} - Grund: ${reason}.
+nukes.empty=Nukelog ist leer.
+nukes.empty.section=Nukelog fuer Sektion ${section} ist leer.
+unnuke.search.empty=Kein Verzeichnis mit diesem Namen gefunden.
+unnuke.search.end=Ende der passenden Verzeichnisse. !unnuke mit vollem Pfad verwenden.

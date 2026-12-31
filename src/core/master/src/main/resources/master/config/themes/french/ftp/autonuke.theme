@@ -1,0 +1,11 @@
+# French texts for autonuke.theme.default
+autonukes.empty=File vide
+autonukes.section.empty=File vide pour la section ${section}. ${nbrtotal} repertoires en file toutes sections confondues.
+autonukes.item=${path} [ AutoNuke: ${timeleft} ] [ ${multiplier}X avec la raison: ${reason} ]
+autonukes.del.success=${dir} retire de la file AutoNuke avec succes.
+autonukes.del.notfound=${path} introuvable dans la file AutoNuke.
+autonukes.del.clear=File AutoNuke videe, ${items} elements retires.
+autonukes.del.error=Erreur avec ${path}, repertoire/chemin indique non valide.
+autonukescan.start=Scan AutoNuke demarre sur ${section}
+autonukescan.complete=Recherche de nukes dans les sections terminee
+autonukescan.aborted=Scan AutoNuke interrompu avant la fin

@@ -1,0 +1,26 @@
+# German texts for serverstatus.theme.default
+status.classes=Klassen: ${loaded.classes} derzeit geladen / ${unloaded.classes} entladen / ${total.classes} seit dem Start insgesamt geladen.
+status.gcinfo=Garbage Collector wurde ${collection.count}x ausgefuehrt, Dauer insgesamt ${collection.time}.
+status.heap=Heap-Speicher: ${heap.used} belegt / ${heap.available} verfuegbar / ${heap.max} maximal.
+status.master.uptime=Master laeuft seit ${uptime}.
+status.nonheap=Non-Heap-Speicher: ${nonheap.used} belegt / ${nonheap.available} verfuegbar / ${nonheap.max} maximal.
+status.osinfo=Betriebssystem: ${os.name} Vers. ${os.version} (${os.arch})
+status.slave.uptime=${slave} laeuft seit ${uptime}.
+status.threads=Laufende Threads: ${current.threads} / Hoechstzahl an Threads: ${max.threads} / Seit dem Start erzeugte Threads: ${total.threads}.
+status.vminfo=JVM: ${vm.name} Vers. ${vm.version} von ${vm.vendor}.
+status.cminfo=CM: Laenge der Warteschlange: ${cm.queue}. Thread-Status: ${cm.state}.
+status.cpuinfo=CPU: ${cpu.cores} Kern(e) (${cpu.arch}), Lastdurchschnitt: ${cpu.load}.
+status.netinfo=Netzwerk: FTP lauscht auf ${net.listen}. Slaves: ${net.slaves.online} online / ${net.slaves.total} gesamt.
+status.slavelistener=Netzwerk: Slave-Listener auf ${net.slavelisten}.
+status.hw.summary=${hw.name}: ${hw.os} (${hw.os.arch}), ${hw.cores} Kern(e), CPU ${hw.cpu}, RAM ${hw.ram.used} / ${hw.ram.total}, Platten ${hw.disk.used} / ${hw.disk.total} belegt
+status.hw.unsupported=${hw.name}: sysinfo wird von diesem Slave nicht unterstuetzt (aeltere Version)
+status.hw.timeout=${hw.name}: keine sysinfo-Antwort rechtzeitig (Slave beschaeftigt oder haengt; neue Abfrage erst nach seiner Antwort)
+status.hw.error=${hw.name}: sysinfo fehlgeschlagen, siehe Master-Log
+status.hw.notfound=${hw.name}: kein solcher Slave
+status.hw.detail.header=Hardware von ${hw.name} (${hw.version}):
+status.hw.detail.os=OS: ${hw.os} Vers. ${hw.os.version} (${hw.os.arch}), ${hw.cores} Kern(e), Lastdurchschnitt: ${hw.loadavg}
+status.hw.detail.cpu=CPU-Auslastung: System ${hw.cpu} / DrFTPD-Prozess ${hw.cpu.process}
+status.hw.detail.memory=RAM: ${hw.ram.used} belegt / ${hw.ram.total} gesamt (${hw.ram.percent}). Swap: ${hw.swap.used} belegt / ${hw.swap.total} gesamt
+status.hw.detail.jvm=JVM: Java ${hw.java.version} von ${hw.java.vendor}, Heap ${hw.heap.used} / ${hw.heap.max}, Prozesslaufzeit ${hw.uptime}
+status.hw.detail.disks=Platten: ${hw.disk.used} belegt / ${hw.disk.total} gesamt (${hw.disk.percent}), ${hw.disk.free} frei auf ${hw.roots} Root(s), ${hw.filesystems} Dateisystem(e)
+status.hw.detail.root=Root ${hw.root.label}: ${hw.root.used} belegt / ${hw.root.total} gesamt (${hw.root.percent}), ${hw.root.free} frei

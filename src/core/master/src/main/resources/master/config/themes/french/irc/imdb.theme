@@ -1,0 +1,19 @@
+# French texts for imdb.theme.default
+announce=${bold}IMDB${bold} -> ${bold}${title}${bold} (${year})\n${bold}IMDB${bold} -> Langue: ${bold}${language}${bold} Pays: ${bold}${country}${bold}\n${bold}IMDB${bold} -> Realisateur: ${bold}${director}${bold}\n${bold}IMDB${bold} -> Note: ${bold}${rating}${bold} (${bold}${votes}${bold} votes)\n${bold}IMDB${bold} -> Duree: ${bold}${runtime}${bold} min\n${bold}IMDB${bold} -> Genres: ${bold}${genres}${bold}\n${bold}IMDB${bold} -> Synopsis: ${bold}${plot}${bold}\n${bold}IMDB${bold} -> URL: ${bold}${url}${bold}\n${bold}IMDB${bold} -> ${release}
+announce.verbose=${bold}IMDB${bold} -> ${bold}${title}${bold} (${year})\n${bold}IMDB${bold} -> Realisateur: ${bold}${director}${bold}\n${bold}IMDB${bold} -> Note: ${bold}${rating}${bold} (${bold}${votes}${bold} votes)\n${bold}IMDB${bold} -> Duree: ${bold}${runtime}${bold} min\n${bold}IMDB${bold} -> Genres: ${bold}${genres}${bold}\n${bold}IMDB${bold} -> Synopsis: ${bold}${plot}${bold}\n${bold}IMDB${bold} -> URL: ${bold}${url}${bold}\n${bold}IMDB${bold} -> ${release}
+announce.release=Present dans :: SD: ${foundSD}, HD: ${foundHD} :: ${results} resultat(s) trouve(s)
+announce.release.verbose=Present dans :: SD: ${foundSD}, HD: ${foundHD} :: ${results} resultat(s) trouve(s)
+notfound=${bold}IMDB${bold} -> Aucune info IMDB trouvee pour ${bold}${searchstr}${bold}
+notfound.nosearch=${bold}IMDB${bold} -> La recherche IMDB n'est pas configuree, l'admin du site doit definir omdb.apikey (ou search.enabled=true avec search.tmdb.apikey ou search.source=suggest) dans imdb.conf
+notfound.busy=${bold}IMDB${bold} -> Trop de recherches IMDB, reessayer dans une minute
+createimdb.add=Metadonnees IMDB ajoutees a ${dirpath}
+createimdb.cache=Metadonnees IMDB deja ajoutees a ${dirpath}
+createimdb.fail=Echec de la recuperation des metadonnees IMDB pour ${dirpath}
+createimdb.start=Creation des metadonnees IMDB demarree sur ${dirpath}
+createimdb.complete=Creation des metadonnees IMDB terminee sur ${dirpath}
+createimdb.aborted=La creation des metadonnees IMDB a ete interrompue avant la fin
+removeimdb.remove=Metadonnees IMDB retirees pour ${dirpath}
+removeimdb.start=Suppression des metadonnees IMDB demarree sur ${dirpath}
+removeimdb.complete=Suppression des metadonnees IMDB terminee sur ${dirpath}
+removeimdb.aborted=La suppression des metadonnees IMDB a ete interrompue avant la fin
+imdb.queue=Elements en file: ${size}

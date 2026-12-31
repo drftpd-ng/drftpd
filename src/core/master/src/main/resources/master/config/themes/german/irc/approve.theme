@@ -1,0 +1,8 @@
+# German texts for approve.theme.default
+approve.approved=${color}03${path}${coloroff} ist bereits freigegeben.
+approve.error.path=Der angegebene Pfad existiert nicht, ${color}03${path}${coloroff}.
+approve.remove=Freigabe von ${color}03${path}${coloroff} aufgehoben von ${color}03${user}${coloroff}.
+approve.search.empty=Kein Verzeichnis gefunden zu: ${color}03${searchstr}${coloroff}.
+approve.search.end=Ende der Suche. 'approve' mit vollem Pfad verwenden.
+approve.search.start=Mehrere Verzeichnisse gefunden zu: ${color}03${searchstr}${coloroff}.
+approve.success=${color}03${path}${coloroff} freigegeben von ${color}03${user}${coloroff}.

@@ -1,0 +1,4 @@
+# French texts for pre.bw.announcer.theme.default
+prebw.announce=${bold}[${color}${sectioncolor}${section}${coloroff}]${bold} ${color}14-PREBW-${coloroff} ${dir} :: Leeche: ${bold}${bytes}${bold} :: Vitesse moyenne: ${bold}${bwavg}${bold} :: Meilleure: ${bold}${bwtop}${bold}\n${bold}[${section}]${bold} ${color}14-PREBW-${coloroff} ${bw}\n${leechtop}
+prebw.leechtop.format=${bold}[${color}${sectioncolor}${section}${coloroff}]${bold} ${color}14-PREBW-${coloroff} :: ${username} :: ${bytes} :: ${files} fichiers :: ${avgspeed} (Pic: ${topspeed})\n
+prebw.leechtop.empty=${bold}[${color}${sectioncolor}${section}${coloroff}]${bold} ${color}14-PREBW-${coloroff} ${dir} :: Tous les leechers dorment!

@@ -1,0 +1,3 @@
+# German texts for rulescheck.announcer.theme.default
+rulescheck.fail.info=${color}7${bold}REGELN${bold}${coloroff} in ${color}${sectioncolor}${bold}${section}${bold}${coloroff}: -> ${bold}${path}${bold} von ${bold}${user}${bold}${color}14${bold}/${bold}${coloroff}${group} - ${ruleset}/${version} ${ruleid}: ${message}
+rulescheck.fail.warn=${color}4${bold}REGELWARNUNG${bold}${coloroff} in ${color}${sectioncolor}${bold}${section}${bold}${coloroff}: -> ${bold}${path}${bold} von ${bold}${user}${bold}${color}14${bold}/${bold}${coloroff}${group} - ${ruleset}/${version} ${ruleid}: ${message}

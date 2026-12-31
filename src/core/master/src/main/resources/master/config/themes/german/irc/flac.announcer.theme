@@ -1,0 +1,2 @@
+# German texts for flac.announcer.theme.default
+vorbistag=${color}15${bold}FLAC${bold}${coloroff} fuer ${bold}${path}${bold} [${bold}${genre}${bold} aus ${bold}${year}${bold} mit Samplerate ${bold}${samplerate} Hz${bold}, Kanaele ${bold}${channels}${bold}]

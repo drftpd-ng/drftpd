@@ -1,0 +1,5 @@
+# French texts for login.theme.default
+user.success=Mot de passe requis pour ${user}.
+pass.success=Connexion de ${user} reussie.
+pass.fail=Mot de passe incorrect pour ${user}.
+quit.success=Au revoir!

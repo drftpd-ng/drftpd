@@ -1,0 +1,13 @@
+# French texts for archive.theme.default
+archivequeuedetail=${uuid} - ${archivetypename} a ${jobs} jobs
+archivequeuestats=Total des actions d'archivage en file: ${totaljobs}, dont ${activejobs} en cours d'execution
+badarchivetype=Impossible d'initialiser l'ArchiveType ${archivetypename} - ${exception}
+baddir=Repertoire ${baddir} introuvable
+badslave=Impossible d'ajouter ${slavename} a la slaveList
+incompatible=L'ArchiveType ${archivetypename} est incompatible avec cette version de DrFTPD
+loadarchive=Le plugin Archive doit etre charge, utiliser SITE LOADPLUGIN Archive
+success=ArchiveHandler demarre pour ${archivetypename} sur ${dirname}
+archive.failed=${color}04${bold}ARCHIVAGE-ECHOUE:${bold}${coloroff} '${color}15${srcdir}/${rls}${coloroff}' Raison: '${color}15${reason}${coloroff}'
+archive.finish=${color}15${bold}ARCHIVE:${bold}${coloroff} '${color}15${srcdir}/${rls}${coloroff}' En ${color}15${time}${coloroff}
+archive.start=${color}15${bold}ARCHIVAGE:${bold}${coloroff} '${color}15${srcdir}/${rls}${coloroff}' (${color}15${files}${coloroff} fichier(s))
+archive.finish.move=${color}15${bold}ARCHIVE:${bold}${coloroff} '${color}15${rls}${coloroff}' De '${color}15${srcdir}${coloroff}' Vers '${color}15${destdir}${coloroff}' En ${color}15${time}${coloroff}

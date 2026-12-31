@@ -1,0 +1,2 @@
+# French texts for store.announcer.theme.default
+store=${color}15${bold}${extUpperCase}${bold}${coloroff} dans ${color}${sectioncolor}${bold}${section}${bold}${coloroff}: -> ${path}/${bold}${file}${bold} envoye par ${bold}${user}${bold}${color}14${bold}/${bold}${coloroff}${group} @ ${bold}${speed}${bold}.

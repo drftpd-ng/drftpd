@@ -1,0 +1,4 @@
+# German texts for pre.bw.announcer.theme.default
+prebw.announce=${bold}[${color}${sectioncolor}${section}${coloroff}]${bold} ${color}14-PREBW-${coloroff} ${dir} :: Geleecht: ${bold}${bytes}${bold} :: Durchschnitt: ${bold}${bwavg}${bold} :: Spitze: ${bold}${bwtop}${bold}\n${bold}[${section}]${bold} ${color}14-PREBW-${coloroff} ${bw}\n${leechtop}
+prebw.leechtop.format=${bold}[${color}${sectioncolor}${section}${coloroff}]${bold} ${color}14-PREBW-${coloroff} :: ${username} :: ${bytes} :: ${files} Dateien :: ${avgspeed} (Spitze: ${topspeed})\n
+prebw.leechtop.empty=${bold}[${color}${sectioncolor}${section}${coloroff}]${bold} ${color}14-PREBW-${coloroff} ${dir} :: Alle Leecher schlafen!

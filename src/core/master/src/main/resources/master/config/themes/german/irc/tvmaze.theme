@@ -1,0 +1,25 @@
+# German texts for tvmaze.theme.default
+tv.none=${bold}TvMaze${bold} -> Keine Infos gefunden zu ${bold}${searchstr}${bold} :: ${error}
+tv.show.verbose=${bold}TvMaze${bold} -> ${bold}${tvname}${bold} - ${underline}${tvurl}${underline}\nErstausstrahlung: ${premiered} - Laufzeit: ${runtime}m - Land: ${country} - Sprache: ${language}\nGenre: ${genres} - Sender: ${network} - Status: ${status} - Typ: ${type}\n${summary}\n${prevep}\n${nextep}
+tv.prevep=${bold}Letzte EP${bold} -> ${prevepseason}x${prevepnumber} - ${prevepname} - Lief vor ${prevepage} (${prevepairdate})
+tv.prevep.verbose=Letzte Episode: ${prevepseason}x${prevepnumber} - ${prevepname} - Lief vor ${prevepage} (${prevepairdate}) - ${underline}${prevepurl}${underline}
+tv.nextep=${bold}Naechste EP${bold} -> ${nextepseason}x${nextepnumber} - ${nextepname} - Laeuft in ${nextepage} (${nextepairdate})
+tv.nextep.verbose=Naechste Episode: ${nextepseason}x${nextepnumber} - ${nextepname} - Laeuft in ${nextepage} (${nextepairdate}) - ${underline}${nextepurl}${underline}
+tv.ep=${bold}TvMaze${bold} -> ${bold}${tvname}${bold}\n${epseason}x${epnumber} - ${epname} - ${underline}${epurl}${underline}\nSendezeit: ${epairtime} auf ${network} - Alter: ${epage} (${epairdate})\n${release}
+tv.ep.verbose=${bold}TvMaze${bold} -> ${bold}${tvname}${bold}\n${epseason}x${epnumber} - ${epname} - ${underline}${epurl}${underline}\nSendezeit: ${epairtime} auf ${network} - Alter: ${epage} (${epairdate})\n${release}
+tv.ep.release= Vorhanden in :: SD: ${foundSD}, HD: ${foundHD} :: ${results} Treffer
+tv.ep.release.verbose= Vorhanden in :: SD: ${foundSD}, HD: ${foundHD} :: ${results} Treffer
+tv.ep.season.header=${bold}TvMaze${bold} -> ${bold}${tvname}${bold} - Genre: ${genres} - Sender: ${network} - Status: ${status} - Typ: ${type}
+tv.ep.season.header.verbose=${bold}TvMaze${bold} -> ${bold}${tvname}${bold} - Genre: ${genres} - Sender: ${network} - Status: ${status} - Typ: ${type}
+tv.ep.season=${epseason}x${epnumber} - ${epname} - Lief vor ${epage} (${epairdate}) - ${underline}${epurl}${underline}
+tv.ep.season.verbose=${epseason}x${epnumber} - ${epname} - Lief vor ${epage} (${epairdate}) - ${underline}${epurl}${underline}
+createtvmaze.add=TvMaze-Metadaten zu ${dirpath} hinzugefuegt
+createtvmaze.cache=TvMaze-Metadaten sind bei ${dirpath} bereits vorhanden
+createtvmaze.start=Erstellung der TvMaze-Metadaten fuer ${dirpath} gestartet
+createtvmaze.complete=Erstellung der TvMaze-Metadaten fuer ${dirpath} abgeschlossen
+createtvmaze.aborted=Erstellung der TvMaze-Metadaten vor dem Abschluss abgebrochen
+removetvmaze.remove=TvMaze-Metadaten fuer ${dirpath} entfernt
+removetvmaze.start=Loeschen der TvMaze-Metadaten fuer ${dirpath} gestartet
+removetvmaze.complete=Entfernen der TvMaze-Metadaten fuer ${dirpath} abgeschlossen
+removetvmaze.aborted=Loeschen der TvMaze-Metadaten vor dem Abschluss abgebrochen
+tv.queue=Eintraege in der Warteschlange: ${size}

@@ -1,0 +1,12 @@
+# French texts for nuke.theme.default
+nuke=NUKE ${multiplier}X dans ${section}: -> ${relpath} [ NUKER : ${user} - RAISON : ${reason} ].
+nuke.nukees=NUKEES: ${user}/${group} avec ${nukedamount}.
+nuke.search.empty=Aucun repertoire trouve avec ce nom.
+nuke.search.end=Fin des repertoires correspondants. Utiliser SITE NUKE avec le chemin complet pour nuker.
+nukes=[NUKE] - Chemin: ${path} - Multiplicateur: ${multiplier} - Utilisateurs nukes: ${usersnuked} - Taille: ${size} - Raison: ${reason}.
+nukes.empty=Nukelog vide.
+nukes.empty.section=Nukelog vide pour la section ${section}.
+unnuke=UNNUKE dans ${section}: -> ${relpath} [ UNNUKER : ${user} - RAISON : ${reason} ].
+unnuke.nukees=UNNUKEES: ${user}/${group} : ${nukedamount} restitues.
+unnuke.search.empty=Aucun repertoire trouve avec ce nom.
+unnuke.search.end=Fin des repertoires correspondants. Utiliser SITE UNNUKE avec le chemin complet pour unnuker.

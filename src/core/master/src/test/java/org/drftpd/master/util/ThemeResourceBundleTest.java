@@ -36,6 +36,43 @@ public class ThemeResourceBundleTest {
         Files.write(dir.resolve(name), content.getBytes(StandardCharsets.UTF_8));
     }
 
+    /** themes/ftp with one file, themes/german/ftp with a translation. */
+    private String themesWithGerman() throws IOException {
+        Files.createDirectories(dir.resolve("ftp"));
+        Files.createDirectories(dir.resolve("german/ftp"));
+        write("ftp/a.theme.default", "one=default one\ntwo=default two\nthree=default three\n");
+        write("german/ftp/a.theme", "one=german one\ntwo=german two\n");
+        return dir.resolve("ftp").toString();
+    }
+
+    @Test
+    public void languageGoesBetweenTheSiteAndTheDefault() throws IOException {
+        String themes = themesWithGerman();
+        write("ftp/a.theme", "one=site one\n");
+        ThemeResourceBundle bundle = new ThemeResourceBundle(themes, " German ");
+
+        assertEquals("site one", bundle.getString("one"));
+        assertEquals("german two", bundle.getString("two"));
+        assertEquals("default three", bundle.getString("three"));
+        assertEquals(3, java.util.Collections.list(bundle.getKeys()).size());
+    }
+
+    @Test
+    public void languageWorksWithoutAThemeOfTheSite() throws IOException {
+        ThemeResourceBundle bundle = new ThemeResourceBundle(themesWithGerman(), "german");
+
+        assertEquals("german one", bundle.getString("one"));
+        assertEquals("default three", bundle.getString("three"));
+    }
+
+    @Test
+    public void englishAndUnknownLanguagesUseTheDefaultTexts() throws IOException {
+        String themes = themesWithGerman();
+        for (String language : new String[]{null, "", " ", "english", "klingon", "../german", "german/ftp", "."}) {
+            assertEquals("default one", new ThemeResourceBundle(themes, language).getString("one"), "" + language);
+        }
+    }
+
     @Test
     public void overrideOnlyKeysAreVisible() throws IOException {
         write("a.theme.default", "plain=default plain\nkept=default kept\n");

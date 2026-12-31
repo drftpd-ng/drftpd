@@ -19,6 +19,8 @@ package org.drftpd.master.commands;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.drftpd.master.GlobalContext;
+import org.drftpd.master.config.ConfigInterface;
 import org.drftpd.master.event.AnnotationProcessor;
 import org.drftpd.master.exceptions.FatalException;
 import org.drftpd.master.network.Session;
@@ -229,8 +231,10 @@ public class StandardCommandManager implements CommandManagerInterface {
     }
 
     private void loadThemes(String themeDir) {
-        // Load the default theme for the frontend as well as any user overrides
-        _theme = new ThemeResourceBundle(themeDir);
+        // Load the default theme for the frontend in the configured language, as well as any user overrides
+        ConfigInterface config = GlobalContext.getConfig();
+        Properties cfg = config == null ? null : config.getMainProperties();
+        _theme = new ThemeResourceBundle(themeDir, cfg == null ? null : cfg.getProperty("theme.language"));
     }
 
     public CommandResponseInterface execute(CommandRequestInterface request) {

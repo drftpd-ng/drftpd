@@ -1,0 +1,101 @@
+# French texts for usermanagement.handler.theme.default
+addgroup.success=${color}15${bold}ADDGROUP${coloroff}: Groupe ${targetgroup} cree.
+addip.dupe=${color}15${bold}ADDID${coloroff}: IP ${mask} deja ajoutee a ${targetuser}.
+addip.specify=${color}15${bold}ADDIP${coloroff}: Il faut indiquer un Ident@IP a ajouter.
+addip.success=${color}15${bold}ADDIP${coloroff}: IP ${mask} ajoutee a ${targetuser}.
+adduser.missingpass=${color}15${bold}ADDUSER${coloroff}: Mot de passe manquant.
+adduser.noslots=${color}15${bold}ADDUSER${coloroff}: Desole, plus aucun slot disponible.
+adduser.primgroup=${color}15${bold}ADDUSER${coloroff}: Groupe principal defini sur ${primgroup}.
+adduser.success=${color}15${bold}ADDUSER${coloroff}: Utilisateur ${targetuser} cree.
+bans=${color}15${bold}BANS${coloroff}: ${username} banni pour encore ${timeleft}m jusqu'au ${org.drftpd.master.commands.usermanagement.UserManagement@ban_time} (${org.drftpd.master.commands.usermanagement.UserManagement@banreason}).
+bw.statusspeed=${color}15${bold}BW${bold}${coloroff}: ${color}15${bold}(${bold}${coloroff} UP: ${xfersup} a ${totalupspeed} ${color}15${bold})-(${bold}${coloroff} DN: ${xfersdn} a ${totaldnspeed} ${color}15${bold})-(${bold}${coloroff} TOTAL: ${xfers} a ${totalspeed} ${color}15${bold})${bold}${coloroff}.
+change.specify=${color}15${bold}CHANGE${coloroff}: Il faut indiquer une valeur a modifier.
+changecomment.success=${color}15${bold}CHANGECOMMENT${coloroff}: Commentaire de ${targetuser}: ${comment}.
+changecredits.success=${color}15${bold}CHANGECREDITS${coloroff}: Credits modifies: ${newcredits}.
+changegroup.created.success=${color}15${bold}CHANGEGROUP${coloroff}: Date de creation de ${targetgroup} reinitialisee.
+changegroup.leechslots.success=${color}15${bold}CHANGEGROUP${coloroff}: Slots leech du groupe modifies: ${leechslots}.
+changegroup.ratio.success=${color}15${bold}CHANGEGROUP${coloroff}: Ratio min/max du groupe modifie: ${minratio}/${maxratio}.
+changegroup.slots.success=${color}15${bold}CHANGEGROUP${coloroff}: Slots du groupe modifies: ${groupslots}.
+changegroupadmin.add.user=${color}15${bold}CHANGEGROUPADMIN${coloroff}: Utilisateur ${targetuser} ajoute comme admin du groupe ${targetgroup}.
+changegroupadmin.bad.user=${color}15${bold}CHANGEGROUPADMIN${coloroff}: L'utilisateur ${targetuser} n'existe pas.
+changegroupadmin.remove.user=${color}15${bold}CHANGEGROUPADMIN${coloroff}: Utilisateur ${targetuser} retire des admins du groupe ${targetgroup}.
+changeidletime.success=${color}15${bold}CHANGEIDLETIME${coloroff}: Temps d'inactivite modifie: ${newidletime}.
+changemaxsim.success=${color}15${bold}CHANGEMAXSIM${coloroff}: Slots download/upload simultanes max modifies: ${maxdn}/${maxup}.
+changenumlogins.success=${color}15${bold}CHANGENUMLOGINS${coloroff}: Connexions max modifiees: ${numlogins} et depuis la meme IP: ${numloginsip}.
+changeprimgroup.success=${color}15${bold}CHANGEPRIMGROUP${coloroff}: Groupe principal modifie: ${primgroup}.
+changeuser.created.success=${color}15${bold}CHANGEUSER${coloroff}: Date de creation de ${targetuser} reinitialisee.
+changeratio.invalidratio=${color}15${bold}CHANGERATIO${coloroff}: Le ratio doit etre 0 ou compris entre ${minratio} et ${maxratio}.
+changeratio.nomoreslots=${color}15${bold}CHANGERATIO${coloroff}: Tous les slots leech sont utilises.
+changeratio.success=${color}15${bold}CHANGERATIO${coloroff}: Ratio modifie: 1:${newratio}.
+credits.error=${color}15${bold}CREDITS${coloroff}: ${bold}${credituser}${bold} n'est pas un nom d'utilisateur valide.
+credits.total=${color}15${bold}CREDITS${coloroff}: Total des credits pour ${usercount} utilisateurs: ${totalcredits}.
+credits.user=${color}15${bold}CREDITS${coloroff}: ${bold}${credituser}${bold} a ${bold}${creditscount}${bold} credits.
+debug=${color}15${bold}DEBUG${coloroff}: Debug regle sur ${org.drftpd.master.commands.usermanagement.UserManagement@debug}.
+delgroup.success=${color}15${bold}DELGROUP${coloroff}: Groupe ${targetgroup} supprime.
+deluser.success=${color}15${bold}DELUSER${coloroff}: Utilisateur ${targetuser} supprime.
+download.empty=${color}15${bold}DOWNLOAD${coloroff}: Aucun download en cours.
+fairness.noratio= ${color}02[utilisateur]${coloroff} ${username} [Total DN: ${bytesdn}] [Total UL: ${bytesup}]
+fairness.bad= ${color}02[utilisateur]${coloroff} ${color}04${username}${coloroff} [Total DN: ${bytesdn}] [Total UL: ${bytesup}] ${color}04[Equite: ${fairnessratio} :(]${coloroff}
+fairness.ok= ${color}02[utilisateur]${coloroff} ${color}07${username}${coloroff} [Total DN: ${bytesdn}] [Total UL: ${bytesup}] ${color}07[Equite: ${fairnessratio} :/]${coloroff}
+fairness.good= ${color}02[utilisateur]${coloroff} ${color}03${username}${coloroff} [Total DN: ${bytesdn}] [Total UL: ${bytesup}] ${color}03[Equite: ${fairnessratio} :) ]${coloroff}
+fairness.awesome= ${color}02[utilisateur]${coloroff} ${color}09${username}${coloroff} [Total DN: ${bytesdn}] [Total UL: ${bytesup}] ${color}09[Equite: ${fairnessratio} :D]${coloroff}
+ginfo.head=\
+.-----------------------------------------------------------------------.\n\
+|Utilisateur|     Up |     Megs |     Dn |     Megs | Ratio   |   Hebdo |\n\
+|-----------+--------+-----------+--------+-----------+-------+---------|
+ginfo.tail=\
+|-----------------------------------------------------------------------|\n\
+|        * = Admin site       + = Admin groupe      ! = supprime        |\n\
+|-----------------------------------------------------------------------|\n\
+| Tot Megs Up: ${allmbup,19} | Tot Fich. Up: ${allfup,20} |\n\
+| Tot Megs Dn: ${allmbdn,19} | Tot Fich. Dn: ${allfdn,20} |\n\
+|----------------------------------+------------------------------------|\n\
+| Ratio(Min/Max): ${groupratio,16} | Cree le: ${created,25} |\n\
+| Slots(Total/Lib.): ${slots,13} | Slots Leech(Total/Lib.): ${leechslots,9} |\n\
+`-----------------------------------------------------------------------'
+idle.empty=${color}15${bold}IDLE${coloroff}: Aucune connexion inactive.
+purgeuser.success=${color}15${bold}PURGEUSER${coloroff}: Utilisateur ${targetuser} purge.
+speed.down=${color}15${bold}${targetuser}${coloroff}: DN: ${file} @ ${speed} de ${slave} (${percentcomplete}% termine).
+speed.idle=${color}15${bold}${targetuser}${coloroff}: IDLE: Utilisateur inactif depuis ${idle}.
+speed.up=${color}15${bold}${targetuser}${coloroff}: UP: ${file} @ ${speed} vers ${slave}.
+upload.empty=${color}15${bold}UPLOAD${coloroff}: Aucun upload en cours.
+user=Login:    ${username,-20} Cree le: ${org.drftpd.master.commands.usermanagement.UserManagement@created}\n\
+Comm.:   ${org.drftpd.master.commands.usermanagement.UserManagement@comment,-21} Vu le: ${org.drftpd.master.commands.usermanagement.UserManagement@lastseen}\n\
+Connexions:   ${org.drftpd.statistics.master.metadata.StatsUserData@logins,-16}\n\
+Inactif:   ${idletime,-19} Allocation hebdo: ${org.drftpd.master.commands.usermanagement.UserManagement@wkly_allotment}\n\
+Allocation mensuelle: ${monthlyallotment}\n\
+Ratio: ${org.drftpd.master.commands.usermanagement.UserManagement@ratio,-23} Credits: ${credits}\n\
+Max conn.:  ${org.drftpd.master.commands.usermanagement.UserManagement@maxlogins,-18} Depuis meme IP: ${org.drftpd.master.commands.usermanagement.UserManagement@maxloginsip}\n\
+Max uploads sim: ${org.drftpd.master.commands.usermanagement.UserManagement@maxsimup,-13} Max downloads sim: ${org.drftpd.master.commands.usermanagement.UserManagement@maxsimdn}\n\
+Total envoye:   ${uploaded,-14} Total telecharge: ${downloaded}\n\
+Nukes:       ${org.drftpd.master.commands.nuke.metadata.NukeUserData@nuked,-17} Octets nukes: ${org.drftpd.master.commands.nuke.metadata.NukeUserData@nukedBytes}\n\
+Requests: ${org.drftpd.request.master.metadata.RequestUserData@requests,-20} Requests remplies: ${org.drftpd.request.master.metadata.RequestUserData@requestsFilled}\n\
+Requests cette semaine: ${org.drftpd.request.master.metadata.RequestUserData@weekReqs}\n\
+Groupe princ.: ${group,-15} Banni: ${isbanned}\n\
+Groupes sec.: ${groups,-16} Banni jusqu'au: ${org.drftpd.master.commands.usermanagement.UserManagement@ban_time}\n\
+Masques IP: ${ipmasks}\n\
+IRC Ident: ${org.drftpd.master.commands.usermanagement.UserManagement@ircident,-23}\n\
+Tagline: ${org.drftpd.master.commands.usermanagement.UserManagement@tagline}
+user.comment=Comm.:   ${comment,-21} Vu le: ${lastseen}.
+user.extragroups=Groupes sec.: ${extragroups}.
+user.groupslots=Slots groupe / leech: ${groupslots} ${groupleechslots}.
+user.idle=Connexions:   ${totallogins,-16} Inactif:   ${idletime}.
+user.ipmasks=Masques IP: ${ipmasks}.
+user.logins=Max conn.:  ${maxlogins,-18} Depuis meme IP: ${maxloginsip}.
+user.maxsim=Max uploads sim: ${maxsimup,-13} Max downloads sim: ${maxsimdn}.
+user.nuke=Nukes:       ${timesnuked,-17} Octets nukes: ${nukedbytes}.
+user.primarygroup=Groupe princ.: ${primarygroup}.
+user.username=Login:    ${username,-20} Cree le: ${created}.
+user.xfer=Total envoye:   ${useruploaded,-14} Total telecharge: ${userdownloaded}.
+who.down=${color}15${bold}WHO${coloroff}: ${targetuser} -> DN: ${file} @ ${speed} de ${slave} (${percentcomplete}% termine).
+who.idle=${color}15${bold}WHO${coloroff}: ${targetuser} -> IDLE: Utilisateur inactif depuis ${idle}.
+who.new=${color}15${bold}WHO${coloroff}: ${targetuser} -> IDLE: Utilisateur inactif depuis ${idle}.
+who.statusspeed=${color}15${bold}WHO${coloroff}: Vitesse upload totale: ${totalupspeed,9} Vitesse download totale: ${totaldnspeed,9}.
+who.statususers=${color}15${bold}WHO${coloroff}: ${currentusers} sur ${maxusers} utilisateur(s) actuellement en ligne.
+who.up=${color}15${bold}WHO${coloroff}: ${targetuser} -> UP: ${file} @ ${speed} vers ${slave}.
+swho.down=${color}15${bold}SWHO${coloroff}: ${targetuser,-11}[${thread}]   -> DN ${speed,9} de   ${slave} - ${file} -> [${ip}].
+swho.idle=${color}15${bold}SWHO${coloroff}: ${targetuser,-11}[${thread}]   -> Inactif depuis ${idle} -> [${ip}].
+swho.new=${color}15${bold}SWHO${coloroff}: ${targetuser,-11}[${thread}]   -> Inactif depuis ${idle} -> [${ip}].
+swho.statusspeed=${color}15${bold}SWHO${coloroff}: Vitesse upload totale: ${totalupspeed,9} Vitesse download totale: ${totaldnspeed,9}.
+swho.statususers=${color}15${bold}SWHO${coloroff}: ${currentusers} sur ${maxusers} utilisateur(s) actuellement en ligne.
+swho.up=${color}15${bold}SWHO${coloroff}: ${targetuser,-11}[${thread}]   -> UP ${speed,9} vers ${slave} - ${file} -> [${ip}].

@@ -1,0 +1,19 @@
+# French texts for grouptop.theme.default
+place.passed=[ ${color}03${rank}${coloroff} ]${color}7 ${grpname}${coloroff} a envoye ${upBytesPU}/utilisateur -> quota groupe ${color}03reussi${coloroff} ( ${size} utilisateur(s), ${upBytes} envoyes)
+place.failed=[ ${color}04 ${rank} ${coloroff} ]${color}7 ${grpname}${coloroff} a envoye ${upBytesPU}/utilisateur -> quota groupe ${color}04echoue${coloroff} ( ${size} utilisateur(s), ${upBytes} envoyes [min. ${min}])
+place.notfound==${color}04Groupe:${coloroff} ${color}7 ${name}${coloroff} introuvable
+place.winning=[ ${color}03${rank}${coloroff} ]${color}7 ${grpname}${coloroff} a envoye ${upBytesPU}/utilisateur -> quota groupe ${color}03reussi${coloroff} ( ${size} utilisateur(s), ${upBytes} envoyes)
+place.losing=[ ${color}04 ${rank} ${coloroff} ]${color}7 ${grpname}${coloroff} a envoye ${upBytesPU}/utilisateur -> quota groupe ${color}04echoue${coloroff} ( ${size} utilisateur(s), ${upBytes} envoyes [min. ${min}])
+grouptop.top.header=[ ${bold}${name}${bold} - ${groups} groupes, les ${keep} premiers restent - (${time} restant) ]
+grouptop.top.header.min=[ ${bold}${name}${bold} - ${grps} groupes, les ${keep} premiers restent - (${time} restant) (Min ${min}) et ${percent}% du monthup du #1) ]
+grouptop.cut.header=[ ${bold}${name}${bold} - ${groups} groupes, ces groupes ne passeront PAS - (${time} restant) ]
+grouptop.cut.header.min=[ ${bold}${name}${bold} - ${groups} groupes, ces groupes ne passeront PAS - (${time} restant) (Min ${min}) et ${percent}% du monthup du #1) ]
+grouptop.top.passed=[ ${color}03${rank}${coloroff} ]${color}7 ${grpname}${coloroff} a envoye ${avgbytes}/utilisateur => ${color}03reussi${coloroff} (${grpsize} utilisateurs, ${grpbytes} envoyes)
+grouptop.top.failed=[ ${color}04 ${rank} ${coloroff} ]${color}7 ${grpname}${coloroff} a envoye ${avgbytes}/utilisateur => ${color}04echoue${coloroff} (${grpsize} utilisateurs, ${grpbytes} envoyes [min. ${min}])
+grouptop.cut.failed=[ ${color}04${rank}${coloroff} ] ${usernick}/${usergroup} ( ${upbytes} Up ) est actuellement ${color}04EN ECHEC${coloroff}.
+grouptop.cut.empty=Personne ne sera retire de cette liste
+grouptop.passed.failed=|+| ${color}04${rank}.${coloroff}${color}7 ${usernick}${coloroff} a envoye ${up}
+grouptop.passed.failed.header=[ ${color}04 ${rank} ${coloroff} ]${color}7 ${grpname}${coloroff} a envoye ${upBytesPU}/utilisateur -> quota groupe ${color}04echoue${coloroff} (${size} utilisateur(s), ${upBytes} envoyes [min. ${min}])
+grouptop.passed.nosuchgroup=Groupe: ${grpname} introuvable
+grouptop.passed.passed=|+| ${color}03${rank}.${coloroff}${color}7 ${usernick}${coloroff} a envoye ${up}
+grouptop.passed.passed.header=[ ${color}03${rank}${coloroff} ]${color}7 ${grpname}${coloroff} a envoye ${upBytesPU}/utilisateur -> quota groupe ${color}03reussi${coloroff} (${size} utilisateur(s), ${upBytes} envoyes)

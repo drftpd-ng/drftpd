@@ -1,0 +1,105 @@
+# German texts for usermanagement.handler.theme.default
+addgroup.success=Gruppe ${targetgroup} angelegt.
+addip.dupe=IP ${mask} wurde bereits zu ${targetuser} hinzugefuegt.
+addip.specify=Bitte eine Ident@IP zum Hinzufuegen angeben.
+addip.success=IP ${mask} zu ${targetuser} hinzugefuegt.
+adduser.missingpass=Das Passwort fehlt.
+adduser.noslots=Leider sind keine freien Slots mehr verfuegbar.
+adduser.primgroup=Hauptgruppe auf ${primgroup} gesetzt.
+adduser.success=Benutzer ${targetuser} angelegt.
+bans=${username} ist noch ${timeleft}m gesperrt, bis ${org.drftpd.master.commands.usermanagement.UserManagement@ban_time} (${org.drftpd.master.commands.usermanagement.UserManagement@banreason}).
+bw.statusspeed=Upload-Speed gesamt: ${totalupspeed,9} Download-Speed gesamt: ${totaldnspeed,9}.
+change.specify=Bitte einen Wert zum Aendern angeben.
+changecomment.success=Kommentar zu ${targetuser}: ${comment}.
+changecredits.success=Credits auf ${newcredits} geaendert.
+changegroup.created.success=Erstellungszeit von ${targetgroup} zurueckgesetzt.
+changegroup.leechslots.success=Leech-Slots der Gruppe auf ${leechslots} geaendert.
+changegroup.ratio.success=Min/Max-Ratio der Gruppe auf ${minratio}/${maxratio} geaendert.
+changegroup.slots.success=Slots der Gruppe auf ${groupslots} geaendert.
+changegroupadmin.add.user=Benutzer ${targetuser} als Gruppenadmin zu ${targetgroup} hinzugefuegt.
+changegroupadmin.bad.user=Benutzer ${targetuser} existiert nicht.
+changegroupadmin.remove.user=Benutzer ${targetuser} als Gruppenadmin von ${targetgroup} entfernt.
+changeidletime.success=Idle-Zeit auf ${newidletime} geaendert.
+changemaxsim.success=Maximale gleichzeitige Download/Upload-Slots auf ${maxdn}/${maxup} geaendert.
+changenumlogins.success=Max. Logins auf ${numlogins} und von gleicher IP auf ${numloginsip} geaendert.
+changeprimgroup.success=Hauptgruppe auf ${primgroup} geaendert.
+changeratio.invalidratio=Die Ratio muss 0 sein oder zwischen ${minratio} und ${maxratio} liegen.
+changeratio.nomoreslots=Alle Leech-Slots sind belegt.
+changeratio.success=Ratio auf 1:${newratio} geaendert.
+changeuser.created.success=Erstellungszeit von ${targetuser} zurueckgesetzt.
+credits.error=${credituser} ist kein gueltiger Benutzername.
+credits.total=Credits von ${usercount} Benutzern insgesamt: ${totalcredits}.
+credits.user=${credituser} hat ${creditscount} Credits
+debug=Debug ist jetzt ${org.drftpd.master.commands.usermanagement.UserManagement@debug}.
+delgroup.success=Gruppe ${targetgroup} geloescht.
+deluser.success=Benutzer ${targetuser} geloescht.
+download.empty=Keine aktiven Download-Verbindungen gefunden.
+fairness.noratio=[Benutzer] ${username} [Gesamt DN: ${bytesdn}] [Gesamt UL: ${bytesup}]
+fairness.bad=[Benutzer] ${username} [Gesamt DN: ${bytesdn}] [Gesamt UL: ${bytesup}] [Fairness-Ratio: ${fairnessratio} :(]
+fairness.ok=[Benutzer] ${username} [Gesamt DN: ${bytesdn}] [Gesamt UL: ${bytesup}] [Fairness-Ratio: ${fairnessratio} :/]
+fairness.good=[Benutzer] ${username} [Gesamt DN: ${bytesdn}] [Gesamt UL: ${bytesup}] [Fairness-Ratio: ${fairnessratio} :)]
+fairness.awesome=[Benutzer] ${username} [Gesamt DN: ${bytesdn}] [Gesamt UL: ${bytesup}] [Fairness-Ratio: ${fairnessratio} :D]
+ginfo.head=\
+ _____________.______________________________\\\\     _/___________\n\
+\\\\      _     |     _      /    _       /    \\\\     \\\\      _   \\ GINFO\n\
+${sp,1}\\\\     \\\\    |     /_____/     \\\\      /    |\\\\     \\\\     \\\\   /\n\
+${sp,2}\\\\______    |______|    \\\\___________/|_____________\\\\    ____/ ${group}\n\
+.----- /______| -------------------------------------- |_____| ---------.\n\
+|  Benutzer |     Up |     Megs |     Dn |     Megs | Ratio   |   Woche |\n\
+|-----------+--------+----------+--------+----------+---------+---------|
+ginfo.tail=\
+|-----------------------------------------------------------------------|\n\
+|        * = Site Admin       + = Gruppenadmin      ! = geloescht       |\n\
+|-----------------------------------------------------------------------|\n\
+| Ges. MB Up:  ${allmbup,19} | Ges. Dat. Up: ${allfup,20} |\n\
+| Ges. MB Dn:  ${allmbdn,19} | Ges. Dat. Dn: ${allfdn,20} |\n\
+|----------------------------------+------------------------------------|\n\
+| Ratio(Min/Max): ${groupratio,16} | Erstellt:${created,25} |\n\
+| Slots(Ges./Frei):  ${slots,13} | Leech-Slots(Ges./Frei):  ${leechslots,9} |\n\
+`-----------------------------------------------------------------------'
+idle.empty=Keine inaktiven Verbindungen gefunden.
+purgeuser.success=Benutzer ${targetuser} endgueltig geloescht.
+speed.down=${targetuser,-11} -> DN ${speed,9} von  ${slave} - ${file}.
+speed.idle=${targetuser,-11} -> Idle seit ${idle}.
+speed.up=${targetuser,-11} -> UP ${speed,9} nach ${slave} - ${file}.
+upload.empty=Keine aktiven Upload-Verbindungen gefunden.
+user=Benutzer: ${username,-20} Erstellt: ${org.drftpd.master.commands.usermanagement.UserManagement@created}\n\
+Komment: ${org.drftpd.master.commands.usermanagement.UserManagement@comment,-21} Zuletzt da: ${org.drftpd.master.commands.usermanagement.UserManagement@lastseen}\n\
+Logins ges.:  ${org.drftpd.statistics.master.metadata.StatsUserData@logins,-16}\n\
+Idle-Zeit: ${idletime,-19} Wochenkontingent: ${org.drftpd.master.commands.usermanagement.UserManagement@wkly_allotment}\n\
+Monatskontingent: ${monthlyallotment}\n\
+Ratio: ${org.drftpd.master.commands.usermanagement.UserManagement@ratio,-23} Credits: ${credits}\n\
+Max Logins: ${org.drftpd.master.commands.usermanagement.UserManagement@maxlogins,-18} Von gleicher IP: ${org.drftpd.master.commands.usermanagement.UserManagement@maxloginsip}\n\
+Max sim Uploads: ${org.drftpd.master.commands.usermanagement.UserManagement@maxsimup,-13} Max sim Downloads: ${org.drftpd.master.commands.usermanagement.UserManagement@maxsimdn}\n\
+Hochgeladen:    ${uploaded,-14} Heruntergeladen: ${downloaded}\n\
+Genuked (x): ${org.drftpd.master.commands.nuke.metadata.NukeUserData@nuked,-17} Genukte Bytes: ${org.drftpd.master.commands.nuke.metadata.NukeUserData@nukedBytes}\n\
+Requests: ${org.drftpd.request.master.metadata.RequestUserData@requests,-20} Erfuellte Requests: ${org.drftpd.request.master.metadata.RequestUserData@requestsFilled}\n\
+Requests diese Woche: ${org.drftpd.request.master.metadata.RequestUserData@weekReqs}\n\
+Hauptgruppe:   ${group,-15} Gesperrt: ${isbanned}\n\
+Weitere Gr.:  ${groups,-16} Gesperrt bis: ${org.drftpd.master.commands.usermanagement.UserManagement@ban_time}\n\
+IP-Masken: ${ipmasks}\n\
+IRC Ident: ${org.drftpd.master.commands.usermanagement.UserManagement@ircident,-23}\n\
+Tagline: ${org.drftpd.master.commands.usermanagement.UserManagement@tagline}
+user.comment=Komment: ${comment,-21} Zuletzt da: ${lastseen}.
+user.extragroups=Weitere Gruppen: ${extragroups}.
+user.groupslots=Gruppen- / Leech-Slots: ${groupslots} ${groupleechslots}.
+user.idle=Logins ges.:  ${totallogins,-16} Idle-Zeit: ${idletime}.
+user.ipmasks=IP-Masken: ${ipmasks}.
+user.logins=Max Logins: ${maxlogins,-18} Von gleicher IP: ${maxloginsip}.
+user.maxsim=Max sim Uploads: ${maxsimup,-13} Max sim Downloads: ${maxsimdn}.
+user.nuke=Genuked (x): ${timesnuked,-17} Genukte Bytes: ${nukedbytes}.
+user.primarygroup=Hauptgruppe: ${primarygroup}.
+user.username=Benutzer: ${username,-20} Erstellt: ${created}.
+user.xfer=Hochgeladen:    ${useruploaded,-14} Heruntergeladen: ${userdownloaded}.
+who.down=${targetuser,-11} -> DN ${speed,9} von  ${slave} - ${file}.
+who.idle=${targetuser,-11} -> Idle seit ${idle}.
+who.new=${targetuser,-11} -> Idle seit ${idle}.
+who.statusspeed=Upload-Speed gesamt: ${totalupspeed,9} Download-Speed gesamt: ${totaldnspeed,9}.
+who.statususers=${currentusers} von ${maxusers} Benutzer(n) derzeit online.
+who.up=${targetuser,-11} -> UP ${speed,9} nach ${slave} - ${file}
+swho.down=${targetuser,-11}[${thread}]   -> DN ${speed,9} von  ${slave} - ${file} -> [${ip}].
+swho.idle=${targetuser,-11}[${thread}]   -> Idle seit ${idle} -> [${ip}].
+swho.new=${targetuser,-11}[${thread}]   -> Idle seit ${idle} -> [${ip}].
+swho.statusspeed=Upload-Speed gesamt: ${totalupspeed,9} Download-Speed gesamt: ${totaldnspeed,9}.
+swho.statususers=${currentusers} von ${maxusers} Benutzer(n) derzeit online.
+swho.up=${targetuser,-11}[${thread}]   -> UP ${speed,9} nach ${slave} - ${file} -> [${ip}].

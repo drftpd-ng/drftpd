@@ -1,0 +1,4 @@
+# German texts for find.theme.default
+find.header=${results} Eintraege im Index gefunden (Limit ${limit}):
+find.empty=Keine Treffer!
+find.dupe.header=${results} Dupe(s) im Index gefunden (Limit ${limit}), KEEP wird nie angefasst, Aktionen laufen nur auf DUPE-Kopien:
