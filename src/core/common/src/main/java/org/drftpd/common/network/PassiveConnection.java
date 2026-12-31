@@ -95,6 +95,7 @@ public class PassiveConnection extends Connection {
         }
 
         try {
+            startConnecting(sock);
             setSockOpts(sock);
 
             if (sock instanceof SSLSocket) {
@@ -113,6 +114,7 @@ public class PassiveConnection extends Connection {
                 sslSock.startHandshake();
             }
 
+            endConnecting();
             return sock;
         } catch (IOException | RuntimeException failure) {
             // the caller never gets the socket, so nobody else can close it
@@ -143,5 +145,10 @@ public class PassiveConnection extends Connection {
             logger.error("failed to close() server socket", e);
         }
         _serverSocket = null;
+        try {
+            abortConnecting();
+        } catch (IOException e) {
+            logger.warn("abort() failed to close() socket", e);
+        }
     }
 }
