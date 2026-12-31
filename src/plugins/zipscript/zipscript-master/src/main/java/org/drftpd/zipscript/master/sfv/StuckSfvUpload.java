@@ -125,7 +125,7 @@ public final class StuckSfvUpload {
                 // it ended by itself in the meantime
             }
             long end = System.nanoTime() + CLEANUP_WAIT * 1_000_000L;
-            while (isUploading(uploader, sfv) && System.nanoTime() < end) {
+            while (isUploading(uploader.getTransferState(), sfv) && System.nanoTime() < end) {
                 try {
                     Thread.sleep(20);
                 } catch (InterruptedException e) {
@@ -133,7 +133,7 @@ public final class StuckSfvUpload {
                     return false;
                 }
             }
-            return !isUploading(uploader, sfv) && !sfv.exists();
+            return !isUploading(uploader.getTransferState(), sfv) && !sfv.exists();
         }
     }
 
@@ -151,9 +151,7 @@ public final class StuckSfvUpload {
 
     private static BaseFtpConnection findUploader(FileHandle sfv, BaseFtpConnection requester) {
         for (BaseFtpConnection conn : GlobalContext.getConnectionManager().getConnections()) {
-            // without the lock first: a transfer that waits for a slave which does not answer holds the lock of its
-            // connection, and has nothing to do with this .sfv
-            if (conn != requester && isTransferFile(conn.getTransferState(), sfv) && isUploading(conn, sfv)) {
+            if (conn != requester && isUploading(conn.getTransferState(), sfv)) {
                 return conn;
             }
         }
@@ -161,8 +159,11 @@ public final class StuckSfvUpload {
     }
 
     /** From the creation of the file until the STOR has ended, with its cleanup. */
-    static boolean isUploading(BaseFtpConnection conn, FileHandle sfv) {
-        TransferState state = conn.getTransferState();
+    static boolean isUploading(TransferState state, FileHandle sfv) {
+        // without the lock first: another transfer of a slave that does not answer can hold it for a long time
+        if (!isTransferFile(state, sfv)) {
+            return false;
+        }
         // reset() clears both under this lock
         synchronized (state) {
             return state.getTransferFileCreated() && isTransferFile(state, sfv);
