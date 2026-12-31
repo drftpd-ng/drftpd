@@ -233,8 +233,8 @@ public class StandardCommandManager implements CommandManagerInterface {
     private void loadThemes(String themeDir) {
         // Load the default theme for the frontend in the configured language, as well as any user overrides
         ConfigInterface config = GlobalContext.getConfig();
-        String language = config == null ? null : config.getMainProperties().getProperty("theme.language");
-        _theme = new ThemeResourceBundle(themeDir, language);
+        Properties cfg = config == null ? null : config.getMainProperties();
+        _theme = new ThemeResourceBundle(themeDir, cfg == null ? null : cfg.getProperty("theme.language"));
     }
 
     public CommandResponseInterface execute(CommandRequestInterface request) {
