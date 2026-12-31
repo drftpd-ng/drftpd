@@ -166,7 +166,7 @@ public class ZipscriptVFSDataMP3 {
     /**
      * Keeps the info for the directory, unless it has a usable one, and announces it. An info without a usable tag
      * is only announced once: it is read again on every CWD and listing, and each of them would announce it.
-     * A tag that is incomplete still replaces no tag at all, without an announce.
+     * An incomplete tag still replaces one that says less, or no tag at all, without an announce.
      *
      * @param mp3info what was just read, null if nothing was
      * @return the info of the directory, null if there is none
@@ -185,11 +185,27 @@ public class ZipscriptVFSDataMP3 {
             return null;
         }
         boolean announce = dirInfo == null || isMP3InfoValid(mp3info);
-        if (announce || (dirInfo.getID3Tag() == null && mp3info.getID3Tag() != null)) {
+        if (announce || tagScore(mp3info) > tagScore(dirInfo)) {
             dir.addPluginMetaData(MP3Info.MP3INFO, mp3info);
             GlobalContext.getEventService().publishAsync(new MP3Event(mp3info, dir, announce));
         }
         return mp3info;
+    }
+
+    /**
+     * How much of its tag a release can use: artist, genre and year (also the SORTED links) count more than
+     * album and title (only the search index). 0 for no tag.
+     */
+    private static int tagScore(MP3Info info) {
+        ID3Tag tag = info.getID3Tag();
+        if (tag == null) {
+            return 0;
+        }
+        int score = 0;
+        for (String text : new String[]{tag.getArtist(), tag.getGenre(), tag.getYear()}) {
+            score += text.isEmpty() ? 0 : 3;
+        }
+        return score + (tag.getAlbum().isEmpty() ? 0 : 1) + (tag.getTitle().isEmpty() ? 0 : 1);
     }
 
     /**
