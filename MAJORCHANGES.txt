@@ -30,6 +30,9 @@
 * A file of the VFS (userdata/vfs) that can't be read at the moment, for example with too many open files, is
   left alone and read again later. It was replaced by an empty one, so a directory lost its content on the
   site. The master does not start when the root of the VFS can't be read. Also in 4.0.17.
+* The wildcards of paths, file names and host masks (* ? [abc] [!abc]) are matched by new code of DrFTPD itself
+  instead of code taken from Jakarta ORO, whose licence (Apache 1.1) doesn't fit the GPL. They work as before,
+  only * and ? in a set with a bracket of its own, such as [!]*], are now ordinary characters as in any set.
 * Nuke: only the transfers in the nuked directory are aborted. Nuking /GAMES/Rel also aborted those in
   /GAMES/Rel-Other. SITE NUKE / is refused, it took credits from everybody and then failed. Also in 4.0.17.
 * Disk selection: a disk that a filter removed (2+remove) is left out of the later filters. An upload could

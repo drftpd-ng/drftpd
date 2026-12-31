@@ -1377,6 +1377,9 @@ bus. Only the imports change:
   error but never gets an event.
 - Don't put eventbus-1.4.jar back in lib: old plugins would then load, but never get an event.
 
+The method GlobPattern.toUnixRegexPattern() is gone. A plugin that calls it can use
+GlobPattern.compile(glob).pattern().
+
 ### Plugins: date and time methods (5.0)
 
 Nothing to do for a site: dated directory names, date patterns in the configuration, replies and stored
