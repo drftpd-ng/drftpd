@@ -134,7 +134,7 @@ final class MediaInfoBinary {
                 logger.info("Using MediaInfo {}: {}", status.version(), status.path());
             }
         } else if (!status.equals(before)) {
-            logger.warn("MediaInfo does not work on this slave ({}). The slave works without it, but there will be no"
+            logger.warn("MediaInfo does not work on this slave ({}). Without it there is no"
                     + " media info (video, audio, subtitles) for the files on it. To get it, set deps.install=true in"
                     + " slave.conf and restart the slave, run install-deps.sh (install-deps.bat on Windows) in its"
                     + " directory, or install the command line version of MediaInfo (https://mediaarea.net/en/MediaInfo)"

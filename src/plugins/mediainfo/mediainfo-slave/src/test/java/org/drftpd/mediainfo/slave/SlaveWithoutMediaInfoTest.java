@@ -42,6 +42,7 @@ import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -61,6 +62,10 @@ public class SlaveWithoutMediaInfoTest {
             Properties cfg = new Properties();
             // the search would find a MediaInfo installed on the machine that runs the tests
             cfg.setProperty("mediainfo.path", "no/such/mediainfo");
+            String required = System.getProperty("test.required");
+            if (required != null) {
+                cfg.setProperty("mediainfo.required", required);
+            }
             return cfg;
         }
 
@@ -104,10 +109,12 @@ public class SlaveWithoutMediaInfoTest {
         }
     }
 
-    @Test
-    public void connectsAndAnswersWithoutMediaInfo(@TempDir Path dir) throws Exception {
+    private record Run(int exitValue, String text) {
+    }
+
+    private static Run run(Path dir, String... options) throws Exception {
         // the class path is too long for a Windows command line
-        Path args = Files.writeString(dir.resolve("java.args"), "-cp \""
+        Path args = Files.writeString(dir.resolve("java.args"), String.join("\n", options) + "\n-cp \""
                 + System.getProperty("java.class.path").replace("\\", "\\\\") + "\"\n" + Main.class.getName() + "\n");
         Path out = dir.resolve("out.txt");
         ProcessBuilder builder = new ProcessBuilder(
@@ -117,9 +124,15 @@ public class SlaveWithoutMediaInfoTest {
         builder.environment().put("PATH", dir.toString());
         Process process = builder.start();
         assertTrue(process.waitFor(60, TimeUnit.SECONDS), "the slave hangs");
-        String text = Files.readString(out);
+        return new Run(process.exitValue(), Files.readString(out));
+    }
 
-        assertEquals(0, process.exitValue(), text);
+    @Test
+    public void connectsAndAnswersWithoutMediaInfo(@TempDir Path dir) throws Exception {
+        Run run = run(dir);
+        String text = run.text();
+
+        assertEquals(0, run.exitValue(), text);
         assertTrue(text.contains("HANDSHAKE OK"), text);
         assertEquals(3, text.lines().filter(l -> l.equals("REPLY null")).count(), text);
         assertTrue(text.contains("PROBLEM mediainfo.path=no/such/mediainfo does not exist"), text);
@@ -128,5 +141,16 @@ public class SlaveWithoutMediaInfoTest {
         assertTrue(warnings.getFirst().contains("https://mediaarea.net/en/MediaInfo"), warnings.getFirst());
         assertFalse(text.contains("FATAL"), text);
         assertFalse(text.contains("\tat "), "no stack trace: " + text);
+    }
+
+    @Test
+    public void isRefusedWhenMediaInfoIsRequired(@TempDir Path dir) throws Exception {
+        Run run = run(dir, "-Dtest.required=true");
+
+        assertNotEquals(0, run.exitValue(), run.text());
+        assertFalse(run.text().contains("HANDSHAKE OK"), run.text());
+        assertTrue(run.text().contains("MediaInfoProtocol not found"), run.text());
+        assertTrue(run.text().contains("mediainfo.required=true in slave.conf, but MediaInfo does not work: "
+                + "mediainfo.path=no/such/mediainfo does not exist"), run.text());
     }
 }

@@ -130,6 +130,12 @@ slave.timeout=60000
 # Read at startup only. The program itself can be installed or replaced while the slave runs.
 #mediainfo.path=/opt/mediainfo/bin/mediainfo
 
+# Do not let this slave connect without a MediaInfo that works, as before 5.0. The slave then stops at the start and
+# its log tells why. Checked at the start only: a MediaInfo that is removed later does not stop the slave.
+# With deps.install=true the first start still fails, start the slave again when MediaInfo is installed.
+# Default: [false]
+mediainfo.required=false
+
 # Install MediaInfo by itself when it is missing. slave.sh (slave.bat on Windows) then runs install-deps.sh --auto
 # at the start, with the package manager of the system: apt-get, dnf, yum, zypper, pacman, apk, brew, port, pkg,
 # or on Windows winget, Chocolatey, Scoop. The slave does not wait for it. The result is in logs/install-deps.log.

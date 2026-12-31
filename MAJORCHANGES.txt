@@ -359,6 +359,7 @@
   that hangs, and has a new optional setting mediainfo.path (slave.conf). SITE DOCTOR shows the state on
   each slave. With the new deps.install=true (slave.conf, off by default) the slave installs it by itself with
   the package manager of the system, or run install-deps.sh (install-deps.bat) by hand. See UPGRADING.txt.
+  mediainfo.required=true (slave.conf, off by default) keeps a slave without MediaInfo away, as before.
 * Traffic (#747): new optional x.stalltime (act on a transfer which moves no byte), x.grace (seconds at
   the start which are not checked) and history.size with SITE SLOWKICKS. Off unless set. The slave
   enforces x.grace, so upgrade the slaves too.

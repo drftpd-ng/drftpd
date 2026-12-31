@@ -62,6 +62,7 @@ On the slaves you will need to:
     - Windows: `winget install --id MediaArea.MediaInfo --exact` (`MediaArea.MediaInfo.GUI` is the version with a window, which does not work here), `choco install mediainfo-cli` or `scoop install mediainfo`
   - Or see https://mediaarea.net/en/MediaInfo
   - `SITE DOCTOR` on the master shows which slaves have it
+  - Set `mediainfo.required=true` in `config/slave.conf` if a slave without it must not connect
 
 ## Stable version
 
