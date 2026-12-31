@@ -1412,6 +1412,20 @@ another one when RETR, STOR or DELE is used with a path. No configuration change
 downloaded with a path from a directory with a cheaper creditloss now pays the price of the file's own
 directory.
 
+### An .sfv upload without data is aborted (5.0)
+
+An .sfv is listed with 0 bytes from the start of its upload. When the data connection does not work, it stays
+like that for 10 seconds or longer, and with sfvfirst.required nobody else can upload to the directory.
+Now such an upload is aborted (426 for its user) when it has got no data for 5 seconds and another user sends
+the .sfv, or is refused with "You must upload sfv first". An .sfv that already got data is left alone.
+Upgrade the slaves too: an older slave does not stop waiting for a TLS handshake when the upload is aborted, so
+the .sfv can only be sent again after the 10 seconds.
+
+This is also on when sfv.stuck.timeout is missing in an older zipscript.conf. To turn it off, or for sites
+where a data connection needs longer to start, set it there:
+
+    sfv.stuck.timeout=0
+
 ### Invalid IP masks (5.0, also in 4.0.16, security fix GHSA-2pgj-qqcv-qh69)
 
 An IP mask with a "[" that is not closed, or another mistake that makes it unusable, is refused when it is

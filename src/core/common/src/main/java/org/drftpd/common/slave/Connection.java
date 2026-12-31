@@ -19,6 +19,9 @@ package org.drftpd.common.slave;
 
 import java.io.IOException;
 import java.net.Socket;
+import java.net.SocketException;
+
+import javax.net.ssl.SSLSocket;
 
 /**
  * @author mog
@@ -26,6 +29,11 @@ import java.net.Socket;
  */
 public abstract class Connection {
     public static final int TIMEOUT = 10000;
+
+    // The socket connect() works on (TCP connect, TLS handshake), until it is handed to the caller
+    private Socket _connecting;
+
+    private boolean _aborted;
 
     public abstract Socket connect(String[] cipherSuites, String[] sslProtocols, int bufferSize) throws IOException;
 
@@ -41,4 +49,46 @@ public abstract class Connection {
     }
 
     public abstract void abort();
+
+    /**
+     * To be called by connect() before it waits for the peer on this socket, so that abort() can end the wait.
+     */
+    protected synchronized void startConnecting(Socket sock) throws IOException {
+        if (_aborted) {
+            throw new SocketException("abort() was called while connecting");
+        }
+        _connecting = sock;
+    }
+
+    /**
+     * To be called by connect() when it is done with the socket: abort() does not close it anymore.
+     *
+     * @throws IOException if abort() was called in the meantime, the socket is closed then
+     */
+    protected synchronized void endConnecting() throws IOException {
+        _connecting = null;
+        if (_aborted) {
+            throw new SocketException("abort() was called while connecting");
+        }
+    }
+
+    /**
+     * To be called by abort(): closes the socket connect() is waiting on.
+     */
+    protected synchronized void abortConnecting() throws IOException {
+        _aborted = true;
+        Socket sock = _connecting;
+        if (sock == null) {
+            return;
+        }
+        if (sock instanceof SSLSocket) {
+            try {
+                // no waiting for the TLS close, the peer may not answer at all
+                sock.setSoLinger(true, 0);
+            } catch (SocketException e) {
+                // not connected yet
+            }
+        }
+        sock.close();
+    }
 }

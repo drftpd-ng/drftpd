@@ -31,6 +31,7 @@ import java.net.SocketException;
 import java.net.SocketTimeoutException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -126,6 +127,32 @@ class PassiveConnectionTest {
         assertThrows(SocketException.class, () -> pc.connect(null, null, 0));
         try (ServerSocket reuse = new ServerSocket(port, 1, LOOPBACK)) {
             assertEquals(port, reuse.getLocalPort());
+        }
+    }
+
+    @Test
+    void abortEndsAWaitingTlsHandshake() throws Exception {
+        PassiveConnection pc = new PassiveConnection(tlsContext(), new PortRange(0), false, LOOPBACK);
+        CompletableFuture<Socket> result = connectAsync(pc, null);
+        // the client connects and never starts TLS
+        try (Socket client = new Socket(LOOPBACK, pc.getLocalPort())) {
+            Thread.sleep(500);
+            assertFalse(result.isDone());
+            pc.abort();
+            // the handshake timeout is 10 seconds
+            assertThrows(ExecutionException.class, () -> result.get(3, TimeUnit.SECONDS));
+            assertPeerClosed(client);
+        }
+    }
+
+    @Test
+    void abortAfterConnectLeavesTheSocketOpen() throws Exception {
+        PassiveConnection pc = new PassiveConnection(null, new PortRange(0), false, LOOPBACK);
+        CompletableFuture<Socket> accepted = connectAsync(pc, null);
+        try (Socket client = new Socket(LOOPBACK, pc.getLocalPort());
+             Socket server = accepted.get()) {
+            pc.abort();
+            assertFalse(server.isClosed());
         }
     }
 }
