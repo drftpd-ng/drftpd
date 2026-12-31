@@ -99,7 +99,7 @@ public class BeanUser extends AbstractUser {
 
     private void writeFile() throws IOException {
         try (OutputStream out = new SafeFileOutputStream(_um.getUserFile(getName()))) {
-            JsonData.write(out, this);
+            JsonData.write(out, this, getKeyedMap());
             logger.debug("Wrote userfile for {}", this.getName());
         } catch (IOException | JsonIoException e) {
             throw new IOException("Unable to write " + _um.getUserFile(getName()) + " to disk", e);
