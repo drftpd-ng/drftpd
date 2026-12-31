@@ -54,7 +54,7 @@ public class ZipscriptVFSDataFlac {
         _inode = inode;
     }
 
-    private boolean isFLACInfoValid(FlacInfo flacinfo) {
+    private static boolean isFLACInfoValid(FlacInfo flacinfo) {
         VorbisTag vorbistag = flacinfo.getVorbisTag();
         if (vorbistag != null && vorbistag.getGenre().length() > 0 && vorbistag.getYear().length() > 0) {
             return true;
@@ -150,18 +150,9 @@ public class ZipscriptVFSDataFlac {
             throw new IllegalArgumentException("Unsupported Inode passed for FLACINFO extraction");
         }
 
-        // We check the directory here and return dir mp3info if it exists.
-        // If it does not exist we set it
-        try {
-            if (isFLACInfoValid(getFlacInfoFromInode(dir))) {
-                return getFlacInfoFromInode(dir);
-            }
-        } catch (KeyNotFoundException ignore2) {}
-
-        if (flacinfo != null) {
-            dir.addPluginMetaData(FlacInfo.FLACINFO, flacinfo);
-            GlobalContext.getEventService().publishAsync(new FlacEvent(flacinfo, dir, true));
-            return flacinfo;
+        FlacInfo dirInfo = updateDirInfo(dir, flacinfo);
+        if (dirInfo != null) {
+            return dirInfo;
         }
         if (_inode instanceof DirectoryHandle) {
             throw new FileNotFoundException("No usable flac files found in directory");
@@ -169,6 +160,41 @@ public class ZipscriptVFSDataFlac {
 
         // We should not end up here, but safety net just in case
         throw new FileNotFoundException("Unable to obtain info for FLAC file");
+    }
+
+    /**
+     * Keeps the info for the directory, unless it has a usable one, and announces it. An info without a usable tag
+     * is only announced once: it is read again on every CWD and listing, and each of them would announce it.
+     * A tag that is incomplete still replaces an empty one, without an announce.
+     *
+     * @param flacinfo what was just read, null if nothing was
+     * @return the info of the directory, null if there is none
+     */
+    static FlacInfo updateDirInfo(DirectoryHandle dir, FlacInfo flacinfo) throws FileNotFoundException {
+        FlacInfo dirInfo = null;
+        try {
+            dirInfo = dir.getPluginMetaData(FlacInfo.FLACINFO);
+            if (isFLACInfoValid(dirInfo)) {
+                return dirInfo;
+            }
+        } catch (KeyNotFoundException e) {
+            // the first info for this directory
+        }
+        if (flacinfo == null) {
+            return null;
+        }
+        boolean announce = dirInfo == null || isFLACInfoValid(flacinfo);
+        if (announce || (isTagEmpty(dirInfo) && !isTagEmpty(flacinfo))) {
+            dir.addPluginMetaData(FlacInfo.FLACINFO, flacinfo);
+            GlobalContext.getEventService().publishAsync(new FlacEvent(flacinfo, dir, announce));
+        }
+        return flacinfo;
+    }
+
+    /** The slave sends a tag with empty texts for a file without one. */
+    private static boolean isTagEmpty(FlacInfo flacinfo) {
+        VorbisTag tag = flacinfo.getVorbisTag();
+        return tag == null || (tag.getArtist() + tag.getAlbum() + tag.getTitle() + tag.getGenre() + tag.getYear()).isEmpty();
     }
 
     /**
