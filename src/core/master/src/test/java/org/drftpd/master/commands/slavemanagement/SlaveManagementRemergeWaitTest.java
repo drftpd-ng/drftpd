@@ -140,4 +140,38 @@ public class SlaveManagementRemergeWaitTest {
         assertTrue(SlaveManagement.waitForRemergeQueuesToDrain(queueOf(), crc, () -> true, 5, 250));
         drainer.join();
     }
+
+    /** Going offline clears both queues: they are empty, but the remerge did not finish. */
+    @Test
+    @Timeout(10)
+    public void queuesClearedByAnOfflineSlaveAreNotDrained() {
+        Queue<String> remerge = queueOf("a");
+        AtomicBoolean current = new AtomicBoolean(true);
+        assertFalse(SlaveManagement.waitForRemergeQueuesToDrain(remerge, queueOf(), () -> {
+            boolean before = current.getAndSet(false);
+            remerge.clear();
+            return before;
+        }, 5));
+    }
+
+    @Test
+    @Timeout(10)
+    public void aGrowingQueueIsProgress() throws Exception {
+        Queue<String> crc = queueOf("a");
+        Thread filler = new Thread(() -> {
+            try {
+                for (int i = 0; i < 12; i++) {
+                    Thread.sleep(100);
+                    crc.add("more");
+                }
+            } catch (InterruptedException ignored) {
+            }
+            crc.clear();
+        });
+        filler.setDaemon(true);
+        filler.start();
+        // 1.2 s of growing with a limit of 800 ms: gives up when only a smaller total counts
+        assertTrue(SlaveManagement.waitForRemergeQueuesToDrain(queueOf(), crc, () -> true, 5, 800));
+        filler.join();
+    }
 }

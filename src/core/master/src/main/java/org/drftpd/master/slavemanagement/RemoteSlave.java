@@ -2273,32 +2273,40 @@ public class RemoteSlave extends ExtendedTimedStats implements Runnable, Compara
         if (!message.isCompleted()) {
             logger.debug("REMERGE: putting message into queue. (path: {})", message.getDirectory());
         }
-        try {
-            _remergeQueue.put(message);
-            _lastRemergeCommandReceived = System.currentTimeMillis();
-        } catch (InterruptedException e) {
-            throw new RuntimeException(e);
-        }
-        if (_remergeThread == null || !_remergeThread.isAlive()) {
-            _remergeThread = new RemergeThread(getName());
-            _remergeThread.start();
+        // under the lock the thread ends under: a message is never left behind by a thread that is about to end
+        synchronized (_remergeQueue) {
+            try {
+                _remergeQueue.put(message);
+                _lastRemergeCommandReceived = System.currentTimeMillis();
+            } catch (InterruptedException e) {
+                throw new RuntimeException(e);
+            }
+            if (_remergeThread == null || !_remergeThread.isAlive() || _remergeThread._ended) {
+                _remergeThread = new RemergeThread(getName());
+                _remergeThread.start();
+            }
         }
     }
 
     public void putCRCQueue(FileHandle file) {
         logger.debug("CRC: putting file into queue {}", file.getPath());
-        try {
-            _crcQueue.put(file);
-        } catch (InterruptedException e) {
-            throw new RuntimeException(e);
-        }
-        if (_crcThread == null || !_crcThread.isAlive()) {
-            _crcThread = new CrcThread(getName());
-            _crcThread.start();
+        synchronized (_crcQueue) {
+            try {
+                _crcQueue.put(file);
+            } catch (InterruptedException e) {
+                throw new RuntimeException(e);
+            }
+            if (_crcThread == null || !_crcThread.isAlive() || _crcThread._ended) {
+                _crcThread = new CrcThread(getName());
+                _crcThread.start();
+            }
         }
     }
 
     private class RemergeThread extends Thread {
+
+        // guarded by _remergeQueue
+        private boolean _ended = false;
 
         public RemergeThread(String slaveName) {
             super("RemergeThread - " + slaveName);
@@ -2331,7 +2339,10 @@ public class RemoteSlave extends ExtendedTimedStats implements Runnable, Compara
                         // First remerge after slave connect
                         msg.getRslave().makeAvailableAfterRemerge();
                     }
-                    break;
+                    if (endIfQueueEmpty()) {
+                        break;
+                    }
+                    continue;
                 }
 
                 DirectoryHandle dir = new DirectoryHandle(msg.getDirectory());
@@ -2341,8 +2352,18 @@ public class RemoteSlave extends ExtendedTimedStats implements Runnable, Compara
                 } catch (IOException e) {
                     logger.error("IOException during remerge", e);
                     msg.getRslave().setOffline("IOException during remerge");
-                    break;
+                    if (endIfQueueEmpty()) {
+                        break;
+                    }
                 }
+            }
+        }
+
+        /** False when another remerge was queued meanwhile, for example during the wait for the crc queue. */
+        private boolean endIfQueueEmpty() {
+            synchronized (_remergeQueue) {
+                _ended = _remergeQueue.isEmpty();
+                return _ended;
             }
         }
     }
@@ -2350,6 +2371,8 @@ public class RemoteSlave extends ExtendedTimedStats implements Runnable, Compara
     private class CrcThread extends Thread {
 
         private boolean _finished = false;
+        // guarded by _crcQueue
+        private boolean _ended = false;
 
         CrcThread(String slaveName) {
             super("crcThread - " + slaveName);
@@ -2365,7 +2388,7 @@ public class RemoteSlave extends ExtendedTimedStats implements Runnable, Compara
                     logger.debug("REMERGE CRC QUE: fault in node from queue with exception {}", e.getMessage());
                     continue;
                 }
-                if (_finished && _crcQueue.isEmpty() && file == null) {
+                if (_finished && file == null && endIfQueueEmpty()) {
                     logger.info("REMERGE CRC: queue finished");
                     break;
                 }
@@ -2380,7 +2403,10 @@ public class RemoteSlave extends ExtendedTimedStats implements Runnable, Compara
                     continue;
                 } catch (SlaveUnavailableException e) {
                     logger.warn("Slave went offline while processing remerge crc queue.");
-                    break;
+                    if (endIfQueueEmpty()) {
+                        break;
+                    }
+                    continue;
                 }
                 try {
                     file.setCheckSum(checksum);
@@ -2392,6 +2418,13 @@ public class RemoteSlave extends ExtendedTimedStats implements Runnable, Compara
 
         void setFinished() {
             _finished = true;
+        }
+
+        private boolean endIfQueueEmpty() {
+            synchronized (_crcQueue) {
+                _ended = _crcQueue.isEmpty();
+                return _ended;
+            }
         }
     }
 }

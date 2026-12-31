@@ -22,6 +22,7 @@ import org.drftpd.common.slave.ConnectInfo;
 import org.drftpd.common.slave.LightRemoteInode;
 import org.drftpd.common.slave.TransferIndex;
 import org.drftpd.common.slave.TransferStatus;
+import org.drftpd.master.GlobalContext;
 import org.drftpd.master.network.RemoteTransfer;
 import org.drftpd.master.slavemanagement.RemoteSlave;
 import org.drftpd.master.tests.DummyGlobalContext;
@@ -32,6 +33,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.io.File;
+import java.io.FileNotFoundException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -894,5 +896,32 @@ public class DirectoryHandleRemergeTest {
     private static RemoteTransfer transfer(RemoteSlave slave, boolean finished) throws Exception {
         TransferIndex index = new TransferIndex(1);
         return new RemoteTransfer(new ConnectInfo(1, index, new TransferStatus(0L, 0L, 0L, finished, index)), slave);
+    }
+
+    /** Two slaves remerge at the same time: the other one deletes files after this one read the directory. */
+    @Test
+    public void testFileDeletedByAnotherRemergeMeanwhile() throws Exception {
+        VirtualFileSystemDirectory dir = createDir(vfs.getRoot(), "twoslaves");
+        VirtualFileSystemDirectory sub = createDir(dir, "b-dir");
+        for (VirtualFileSystemInode inode : List.of(createFile(dir, "a-gone", 10, "slave1"),
+                createFile(sub, "file", 10, "slave1"), createFile(dir, "c-left", 10, "slave1", "slave2"))) {
+            makeOld(inode);
+        }
+        RemoteSlave slave = GlobalContext.getGlobalContext().getSlaveManager().getRemoteSlave("slave1");
+        slave.setRemerging(true);
+        DirectoryHandle handle = new DirectoryHandle("/twoslaves") {
+            @Override
+            public Set<InodeHandle> getInodeHandlesUnchecked() throws FileNotFoundException {
+                Set<InodeHandle> before = super.getInodeHandlesUnchecked();
+                new FileHandle("/twoslaves/a-gone").deleteUnchecked();
+                new DirectoryHandle("/twoslaves/b-dir").deleteUnchecked();
+                return before;
+            }
+        };
+
+        handle.remerge(new ArrayList<>(), slave, LONG_AGO);
+
+        assertFalse(exists("/twoslaves/a-gone"));
+        assertEquals(Set.of("slave2"), slavesOf("/twoslaves/c-left"));
     }
 }

@@ -4,6 +4,11 @@
   Also in 4.0.18.
 * The first login of a new user no longer fails now and then with "540 Command execution failed". A user, a
   group, a file or a directory whose data changes while it is saved is saved all the same. Also in 4.0.18.
+* SITE REMERGE answers when the file list of the slave is processed. It answered as soon as one of its two
+  queues was empty, and a second SITE REMERGE could start while the first one was still running. When nothing
+  moves for 10 minutes it gives up and says so. Also in 4.0.18.
+* A slave no longer goes offline while it connects because another slave, connecting at the same time, removed the
+  same missing file from the site first. Also in 4.0.18.
 * Security (GHSA-p834-m7cp-m5q3): moving a file or directory to another directory (RNTO) also needs the
   permission for the new place in perms.conf: upload for a file, makedir for a directory. Only the old place
   was checked. Also in 4.0.17. See UPGRADING.txt and
