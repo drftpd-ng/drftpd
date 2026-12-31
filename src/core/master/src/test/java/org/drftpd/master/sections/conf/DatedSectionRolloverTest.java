@@ -18,7 +18,9 @@
 package org.drftpd.master.sections.conf;
 
 import org.drftpd.master.cron.TimeManager;
+import org.drftpd.master.tests.EmptyMainConfig;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import java.util.ArrayList;
 import java.util.Calendar;
@@ -32,6 +34,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
  * Drives DatedSection through TimeManager.processTimeEventsBetweenDates, the way the hourly timer does,
  * and records when the section rolls.
  */
+@ExtendWith(EmptyMainConfig.class)
 public class DatedSectionRolloverTest {
 
     /** Records the roll-overs instead of touching the virtual file system. */

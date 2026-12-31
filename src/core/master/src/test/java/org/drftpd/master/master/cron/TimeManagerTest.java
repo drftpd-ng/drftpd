@@ -19,8 +19,10 @@ package org.drftpd.master.master.cron;
 
 import org.drftpd.master.cron.TimeEventInterface;
 import org.drftpd.master.cron.TimeManager;
+import org.drftpd.master.tests.EmptyMainConfig;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import java.text.ParseException;
 import java.text.SimpleDateFormat;
@@ -33,6 +35,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * @author zubov
  * @version $Id$
  */
+@ExtendWith(EmptyMainConfig.class)
 public class TimeManagerTest {
 
     TimeManager _tm = null;
