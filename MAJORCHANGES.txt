@@ -118,6 +118,7 @@
   - Upgrade the master and all slaves together: older slaves can't connect out to IPv6 clients.
 * Now compiles and runs on JDK25 (LTS). JDK 17 is no longer supported: install a Java 25 runtime
   on the master and on every slave before upgrading. The Docker images use amazoncorretto:25.
+  From update 25.0.5 on, TLS 1.3 uses a post-quantum key exchange when both sides support it.
 * The search index (SITE SEARCH, SITE FIND, dupecheck, ...) now uses Apache Lucene 10 instead of
   Lucene 3.6. Lucene 10 can't read the old index: on the first start, userdata/index is renamed to
   userdata/index.incompatible-<date> and rebuilt from the virtual file system in the background

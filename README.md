@@ -43,10 +43,10 @@ DrFTPD 5.0 installation requires a number of steps before you can utilize the so
 To give an overview of the installation process the different steps are listed below in this section.
 
 On the master you will need to:
-- Install Java JDK or OpenJDK 25 (LTS), Apache Maven, Git
+- Install Java JDK or OpenJDK 25 (LTS, update 25.0.5 or a later 25.0.x recommended), Apache Maven, Git
 
 On the slaves you will need to:
-- Install Java SE or OpenJDK 25 (LTS).
+- Install Java SE or OpenJDK 25 (LTS, update 25.0.5 or a later 25.0.x recommended).
 - Add needed deps that are not present:
   - MediaInfo (CLI): https://mediaarea.net/en/MediaInfo
 
