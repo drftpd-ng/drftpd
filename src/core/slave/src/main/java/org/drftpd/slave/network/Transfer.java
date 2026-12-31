@@ -80,10 +80,18 @@ public class Transfer {
     private final Slave _slave;
     private Socket _sock;
     private long _started = 0;
-    private long _transferred = 0;
+    private volatile long _transferred = 0;
+    // a blocked write holds up the transfer loop: the heartbeat then reports instead of it
+    private static final int WRITE_CHUNK = 16384;
+    private static ScheduledThreadPoolExecutor heartbeats;
+    private final Object _reportLock = new Object();
+    private boolean _writing = false;
+    private volatile long _lastReport = System.nanoTime();
     private final TransferIndex _transferIndex;
     private String _pathForUpload = null;
     private long _minSpeed = 0L;
+
+    private long _minSpeedGrace = 0L;
 
     private long _maxSpeed = 0L;
 
@@ -127,6 +135,57 @@ public class Transfer {
         executor.setRemoveOnCancelPolicy(true);
         listenerExpiry = executor;
         return executor;
+    }
+
+    private static synchronized ScheduledThreadPoolExecutor heartbeatExecutor() {
+        if (heartbeats == null) {
+            heartbeats = new ScheduledThreadPoolExecutor(1, runnable -> {
+                Thread thread = new Thread(runnable, "Slave Transfer Heartbeat");
+                thread.setDaemon(true);
+                return thread;
+            });
+            heartbeats.setRemoveOnCancelPolicy(true);
+        }
+        return heartbeats;
+    }
+
+    /*
+     * Reports the progress of a download while the loop waits for the client to take data, so that the master
+     * can tell a client which takes nothing from a slave which is not heard from
+     */
+    private void reportWhileWriting() {
+        try {
+            synchronized (_reportLock) {
+                if (_writing && !isFinished() && System.nanoTime() - _lastReport >= TimeUnit.SECONDS.toNanos(1)) {
+                    _lastReport = System.nanoTime();
+                    _slave.sendResponse(new AsyncResponseTransferStatus(getTransferStatus()));
+                }
+            }
+        } catch (RuntimeException e) {
+            logger.debug("Unable to report the progress of transfer {}", _transferIndex, e);
+        }
+    }
+
+    private void setWriting(boolean writing) {
+        synchronized (_reportLock) {
+            _writing = writing;
+        }
+    }
+
+    /*
+     * Writes a download in pieces, counting each one when it is out
+     */
+    private void send(byte[] buff, int count) throws IOException {
+        setWriting(true);
+        try {
+            for (int offset = 0; offset < count; offset += WRITE_CHUNK) {
+                int length = Math.min(WRITE_CHUNK, count - offset);
+                _out.write(buff, offset, length);
+                _transferred += length;
+            }
+        } finally {
+            setWriting(false);
+        }
     }
 
     /**
@@ -180,6 +239,14 @@ public class Transfer {
                 _conn.abort();
             }
             if (_sock != null) {
+                // A TLS close() waits to send close_notify for as long as a write is blocked on a client
+                // which stopped reading, so abort() of such a download would never return. With a linger
+                // of 0 it gives up at once and the connection is reset. An upload never writes data.
+                if (_sock instanceof SSLSocket && _direction == TRANSFER_SENDING_DOWNLOAD) {
+                    try {
+                        _sock.setSoLinger(true, 0);
+                    } catch (SocketException ignored) {}
+                }
                 try {
                     _sock.close();
                 } catch (IOException ignored) {}
@@ -278,6 +345,13 @@ public class Transfer {
 
     public long getMinSpeed() {
         return _minSpeed;
+    }
+
+    /**
+     * @param millis time from the start of the transfer during which the minimum speed is not checked
+     */
+    public void setMinSpeedGrace(long millis) {
+        _minSpeedGrace = millis;
     }
 
     public void setMinSpeed(long minSpeed) {
@@ -527,7 +601,12 @@ public class Transfer {
      */
     private void transfer(Transfer associatedUpload) throws IOException {
         _transferEntered = true;
+        ScheduledFuture<?> heartbeat = null;
         try {
+            if (_direction == Transfer.TRANSFER_SENDING_DOWNLOAD) {
+                heartbeat = heartbeatExecutor().scheduleWithFixedDelay(this::reportWhileWriting, 1, 1,
+                        TimeUnit.SECONDS);
+            }
             // Register when we started this transfer
             _started = System.currentTimeMillis();
 
@@ -593,11 +672,12 @@ public class Transfer {
                         }
                         // Report progress to the master
                         _slave.sendResponse(new AsyncResponseTransferStatus(getTransferStatus()));
+                        _lastReport = System.nanoTime();
                         currentTime = System.currentTimeMillis();
                     }
 
                     // Min Speed Check
-                    if (_minSpeed > 0) {
+                    if (_minSpeed > 0 && System.currentTimeMillis() - _started >= _minSpeedGrace) {
                         if (lastCheck == 0) {
                             lastCheck = System.currentTimeMillis();
                         }
@@ -617,8 +697,12 @@ public class Transfer {
 
                     // Only do these actions if we have read data
                     if (count > 0) {
-                        _transferred += count;
-                        _out.write(buff, 0, count);
+                        if (_direction == Transfer.TRANSFER_SENDING_DOWNLOAD) {
+                            send(buff, count);
+                        } else {
+                            _transferred += count;
+                            _out.write(buff, 0, count);
+                        }
                     }
                 }
 
@@ -638,6 +722,9 @@ public class Transfer {
                 throw new TransferFailedException(e, getTransferStatus());
             }
         } finally {
+            if (heartbeat != null) {
+                heartbeat.cancel(false);
+            }
             _finished = System.currentTimeMillis();
             _slave.removeTransfer(this); // transfers are added in setting up
             logger.debug("Transfer finalized (stats: {} bytes in {} seconds)", getTransferred(), getElapsed());

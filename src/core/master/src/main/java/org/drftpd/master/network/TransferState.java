@@ -22,6 +22,7 @@ import org.apache.logging.log4j.Logger;
 import org.drftpd.common.dynamicdata.Key;
 import org.drftpd.common.exceptions.TransferFailedException;
 import org.drftpd.common.network.PassiveConnection;
+import org.drftpd.common.slave.TransferIndex;
 import org.drftpd.common.slave.TransferStatus;
 import org.drftpd.master.GlobalContext;
 import org.drftpd.master.Master;
@@ -374,14 +375,28 @@ public class TransferState {
         return getTransfer().getTransferStatus();
     }
 
-    public synchronized void sendFile(String path, char type, long resumePosition, String address, long minSpeed, long maxSpeed)
+    public synchronized void sendFile(String path, char type, long resumePosition, String address, long minSpeed, long maxSpeed, long graceMillis)
             throws IOException, SlaveUnavailableException {
-        getTransfer().sendFile(path, type, resumePosition, address, minSpeed, maxSpeed);
+        getTransfer().sendFile(path, type, resumePosition, address, minSpeed, maxSpeed, graceMillis);
     }
 
-    public synchronized void receiveFile(String path, char type, long resumePosition, String address, long minSpeed, long maxSpeed)
+    public synchronized void receiveFile(String path, char type, long resumePosition, String address, long minSpeed, long maxSpeed, long graceMillis)
             throws IOException, SlaveUnavailableException {
-        getTransfer().receiveFile(path, type, resumePosition, address, minSpeed, maxSpeed);
+        getTransfer().receiveFile(path, type, resumePosition, address, minSpeed, maxSpeed, graceMillis);
+    }
+
+    /**
+     * @return the index of the current transfer on its slave, null if there is none
+     */
+    public synchronized TransferIndex getTransferIndex() {
+        return getTransfer() == null ? null : getTransfer().getTransferIndex();
+    }
+
+    /**
+     * @return the last report of the slave on the current transfer, null if there is none
+     */
+    public synchronized TransferStatus getLastStatus() {
+        return getTransfer() == null ? null : getTransfer().getLastStatus();
     }
 
     public synchronized long getElapsed() {

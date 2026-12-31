@@ -114,6 +114,8 @@ These are extensions of the existing `traffic` types, all off unless set:
 - **Kick history:** a small JSON file (user, release, speed, action, time), and `SITE SLOWKICKS [user]` to read it. It is also sent to the event feed as `slow_transfer`.
 - **Later, if wanted:** a threshold relative to the race, for example kick a downloader below 10 % of the median speed of the others on the same release. This needs the per-release data of part 5.
 
+**Phase 1 as implemented:** `x.stalltime` is watched by the master (a scan of the running transfers, with no protocol change). It only counts the time between two reports of a slave which show the same byte count, and uses at least 30 seconds for uploads and 60 for downloads; a slave sends reports while a download waits for the client, so older slaves see stalled uploads only; `x.grace` is passed to the slave, which enforces `x.minspeed`. The kick history is off unless `history.size` is set, and records the name of the type, not whether it acted for speed or for a stall. The event feed is not part of this phase, and neither is the threshold relative to the race.
+
 ## 5. Per-release statistics
 
 When a release is complete, or when its last transfer ends, store a short summary in the directory's plugin data:
@@ -124,6 +126,8 @@ When a release is complete, or when its last transfer ends, store a short summar
 
 `SITE RELSTATS <dir>` prints it, and the management API exposes it. It is computed from the events the zipscript and `raceleader` already see, so the race isn't measured twice. Graphs are out of scope: they can be drawn from the API.
 
+**Phase 1 as implemented:** off unless `relstats.enabled=true`. A STOR post hook of the zipscript records each upload (user, group, size, transfer time, slave) as JSON text in the untyped plugin data of the directory, so that older versions still load it, and `SITE RELSTATS` (siteops by default) sums the records up when asked. With an `.sfv` only its files count, without one every upload does. Uploads made before it was switched on are not known, and there is nothing in the management API yet.
+
 ## 6. glftpd migration
 
 - **Phase 1, report only:** `drftpd-glftpd-check <glftpd.conf>`, a standalone tool that changes nothing. It reads the glftpd configuration and the user and group files, and prints for each item whether it maps directly, maps with a change, or has no equivalent:
@@ -132,6 +136,8 @@ When a release is complete, or when its last transfer ends, store a short summar
   - installed scripts, by name only, with the DrFTPD plugin that replaces them when there is one.
 - **Phase 2, import:** create the DrFTPD users and groups, and write a commented permission file to review.
   - **Passwords:** glftpd stores its own salted hashes. Either DrFTPD learns to verify that format (and re-hashes on the next login), or imported users must set a new password. This is an open question.
+
+**Phase 1 and 2 as implemented:** `drftpd-glftpd-check <glftpd.conf> [glftpd directory]` reports and changes nothing. The import is a command of the master, `SITE GLFTPDIMPORT [apply]` (siteops, dry run without `apply`), and only reads `config/glftpd-import/`, so that it cannot be used to read other files. Passwords (open question 5): DrFTPD already verifies the glftpd hash, so it is stored as it is where `passcrypt` is glftpd, bcrypt or argon2; with any other setting the user gets a random password and needs `SITE CHPASS`. Users and groups which exist are left alone, and only groups created by the import get group admins. The permission file is only written for review. Credits of other stat sections, statistics and nuke rules are reported, not imported; accounts with an expiry or time restriction are left out, and so are groups and users whose name a permission of DrFTPD uses, also negated (`!-name` exempts a user from a rule such as `denydownload`).
 
 ## Deferred: glftpd-rs protocol extensions
 

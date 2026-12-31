@@ -470,6 +470,56 @@ the first-match search, so later entries are not tried for that transfer. The tr
 builds against the zipscript plugin (as archive and autonuke already do), but only uses it when the
 key is set.
 
+### Traffic: stalled transfers, grace time and history (5.0)
+
+All off unless set, an existing traffic.conf behaves as before. New keys of the Default, Kick and Ban
+types: x.stalltime=<5-3600> aborts a transfer which has moved no byte for that many seconds (at least
+30 are used for uploads and 60 for downloads; stalled downloads are only seen on upgraded slaves),
+x.grace=<1-3600> leaves the first seconds of a transfer alone. The global key history.size=<1-10000>
+keeps what was done in userdata/slowkicks.json, shown by SITE SLOWKICKS [user] (siteops). x.grace is
+enforced by the slave: upgrade the slaves too, an older slave ignores it and checks minspeed from the
+start.
+
+Whatever the settings, an upgraded slave writes a download in pieces of 16 KB, counts the bytes once
+they are written, and reports its progress while it waits for the client.
+
+Plugins from elsewhere: TransferState.sendFile() and receiveFile(), and issueSendToSlave() and
+issueReceiveToSlave() of the issuer, take a new last argument, the grace time in milliseconds (0 for
+none). RemoteTransfer keeps its old methods.
+
+### Zipscript: release statistics (5.0)
+
+relstats.enabled=true in zipscript.conf (off by default) records for every upload its user, group,
+size, transfer time and slave with the release directory. SITE RELSTATS [directory] (siteops) sums
+them up. Releases uploaded before are not counted, nor are files which were deleted, wiped or
+renamed. If you have your own
+config/commands/ftp/zipscript.conf, add the SITE RELSTATS block from zipscript.conf.dist to it.
+
+### Moving from glftpd (5.0)
+
+drftpd-glftpd-check.sh <glftpd.conf> [glftpd directory] (.bat on Windows), in the master directory,
+reads glftpd.conf, etc/passwd, etc/group, ftp-data/users and ftp-data/groups. It changes nothing and
+prints for every item whether DrFTPD takes it over as it is (DIRECT), with a change (CHANGE) or not
+at all (NONE), followed by the permission rules it can make from glftpd.conf. The report contains no
+password hashes. The file formats were taken from the public glftpd documentation and from sample
+files, and glftpd installations differ: run the dry run of the import first (see below) and read its
+report.
+
+To import, copy glftpd.conf, etc/passwd, etc/group, ftp-data/users and ftp-data/groups into
+config/glftpd-import/ of the master (same layout) and give SITE GLFTPDIMPORT, which only tells what it
+would do, then SITE GLFTPDIMPORT apply. An existing user or group is never changed. Deleted, anonymous
+and home-confined accounts are not imported, nor are accounts with an expiry date, allowed login hours
+or a time limit. A group whose name DrFTPD's configuration gives rights to ("=name" in a permission) is
+neither created nor filled, and a user whose name a permission uses ("-name" or "!-name", the latter
+exempts from a rule like denydownload) is not created. The
+import is refused if no perms.conf or no command file can be read. Group admins need the glftpd flag 2.
+"No simultaneous uploads (downloads)" is imported as max_sim -1, as 0 means unlimited in DrFTPD.
+Passwords keep working with passcrypt glftpd, bcrypt or argon2 in encryptedbeanuser.conf (bcrypt and
+argon2 replace the hash at the first login); otherwise every imported user needs SITE CHPASS. The
+permission rules are written to config/glftpd-import/perms.conf.review, DrFTPD does not read that
+file. Delete config/glftpd-import afterwards, it holds password hashes. If you have your own
+config/commands/ftp/core.conf, add the SITE GLFTPDIMPORT block from core.conf.dist to it.
+
 ### Links: sorted views (5.0)
 
 New link type SORTED in links.conf (issues #67 and #592): links to releases under a directory per

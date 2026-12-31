@@ -86,6 +86,9 @@ public class DataConnectionHandler extends CommandInterface {
     public static final Key<String> INET_ADDRESS = new Key<>(DataConnectionHandler.class, "inetAddress");
     public static final Key<TransferStatus> XFER_STATUS = new Key<>(DataConnectionHandler.class, "transferStatus");
     public static final Key<Long> MIN_XFER_SPEED = new Key<>(DataConnectionHandler.class, "minTransferSpeed");
+
+    /** Milliseconds at the start of a transfer during which the slave does not check MIN_XFER_SPEED */
+    public static final Key<Long> XFER_GRACE = new Key<>(DataConnectionHandler.class, "transferGrace");
     public static final Key<Long> MAX_XFER_SPEED = new Key<>(DataConnectionHandler.class, "maxTransferSpeed");
     /** Set once the client sent "EPSV ALL": from then on only EPSV may be used (RFC 2428). */
     public static final Key<Boolean> EPSV_ALL = new Key<>(DataConnectionHandler.class, "epsvAll");
@@ -1373,7 +1376,8 @@ public class DataConnectionHandler extends CommandInterface {
                     ts.sendFile(ts.getTransferFile().getPath(), ts.getType(),
                             ts.getResumePosition(), address,
                             request.getObjectLong(MIN_XFER_SPEED),
-                            request.getObjectLong(MAX_XFER_SPEED));
+                            request.getObjectLong(MAX_XFER_SPEED),
+                            request.getObjectLong(XFER_GRACE));
 
                     while (true) {
                         synchronized (ts) {
@@ -1391,7 +1395,8 @@ public class DataConnectionHandler extends CommandInterface {
                     ts.receiveFile(ts.getTransferFile().getPath(), ts.getType(),
                             ts.getResumePosition(), address,
                             request.getObjectLong(MIN_XFER_SPEED),
-                            request.getObjectLong(MAX_XFER_SPEED));
+                            request.getObjectLong(MAX_XFER_SPEED),
+                            request.getObjectLong(XFER_GRACE));
 
                     while (true) {
                         synchronized (ts) {

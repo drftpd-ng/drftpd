@@ -24,6 +24,12 @@ cwd.id3info.enabled=true
 cwd.racestats.enabled=true
 stor.racestats.enabled=true
 
+# Keep per-release statistics for SITE RELSTATS: user, group, size, transfer time and
+# slave of every upload, stored with the directory. Only uploads made while this is on
+# are counted. With an .sfv only its files count.
+# Default: [false]
+relstats.enabled=false
+
 # Only allow files found in the sfv file.
 # Default: [true]
 sfv.restrict.files=true

@@ -18,6 +18,7 @@
 package org.drftpd.master.protocol;
 
 
+import java.util.Arrays;
 import org.drftpd.common.exceptions.SSLUnavailableException;
 import org.drftpd.common.network.AsyncCommand;
 import org.drftpd.common.network.AsyncCommandArgument;
@@ -108,11 +109,13 @@ public class BasicIssuer extends AbstractBasicIssuer {
     }
 
     public String issueReceiveToSlave(RemoteSlave rslave, String name, char c, long position,
-                                      String inetAddress, TransferIndex tindex, long minSpeed, long maxSpeed) throws SlaveUnavailableException {
+                                      String inetAddress, TransferIndex tindex, long minSpeed, long maxSpeed,
+                                      long graceMillis) throws SlaveUnavailableException {
         String index = rslave.fetchIndex();
         rslave.sendCommand(new AsyncCommandArgument(index, "receive",
-                new String[]{String.valueOf(c), String.valueOf(position),
-                        tindex.toString(), inetAddress, name, String.valueOf(minSpeed), String.valueOf(maxSpeed)}));
+                transferArgs(graceMillis, String.valueOf(c), String.valueOf(position),
+                        tindex.toString(), inetAddress, name, String.valueOf(minSpeed), String.valueOf(maxSpeed))));
+
 
         return index;
     }
@@ -148,13 +151,27 @@ public class BasicIssuer extends AbstractBasicIssuer {
 
 
     public String issueSendToSlave(RemoteSlave rslave, String name, char c, long position,
-                                   String inetAddress, TransferIndex tindex, long minSpeed, long maxSpeed) throws SlaveUnavailableException {
+                                   String inetAddress, TransferIndex tindex, long minSpeed, long maxSpeed,
+                                      long graceMillis) throws SlaveUnavailableException {
         String index = rslave.fetchIndex();
         rslave.sendCommand(new AsyncCommandArgument(index, "send",
-                new String[]{String.valueOf(c), String.valueOf(position), tindex.toString(),
-                        inetAddress, name, String.valueOf(minSpeed), String.valueOf(maxSpeed)}));
+                transferArgs(graceMillis, String.valueOf(c), String.valueOf(position),
+                        tindex.toString(), inetAddress, name, String.valueOf(minSpeed), String.valueOf(maxSpeed))));
+
 
         return index;
+    }
+
+    /*
+     * The grace period is only sent when one is set, so the arguments are otherwise what they always were
+     */
+    static String[] transferArgs(long graceMillis, String... args) {
+        if (graceMillis <= 0) {
+            return args;
+        }
+        String[] withGrace = Arrays.copyOf(args, args.length + 1);
+        withGrace[args.length] = String.valueOf(graceMillis);
+        return withGrace;
     }
 
     public String issueRemergeToSlave(RemoteSlave rslave, String path, boolean partialRemerge, long skipAgeCutoff, long masterTime, boolean instantOnline)

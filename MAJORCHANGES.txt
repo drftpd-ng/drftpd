@@ -9,6 +9,8 @@
 * The replies to users and the texts of the IRC bot are also there in German and French: set theme.language in
   master.conf to german or french and use SITE RELOAD. The default stays English, and your own .theme files go
   first. Replies that are not in the theme files stay in English.
+* Two uploads started at the same time into a directory a slave does not have yet no longer make one
+  of them fail with "426 Transfer failed" (mkdirs failed).
 * SITE REMERGE, and a slave that remerges while it is online: deleting or wiping a release meanwhile no longer
   takes the slave offline, and what was deleted does not come back from the older file list of the slave.
   Also in 4.0.18.
@@ -348,6 +350,16 @@
   that hangs, and has a new optional setting mediainfo.path (slave.conf). SITE DOCTOR shows the state on
   each slave. With the new deps.install=true (slave.conf, off by default) the slave installs it by itself with
   the package manager of the system, or run install-deps.sh (install-deps.bat) by hand. See UPGRADING.txt.
+* Traffic (#747): new optional x.stalltime (act on a transfer which moves no byte), x.grace (seconds at
+  the start which are not checked) and history.size with SITE SLOWKICKS. Off unless set. The slave
+  enforces x.grace, so upgrade the slaves too.
+* Release statistics (#747): SITE RELSTATS shows users, groups, slaves, speeds and times of a release.
+  Off unless relstats.enabled=true in zipscript.conf.
+* Moving from glftpd (#747): drftpd-glftpd-check reports, without changing anything, what of a glftpd
+  installation DrFTPD can take over. SITE GLFTPDIMPORT [apply] (siteops) creates the users and groups,
+  never changing existing ones.
+* Slaves: aborting a download over TLS no longer hangs when the client had stopped reading. The abort
+  never returned, and the master did not hear of the end of the transfer. Upgrade the slaves to get this.
 
 ==== 4.0.13
 * Going back from 5.0: directories whose .dirProperties were saved by 5.0 now load instead of being

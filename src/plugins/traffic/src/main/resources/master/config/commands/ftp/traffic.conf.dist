@@ -1,0 +1,9 @@
+SITE SLOWKICKS {
+plugin org.drftpd.traffic.master
+class TrafficCommands
+method doSITE_SLOWKICKS
+perms =siteop
+help Show what the traffic plugin did to slow and stalled transfers.
+help.specific ${command} [user]
+help.specific The newest entries first. Needs history.size in config/plugins/traffic.conf.
+}

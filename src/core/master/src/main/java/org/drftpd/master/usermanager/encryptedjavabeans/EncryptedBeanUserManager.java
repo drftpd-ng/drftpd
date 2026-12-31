@@ -28,6 +28,7 @@ import org.drftpd.master.usermanager.UserFileException;
 import org.drftpd.master.usermanager.javabeans.BeanUser;
 import org.drftpd.master.usermanager.javabeans.BeanUserManager;
 
+import java.io.File;
 import java.lang.ref.SoftReference;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
@@ -73,6 +74,26 @@ public class EncryptedBeanUserManager extends BeanUserManager {
     public EncryptedBeanUserManager() {
         AnnotationProcessor.process(this);
         readPasscrypt();
+    }
+
+    /**
+     * @param userpath  directory holding the user files
+     * @param grouppath directory holding the group files
+     */
+    protected EncryptedBeanUserManager(File userpath, File grouppath) {
+        super(userpath, grouppath);
+        AnnotationProcessor.process(this);
+        readPasscrypt();
+    }
+
+    /**
+     * True if a password hash of glftpd may be stored for a new user: it is kept as it is, or replaced by a
+     * stronger one at the first login. False where the login would turn it into clear text or into an
+     * unsalted fast hash.
+     */
+    public boolean keepsGlftpdHashes() {
+        int passcrypt = getPasscrypt();
+        return passcrypt == PASSCRYPT_GLFTPD || passcrypt == PASSCRYPT_BCRYPT || passcrypt == PASSCRYPT_ARGON2;
     }
 
     @EventSubscriber

@@ -169,6 +169,15 @@ public class EncryptedBeanUser extends BeanUser {
         _encryption = encryption;
     }
 
+    /**
+     * Stores a password hash made by glftpd ("$salt$hash") as it is, for imported users. The first login
+     * with the password replaces it with the configured passcrypt.
+     */
+    public void setGlftpdPasswordHash(String hash) {
+        super.setPassword(hash);
+        setEncryption(EncryptedBeanUserManager.PASSCRYPT_GLFTPD);
+    }
+
     /*
      * Sets EncryptedBeanUserManager
      */

@@ -50,7 +50,7 @@ public class RemoteTransfer {
 
     private final RemoteSlave _rslave;
 
-    private TransferStatus _status;
+    private volatile TransferStatus _status;
 
     private char _transferDirection = Transfer.TRANSFER_UNKNOWN;
 
@@ -129,6 +129,13 @@ public class RemoteTransfer {
     }
 
     /**
+     * @return the last report of the slave, without looking at whether it is a failure
+     */
+    public TransferStatus getLastStatus() {
+        return _status;
+    }
+
+    /**
      * Returns the number of bytes transfered.
      */
     public long getTransfered() {
@@ -200,10 +207,15 @@ public class RemoteTransfer {
 
     public void receiveFile(String path, char type, long position, String inetAddress, long minSpeed, long maxSpeed)
             throws IOException, SlaveUnavailableException {
+        receiveFile(path, type, position, inetAddress, minSpeed, maxSpeed, 0L);
+    }
+
+    public void receiveFile(String path, char type, long position, String inetAddress, long minSpeed, long maxSpeed,
+                   long graceMillis) throws IOException, SlaveUnavailableException {
         _path = path;
 
         String index = SlaveManager.getBasicIssuer().issueReceiveToSlave(
-                _rslave, path, type, position, inetAddress, getTransferIndex(), minSpeed, maxSpeed);
+                _rslave, path, type, position, inetAddress, getTransferIndex(), minSpeed, maxSpeed, graceMillis);
 
         _transferDirection = Transfer.TRANSFER_RECEIVING_UPLOAD;
         try {
@@ -218,9 +230,14 @@ public class RemoteTransfer {
 
     public void sendFile(String path, char type, long position, String inetAddress, long minSpeed, long maxSpeed)
             throws IOException, SlaveUnavailableException {
+        sendFile(path, type, position, inetAddress, minSpeed, maxSpeed, 0L);
+    }
+
+    public void sendFile(String path, char type, long position, String inetAddress, long minSpeed, long maxSpeed,
+                   long graceMillis) throws IOException, SlaveUnavailableException {
         _path = path;
         String index = SlaveManager.getBasicIssuer().issueSendToSlave(
-                _rslave, path, type, position, inetAddress, getTransferIndex(), minSpeed, maxSpeed);
+                _rslave, path, type, position, inetAddress, getTransferIndex(), minSpeed, maxSpeed, graceMillis);
         _transferDirection = Transfer.TRANSFER_SENDING_DOWNLOAD;
         try {
             _rslave.fetchResponse(index);

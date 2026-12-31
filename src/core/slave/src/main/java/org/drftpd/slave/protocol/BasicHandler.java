@@ -216,6 +216,7 @@ public class BasicHandler extends AbstractHandler {
             return missingTransferResponse(ac, transferIndex, "receive");
         }
         t.setMinSpeed(minSpeed);
+        t.setMinSpeedGrace(graceArgument(ac.getArgsArray()));
         t.setMaxSpeed(maxSpeed);
         getSlaveObject().sendResponse(new AsyncResponse(ac.getIndex())); // return calling thread on master
         try {
@@ -223,6 +224,13 @@ public class BasicHandler extends AbstractHandler {
         } catch (IOException | TransferDeniedException e) {
             return new AsyncResponseTransferStatus(new TransferStatus(transferIndex, e));
         }
+    }
+
+    /*
+     * The optional 8th argument of "send" and "receive": milliseconds before the minimum speed is checked
+     */
+    static long graceArgument(String[] args) {
+        return args.length > 7 ? Long.parseLong(args[7]) : 0L;
     }
 
     // REMERGE PAUSE
@@ -374,6 +382,7 @@ public class BasicHandler extends AbstractHandler {
             return missingTransferResponse(ac, transferIndex, "send");
         }
         t.setMinSpeed(minSpeed);
+        t.setMinSpeedGrace(graceArgument(ac.getArgsArray()));
         t.setMaxSpeed(maxSpeed);
         sendResponse(new AsyncResponse(ac.getIndex()));
 

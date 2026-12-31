@@ -639,6 +639,16 @@ help Check the configuration and the state of the site.
 help.specific ${command} [config|slaves]
 }
 
+SITE GLFTPDIMPORT {
+plugin org.drftpd.master.commands.glftpd
+class GlftpdImport
+method doSITE_GLFTPDIMPORT
+perms =siteop
+help Import the users and groups of glftpd files copied into config/glftpd-import.
+help.specific ${command} [apply]
+help.specific Without apply nothing is changed. An existing user or group is never changed.
+}
+
 SITE FAIRNESS {
 plugin org.drftpd.master.commands.usermanagement
 class UserManagementHandler
