@@ -70,7 +70,7 @@ Git:
 Maven:
 - Upgrade only: run `mvn clean`. It removes the jars of the old version, which must not stay next to the new ones. If DrFTPD runs from another directory, also empty its `lib` and `build` before you copy the new ones (see [UPGRADING.txt](UPGRADING.txt))
 - Run `mvn validate`
-- Run `mvn install`
+- Run `mvn install` (or `mvn -T 6 install` on a PC with 6 or more cores: it builds several modules at the same time, which is faster)
 
 Check generated runtime directory
 
@@ -112,7 +112,7 @@ Upgrading an existing 4.x site to 5.0: read the "Upgrading to 5.0" part of [UPGR
 Maven:
 - Upgrade only: run `mvn clean`. It removes the jars of the old version, which must not stay next to the new ones. If DrFTPD runs from another directory, also empty its `lib` and `build` before you copy the new ones (see [UPGRADING.txt](UPGRADING.txt))
 - Run `mvn validate`
-- Run `mvn install`
+- Run `mvn install` (or `mvn -T 6 install` on a PC with 6 or more cores: it builds several modules at the same time, which is faster)
 
 Check generated runtime directory
 
