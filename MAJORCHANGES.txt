@@ -1,4 +1,7 @@
 ==== 4.0.18
+* Downloading a file that is still being uploaded: when the upload fails, is aborted or its file is deleted,
+  the download gets 426 instead of "226 Transfer complete" for an incomplete file. A download could also miss
+  the last bytes of a good upload. The fix is in the slaves: upgrade them too.
 * SITE REMERGE, and a slave that remerges while it is online: deleting or wiping a release meanwhile no longer
   takes the slave offline, and what was deleted does not come back from the older file list of the slave.
 
