@@ -1,511 +1,346 @@
+/*
+ * This file is part of DrFTPD, Distributed FTP Daemon.
+ *
+ * DrFTPD is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU General Public License
+ * as published by the Free Software Foundation; either version 2
+ * of the License, or (at your option) any later version.
+ *
+ * DrFTPD is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with DrFTPD; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
+ */
 package org.drftpd.common.network;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
-
 import org.drftpd.common.exceptions.SSLServiceException;
 
-import javax.net.ssl.*;
+import javax.net.ssl.KeyManager;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLParameters;
+import javax.net.ssl.SSLServerSocket;
+import javax.net.ssl.SSLServerSocketFactory;
+import javax.net.ssl.SSLSocket;
+import javax.net.ssl.SSLSocketFactory;
+import javax.net.ssl.TrustManager;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
-import java.security.KeyManagementException;
-import java.security.NoSuchAlgorithmException;
-import java.util.*;
-import java.util.function.Supplier;
+import java.security.GeneralSecurityException;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 
 /**
- * This class is inspired by the SSLService class in elastic search x-pack module
+ * TLS of the connection between master and slaves. The FTP connections do not use this class.
+ * <p>
+ * The master (slavemanager.ssl.*) and the slave (master.ssl.*) register their {@link TlsConfiguration} once at
+ * startup, which reads the key and the trusted certificates. After that the factories make sockets that have the
+ * protocols, cipher suites and checks of that configuration.
  */
 public class SSLService {
 
     private static final Logger logger = LogManager.getLogger(SSLService.class);
 
-    protected static SSLService _service;
+    private static final SSLService SERVICE = new SSLService();
 
-    /**
-     * Mapping of setting prefixes to ssl configurations.
-     * examples are: master.ssl, slavemanager.ssl
-     * This is a handy generic way to find initialized ssl configurations
-     */
-    private final Map<String, TlsConfiguration> _sslConfigurations = new HashMap<>();
-    private final Map<TlsConfiguration, SSLContext> _sslContexts = new HashMap<>();
-
-    private static final Map<String, String> ORDERED_PROTOCOL_ALGORITHM_MAP;
-    static {
-        LinkedHashMap<String, String> protocolAlgorithmMap = new LinkedHashMap<>();
-        protocolAlgorithmMap.put("TLSv1.3", "TLSv1.3");
-        protocolAlgorithmMap.put("TLSv1.2", "TLSv1.2");
-        protocolAlgorithmMap.put("TLSv1.1", "TLSv1.1");
-        protocolAlgorithmMap.put("TLSv1", "TLSv1");
-        protocolAlgorithmMap.put("SSLv3", "SSLv3");
-        protocolAlgorithmMap.put("SSLv2", "SSL");
-        protocolAlgorithmMap.put("SSLv2Hello", "SSL");
-        ORDERED_PROTOCOL_ALGORITHM_MAP = Collections.unmodifiableMap(protocolAlgorithmMap);
+    /** What a registered configuration became: its context, and those of its cipher suites that Java supports. */
+    private record Registered(SSLContext context, List<String> cipherSuites) {
     }
 
-    /**
-     * If you're creating a GlobalContext object and it's not part of a TestCase
-     * you're not doing it correctly, GlobalContext is a Singleton
-     */
-    protected SSLService() {}
+    private final Set<String> _prefixes = new HashSet<>();
+    private final Map<TlsConfiguration, Registered> _registered = new HashMap<>();
+
+    /** An own instance is for tests, see {@link #getSSLService()} */
+    SSLService() {
+    }
 
     public static SSLService getSSLService() {
-        if (_service == null) {
-            _service = new SSLService();
-        }
-        return _service;
+        return SERVICE;
     }
 
     /**
-     * @return true when the configuration does not check the certificate of the remote end
-     * (verification_mode=none)
+     * @return true with verification_mode=none: any certificate of the other end is accepted
      */
-    public static boolean isCertificateVerificationDisabled(TlsConfiguration configuration) {
-        return !configuration.getVerificationMode().isCertificateVerificationEnabled();
+    public static boolean isCertificateVerificationDisabled(TlsConfiguration config) {
+        return !config.getVerificationMode().isCertificateVerificationEnabled();
     }
 
     /**
-     * @return true when certificates are checked against certificate authorities or a truststore set in the
-     * configuration (certificate_authorities or truststore.path), not against the default trust store of the
-     * Java runtime, and verification_mode is not none
+     * @return true when certificates are checked against certificate_authorities or truststore.path
      */
-    public static boolean hasConfiguredTrust(TlsConfiguration configuration) {
-        return configuration.hasConfiguredTrust();
+    public static boolean hasConfiguredTrust(TlsConfiguration config) {
+        return config.hasConfiguredTrust();
     }
 
     /**
-     * @return true when client_authentication=optional is treated as required: certificate_authorities or
-     * truststore.path is set and verification_mode is not none, so client certificates are checked against
-     * certificate authorities the admin chose. With optional alone a client that sends no certificate would
-     * pass that check without a certificate.
+     * What the listener of the master asks of a slave. client_authentication=optional becomes required when
+     * certificate authorities are configured: a slave without any certificate would get around their check.
      */
-    public static boolean isOptionalClientAuthRequired(TlsConfiguration configuration) {
-        return configuration.getClientAuthentication() == TlsClientAuthentication.OPTIONAL
-                && hasConfiguredTrust(configuration);
+    public static TlsClientAuthentication effectiveClientAuth(TlsConfiguration config) {
+        return isOptionalTreatedAsRequired(config)
+                ? TlsClientAuthentication.REQUIRED : config.getClientAuthentication();
+    }
+
+    private static boolean isOptionalTreatedAsRequired(TlsConfiguration config) {
+        return config.getClientAuthentication() == TlsClientAuthentication.OPTIONAL && hasConfiguredTrust(config);
     }
 
     /**
-     * @return the client authentication a server with this configuration applies: required instead of optional
-     * when {@link #isOptionalClientAuthRequired}, otherwise client_authentication as configured
+     * @param prefix prefix of the settings, ending with a dot
+     * @return what to log at startup of the master when verification_mode is full, otherwise null
      */
-    public static TlsClientAuthentication effectiveClientAuth(TlsConfiguration configuration) {
-        return isOptionalClientAuthRequired(configuration)
-                ? TlsClientAuthentication.REQUIRED : configuration.getClientAuthentication();
-    }
-
-    /**
-     * Startup note for the server side of a configuration (the master listening for slaves): a server has no
-     * host name to check the certificate of a client against, so verification_mode=full checks the same as
-     * certificate there.
-     *
-     * @param prefix setting prefix, e.g. "slavemanager.ssl."
-     * @return the message to log, or null when verification_mode is not full
-     */
-    public static String serverHostnameNote(String prefix, TlsConfiguration configuration) {
-        if (!configuration.getVerificationMode().isHostnameVerificationEnabled()) {
+    public static String serverHostnameNote(String prefix, TlsConfiguration config) {
+        if (!config.getVerificationMode().isHostnameVerificationEnabled()) {
             return null;
         }
-        return prefix + "verification_mode is full: the master has no host name to check the certificate of a "
-                + "slave against, so it only checks that the certificate is trusted, like certificate";
+        return prefix + "verification_mode is full: the master has no host name to check the certificate of a slave "
+                + "against, so it only checks that the certificate is trusted, like certificate";
     }
 
     /**
-     * Startup note for the server side of a configuration when client_authentication=optional is treated as
-     * required (see {@link #isOptionalClientAuthRequired}).
-     *
-     * @param prefix setting prefix, e.g. "slavemanager.ssl."
-     * @return the message to log, or null when client_authentication is applied as configured
+     * @param prefix prefix of the settings, ending with a dot
+     * @return what to log at startup of the master when client_authentication=optional is treated as required (see
+     * {@link #effectiveClientAuth}), otherwise null
      */
-    public static String serverClientAuthNote(String prefix, TlsConfiguration configuration) {
-        if (!isOptionalClientAuthRequired(configuration)) {
+    public static String serverClientAuthNote(String prefix, TlsConfiguration config) {
+        if (!isOptionalTreatedAsRequired(config)) {
             return null;
         }
-        return prefix + "client_authentication is optional, but certificate authorities are configured and "
-                + prefix + "verification_mode is "
-                + configuration.getVerificationMode().name().toLowerCase(Locale.ROOT)
-                + ": treated as required, a slave that sends no certificate is refused. Set " + prefix
-                + "client_authentication=required to keep this behaviour without this message";
+        String setting = prefix + "client_authentication";
+        return setting + " is optional, but certificate authorities are configured and " + prefix
+                + "verification_mode is " + config.getVerificationMode().name().toLowerCase(Locale.ROOT)
+                + ": treated as required, a slave that sends no certificate is refused. Set " + setting
+                + "=required to keep this behaviour without this message";
     }
 
-    public void registerSSLConfiguration(String prefix, TlsConfiguration conf) throws SSLServiceException {
-        if (_sslConfigurations.containsKey(prefix)) {
+    /**
+     * Reads the key and the certificates of a configuration, and checks its protocols and cipher suites. Nothing is
+     * registered when this fails.
+     *
+     * @param prefix prefix of the settings, each can be registered once
+     * @throws SSLServiceException if the prefix is already registered, Java does not know one of the protocols or
+     *                             supports none of the cipher suites, or refuses the key or the certificates
+     * @throws TlsConfigException  if a key or certificate file can't be used
+     */
+    public synchronized void registerSSLConfiguration(String prefix, TlsConfiguration config)
+            throws SSLServiceException {
+        if (_prefixes.contains(prefix)) {
             throw new SSLServiceException("Prefix " + prefix + " already registered");
         }
-        _sslConfigurations.put(prefix, conf);
-        _sslContexts.put(conf, createSslContext(conf));
+        logger.debug("{} uses {}", prefix, config);
+        SSLContext context = createContext(config);
+        SSLParameters supported = context.getSupportedSSLParameters();
+        checkProtocols(prefix, config.getSupportedProtocols(), supported.getProtocols());
+        List<String> suites = usableSuites(prefix, config.getCipherSuites(), supported.getCipherSuites());
+        _registered.put(config, new Registered(context, suites));
+        _prefixes.add(prefix);
     }
 
-    /**
-     * Create a new {@link SSLSocketFactory} based on the provided configuration.
-     * The socket factory will also properly configure the ciphers and protocols on each socket that is created.
-     * With verification_mode=full the sockets check that the certificate of the server is valid for the host
-     * they connect to (HTTPS endpoint identification): the host given to
-     * {@link SSLSocketFactory#createSocket(Socket, String, int, boolean)}, or the address connected to.
-     * @param configuration The SSL configuration to use. Typically obtained from {@link #getSSLConfiguration(String)}
-     * @return Never {@code null}.
-     */
-    public SSLSocketFactory sslSocketFactory(TlsConfiguration configuration) throws SSLServiceException {
-        SSLContext context = sslContext(configuration);
-        SSLSocketFactory socketFactory = context.getSocketFactory();
-        return new SecuritySSLSocketFactory(context::getSocketFactory, configuration.getSupportedProtocols().toArray(new String[0]),
-                supportedCiphers(socketFactory.getSupportedCipherSuites(), configuration.getCipherSuites(), false), configuration.getClientAuthentication(),
-                configuration.getVerificationMode().isHostnameVerificationEnabled());
-    }
-
-    /**
-     * Create a new {@link SSLServerSocketFactory} based on the provided configuration.
-     * The socket factory will also properly configure the ciphers and protocols on each socket that is created,
-     * and client authentication as {@link #effectiveClientAuth} says.
-     * @param configuration The SSL configuration to use. Typically obtained from {@link #getSSLConfiguration(String)}
-     * @return Never {@code null}.
-     */
-    public SSLServerSocketFactory sslServerSocketFactory(TlsConfiguration configuration) throws SSLServiceException {
-        SSLContext context = sslContext(configuration);
-        SSLServerSocketFactory socketFactory = context.getServerSocketFactory();
-        return new SecuritySSLServerSocketFactory(context::getServerSocketFactory, configuration.getSupportedProtocols().toArray(new String[0]),
-                supportedCiphers(socketFactory.getSupportedCipherSuites(), configuration.getCipherSuites(), false), effectiveClientAuth(configuration));
-    }
-
-    /**
-     * Creates an {@link SSLEngine} based on the provided configuration. This SSLEngine can be used for a connection that requires
-     * hostname verification assuming the provided
-     * host and port are correct. The SSLEngine created by this method is most useful for clients with hostname verification enabled
-     *
-     * @param configuration the ssl configuration
-     * @param host          the host of the remote endpoint. If using hostname verification, this should match what is in the remote
-     *                      endpoint's certificate
-     * @param port          the port of the remote endpoint
-     * @return {@link SSLEngine}
-     * @see #getSSLConfiguration(String)
-     */
-    public SSLEngine createSSLEngine(TlsConfiguration configuration, String host, int port) throws SSLServiceException {
-        SSLContext sslContext = sslContext(configuration);
-        SSLEngine sslEngine = sslContext.createSSLEngine(host, port);
-        String[] ciphers = supportedCiphers(sslEngine.getSupportedCipherSuites(), configuration.getCipherSuites(), false);
-        String[] supportedProtocols = configuration.getSupportedProtocols().toArray(new String[0]);
-        SSLParameters parameters = new SSLParameters(ciphers, supportedProtocols);
-        if (configuration.getVerificationMode().isHostnameVerificationEnabled() && host != null ) {
-            // By default, an SSLEngine will not perform hostname verification. In order to perform hostname verification
-            // we need to specify a EndpointIdentificationAlgorithm. We use the HTTPS algorithm to prevent against
-            // man in the middle attacks for all of our connections.
-            parameters.setEndpointIdentificationAlgorithm("HTTPS");
-        }
-        // we use the cipher suite order so that we can prefer the ciphers we set first in the list
-        parameters.setUseCipherSuitesOrder(true);
-        effectiveClientAuth(configuration).configure(parameters);
-
-        // many SSLEngine options can be configured using either SSLParameters or direct methods on the engine itself, but there is one
-        // tricky aspect; if you set a value directly on the engine and then later set the SSLParameters the value set directly on the
-        // engine will be overwritten by the value in the SSLParameters
-        logger.debug("SSLEngine SSLParameters have been setup as {}", SSLParametersToString(parameters));
-        sslEngine.setSSLParameters(parameters);
-        return sslEngine;
-    }
-
-    /**
-     * Indicates whether client authentication is enabled for a particular configuration
-     */
-    public boolean isSSLClientAuthEnabled(TlsConfiguration sslConfiguration) {
-        Objects.requireNonNull(sslConfiguration, "TlsConfiguration cannot be null");
-        return sslConfiguration.getClientAuthentication().enabled();
-    }
-
-    /**
-     * Returns the {@link SSLContext} for the configuration. Mainly used for testing
-     */
-    public SSLContext sslContext(TlsConfiguration configuration) {
-        Objects.requireNonNull(configuration, "TlsConfiguration cannot be null");
-        return _sslContexts.get(configuration);
-    }
-
-    /**
-     * Accessor to the loaded ssl configuration objects at the current point in time. This is useful for testing
-     */
-    Collection<TlsConfiguration> getLoadedSSLConfigurations() {
-        return Set.copyOf(_sslContexts.keySet());
-    }
-
-    /**
-     * Returns the intersection of the supported ciphers with the requested ciphers. This method will also optionally log if unsupported
-     * ciphers were requested.
-     *
-     * @throws IllegalArgumentException if no supported ciphers are in the requested ciphers
-     */
-    public String[] supportedCiphers(String[] supportedCiphers, List<String> requestedCiphers, boolean log) throws SSLServiceException {
-        List<String> supportedCiphersList = new ArrayList<>(requestedCiphers.size());
-        List<String> unsupportedCiphers = new LinkedList<>();
-        boolean found;
-        for (String requestedCipher : requestedCiphers) {
-            found = false;
-            for (String supportedCipher : supportedCiphers) {
-                if (supportedCipher.equals(requestedCipher)) {
-                    found = true;
-                    supportedCiphersList.add(requestedCipher);
-                    break;
-                }
-            }
-
-            if (!found) {
-                unsupportedCiphers.add(requestedCipher);
-            }
-        }
-
-        if (supportedCiphersList.isEmpty()) {
-            throw new SSLServiceException("none of the ciphers " + Arrays.toString(requestedCiphers.toArray()) + " are supported by this JVM");
-        }
-
-        if (log && !unsupportedCiphers.isEmpty()) {
-            logger.error("unsupported ciphers [{}] were requested but cannot be used in this JVM, however there are supported ciphers " +
-                    "that will be used [{}]. If you are trying to use ciphers with a key length greater than 128 bits on an Oracle JVM, " +
-                    "you will need to install the unlimited strength JCE policy files.", unsupportedCiphers, supportedCiphersList);
-        }
-
-        return supportedCiphersList.toArray(new String[0]);
-    }
-
-    /**
-     * Creates an {@link SSLContext} based on the provided configuration
-     *
-     * @param sslConfiguration the configuration to use for context creation
-     * @return the created SSLContext
-     */
-    private SSLContext createSslContext(TlsConfiguration sslConfiguration) throws SSLServiceException {
-        logger.debug("using ssl settings [{}]", sslConfiguration);
-        return createSslContext(sslConfiguration.createKeyManager(), sslConfiguration.createTrustManager(), sslConfiguration);
-    }
-
-    /**
-     * Creates an {@link SSLContext} based on the provided configuration and trust/key managers
-     *
-     * @param sslConfiguration the configuration to use for context creation
-     * @param keyManager       the key manager to use
-     * @param trustManager     the trust manager to use
-     * @return the created SSLContext
-     */
-    private SSLContext createSslContext(X509ExtendedKeyManager keyManager, X509ExtendedTrustManager trustManager,
-                                        TlsConfiguration sslConfiguration) throws SSLServiceException {
-        // Initialize sslContext
+    private static SSLContext createContext(TlsConfiguration config) throws SSLServiceException {
+        // null when no key is configured: this end has no certificate then
+        KeyManager key = config.createKeyManager();
+        TrustManager trust = config.createTrustManager();
         try {
-            SSLContext sslContext = SSLContext.getInstance(sslContextAlgorithm(sslConfiguration.getSupportedProtocols()));
-            sslContext.init(new X509ExtendedKeyManager[]{keyManager}, new X509ExtendedTrustManager[]{trustManager}, null);
-
-            // check the supported ciphers and log them here to prevent spamming logs on every call
-            supportedCiphers(sslContext.getSupportedSSLParameters().getCipherSuites(), sslConfiguration.getCipherSuites(), true);
-
-            return sslContext;
-        } catch (NoSuchAlgorithmException | KeyManagementException e) {
+            // The protocols are set on each socket
+            SSLContext context = SSLContext.getInstance("TLS");
+            context.init(new KeyManager[]{key}, new TrustManager[]{trust}, null);
+            return context;
+        } catch (GeneralSecurityException e) {
             throw new SSLServiceException("failed to initialize the SSLContext", e);
         }
     }
 
+    private static void checkProtocols(String prefix, List<String> wanted, String[] supported)
+            throws SSLServiceException {
+        List<String> unknown = new ArrayList<>(wanted);
+        unknown.removeAll(Arrays.asList(supported));
+        if (!unknown.isEmpty()) {
+            throw new SSLServiceException(prefix + "supported_protocols: no supported SSL/TLS protocol is called "
+                    + unknown + ", this Java version has " + Arrays.toString(supported));
+        }
+    }
+
+    private static List<String> usableSuites(String prefix, List<String> wanted, String[] supported)
+            throws SSLServiceException {
+        List<String> usable = new ArrayList<>(wanted);
+        usable.retainAll(Arrays.asList(supported));
+        if (usable.isEmpty()) {
+            throw new SSLServiceException("none of the ciphers " + wanted + " are supported by this JVM");
+        }
+        if (usable.size() < wanted.size()) {
+            List<String> unknown = new ArrayList<>(wanted);
+            unknown.removeAll(usable);
+            logger.error("{}cipher_suites: this Java version does not support {}, only these are used: {}",
+                    prefix, unknown, usable);
+        }
+        return List.copyOf(usable);
+    }
+
     /**
-     * This socket factory wraps an existing SSLSocketFactory and sets the protocols and ciphers on each SSLSocket after it is created. This
-     * is needed even though the SSLContext is configured properly as the configuration does not flow down to the sockets created by the
-     * SSLSocketFactory obtained from the SSLContext.
+     * The sockets of a slave to its master. With verification_mode=full, the certificate must be valid for the host
+     * the socket is created for or connected to.
+     *
+     * @throws SSLServiceException if the configuration is not registered
      */
-    private static class SecuritySSLSocketFactory extends SSLSocketFactory {
+    public SSLSocketFactory sslSocketFactory(TlsConfiguration config) throws SSLServiceException {
+        Registered registered = registered(config);
+        SSLParameters parameters = parameters(config, registered);
+        if (config.getVerificationMode().isHostnameVerificationEnabled()) {
+            parameters.setEndpointIdentificationAlgorithm("HTTPS");
+        }
+        return new ClientSockets(registered.context().getSocketFactory(), parameters);
+    }
 
-        private final Supplier<SSLSocketFactory> _delegateSupplier;
-        private final String[] _supportedProtocols;
-        private final String[] _ciphers;
-        private final TlsClientAuthentication _clientAuthMode;
-        private final boolean _hostnameVerification;
+    /**
+     * The listeners of the master. The connections they accept have the same settings.
+     *
+     * @throws SSLServiceException if the configuration is not registered
+     */
+    public SSLServerSocketFactory sslServerSocketFactory(TlsConfiguration config) throws SSLServiceException {
+        Registered registered = registered(config);
+        return new Listeners(registered.context().getServerSocketFactory(), parameters(config, registered));
+    }
 
-        private volatile SSLSocketFactory _delegate;
+    private synchronized Registered registered(TlsConfiguration config) throws SSLServiceException {
+        Registered registered = _registered.get(Objects.requireNonNull(config, "TlsConfiguration cannot be null"));
+        if (registered == null) {
+            throw new SSLServiceException("This TLS configuration is not registered: " + config);
+        }
+        return registered;
+    }
 
-        SecuritySSLSocketFactory(Supplier<SSLSocketFactory> delegateSupplier, String[] supportedProtocols, String[] ciphers,
-                                 TlsClientAuthentication clientAuthMode, boolean hostnameVerification) {
-            _delegateSupplier = delegateSupplier;
-            _delegate = _delegateSupplier.get();
-            _supportedProtocols = supportedProtocols;
-            _ciphers = ciphers;
-            _clientAuthMode = clientAuthMode;
-            _hostnameVerification = hostnameVerification;
+    private static SSLParameters parameters(TlsConfiguration config, Registered registered) {
+        SSLParameters parameters = new SSLParameters(registered.cipherSuites().toArray(String[]::new),
+                config.getSupportedProtocols().toArray(String[]::new));
+        parameters.setUseCipherSuitesOrder(true);
+        effectiveClientAuth(config).configure(parameters);
+        return parameters;
+    }
+
+    /** Sockets of Java with our settings. A socket that can't have them is closed. */
+    private static final class ClientSockets extends SSLSocketFactory {
+        private final SSLSocketFactory _java;
+        private final SSLParameters _parameters;
+
+        ClientSockets(SSLSocketFactory java, SSLParameters parameters) {
+            _java = java;
+            _parameters = parameters;
+        }
+
+        private Socket configure(Socket socket) throws IOException {
+            try {
+                ((SSLSocket) socket).setSSLParameters(_parameters);
+                return socket;
+            } catch (RuntimeException e) {
+                socket.close();
+                throw e;
+            }
         }
 
         @Override
         public String[] getDefaultCipherSuites() {
-            return _ciphers;
+            return _parameters.getCipherSuites();
         }
 
         @Override
         public String[] getSupportedCipherSuites() {
-            return _delegate.getSupportedCipherSuites();
+            return _java.getSupportedCipherSuites();
         }
 
         @Override
         public Socket createSocket() throws IOException {
-            //SSLSocket sslSocket = createWithPermissions(delegate::createSocket);
-            SSLSocket sslSocket = (SSLSocket) _delegate.createSocket();
-            configureSSLSocket(sslSocket);
-            return sslSocket;
+            return configure(_java.createSocket());
         }
 
         @Override
-        public Socket createSocket(Socket socket, String host, int port, boolean autoClose) throws IOException {
-            SSLSocket sslSocket = (SSLSocket) _delegate.createSocket(socket, host, port, autoClose);
-            configureSSLSocket(sslSocket);
-            return sslSocket;
+        public Socket createSocket(Socket connected, String host, int port, boolean autoClose) throws IOException {
+            return configure(_java.createSocket(connected, host, port, autoClose));
         }
 
         @Override
         public Socket createSocket(String host, int port) throws IOException {
-            SSLSocket sslSocket = (SSLSocket) _delegate.createSocket(host, port);
-            configureSSLSocket(sslSocket);
-            return sslSocket;
+            return configure(_java.createSocket(host, port));
         }
 
         @Override
         public Socket createSocket(String host, int port, InetAddress localHost, int localPort) throws IOException {
-            SSLSocket sslSocket = (SSLSocket) _delegate.createSocket(host, port, localHost, localPort);
-            configureSSLSocket(sslSocket);
-            return sslSocket;
+            return configure(_java.createSocket(host, port, localHost, localPort));
         }
 
         @Override
         public Socket createSocket(InetAddress host, int port) throws IOException {
-            SSLSocket sslSocket = (SSLSocket) _delegate.createSocket(host, port);
-            configureSSLSocket(sslSocket);
-            return sslSocket;
+            return configure(_java.createSocket(host, port));
         }
 
         @Override
-        public Socket createSocket(InetAddress address, int port, InetAddress localAddress, int localPort) throws IOException {
-            SSLSocket sslSocket = (SSLSocket) _delegate.createSocket(address, port, localAddress, localPort);
-            configureSSLSocket(sslSocket);
-            return sslSocket;
-        }
-
-        public void reload() {
-            _delegate = _delegateSupplier.get();
-        }
-
-        private void configureSSLSocket(SSLSocket socket) {
-            SSLParameters parameters = new SSLParameters(_ciphers, _supportedProtocols);
-            // we use the cipher suite order so that we can prefer the ciphers we set first in the list
-            parameters.setUseCipherSuitesOrder(true);
-            _clientAuthMode.configure(parameters);
-            if (_hostnameVerification) {
-                // verification_mode=full: like createSSLEngine(), check that the certificate of the server is
-                // valid for the host connected to. Without it full would only check the chain, like certificate.
-                parameters.setEndpointIdentificationAlgorithm("HTTPS");
-            }
-            logger.debug("Socket SSLParameters have been setup as {}", SSLParametersToString(parameters));
-            socket.setSSLParameters(parameters);
+        public Socket createSocket(InetAddress address, int port, InetAddress localAddress, int localPort)
+                throws IOException {
+            return configure(_java.createSocket(address, port, localAddress, localPort));
         }
     }
 
-    /**
-     * This socket factory wraps an existing SSLSocketFactory and sets the protocols and ciphers on each SSLSocket after it is created. This
-     * is needed even though the SSLContext is configured properly as the configuration does not flow down to the sockets created by the
-     * SSLSocketFactory obtained from the SSLContext.
-     */
-    private static class SecuritySSLServerSocketFactory extends SSLServerSocketFactory {
+    /** Listeners of Java with our settings. A listener that can't have them is closed. */
+    private static final class Listeners extends SSLServerSocketFactory {
+        private final SSLServerSocketFactory _java;
+        private final SSLParameters _parameters;
 
-        private final Supplier<SSLServerSocketFactory> _delegateSupplier;
-        private final String[] _supportedProtocols;
-        private final String[] _ciphers;
-        private final TlsClientAuthentication _clientAuthMode;
+        Listeners(SSLServerSocketFactory java, SSLParameters parameters) {
+            _java = java;
+            _parameters = parameters;
+        }
 
-        private volatile SSLServerSocketFactory _delegate;
-
-        SecuritySSLServerSocketFactory(Supplier<SSLServerSocketFactory> delegateSupplier, String[] supportedProtocols, String[] ciphers, TlsClientAuthentication clientAuthMode) {
-            _delegateSupplier = delegateSupplier;
-            _delegate = _delegateSupplier.get();
-            _supportedProtocols = supportedProtocols;
-            _ciphers = ciphers;
-            _clientAuthMode = clientAuthMode;
+        private ServerSocket configure(ServerSocket listener) throws IOException {
+            try {
+                ((SSLServerSocket) listener).setSSLParameters(_parameters);
+                return listener;
+            } catch (RuntimeException e) {
+                listener.close();
+                throw e;
+            }
         }
 
         @Override
         public String[] getDefaultCipherSuites() {
-            return _ciphers;
+            return _parameters.getCipherSuites();
         }
 
         @Override
         public String[] getSupportedCipherSuites() {
-            return _delegate.getSupportedCipherSuites();
+            return _java.getSupportedCipherSuites();
+        }
+
+        @Override
+        public ServerSocket createServerSocket() throws IOException {
+            return configure(_java.createServerSocket());
         }
 
         @Override
         public ServerSocket createServerSocket(int port) throws IOException {
-            SSLServerSocket sslServerSocket = (SSLServerSocket) _delegate.createServerSocket(port);
-            configureSSLServerSocket(sslServerSocket);
-            return sslServerSocket;
+            return configure(_java.createServerSocket(port));
         }
 
         @Override
         public ServerSocket createServerSocket(int port, int backlog) throws IOException {
-            SSLServerSocket sslServerSocket = (SSLServerSocket) _delegate.createServerSocket(port, backlog);
-            configureSSLServerSocket(sslServerSocket);
-            return sslServerSocket;
+            return configure(_java.createServerSocket(port, backlog));
         }
 
         @Override
-        public ServerSocket createServerSocket(int port, int backlog, InetAddress ifAddress) throws IOException {
-            SSLServerSocket sslServerSocket = (SSLServerSocket) _delegate.createServerSocket(port, backlog, ifAddress);
-            configureSSLServerSocket(sslServerSocket);
-            return sslServerSocket;
+        public ServerSocket createServerSocket(int port, int backlog, InetAddress address) throws IOException {
+            return configure(_java.createServerSocket(port, backlog, address));
         }
-
-        public void reload() {
-            this._delegate = _delegateSupplier.get();
-        }
-
-        private void configureSSLServerSocket(SSLServerSocket socket) {
-            SSLParameters parameters = new SSLParameters(_ciphers, _supportedProtocols);
-            // we use the cipher suite order so that we can prefer the ciphers we set first in the list
-            parameters.setUseCipherSuitesOrder(true);
-            _clientAuthMode.configure(parameters);
-            logger.debug("ServerSocket SSLParameters have been setup as {}", SSLParametersToString(parameters));
-            socket.setSSLParameters(parameters);
-        }
-    }
-
-    public TlsConfiguration getSSLConfiguration(String contextName) {
-        if (contextName.endsWith(".")) {
-            contextName = contextName.substring(0, contextName.length() - 1);
-        }
-        final TlsConfiguration configuration = _sslConfigurations.get(contextName);
-        if (configuration == null) {
-            logger.warn("Cannot find SSL configuration for context {}. Known contexts are: {}", contextName,
-                    Arrays.toString(_sslConfigurations.keySet().toArray()));
-        }
-        return configuration;
-    }
-
-    /**
-     * Maps the supported protocols to an appropriate ssl context algorithm. We make an attempt to use the "best" algorithm when
-     * possible. The names in this method are taken from the
-     * <a href="https://docs.oracle.com/en/java/javase/15/docs/specs/security/standard-names.html#sslcontext-algorithms">Java Security
-     * Standard Algorithm Names Documentation for Java 15</a>.
-     */
-    private static String sslContextAlgorithm(List<String> supportedProtocols) {
-        if (supportedProtocols.isEmpty()) {
-            throw new IllegalArgumentException("no SSL/TLS protocols have been configured");
-        }
-        for (Map.Entry<String, String> entry : ORDERED_PROTOCOL_ALGORITHM_MAP.entrySet()) {
-            if (supportedProtocols.contains(entry.getKey())) {
-                return entry.getValue();
-            }
-        }
-        throw new IllegalArgumentException("no supported SSL/TLS protocol was found in the configured supported protocols: "
-                + supportedProtocols);
-    }
-
-    public static String SSLParametersToString(SSLParameters params) {
-        return params.getClass().getSimpleName() + '{' +
-                "CipherSuites=" + Arrays.toString(params.getCipherSuites()) +
-                ", Protocols=" + Arrays.toString(params.getProtocols()) +
-                ", ApplicationProtocols=" + Arrays.toString(params.getApplicationProtocols()) +
-                ", EndpointIdentificationAlgorithm=" + params.getEndpointIdentificationAlgorithm() +
-                ", EnableRetransmissions=" + params.getEnableRetransmissions() +
-                ", NeedClientAuth=" + params.getNeedClientAuth() +
-                ", UseCipherSuitesOrder=" + params.getUseCipherSuitesOrder() +
-                ", WantClientAuth=" + params.getWantClientAuth() +
-                ", MaximumPacketSize=" + params.getMaximumPacketSize() +
-                '}';
     }
 }
