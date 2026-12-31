@@ -151,7 +151,9 @@ public final class StuckSfvUpload {
 
     private static BaseFtpConnection findUploader(FileHandle sfv, BaseFtpConnection requester) {
         for (BaseFtpConnection conn : GlobalContext.getConnectionManager().getConnections()) {
-            if (conn != requester && isUploading(conn, sfv)) {
+            // without the lock first: a transfer that waits for a slave which does not answer holds the lock of its
+            // connection, and has nothing to do with this .sfv
+            if (conn != requester && isTransferFile(conn.getTransferState(), sfv) && isUploading(conn, sfv)) {
                 return conn;
             }
         }
@@ -163,8 +165,12 @@ public final class StuckSfvUpload {
         TransferState state = conn.getTransferState();
         // reset() clears both under this lock
         synchronized (state) {
-            FileHandle file = state.getTransferFile();
-            return state.getTransferFileCreated() && file != null && file.getPath().equals(sfv.getPath());
+            return state.getTransferFileCreated() && isTransferFile(state, sfv);
         }
+    }
+
+    private static boolean isTransferFile(TransferState state, FileHandle sfv) {
+        FileHandle file = state.getTransferFile();
+        return file != null && file.getPath().equals(sfv.getPath());
     }
 }
