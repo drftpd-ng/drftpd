@@ -48,7 +48,8 @@ class TransferListenerExpiryTest {
 
     /** A Slave that only records removeTransfer(); built without running the real constructor. */
     static class RecordingSlave extends Slave {
-        final List<Transfer> removed = Collections.synchronizedList(new ArrayList<>());
+        // not final: create() has to set it, as the constructor does not run
+        List<Transfer> removed = Collections.synchronizedList(new ArrayList<>());
 
         RecordingSlave() throws Exception {
             super(null);
@@ -59,11 +60,7 @@ class TransferListenerExpiryTest {
             f.setAccessible(true);
             sun.misc.Unsafe unsafe = (sun.misc.Unsafe) f.get(null);
             RecordingSlave slave = (RecordingSlave) unsafe.allocateInstance(RecordingSlave.class);
-            Field removedField = RecordingSlave.class.getDeclaredField("removed");
-            removedField.setAccessible(true);
-            // final field, set through Unsafe as the constructor did not run
-            unsafe.putObject(slave, unsafe.objectFieldOffset(removedField),
-                    Collections.synchronizedList(new ArrayList<Transfer>()));
+            slave.removed = Collections.synchronizedList(new ArrayList<>());
             return slave;
         }
 
@@ -156,7 +153,7 @@ class TransferListenerExpiryTest {
 
     /** Roots that answer getFile() from a fixed file (or "not found"); built without running the constructor. */
     static class FakeRoots extends RootCollection {
-        private final File file;
+        private File file;
 
         private FakeRoots(File file) throws IOException {
             super(null, List.of());
@@ -168,8 +165,7 @@ class TransferListenerExpiryTest {
             f.setAccessible(true);
             sun.misc.Unsafe unsafe = (sun.misc.Unsafe) f.get(null);
             FakeRoots roots = (FakeRoots) unsafe.allocateInstance(FakeRoots.class);
-            Field fileField = FakeRoots.class.getDeclaredField("file");
-            unsafe.putObject(roots, unsafe.objectFieldOffset(fileField), file);
+            roots.file = file;
             return roots;
         }
 
@@ -195,9 +191,7 @@ class TransferListenerExpiryTest {
             f.setAccessible(true);
             sun.misc.Unsafe unsafe = (sun.misc.Unsafe) f.get(null);
             RootedSlave slave = (RootedSlave) unsafe.allocateInstance(RootedSlave.class);
-            Field removedField = RecordingSlave.class.getDeclaredField("removed");
-            unsafe.putObject(slave, unsafe.objectFieldOffset(removedField),
-                    Collections.synchronizedList(new ArrayList<Transfer>()));
+            slave.removed = Collections.synchronizedList(new ArrayList<>());
             slave.roots = FakeRoots.create(file);
             return slave;
         }
