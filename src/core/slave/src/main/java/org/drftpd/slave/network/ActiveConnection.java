@@ -42,8 +42,6 @@ public class ActiveConnection extends Connection {
 
     private final InetSocketAddress _addr;
 
-    private Socket _sock;
-
     private final boolean _useSSLClientHandshake;
 
     private final BindAddressList _bindIPs;
@@ -67,57 +65,52 @@ public class ActiveConnection extends Connection {
         logger.debug("Connecting to {}:{}", _addr.getAddress().getHostAddress(), _addr.getPort());
         InetAddress bindIP = _bindIPs.forPeer(_addr.getAddress());
 
-        if (_ctx != null) {
-            SSLSocket sslSock = (SSLSocket) _ctx.getSocketFactory().createSocket();
+        Socket sock = _ctx != null ? _ctx.getSocketFactory().createSocket() : SocketFactory.getDefault().createSocket();
+        try {
+            startConnecting(sock);
             if (bufferSize > 0) {
-                sslSock.setReceiveBufferSize(bufferSize);
+                sock.setReceiveBufferSize(bufferSize);
             }
 
             if (bindIP != null) {
                 // local port 0: any free port (getPort() of an unconnected socket is the remote port, 0)
-                sslSock.bind(new InetSocketAddress(bindIP, 0));
+                sock.bind(new InetSocketAddress(bindIP, 0));
             }
 
-            sslSock.connect(_addr, TIMEOUT);
-            setSockOpts(sslSock);
-            if (cipherSuites != null && cipherSuites.length != 0) {
-                sslSock.setEnabledCipherSuites(cipherSuites);
-            }
-            if (sslProtocols != null && sslProtocols.length != 0) {
-                sslSock.setEnabledProtocols(sslProtocols);
-            }
-            logger.debug("[{}] Enabled ciphers for this new connection are as follows: '{}'",
-                    sslSock.getRemoteSocketAddress(), Arrays.toString(sslSock.getEnabledCipherSuites()));
-            logger.debug("[{}] Enabled protocols for this new connection are as follows: '{}'",
-                    sslSock.getRemoteSocketAddress(), Arrays.toString(sslSock.getEnabledProtocols()));
-            sslSock.setUseClientMode(_useSSLClientHandshake);
-            sslSock.startHandshake();
-            _sock = sslSock;
-        } else {
-            _sock = SocketFactory.getDefault().createSocket();
-            if (bufferSize > 0) {
-                _sock.setReceiveBufferSize(bufferSize);
+            sock.connect(_addr, TIMEOUT);
+            setSockOpts(sock);
+
+            if (sock instanceof SSLSocket sslSock) {
+                if (cipherSuites != null && cipherSuites.length != 0) {
+                    sslSock.setEnabledCipherSuites(cipherSuites);
+                }
+                if (sslProtocols != null && sslProtocols.length != 0) {
+                    sslSock.setEnabledProtocols(sslProtocols);
+                }
+                logger.debug("[{}] Enabled ciphers for this new connection are as follows: '{}'",
+                        sslSock.getRemoteSocketAddress(), Arrays.toString(sslSock.getEnabledCipherSuites()));
+                logger.debug("[{}] Enabled protocols for this new connection are as follows: '{}'",
+                        sslSock.getRemoteSocketAddress(), Arrays.toString(sslSock.getEnabledProtocols()));
+                sslSock.setUseClientMode(_useSSLClientHandshake);
+                sslSock.startHandshake();
             }
 
-            if (bindIP != null) {
-                _sock.bind(new InetSocketAddress(bindIP, 0));
+            endConnecting();
+            return sock;
+        } catch (IOException | RuntimeException failure) {
+            // the caller never gets the socket, so nobody else can close it
+            try {
+                sock.close();
+            } catch (IOException closeFailure) {
+                failure.addSuppressed(closeFailure);
             }
-
-            _sock.connect(_addr, TIMEOUT);
-            setSockOpts(_sock);
+            throw failure;
         }
-
-        Socket sock = _sock;
-        _sock = null;
-
-        return sock;
     }
 
     public void abort() {
         try {
-            if (_sock != null) {
-                _sock.close();
-            }
+            abortConnecting();
         } catch (IOException e) {
             logger.warn("abort() failed to close() socket", e);
         }
