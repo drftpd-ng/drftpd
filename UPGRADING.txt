@@ -1392,6 +1392,12 @@ calls one of these has to adapt:
 - DatedSection.getDateFormat returns a copy: changing it no longer changes the section.
 - The old Calendar methods of org.drftpd.master.util.CalendarUtils are gone.
 
+### Plugins: SSLService (5.0)
+
+SSLService only has what master and slave use: registerSSLConfiguration(), the two factories and the checks of a
+configuration. createSSLEngine(), sslContext(), supportedCiphers(), getSSLConfiguration(), isSSLClientAuthEnabled()
+and SSLParametersToString() are gone.
+
 ### speedtest.conf: paths match whole directory names (5.0)
 
 path.N=/SPEEDTEST also matched /SPEEDTEST2, and files uploaded there were deleted. A path now only
