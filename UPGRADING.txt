@@ -1441,3 +1441,18 @@ affected.
 
 LIST and MLSD send names with accents back with the bytes the client used. Before, they were converted to UTF-8
 once more. If you set up a client to undo that, put it back to its normal setting.
+
+### Language of the replies and of the IRC bot (5.0)
+
+theme.language in master.conf is english (default), german or french. When it is missing, for example with your
+old master.conf, the texts stay in English. SITE RELOAD applies a change.
+
+- Your own .theme files in config/themes/ftp and config/themes/irc go first. If you copied a whole
+  .theme.default file to .theme, all its texts stay as you have them: keep only the lines that you changed.
+- The translations are in config/themes/german and config/themes/french. An upgrade replaces them, so put your
+  own changes in config/themes/ftp and config/themes/irc.
+- What is added to directory listings (status bar, missing files), the status line and the "Transfer complete"
+  line stay in English because clients and scripts read them. Replies that are not in the theme files
+  stay in English too.
+- Scripts that read other replies or the IRC announces expect the English words: check them before you change
+  the language.
