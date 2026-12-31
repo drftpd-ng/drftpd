@@ -35,6 +35,9 @@
 * Disk selection: a disk that a filter removed (2+remove) is left out of the later filters. An upload could
   hang when a filter such as randomspread picked it. The fix is in the slaves: upgrade them too. Also in
   4.0.17.
+* Downloading a file that is still being uploaded: when the upload fails, is aborted or its file is deleted,
+  the download gets 426 instead of "226 Transfer complete" for an incomplete file. A download could also miss
+  the last bytes of a good upload. The fix is in the slaves: upgrade them too. Also in 4.0.18.
 * Mirror: a file is also mirrored when too few slaves are online at the time of the upload. The job waits for
   a slave, and jobs behind it go on. Also in 4.0.17.
 * MLSD and MLST with a path list that path. Names with accents keep their bytes in LIST and MLSD, they were
