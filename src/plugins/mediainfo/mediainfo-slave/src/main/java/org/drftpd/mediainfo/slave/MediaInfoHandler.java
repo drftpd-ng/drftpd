@@ -43,6 +43,8 @@ public class MediaInfoHandler extends AbstractHandler {
 
     private static final Logger logger = LogManager.getLogger(MediaInfo.class);
 
+    static final String REQUIRED = "mediainfo.required";
+
     private final MediaInfoBinary _binary;
 
     private final Duration _fileTimeout;
@@ -57,7 +59,12 @@ public class MediaInfoHandler extends AbstractHandler {
         _fileTimeout = Duration.ofMillis(Math.max(5000L, slaveTimeout * 3 / 4));
         // Logs a warning when MediaInfo is missing. The handler is loaded anyway: without it the master would
         // refuse the slave, because of a program that is only needed for the media info
-        _binary.status();
+        MediaInfoBinary.Status binary = _binary.status();
+        if (!binary.works() && Boolean.parseBoolean(cfg.getProperty(REQUIRED, "false").trim())) {
+            // the admin wants just that: no slave without media info
+            throw new IllegalStateException(REQUIRED + "=true in slave.conf, but MediaInfo does not work: "
+                    + binary.problem());
+        }
         logger.info("Handler initialized");
     }
 

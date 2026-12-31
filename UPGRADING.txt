@@ -832,6 +832,9 @@ one WARN in the log of the slave tells what is missing and how to install it.
   mediainfo.path in slave.conf. A wrong mediainfo.path is not replaced by a search: the log tells.
 - A MediaInfo that is installed, updated or removed later is noticed without a restart, at the latest
   a minute later. A MediaInfo that hangs is stopped, and that file is not tried again for ten minutes.
+- To keep the old behaviour, set the new mediainfo.required=true in slave.conf: a slave without a MediaInfo
+  that works stops at the start, and its log tells why. The default is false. With deps.install=true the
+  slave has to be started again when MediaInfo is installed.
 - Windows: the MediaInfo with a window (GUI) has the same file name, but can't be used. It is skipped.
 - SITE DOCTOR shows the version on each slave, or a WARN when MediaInfo is missing. A slave of an older
   version is shown as unknown.
