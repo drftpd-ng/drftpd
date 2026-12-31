@@ -190,6 +190,14 @@ else
     set -- ${JVM_OPTS}
 fi
 
+# deps.install=true: install MediaInfo when it is missing. In the background, so that the slave does not wait
+# for it, and with nothing to ask: see logs/install-deps.log. (Two processes: the JVM gets no child of its own.)
+if [ -f install-deps.sh ] && grep -q '^[[:space:]]*deps\.install[[:space:]]*[=:][[:space:]]*true[[:space:]]*$' \
+        config/slave.conf 2>/dev/null; then
+    mkdir -p logs
+    (sh ./install-deps.sh --auto </dev/null >>logs/install-deps.log 2>&1 &)
+fi
+
 # exec: the JVM replaces this shell, so signals (systemctl stop, kill) reach it directly.
 # shellcheck disable=SC2086
 exec "$JAVA" "$@" -classpath "$CLASSPATH" ${OPTIONS} ${PROGRAM}

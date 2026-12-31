@@ -1,0 +1,2 @@
+# cmd.exe can miss the labels of a batch file with LF line ends
+*.bat text eol=crlf

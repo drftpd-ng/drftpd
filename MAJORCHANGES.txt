@@ -343,6 +343,11 @@
 * SiteBot: SASL EXTERNAL (TLS client certificate) and SCRAM-SHA-256 / SCRAM-SHA-512, next to PLAIN: new optional
   server.N.sasl.mechanism and server.N.ssl.client_cert in irc.conf. Nothing changes without them. See
   UPGRADING.txt.
+* MediaInfo on the slaves: a slave without the MediaInfo program is no longer refused by the master, it only
+  has no media info for its files. The slave finds a MediaInfo installed later without a restart, stops one
+  that hangs, and has a new optional setting mediainfo.path (slave.conf). SITE DOCTOR shows the state on
+  each slave. With the new deps.install=true (slave.conf, off by default) the slave installs it by itself with
+  the package manager of the system, or run install-deps.sh (install-deps.bat) by hand. See UPGRADING.txt.
 
 ==== 4.0.13
 * Going back from 5.0: directories whose .dirProperties were saved by 5.0 now load instead of being

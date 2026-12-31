@@ -28,7 +28,7 @@ Docker picks the right architecture for your machine by itself.
 
 - Both images run as user `drftpd` (UID 1000), not as root. Folders you mount must be writable by UID 1000.
 - Master: `/home/drftpd/master`. Slave: `/home/drftpd/slave`. The working directory is that folder.
-- The slave image contains `mediainfo`.
+- The slave image contains `mediainfo`, there is nothing to install (`install-deps.sh` is not needed).
 - Each image has a script `initconfig` that copies the default config files (the `.dist` files) into
   `config/` without overwriting files that exist. The master script also creates `config/drftpd.key`
   if it is missing (keystore password `drftpd`, the default in the `.dist` files).

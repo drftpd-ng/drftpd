@@ -161,6 +161,10 @@ public class MediaInfoPostHook {
         MediaInfoVFSData mediaData = new MediaInfoVFSData(file);
         try {
             mediaInfo = mediaData.getMediaInfo();
+        } catch (NoMediaInfoFromSlaveException e) {
+            // already logged, once per slave and not for every file
+            logger.debug("MediaInfo lookup failed: {}", e.getMessage());
+            return;
         } catch (IOException | NoAvailableSlaveException | SlaveUnavailableException e) {
             // Routine when a slave is offline, so the stack trace is only logged at debug level
             logger.warn("MediaInfo lookup failed: {}", e.getMessage());

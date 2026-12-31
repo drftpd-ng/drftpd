@@ -24,6 +24,7 @@ import org.drftpd.common.util.Bytes;
 import org.mp4parser.IsoFile;
 
 import java.io.*;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.regex.Matcher;
@@ -34,9 +35,11 @@ import java.util.regex.Pattern;
  */
 @SuppressWarnings("serial")
 public class MediaInfo implements Serializable {
+    // Sent by the slaves: the value Java computed before it was declared (4.0.15), or slaves and masters of
+    // different versions can no longer read it. Without it every change of a method changes the value.
+    private static final long serialVersionUID = -8980285556458208396L;
     public static final Key<MediaInfo> MEDIAINFO = new Key<>(MediaInfo.class, "mediainfo");
     private static final Logger logger = LogManager.getLogger(MediaInfo.class);
-    private static final String MEDIAINFO_COMMAND = "mediainfo";
     private String _fileName = "";
     private long _checksum;
     private boolean _sampleOk = true;
@@ -78,23 +81,12 @@ public class MediaInfo implements Serializable {
         }
     }
 
-    public static boolean hasWorkingMediaInfo() {
-        boolean mediainfo_works = false;
-        try {
-            ProcessBuilder builder = new ProcessBuilder(MEDIAINFO_COMMAND, "--version");
-            Process proc = builder.start();
-            int status = proc.waitFor();
-            if (status != 0) {
-                throw new RuntimeException("Exist code of " + MEDIAINFO_COMMAND + " --version yielded exit code " + status);
-            }
-            mediainfo_works = true;
-        } catch(Exception e) {
-            logger.fatal("Something went wrong trying to see if " + MEDIAINFO_COMMAND + " binary exists and works", e);
-        }
-        return mediainfo_works;
-    }
-
-    public static MediaInfo getMediaInfoFromFile(File file) throws IOException {
+    /**
+     * @param command the MediaInfo program to run
+     * @param timeout time it has for the file, it is stopped after that
+     * @return the media info, null when the program can't read the file
+     */
+    public static MediaInfo getMediaInfoFromFile(File file, String command, Duration timeout) throws IOException {
         MediaInfo mediaInfo = new MediaInfo();
 
         String filePath = file.getAbsolutePath();
@@ -105,9 +97,8 @@ public class MediaInfo implements Serializable {
         Pattern pExpectedSize = Pattern.compile("expected size at least (\\d+)");
 
         logger.debug("Running mediainfo on file: {} (size: {})", filePath, file.length());
-        ProcessBuilder builder = new ProcessBuilder(MEDIAINFO_COMMAND, filePath);
-        Process pDD = builder.start();
-        BufferedReader stdout = new BufferedReader(new InputStreamReader(pDD.getInputStream()));
+        BoundedCommand.Result result = BoundedCommand.run(timeout, false, command, filePath);
+        BufferedReader stdout = new BufferedReader(new StringReader(result.output()));
 
         HashMap<String, String> props = new HashMap<>();
         String section = "";
@@ -164,17 +155,10 @@ public class MediaInfo implements Serializable {
         }
 
         stdout.close();
-        int exitValue;
-        try {
-            exitValue = pDD.waitFor();
-            if (exitValue != 0) {
-                logger.error("ERROR: mediainfo process failed with exit code {} for file {}", exitValue, filePath);
-                return null;
-            }
-        } catch (InterruptedException e) {
-            logger.error("ERROR: mediainfo process interrupted for file {}", filePath);
+        if (result.exitCode() != 0) {
+            logger.error("ERROR: mediainfo process failed with exit code {} for file {}", result.exitCode(), filePath);
+            return null;
         }
-        pDD.destroy();
 
         String realFormat;
         if (mediaInfo.getGeneralInfo() != null && mediaInfo.getGeneralInfo().get("Format") != null) {

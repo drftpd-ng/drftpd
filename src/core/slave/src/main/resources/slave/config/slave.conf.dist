@@ -122,6 +122,23 @@ maxPathLength=4096
 # Default: [60000]
 slave.timeout=60000
 
+# The MediaInfo program (command line version), used by the mediainfo plugin. Without it the slave works, but
+# there is no media info for its files. See deps.install below to install it.
+# Leave it commented (or empty) to look in the PATH, then in the usual places of the system.
+# When it is set only this program is used: if it does not work, nothing else is searched.
+# On Windows use / in the path, for example C:/Tools/MediaInfo/mediainfo.exe
+# Read at startup only. The program itself can be installed or replaced while the slave runs.
+#mediainfo.path=/opt/mediainfo/bin/mediainfo
+
+# Install MediaInfo by itself when it is missing. slave.sh (slave.bat on Windows) then runs install-deps.sh --auto
+# at the start, with the package manager of the system: apt-get, dnf, yum, zypper, pacman, apk, brew, port, pkg,
+# or on Windows winget, Chocolatey, Scoop. The slave does not wait for it. The result is in logs/install-deps.log.
+# Most of them need root rights: install-deps.sh tells how to allow only this command with sudo.
+# After a failure it is tried again in a day, or at the next start when logs/install-deps.failed is deleted.
+# Not used when mediainfo.path is set. To install it by hand instead, run ./install-deps.sh once.
+# Default: [false]
+#deps.install=true
+
 # DiskSelection plugin.
 # If doesn't know what that means, do NOT change this.
 # Default: [org.drftpd.slave.diskselection.filter.DiskSelectionFilter]
