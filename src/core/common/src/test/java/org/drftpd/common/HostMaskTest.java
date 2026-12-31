@@ -36,20 +36,25 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 public class HostMaskTest {
 
+    /** An address with a fixed host name: a mask that doesn't match the address asks for the name (reverse DNS). */
+    private static InetAddress ip(String literal) throws Exception {
+        return InetAddress.getByAddress("host.invalid", InetAddress.getByName(literal).getAddress());
+    }
+
     @Test
     public void testMatchesHost() throws Exception {
         HostMask h = new HostMask("*@1.1.1.1");
-        assertTrue(h.matchesHost(InetAddress.getByName("1.1.1.1")));
-        assertFalse(h.matchesHost(InetAddress.getByName("1.1.1.2")));
+        assertTrue(h.matchesHost(ip("1.1.1.1")));
+        assertFalse(h.matchesHost(ip("1.1.1.2")));
         h = new HostMask("1.*.*.*");
-        assertTrue(h.matchesHost(InetAddress.getByName("1.2.3.4")));
-        assertFalse(h.matchesHost(InetAddress.getByName("2.2.3.4")));
+        assertTrue(h.matchesHost(ip("1.2.3.4")));
+        assertFalse(h.matchesHost(ip("2.2.3.4")));
         h = new HostMask("5.*.7.8");
-        assertTrue(h.matchesHost(InetAddress.getByName("5.6.7.8")));
-        assertFalse(h.matchesHost(InetAddress.getByName("6.6.7.8")));
+        assertTrue(h.matchesHost(ip("5.6.7.8")));
+        assertFalse(h.matchesHost(ip("6.6.7.8")));
         h = new HostMask("9.10.*.12");
-        assertTrue(h.matchesHost(InetAddress.getByName("9.10.11.12")));
-        assertFalse(h.matchesHost(InetAddress.getByName("9.10.11.5")));
+        assertTrue(h.matchesHost(ip("9.10.11.12")));
+        assertFalse(h.matchesHost(ip("9.10.11.5")));
     }
 
     @Test
