@@ -105,7 +105,7 @@ public class SampleRenameTest {
         for (int i = 0; i < count; i++) {
             SlowFile file = new SlowFile(sample, millis);
             CompletableFuture<Void> reading = CompletableFuture.runAsync(() -> assertThrows(SampleChangedException.class,
-                    () -> new SampleInput(file).skip(size, null)));
+                    () -> new SampleInput(file).skip(size, null)), task -> new Thread(task).start());
             assertTrue(file.started.await(10, TimeUnit.SECONDS));
             // another moment of the read each time
             Thread.sleep(i * Math.max(7L, millis / count));
