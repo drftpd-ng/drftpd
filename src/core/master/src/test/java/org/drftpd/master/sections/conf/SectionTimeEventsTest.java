@@ -20,7 +20,9 @@ package org.drftpd.master.sections.conf;
 import org.drftpd.master.cron.TimeManager;
 import org.drftpd.master.sections.SectionInterface;
 import org.drftpd.master.vfs.DirectoryHandle;
+import org.drftpd.master.tests.EmptyMainConfig;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import java.time.ZonedDateTime;
 import java.time.ZoneId;
@@ -33,6 +35,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
  * A sections reload must not leave the time events of the previous sections registered (each reload used
  * to add one more registration, so the events fired once more per reload).
  */
+@ExtendWith(EmptyMainConfig.class)
 public class SectionTimeEventsTest {
 
     private static DatedSectionRolloverTest.RecordingSection daily() {

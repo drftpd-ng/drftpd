@@ -117,6 +117,19 @@ import java.util.regex.PatternSyntaxException;
  * previous implementation did by opening a reader from the writer for every search.
  */
 public class LuceneEngine implements IndexEngineInterface {
+    /**
+     * Lucene recommends the incubating vector module of the JDK at every start. It speeds up the search of number
+     * vectors, which the index doesn't use, and the JDK prints a warning of its own when it is enabled. Kept in a
+     * field, because the JDK forgets the level of a logger that nobody holds.
+     */
+    private static final java.util.logging.Logger VECTOR_LOGGER =
+            java.util.logging.Logger.getLogger("org.apache.lucene.internal.vectorization.VectorizationProvider");
+
+    static {
+        // before the first use of Lucene below
+        VECTOR_LOGGER.setLevel(java.util.logging.Level.SEVERE);
+    }
+
     protected static final Analyzer ANALYZER = new AlphanumericalAnalyzer();
     public static final String INDEX_DIR = "userdata/index";
     /** Suffix added to the index directory when it is moved aside because it can't be read. */

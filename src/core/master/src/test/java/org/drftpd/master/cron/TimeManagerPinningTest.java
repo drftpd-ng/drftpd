@@ -18,7 +18,9 @@
 package org.drftpd.master.cron;
 
 import org.drftpd.master.util.CalendarUtils;
+import org.drftpd.master.tests.EmptyMainConfig;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 
 import java.lang.reflect.Field;
 import java.time.ZonedDateTime;
@@ -35,6 +37,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 /**
  * Pins which reset is fired for which instant, around DST changes (also at midnight), month and year starts.
  */
+@ExtendWith(EmptyMainConfig.class)
 public class TimeManagerPinningTest {
 
     /** Records every event, the plain hourly ones only near the interesting times. */
