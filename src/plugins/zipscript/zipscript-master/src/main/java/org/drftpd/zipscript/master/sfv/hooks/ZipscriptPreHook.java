@@ -35,6 +35,7 @@ import org.drftpd.master.usermanager.User;
 import org.drftpd.master.vfs.DirectoryHandle;
 import org.drftpd.master.vfs.FileHandle;
 import org.drftpd.zipscript.common.sfv.SFVInfo;
+import org.drftpd.zipscript.master.sfv.StuckSfvUpload;
 import org.drftpd.zipscript.master.sfv.ZipscriptStrictness;
 import org.drftpd.zipscript.master.sfv.banned.ZipscriptBannedFilenamesPreHook;
 import org.drftpd.zipscript.master.badfile.BadFileEvent;
@@ -100,6 +101,26 @@ public class ZipscriptPreHook {
                 logger.warn("Exception when reading config/plugins/zipscript.conf", e);
             }
         }
+    }
+
+    /**
+     * Somebody sends the .sfv while the upload of it by somebody else does not get any data: that one is
+     * aborted. Runs before the checks that refuse a file that exists (X-DUPE, sfv.deny.resume).
+     */
+    @CommandHook(commands = {"doSTOR", "doPRET"}, priority = 5, type = HookType.PRE)
+    public CommandRequestInterface doStuckSfvCheck(CommandRequest request) {
+        String name = StuckSfvUpload.sfvName(request.getCommand(), request.getArgument());
+        if (name == null || !(request.getSession() instanceof BaseFtpConnection conn)) {
+            return request;
+        }
+        FileHandle sfv = request.getCurrentDirectory().getNonExistentFileHandle(name);
+        User user = conn.getUserNull();
+        Properties cfg = ConfigLoader.loadPluginConfig("zipscript.conf");
+        if (sfv.exists() && user != null && !ZipscriptStrictness.isNoCheckDir(cfg, sfv.getParent().getPath())
+                && GlobalContext.getConfig().getVFSPermissions().checkPathPermission("upload", user, sfv)) {
+            StuckSfvUpload.free(cfg, sfv, conn);
+        }
+        return request;
     }
 
     @CommandHook(commands = "doSTOR", priority = 10, type = HookType.PRE)
@@ -172,6 +193,10 @@ public class ZipscriptPreHook {
                 request.setAllowed(false);
                 request.setDeniedResponse(new CommandResponse(533,
                         "Requested action not taken. You must upload sfv first."));
+                if (request.getSession() instanceof BaseFtpConnection conn) {
+                    // an .sfv without data must not keep the others waiting: its name is free again
+                    StuckSfvUpload.freeAll(cfg, checkFile.getParent(), conn);
+                }
             }
         } catch (IOException e1) {
             // sfv not readable, do nothing (sfv-first and sfv.restrict.files are not enforced for this upload)

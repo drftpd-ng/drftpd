@@ -71,6 +71,14 @@ sfvdeny.subdir.include=.*(?i)(cd[1-9]|dvd[1-9]|dis(c|k)[1-9]).*
 # List of sections/dirs to exclude when searching for deny sfv upload (regex).
 sfvdeny.subdir.exclude=.*(?i)(SPEEDTEST|REQUESTS|STAFF|PRE).*
 
+# When the upload of an .sfv has not got any data after this number of seconds, and another user sends the
+# .sfv or is refused because of sfvfirst.required, the upload is aborted and the .sfv can be sent again.
+# Without it, a data connection that does not work keeps everybody else waiting. An .sfv that already got
+# data is left alone.
+# 0 turns it off.
+# Default: [5]
+sfv.stuck.timeout=5
+
 # Deny the upload of a second .nfo in a directory that already has one.
 # Default: [false]
 nfo.deny.second=false

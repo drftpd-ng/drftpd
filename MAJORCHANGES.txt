@@ -1,4 +1,7 @@
 ==== 4.0.18
+* Zipscript: an .sfv whose upload does not get any data no longer keeps everybody else waiting. After 5 seconds
+  (sfv.stuck.timeout in zipscript.conf) it is aborted when another user sends the .sfv, or is refused because
+  the .sfv has to come first. See UPGRADING.txt.
 * SITE REMERGE, and a slave that remerges while it is online: deleting or wiping a release meanwhile no longer
   takes the slave offline, and what was deleted does not come back from the older file list of the slave.
 
