@@ -469,6 +469,8 @@ An .sfv is listed with 0 bytes from the start of its upload. When the data conne
 like that for 10 seconds or longer, and with sfvfirst.required nobody else can upload to the directory.
 Now such an upload is aborted (426 for its user) when it has got no data for 5 seconds and another user sends
 the .sfv, or is refused with "You must upload sfv first". An .sfv that already got data is left alone.
+Upgrade the slaves too: an older slave does not stop waiting for a TLS handshake when the upload is aborted, so
+the .sfv can only be sent again after the 10 seconds.
 
 This is also on when sfv.stuck.timeout is missing in an older zipscript.conf. To turn it off, or for sites
 where a data connection needs longer to start, set it there:
