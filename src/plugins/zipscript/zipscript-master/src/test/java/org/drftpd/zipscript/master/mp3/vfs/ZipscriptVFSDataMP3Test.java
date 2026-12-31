@@ -32,7 +32,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 
 class ZipscriptVFSDataMP3Test {
 
-    /** Counts what is stored: each time it is also announced. */
+    /** Counts what is stored: an event is published each time. */
     private static class Dir extends DirectoryHandle {
         private MP3Info _info;
         private int _stored;
@@ -85,6 +85,23 @@ class ZipscriptVFSDataMP3Test {
         assertEquals(2, dir._stored);
         assertSame(tagged, ZipscriptVFSDataMP3.updateDirInfo(dir, tagged()), "the first usable one stays");
         assertSame(tagged, ZipscriptVFSDataMP3.updateDirInfo(dir, null));
+        assertEquals(2, dir._stored);
+    }
+
+    @Test
+    void anIncompleteTagReplacesNoTag() throws FileNotFoundException {
+        Dir dir = new Dir();
+        ZipscriptVFSDataMP3.updateDirInfo(dir, new MP3Info());
+        MP3Info artistOnly = new MP3Info();
+        ID3Tag tag = new ID3Tag();
+        tag.setArtist("Artist");
+        tag.setYear("");
+        artistOnly.setID3Tag(tag);
+        ZipscriptVFSDataMP3.updateDirInfo(dir, artistOnly);
+        assertSame(artistOnly, dir._info);
+        ZipscriptVFSDataMP3.updateDirInfo(dir, artistOnly);
+        ZipscriptVFSDataMP3.updateDirInfo(dir, new MP3Info());
+        assertSame(artistOnly, dir._info);
         assertEquals(2, dir._stored);
     }
 

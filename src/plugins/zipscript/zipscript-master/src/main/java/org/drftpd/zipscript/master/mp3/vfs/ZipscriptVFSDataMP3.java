@@ -166,24 +166,28 @@ public class ZipscriptVFSDataMP3 {
     /**
      * Keeps the info for the directory, unless it has a usable one, and announces it. An info without a usable tag
      * is only announced once: it is read again on every CWD and listing, and each of them would announce it.
+     * A tag that is incomplete still replaces no tag at all, without an announce.
      *
      * @param mp3info what was just read, null if nothing was
      * @return the info of the directory, null if there is none
      */
     static MP3Info updateDirInfo(DirectoryHandle dir, MP3Info mp3info) throws FileNotFoundException {
-        boolean announced = false;
+        MP3Info dirInfo = null;
         try {
-            MP3Info dirInfo = dir.getPluginMetaData(MP3Info.MP3INFO);
+            dirInfo = dir.getPluginMetaData(MP3Info.MP3INFO);
             if (isMP3InfoValid(dirInfo)) {
                 return dirInfo;
             }
-            announced = true;
         } catch (KeyNotFoundException e) {
             // the first info for this directory
         }
-        if (mp3info != null && (!announced || isMP3InfoValid(mp3info))) {
+        if (mp3info == null) {
+            return null;
+        }
+        boolean announce = dirInfo == null || isMP3InfoValid(mp3info);
+        if (announce || (dirInfo.getID3Tag() == null && mp3info.getID3Tag() != null)) {
             dir.addPluginMetaData(MP3Info.MP3INFO, mp3info);
-            GlobalContext.getEventService().publishAsync(new MP3Event(mp3info, dir, true));
+            GlobalContext.getEventService().publishAsync(new MP3Event(mp3info, dir, announce));
         }
         return mp3info;
     }
