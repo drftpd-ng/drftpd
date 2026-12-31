@@ -59,7 +59,7 @@ public class Transfer {
     private static final Logger logger = LogManager.getLogger(Transfer.class);
     private static final String separator = "/";
     private static final long _transferProgressAnnounce = 524288L; // Report every 512KB
-    private String _abortReason = null;
+    private volatile String _abortReason = null;
     // set once receiveFile()/sendFile() has been called, i.e. the PASV listener is in use
     private boolean _transferStarted = false;
     private boolean _removedFromSlave = false;
@@ -70,7 +70,9 @@ public class Transfer {
     private CRC32 _checksum = null;
     private Connection _conn;
     private char _direction;
-    private long _finished = 0;
+    private volatile long _finished = 0;
+    // set when everything was transferred, stays false when the transfer failed or was aborted
+    private volatile boolean _completed = false;
     private ThrottledInputStream _int;
     private InputStream _in;
     private final char _mode = 'I';
@@ -518,7 +520,8 @@ public class Transfer {
      *
      * DrFTPD allows for a buffersize between 0 and 262144 (256K)
      *
-     * @param associatedUpload If we are doing an upload this needs to be set otherwise we expect 'null'
+     * @param associatedUpload The upload of the file we are sending if it is still running, otherwise 'null'.
+     *                         The file is sent until that upload ends, and the transfer fails if the upload did
      *
      * @throws IOException If anything happens during the transfer on the socket
      */
@@ -558,6 +561,8 @@ public class Transfer {
                     if (_abortReason != null) {
                         throw new TransferFailedException("Transfer was aborted - " + _abortReason, getTransferStatus());
                     }
+                    // Looked up before the read: what the upload wrote just before it ended is still sent
+                    boolean uploadEnded = associatedUpload == null || associatedUpload.isFinished();
                     try {
                         count = _int.read(buff);
                     } catch (SocketTimeoutException e) {
@@ -569,7 +574,11 @@ public class Transfer {
                             logger.debug("Done transferring as associatedUpload == null");
                             break; // done transferring
                         }
-                        if (associatedUpload.getTransferStatus().isFinished()) {
+                        if (uploadEnded) {
+                            if (!associatedUpload._completed) {
+                                throw new TransferFailedException("The upload of this file failed or was aborted, "
+                                        + "the file is incomplete", getTransferStatus());
+                            }
                             logger.debug("Done transferring as associatedUpload states it is finished");
                             break; // done transferring
                         }
@@ -614,6 +623,7 @@ public class Transfer {
                 }
 
                 _out.flush();
+                _completed = _abortReason == null;
             } catch (SocketException e) {
                 logger.warn("Caught SocketException, forwarding as TransferFailedException", e);
                 logger.debug(_int);
