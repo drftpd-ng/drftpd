@@ -1353,11 +1353,11 @@ Inner classes are written with a $ (org.example.Hooks$Pre). The constructors do 
 no entry: config/commands names their class, as before. The classes may now be in any package, before only
 org.drftpd was searched.
 
-The reflections and javassist libraries are no longer in lib. A plugin that uses them has to bring them.
-
 SSLService only has what master and slave use: registerSSLConfiguration(), the two factories and the checks of a
 configuration. createSSLEngine(), sslContext(), supportedCiphers(), getSSLConfiguration(), isSSLClientAuthEnabled()
 and SSLParametersToString() are gone.
+
+The reflections and javassist libraries are no longer in lib. A plugin that uses them has to bring them.
 
 Events: the org.bushe EventBus library (eventbus-1.4.jar) is no longer shipped, DrFTPD has its own event
 bus. Only the imports change:
