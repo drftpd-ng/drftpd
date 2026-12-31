@@ -55,7 +55,7 @@ public class ZipscriptVFSDataMP3 {
         _inode = inode;
     }
 
-    private boolean isMP3InfoValid(MP3Info mp3info) {
+    private static boolean isMP3InfoValid(MP3Info mp3info) {
         ID3Tag id3 = mp3info.getID3Tag();
         if (id3 != null && id3.getGenre().length() > 0 && id3.getYear().length() > 0) {
             return true;
@@ -151,18 +151,9 @@ public class ZipscriptVFSDataMP3 {
             throw new IllegalArgumentException("Unsupported Inode passed for MP3INFO extraction");
         }
 
-        // We check the directory here and return dir mp3info if it exists.
-        // If it does not exist we set it
-        try {
-            if (isMP3InfoValid(getMP3InfoFromInode(dir))) {
-                return getMP3InfoFromInode(dir);
-            }
-        } catch (KeyNotFoundException ignore2) {}
-
-        if (mp3info != null) {
-            dir.addPluginMetaData(MP3Info.MP3INFO, mp3info);
-            GlobalContext.getEventService().publishAsync(new MP3Event(mp3info, dir, true));
-            return mp3info;
+        MP3Info dirInfo = updateDirInfo(dir, mp3info);
+        if (dirInfo != null) {
+            return dirInfo;
         }
         if (_inode instanceof DirectoryHandle) {
             throw new FileNotFoundException("No usable mp3 files found in directory");
@@ -170,6 +161,51 @@ public class ZipscriptVFSDataMP3 {
 
         // We should not end up here, but safety net just in case
         throw new FileNotFoundException("Unable to obtain info for MP3 file");
+    }
+
+    /**
+     * Keeps the info for the directory, unless it has a usable one, and announces it. An info without a usable tag
+     * is only announced once: it is read again on every CWD and listing, and each of them would announce it.
+     * An incomplete tag still replaces one that says less, or no tag at all, without an announce.
+     *
+     * @param mp3info what was just read, null if nothing was
+     * @return the info of the directory, null if there is none
+     */
+    static MP3Info updateDirInfo(DirectoryHandle dir, MP3Info mp3info) throws FileNotFoundException {
+        MP3Info dirInfo = null;
+        try {
+            dirInfo = dir.getPluginMetaData(MP3Info.MP3INFO);
+            if (isMP3InfoValid(dirInfo)) {
+                return dirInfo;
+            }
+        } catch (KeyNotFoundException e) {
+            // the first info for this directory
+        }
+        if (mp3info == null) {
+            return null;
+        }
+        boolean announce = dirInfo == null || isMP3InfoValid(mp3info);
+        if (announce || tagScore(mp3info) > tagScore(dirInfo)) {
+            dir.addPluginMetaData(MP3Info.MP3INFO, mp3info);
+            GlobalContext.getEventService().publishAsync(new MP3Event(mp3info, dir, announce));
+        }
+        return mp3info;
+    }
+
+    /**
+     * How much of its tag a release can use: artist, genre and year (also the SORTED links) count more than
+     * album and title (only the search index). 0 for no tag.
+     */
+    private static int tagScore(MP3Info info) {
+        ID3Tag tag = info.getID3Tag();
+        if (tag == null) {
+            return 0;
+        }
+        int score = 0;
+        for (String text : new String[]{tag.getArtist(), tag.getGenre(), tag.getYear()}) {
+            score += text.isEmpty() ? 0 : 3;
+        }
+        return score + (tag.getAlbum().isEmpty() ? 0 : 1) + (tag.getTitle().isEmpty() ? 0 : 1);
     }
 
     /**

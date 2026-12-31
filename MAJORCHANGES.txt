@@ -1,4 +1,6 @@
 ==== 4.0.18
+* The sitebot announces the info of an MP3 or FLAC release only once when none of its files has a usable tag. It
+  did so again each time somebody entered or listed the directory.
 * SITE REMERGE, and a slave that remerges while it is online: deleting or wiping a release meanwhile no longer
   takes the slave offline, and what was deleted does not come back from the older file list of the slave.
 * The first login of a new user no longer fails now and then with "540 Command execution failed". A user, a
