@@ -1,238 +1,133 @@
 /*
- * ====================================================================
- * The Apache Software License, Version 1.1
+ * This file is part of DrFTPD, Distributed FTP Daemon.
  *
- * Copyright (c) 2000 The Apache Software Foundation.  All rights
- * reserved.
+ * DrFTPD is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU General Public License
+ * as published by the Free Software Foundation; either version 2
+ * of the License, or (at your option) any later version.
  *
- * Redistribution and use in source and binary forms, with or without
- * modification, are permitted provided that the following conditions
- * are met:
+ * DrFTPD is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
  *
- * 1. Redistributions of source code must retain the above copyright
- *    notice, this list of conditions and the following disclaimer.
- *
- * 2. Redistributions in binary form must reproduce the above copyright
- *    notice, this list of conditions and the following disclaimer in
- *    the documentation and/or other materials provided with the
- *    distribution.
- *
- * 3. The end-user documentation included with the redistribution,
- *    if any, must include the following acknowledgment:
- *       "This product includes software developed by the
- *        Apache Software Foundation (http://www.apache.org/)."
- *    Alternately, this acknowledgment may appear in the software itself,
- *    if and wherever such third-party acknowledgments normally appear.
- *
- * 4. The names "Apache" and "Apache Software Foundation", "Jakarta-Oro"
- *    must not be used to endorse or promote products derived from this
- *    software without prior written permission. For written
- *    permission, please contact apache@apache.org.
- *
- * 5. Products derived from this software may not be called "Apache"
- *    or "Jakarta-Oro", nor may "Apache" or "Jakarta-Oro" appear in their
- *    name, without prior written permission of the Apache Software Foundation.
- *
- * THIS SOFTWARE IS PROVIDED ``AS IS'' AND ANY EXPRESSED OR IMPLIED
- * WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES
- * OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
- * DISCLAIMED.  IN NO EVENT SHALL THE APACHE SOFTWARE FOUNDATION OR
- * ITS CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
- * SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
- * LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF
- * USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND
- * ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
- * OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
- * OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
- * SUCH DAMAGE.
- * ====================================================================
- *
- * This software consists of voluntary contributions made by many
- * individuals on behalf of the Apache Software Foundation.  For more
- * information on the Apache Software Foundation, please see
- * <http://www.apache.org/>.
- *
- *
+ * You should have received a copy of the GNU General Public License
+ * along with DrFTPD; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
-
 package org.drftpd.common.util;
 
 import java.util.regex.Pattern;
-
+import java.util.regex.PatternSyntaxException;
 
 /**
- * The GlobPattern class will compile a glob expression into a Pattern
- * that may be used to match patterns in conjunction with Matcher. Rather
- * than create extra GlobMatcher and GlobPattern classes tailored to the task of
- * matching glob expressions, we have simply reused the Perl5 regular expression
- * classes from java.util.regex by making GlobPattern translate a
- * glob expression into a Perl5 expression that is compiled by a Pattern.
- * <p>
- * The code is taken from Apache's Jakarta ORO implementation from
- * https://svn.apache.org/repos/asf/jakarta/oro/trunk/docs/api/org/apache/oro/text/GlobCompiler.html
- * <p>
- * * <p>
- * The GlobCompiler expression syntax is based on Unix shell glob expressions
- * but should be usable to simulate Win32 wildcards. The following syntax is
- * supported:
+ * Shell style wildcards, as used for paths, file names and host masks in the configuration.
  * <ul>
- * <li><b>*</b> - Matches zero or more instances of any character. If the
- * STAR_CANNOT_MATCH_NULL_MASK option is used, <b>*</b> matches one or more
- * instances of any character.
- * <li><b>?</b> - Matches one instance of any character. If the
- * QUESTION_MATCHES_ZERO_OR_ONE_MASK option is used, <b>?</b> matches zero or
- * one instances of any character.
- * <li><b>[...]</b> - Matches any of characters enclosed by the brackets. <b> *
- * </b> and <b>?</b> lose their special meanings within a character class.
- * Additionaly if the first character following the opening bracket is a
- * <b>!</b> or a <b>^</b>, then any character not in the character class is
- * matched. A <b>-</b> between two characters can be used to denote a range. A
- * <b>-</b> at the beginning or end of the character class matches itself rather
- * than referring to a range. A <b>]</b> immediately following the opening
- * <b>[</b> matches itself rather than indicating the end of the character
- * class, otherwise it must be escaped with a backslash to refer to itself.
- * <li><b>\</b> - A backslash matches itself in most situations. But when a
- * special character such as a <b>*</b> follows it, a backslash <em> escapes
- * </em> the character, indicating that the special chracter should be
- * interpreted as a normal character instead of its special meaning.
- * <li>All other characters match themselves.
+ * <li><b>*</b> any number of characters, also none</li>
+ * <li><b>?</b> exactly one character</li>
+ * <li><b>[abc]</b>, <b>[a-z]</b> one of these characters</li>
+ * <li><b>[!abc]</b>, <b>[^abc]</b> one character that is none of these</li>
+ * <li><b>\</b> before one of <b>* ? [ ]</b> makes it an ordinary character, any other backslash is a backslash</li>
  * </ul>
- * <p>
- * Please remember that the when you construct a Java string in Java code, the
- * backslash character is itself a special Java character, and it must be double
- * backslashed to represent single backslash in a regular expression.
+ * A <b>]</b> right after the opening bracket (or after its ! or ^) belongs to the set. Everything else stands for
+ * itself. <b>*</b> and <b>?</b> also match a slash, but not a line break unless {@link Pattern#DOTALL} is given.
  */
-public class GlobPattern {
+public final class GlobPattern {
+    private static final String WILDCARDS = "*?[]";
+    private static final String REGEX_SYNTAX = "\\.+|(){}^$*?[";
 
-    /**
-     * Inhibit construction, a Pattern would be nice, but we can't inherit from it
-     */
     private GlobPattern() {
     }
 
-    private static boolean __isPerl5MetaCharacter(char ch) {
-        return (ch == '*' || ch == '?' || ch == '+' || ch == '[' || ch == ']' || ch == '(' || ch == ')' || ch == '|'
-                || ch == '^' || ch == '$' || ch == '.' || ch == '{' || ch == '}' || ch == '\\');
-    }
-
-    private static boolean __isGlobMetaCharacter(char ch) {
-        return (ch == '*' || ch == '?' || ch == '[' || ch == ']');
+    /**
+     * @throws PatternSyntaxException if a set is not closed or has a range that goes backwards
+     */
+    public static Pattern compile(String glob) {
+        return compile(glob, 0);
     }
 
     /**
-     * This static method is the basic engine of the Glob PatternCompiler
-     * implementation. It takes a glob expression in the form of a character array
-     * and converts it into a String representation of a Perl5 pattern. The method
-     * is made public so that programmers may use it for their own purposes.
-     * However, the GlobCompiler compile methods work by converting the glob pattern
-     * to a Perl5 pattern using this method, and then invoking the compile() method
-     * of an internally stored Perl5Compiler instance.
-     * <p>
+     * @param flags the match flags of {@link Pattern#compile(String, int)}
      *
-     * @param pattern A character array representation of a Glob pattern.
-     * @return A String representation of a Perl5 pattern equivalent to the Glob
-     * pattern.
+     * @throws PatternSyntaxException if a set is not closed or has a range that goes backwards
      */
-    public static String toUnixRegexPattern(char[] pattern) {
-        boolean inCharSet;
-        int ch;
-        StringBuilder buffer;
+    public static Pattern compile(String glob, int flags) {
+        return Pattern.compile(toRegex(glob), flags);
+    }
 
-        buffer = new StringBuilder(2 * pattern.length);
-        inCharSet = false;
+    /**
+     * @return true if the glob matches all of the text
+     */
+    public static boolean matches(String glob, CharSequence text) {
+        return compile(glob).matcher(text).matches();
+    }
 
-        for (ch = 0; ch < pattern.length; ch++) {
-            switch (pattern[ch]) {
-                case '*' -> {
-                    if (inCharSet)
-                        buffer.append('*');
-                    else {
-                        buffer.append(".*");
-                    }
-                }
-                case '?' -> {
-                    if (inCharSet)
-                        buffer.append('?');
-                    else {
-                        buffer.append('.');
-                    }
-                }
-                case '[' -> {
-                    inCharSet = true;
-                    buffer.append(pattern[ch]);
-                    if (ch + 1 < pattern.length) {
-                        switch (pattern[ch + 1]) {
-                            case '!', '^' -> {
-                                buffer.append('^');
-                                ++ch;
-                                continue;
-                            }
-                            case ']' -> {
-                                buffer.append(']');
-                                ++ch;
-                                continue;
-                            }
-                        }
-                    }
-                }
-                case ']' -> {
-                    inCharSet = false;
-                    buffer.append(pattern[ch]);
-                }
-                case '\\' -> {
-                    buffer.append('\\');
-                    if (ch == pattern.length - 1) {
-                        buffer.append('\\');
-                    } else if (__isGlobMetaCharacter(pattern[ch + 1]))
-                        buffer.append(pattern[++ch]);
-                    else
-                        buffer.append('\\');
-                }
-                default -> {
-                    if (!inCharSet && __isPerl5MetaCharacter(pattern[ch]))
-                        buffer.append('\\');
-                    buffer.append(pattern[ch]);
-                }
+    private static String toRegex(String glob) {
+        StringBuilder regex = new StringBuilder(glob.length() + 16);
+        int pos = 0;
+        while (pos < glob.length()) {
+            char c = glob.charAt(pos);
+            if (c == '[') {
+                pos = appendSet(glob, pos, regex);
+                continue;
             }
+            if (c == '*') {
+                regex.append(".*");
+            } else if (c == '?') {
+                regex.append('.');
+            } else if (isEscape(glob, pos)) {
+                pos++;
+                regex.append('\\').append(glob.charAt(pos));
+            } else {
+                if (REGEX_SYNTAX.indexOf(c) >= 0) {
+                    regex.append('\\');
+                }
+                regex.append(c);
+            }
+            pos++;
         }
-
-        return buffer.toString();
+        return regex.toString();
     }
 
     /**
-     * Transparent call of the Pattern compile, with a translated regex from
-     * globPattern
+     * Appends the set that opens at the given position. A set may hold other sets, as in the regular expressions of
+     * Java. A set that is never closed is appended as it is, so that Pattern.compile() refuses it.
      *
-     * @param globPattern globbing expression to use for the regexp
-     * @return a full fledged Pattern
+     * @return the position after the set
      */
-    public static Pattern compile(String globPattern) {
-
-        return Pattern.compile(toUnixRegexPattern(globPattern.toCharArray()));
+    private static int appendSet(String glob, int open, StringBuilder regex) {
+        int pos = open;
+        int depth = 0;
+        do {
+            char c = glob.charAt(pos);
+            if (c == '[') {
+                depth++;
+                regex.append(c);
+                if (pos + 1 < glob.length() && (glob.charAt(pos + 1) == '!' || glob.charAt(pos + 1) == '^')) {
+                    pos++;
+                    regex.append('^');
+                }
+                if (pos + 1 < glob.length() && glob.charAt(pos + 1) == ']') {
+                    pos++;
+                    regex.append(']');
+                }
+            } else if (isEscape(glob, pos)) {
+                pos++;
+                regex.append(c).append(glob.charAt(pos));
+            } else if (c == '\\') {
+                regex.append("\\\\");
+            } else {
+                if (c == ']') {
+                    depth--;
+                }
+                regex.append(c);
+            }
+            pos++;
+        } while (depth > 0 && pos < glob.length());
+        return pos;
     }
 
-    /**
-     * Transparent call of the Pattern compile, with a translated regex from
-     * globPattern with optional flags. This can be used mostly with
-     * Pattern.CASE_INSENSITIVE
-     *
-     * @param globPattern globbing expression to use for the regexp
-     * @param flags       flags, as set in Patterns constant
-     * @return a full fledged Pattern
-     */
-    public static Pattern compile(String globPattern, int flags) {
-
-        return Pattern.compile(toUnixRegexPattern(globPattern.toCharArray()), flags);
-    }
-
-    /**
-     * Transparent wrapper for Pattern.matches to avoid the Pattern/Matcher dance
-     *
-     * @param globPattern globbing expression to use for the regexp
-     * @param input       what to compare
-     * @return did the string match
-     */
-    public static boolean matches(String globPattern, CharSequence input) {
-        return Pattern.matches(toUnixRegexPattern(globPattern.toCharArray()), input);
+    private static boolean isEscape(String glob, int pos) {
+        return glob.charAt(pos) == '\\' && pos + 1 < glob.length() && WILDCARDS.indexOf(glob.charAt(pos + 1)) >= 0;
     }
 }

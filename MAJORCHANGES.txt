@@ -21,6 +21,9 @@
 * Disk selection: a disk that a filter removed (2+remove) is left out of the later filters. An upload could
   hang when a filter such as randomspread picked it. The fix is in the slaves: upgrade them too. Also in
   4.0.17.
+* The wildcards of paths, file names and host masks (* ? [abc] [!abc]) are matched by new code of DrFTPD itself
+  instead of code taken from Jakarta ORO, whose licence (Apache 1.1) doesn't fit the GPL. They work as before,
+  only * and ? in a set with a bracket of its own, such as [!]*], are now ordinary characters as in any set.
 * Mirror: a file is also mirrored when too few slaves are online at the time of the upload. The job waits for
   a slave, and jobs behind it go on. Also in 4.0.17.
 * MLSD and MLST with a path list that path. Names with accents keep their bytes in LIST and MLSD, they were
