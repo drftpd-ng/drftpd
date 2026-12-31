@@ -362,7 +362,8 @@
   mediainfo.required=true (slave.conf, off by default) keeps a slave without MediaInfo away, as before.
 * Traffic (#747): new optional x.stalltime (act on a transfer which moves no byte), x.grace (seconds at
   the start which are not checked) and history.size with SITE SLOWKICKS. Off unless set. The slave
-  enforces x.grace, so upgrade the slaves too.
+  enforces x.grace, so upgrade the slaves too. Slaves send downloads in smaller pieces for this,
+  download.progress=false in slave.conf turns that off.
 * Release statistics (#747): SITE RELSTATS shows users, groups, slaves, speeds and times of a release.
   Off unless relstats.enabled=true in zipscript.conf.
 * Moving from glftpd (#747): drftpd-glftpd-check reports, without changing anything, what of a glftpd

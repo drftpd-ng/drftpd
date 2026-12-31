@@ -481,7 +481,9 @@ enforced by the slave: upgrade the slaves too, an older slave ignores it and che
 start.
 
 Whatever the settings, an upgraded slave writes a download in pieces of 16 KB, counts the bytes once
-they are written, and reports its progress while it waits for the client.
+they are written, and reports its progress while it waits for the client. To send downloads as before, set
+the new download.progress=false in slave.conf (the default is true). x.stalltime then does not see the
+stalled downloads of that slave.
 
 Plugins from elsewhere: TransferState.sendFile() and receiveFile(), and issueSendToSlave() and
 issueReceiveToSlave() of the issuer, take a new last argument, the grace time in milliseconds (0 for

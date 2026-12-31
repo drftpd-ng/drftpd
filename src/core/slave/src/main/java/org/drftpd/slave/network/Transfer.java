@@ -156,9 +156,13 @@ public class Transfer {
     private void reportWhileWriting() {
         try {
             synchronized (_reportLock) {
-                if (_writing && !isFinished() && System.nanoTime() - _lastReport >= TimeUnit.SECONDS.toNanos(1)) {
-                    _lastReport = System.nanoTime();
-                    _slave.sendResponse(new AsyncResponseTransferStatus(getTransferStatus()));
+                if (_writing && System.nanoTime() - _lastReport >= TimeUnit.SECONDS.toNanos(1)) {
+                    // asked only once: an abort in between would be sent as the end of a good transfer
+                    TransferStatus status = getTransferStatus();
+                    if (!status.isFinished()) {
+                        _lastReport = System.nanoTime();
+                        _slave.sendResponse(new AsyncResponseTransferStatus(status));
+                    }
                 }
             }
         } catch (RuntimeException e) {
@@ -603,7 +607,8 @@ public class Transfer {
         _transferEntered = true;
         ScheduledFuture<?> heartbeat = null;
         try {
-            if (_direction == Transfer.TRANSFER_SENDING_DOWNLOAD) {
+            boolean reportWrites = _direction == Transfer.TRANSFER_SENDING_DOWNLOAD && _slave.getDownloadProgress();
+            if (reportWrites) {
                 heartbeat = heartbeatExecutor().scheduleWithFixedDelay(this::reportWhileWriting, 1, 1,
                         TimeUnit.SECONDS);
             }
@@ -667,11 +672,13 @@ public class Transfer {
 
                     // Do some keepalive stuff
                     if ((System.currentTimeMillis() - currentTime) >= 1000) {
-                        if (getTransferStatus().isFinished()) {
-                            throw new TransferFailedException("Transfer idle timeout reached", getTransferStatus());
+                        // asked only once, see reportWhileWriting()
+                        TransferStatus status = getTransferStatus();
+                        if (status.isFinished()) {
+                            throw new TransferFailedException("Transfer idle timeout reached", status);
                         }
                         // Report progress to the master
-                        _slave.sendResponse(new AsyncResponseTransferStatus(getTransferStatus()));
+                        _slave.sendResponse(new AsyncResponseTransferStatus(status));
                         _lastReport = System.nanoTime();
                         currentTime = System.currentTimeMillis();
                     }
@@ -697,7 +704,7 @@ public class Transfer {
 
                     // Only do these actions if we have read data
                     if (count > 0) {
-                        if (_direction == Transfer.TRANSFER_SENDING_DOWNLOAD) {
+                        if (reportWrites) {
                             send(buff, count);
                         } else {
                             _transferred += count;

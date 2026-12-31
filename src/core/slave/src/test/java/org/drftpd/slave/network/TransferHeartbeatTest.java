@@ -35,6 +35,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** A client which stops taking a download: the slave keeps telling the master how far it got. */
@@ -43,14 +44,24 @@ class TransferHeartbeatTest {
     private static final List<TransferStatus> REPORTS = new CopyOnWriteArrayList<>();
 
     static class ReportingSlave extends Slave {
+        private boolean _progress;
+
         ReportingSlave() throws Exception {
             super(null);
         }
 
-        static ReportingSlave create() throws Exception {
+        static ReportingSlave create(boolean progress) throws Exception {
             Field f = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
             f.setAccessible(true);
-            return (ReportingSlave) ((sun.misc.Unsafe) f.get(null)).allocateInstance(ReportingSlave.class);
+            ReportingSlave slave =
+                    (ReportingSlave) ((sun.misc.Unsafe) f.get(null)).allocateInstance(ReportingSlave.class);
+            slave._progress = progress;
+            return slave;
+        }
+
+        @Override
+        public boolean getDownloadProgress() {
+            return _progress;
         }
 
         @Override
@@ -71,20 +82,28 @@ class TransferHeartbeatTest {
         field.set(transfer, value);
     }
 
-    @Test
-    void aBlockedWriteIsReportedWithTheBytesWhichWentOut() throws Exception {
-        CountDownLatch client = new CountDownLatch(1);
-        Transfer transfer = new Transfer(new Connection() {
-            @Override
-            public java.net.Socket connect(String[] cipherSuites, String[] sslProtocols, int bufferSize)
-                    throws IOException {
-                throw new IOException("not used");
-            }
+    private static class NoConnection extends Connection {
+        @Override
+        public java.net.Socket connect(String[] cipherSuites, String[] sslProtocols, int bufferSize)
+                throws IOException {
+            throw new IOException("not used");
+        }
 
-            @Override
-            public void abort() {
-            }
-        }, ReportingSlave.create(), new TransferIndex());
+        @Override
+        public void abort() {
+        }
+    }
+
+    /**
+     * Sends 32 KB to a client which blocks the given write.
+     *
+     * @return what was reported while it blocked
+     */
+    private static List<TransferStatus> download(boolean progress, int blockedWrite, List<Integer> sizes)
+            throws Exception {
+        REPORTS.clear();
+        CountDownLatch client = new CountDownLatch(1);
+        Transfer transfer = new Transfer(new NoConnection(), ReportingSlave.create(progress), new TransferIndex());
         set(transfer, "_in", new ByteArrayInputStream(new byte[32768]));
         set(transfer, "_out", new OutputStream() {
             private int writes;
@@ -95,8 +114,8 @@ class TransferHeartbeatTest {
 
             @Override
             public void write(byte[] b, int off, int len) {
-                // the client takes the first piece and then nothing
-                if (++writes == 2) {
+                sizes.add(len);
+                if (++writes == blockedWrite) {
                     try {
                         client.await(20, TimeUnit.SECONDS);
                     } catch (InterruptedException e) {
@@ -120,12 +139,62 @@ class TransferHeartbeatTest {
         List<TransferStatus> blocked = List.copyOf(REPORTS);
         client.countDown();
         thread.join(10_000);
+        assertEquals(32768, transfer.getTransferred());
+        return blocked;
+    }
 
+    @Test
+    void aBlockedWriteIsReportedWithTheBytesWhichWentOut() throws Exception {
+        List<Integer> sizes = new CopyOnWriteArrayList<>();
+        // the client takes the first piece and then nothing
+        List<TransferStatus> blocked = download(true, 2, sizes);
+
+        assertEquals(List.of(16384, 16384), sizes);
         assertTrue(blocked.size() >= 2, "reports while blocked: " + blocked.size());
         for (TransferStatus status : blocked) {
             assertEquals(16384, status.getTransfered());
         }
         assertTrue(blocked.get(blocked.size() - 1).getElapsed() > blocked.get(0).getElapsed());
-        assertEquals(32768, transfer.getTransferred());
+    }
+
+    @Test
+    void withoutProgressTheBufferIsWrittenAtOnceAndNothingIsReported() throws Exception {
+        List<Integer> sizes = new CopyOnWriteArrayList<>();
+        List<TransferStatus> blocked = download(false, 1, sizes);
+
+        assertEquals(List.of(32768), sizes);
+        assertEquals(List.of(), blocked);
+    }
+
+    @Test
+    void anAbortDuringTheReportIsNotSentAsAGoodEnd() throws Exception {
+        REPORTS.clear();
+        boolean[] abort = {false};
+        Transfer transfer = new Transfer(new NoConnection(), ReportingSlave.create(true), new TransferIndex()) {
+            @Override
+            public TransferStatus getTransferStatus() {
+                if (abort[0]) {
+                    // the abort comes after the report was decided on, before its status is made
+                    abort("test");
+                }
+                return super.getTransferStatus();
+            }
+        };
+        set(transfer, "_writing", true);
+        set(transfer, "_lastReport", System.nanoTime() - TimeUnit.SECONDS.toNanos(5));
+        Method report = Transfer.class.getDeclaredMethod("reportWhileWriting");
+        report.setAccessible(true);
+
+        abort[0] = true;
+        report.invoke(transfer);
+        assertEquals(List.of(), REPORTS);
+
+        // the same without an abort is reported
+        Transfer running = new Transfer(new NoConnection(), ReportingSlave.create(true), new TransferIndex());
+        set(running, "_writing", true);
+        set(running, "_lastReport", System.nanoTime() - TimeUnit.SECONDS.toNanos(5));
+        report.invoke(running);
+        assertEquals(1, REPORTS.size());
+        assertFalse(REPORTS.getFirst().isFinished());
     }
 }

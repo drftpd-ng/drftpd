@@ -132,6 +132,11 @@ class TransferAbortTlsTest {
         }
 
         @Override
+        public boolean getDownloadProgress() {
+            return true; // the default, the constructor does not run
+        }
+
+        @Override
         public void removeTransfer(Transfer transfer) {
         }
 
