@@ -1354,6 +1354,7 @@ no entry: config/commands names their class, as before. The classes may now be i
 org.drftpd was searched.
 
 The reflections and javassist libraries are no longer in lib. A plugin that uses them has to bring them.
+The same goes for commons-io and commons-net. DrFTPD itself does not use them.
 
 Events: the org.bushe EventBus library (eventbus-1.4.jar) is no longer shipped, DrFTPD has its own event
 bus. Only the imports change:

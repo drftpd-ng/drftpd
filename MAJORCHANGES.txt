@@ -312,6 +312,8 @@
 * Events (#601): DrFTPD has its own small event bus, the unmaintained org.bushe EventBus library is no
   longer shipped. Nothing changes for the plugins of DrFTPD. Plugins from elsewhere have to change their
   imports and be rebuilt, see "Plugins: what plugin authors must change" in UPGRADING.txt.
+* The lib directories only have what DrFTPD needs to run. JUnit, commons-io and commons-net were shipped too,
+  they are only used by the tests. See UPGRADING.txt if a plugin of yours uses commons-io or commons-net.
 * Dates and times use java.time (#598). Replies, directory names, date patterns (still SimpleDateFormat
   syntax), resets and stored files do not change. A few Java methods that plugins could call changed, see
   "Plugins: date and time methods" in UPGRADING.txt.
