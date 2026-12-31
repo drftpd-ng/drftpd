@@ -56,7 +56,9 @@ public class SlaveManagerTimeEventsTest {
     @Test
     public void testSlaveCountersAreResetByTheTimeManager() throws Exception {
         TestContext gctx = new TestContext();
-        TimeManager timeManager = new TimeManager(new GregorianCalendar(2026, Calendar.JANUARY, 14, 12, 30));
+        // Not a date in the past: its timer would start at once and do the resets of all hours since then
+        // in the background, while this test checks the counters
+        TimeManager timeManager = new TimeManager();
         Field f = GlobalContext.class.getDeclaredField("_timeManager");
         f.setAccessible(true);
         f.set(gctx, timeManager);
