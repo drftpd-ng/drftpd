@@ -54,7 +54,7 @@ public class ZipscriptVFSDataFlac {
         _inode = inode;
     }
 
-    private boolean isFLACInfoValid(FlacInfo flacinfo) {
+    private static boolean isFLACInfoValid(FlacInfo flacinfo) {
         VorbisTag vorbistag = flacinfo.getVorbisTag();
         if (vorbistag != null && vorbistag.getGenre().length() > 0 && vorbistag.getYear().length() > 0) {
             return true;
@@ -150,18 +150,9 @@ public class ZipscriptVFSDataFlac {
             throw new IllegalArgumentException("Unsupported Inode passed for FLACINFO extraction");
         }
 
-        // We check the directory here and return dir mp3info if it exists.
-        // If it does not exist we set it
-        try {
-            if (isFLACInfoValid(getFlacInfoFromInode(dir))) {
-                return getFlacInfoFromInode(dir);
-            }
-        } catch (KeyNotFoundException ignore2) {}
-
-        if (flacinfo != null) {
-            dir.addPluginMetaData(FlacInfo.FLACINFO, flacinfo);
-            GlobalContext.getEventService().publishAsync(new FlacEvent(flacinfo, dir, true));
-            return flacinfo;
+        FlacInfo dirInfo = updateDirInfo(dir, flacinfo);
+        if (dirInfo != null) {
+            return dirInfo;
         }
         if (_inode instanceof DirectoryHandle) {
             throw new FileNotFoundException("No usable flac files found in directory");
@@ -169,6 +160,51 @@ public class ZipscriptVFSDataFlac {
 
         // We should not end up here, but safety net just in case
         throw new FileNotFoundException("Unable to obtain info for FLAC file");
+    }
+
+    /**
+     * Keeps the info for the directory, unless it has a usable one, and announces it. An info without a usable tag
+     * is only announced once: it is read again on every CWD and listing, and each of them would announce it.
+     * An incomplete tag still replaces one that says less, without an announce.
+     *
+     * @param flacinfo what was just read, null if nothing was
+     * @return the info of the directory, null if there is none
+     */
+    static FlacInfo updateDirInfo(DirectoryHandle dir, FlacInfo flacinfo) throws FileNotFoundException {
+        FlacInfo dirInfo = null;
+        try {
+            dirInfo = dir.getPluginMetaData(FlacInfo.FLACINFO);
+            if (isFLACInfoValid(dirInfo)) {
+                return dirInfo;
+            }
+        } catch (KeyNotFoundException e) {
+            // the first info for this directory
+        }
+        if (flacinfo == null) {
+            return null;
+        }
+        boolean announce = dirInfo == null || isFLACInfoValid(flacinfo);
+        if (announce || tagScore(flacinfo) > tagScore(dirInfo)) {
+            dir.addPluginMetaData(FlacInfo.FLACINFO, flacinfo);
+            GlobalContext.getEventService().publishAsync(new FlacEvent(flacinfo, dir, announce));
+        }
+        return flacinfo;
+    }
+
+    /**
+     * How much of its tag a release can use: artist, genre and year (also the SORTED links) count more than
+     * album and title (only the search index). 0 for no tag, the slave sends one with empty texts then.
+     */
+    private static int tagScore(FlacInfo info) {
+        VorbisTag tag = info.getVorbisTag();
+        if (tag == null) {
+            return 0;
+        }
+        int score = 0;
+        for (String text : new String[]{tag.getArtist(), tag.getGenre(), tag.getYear()}) {
+            score += text.isEmpty() ? 0 : 3;
+        }
+        return score + (tag.getAlbum().isEmpty() ? 0 : 1) + (tag.getTitle().isEmpty() ? 0 : 1);
     }
 
     /**
