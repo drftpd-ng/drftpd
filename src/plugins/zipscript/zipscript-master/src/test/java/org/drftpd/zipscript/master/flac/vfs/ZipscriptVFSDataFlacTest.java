@@ -106,6 +106,24 @@ class ZipscriptVFSDataFlacTest {
     }
 
     @Test
+    void anIncompleteTagReplacesOneThatSaysLess() throws FileNotFoundException {
+        Dir dir = new Dir();
+        FlacInfo titleOnly = info("", "", "");
+        titleOnly.getVorbisTag().setTitle("Title");
+        titleOnly.getVorbisTag().setAlbum("Album");
+        ZipscriptVFSDataFlac.updateDirInfo(dir, titleOnly);
+        FlacInfo noYear = info("Artist", "Jazz", "");
+        ZipscriptVFSDataFlac.updateDirInfo(dir, noYear);
+        assertSame(noYear, dir._info);
+        for (int listing = 0; listing < 5; listing++) {
+            ZipscriptVFSDataFlac.updateDirInfo(dir, titleOnly);
+            ZipscriptVFSDataFlac.updateDirInfo(dir, info("Artist", "Jazz", ""));
+        }
+        assertSame(noYear, dir._info);
+        assertEquals(2, dir._stored);
+    }
+
+    @Test
     void nothingReadIsNotAnnounced() throws FileNotFoundException {
         Dir dir = new Dir();
         assertNull(ZipscriptVFSDataFlac.updateDirInfo(dir, null));

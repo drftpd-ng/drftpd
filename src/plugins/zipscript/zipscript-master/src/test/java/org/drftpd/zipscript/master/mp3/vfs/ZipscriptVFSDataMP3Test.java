@@ -106,6 +106,24 @@ class ZipscriptVFSDataMP3Test {
     }
 
     @Test
+    void anIncompleteTagReplacesOneThatSaysLess() throws FileNotFoundException {
+        Dir dir = new Dir();
+        MP3Info titleOnly = new MP3Info();
+        ID3Tag tag = new ID3Tag();
+        tag.setTitle("Title");
+        titleOnly.setID3Tag(tag);
+        ZipscriptVFSDataMP3.updateDirInfo(dir, titleOnly);
+        MP3Info noYear = tagged();
+        noYear.getID3Tag().setYear("");
+        for (int listing = 0; listing < 5; listing++) {
+            ZipscriptVFSDataMP3.updateDirInfo(dir, noYear);
+            ZipscriptVFSDataMP3.updateDirInfo(dir, titleOnly);
+        }
+        assertSame(noYear, dir._info);
+        assertEquals(2, dir._stored);
+    }
+
+    @Test
     void nothingReadIsNotAnnounced() throws FileNotFoundException {
         Dir dir = new Dir();
         assertNull(ZipscriptVFSDataMP3.updateDirInfo(dir, null));
