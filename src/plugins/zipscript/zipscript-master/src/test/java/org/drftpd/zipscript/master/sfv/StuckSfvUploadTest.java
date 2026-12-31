@@ -17,13 +17,19 @@
  */
 package org.drftpd.zipscript.master.sfv;
 
+import org.drftpd.master.network.TransferState;
+import org.drftpd.master.vfs.FileHandle;
 import org.junit.jupiter.api.Test;
 
+import java.time.Duration;
 import java.util.Properties;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class StuckSfvUploadTest {
@@ -61,6 +67,44 @@ class StuckSfvUploadTest {
     @Test
     void neverStuckWhenTurnedOff() {
         assertFalse(StuckSfvUpload.isStuck(0L, true, 0L, 60000L));
+    }
+
+    private static TransferState transferOf(String path, boolean created) {
+        TransferState state = new TransferState();
+        state.setTransferFile(new FileHandle(path));
+        state.setTransferFileCreated(created);
+        return state;
+    }
+
+    @Test
+    void uploadingIsTheTransferThatCreatedTheFile() {
+        FileHandle sfv = new FileHandle("/rel/rel.sfv");
+        assertTrue(StuckSfvUpload.isUploading(transferOf("/rel/rel.sfv", true), sfv));
+        assertFalse(StuckSfvUpload.isUploading(transferOf("/rel/rel.sfv", false), sfv), "a download");
+        assertFalse(StuckSfvUpload.isUploading(transferOf("/other/rel.sfv", true), sfv));
+        assertFalse(StuckSfvUpload.isUploading(new TransferState(), sfv));
+    }
+
+    @Test
+    void anotherTransferThatHoldsItsLockIsNotWaitedFor() throws Exception {
+        TransferState other = transferOf("/other/file.r00", false);
+        CompletableFuture<Void> locked = new CompletableFuture<>();
+        CompletableFuture<Void> release = new CompletableFuture<>();
+        // like receiveFile() and sendFile() while the slave does not answer
+        Thread holder = Thread.ofPlatform().daemon().start(() -> {
+            synchronized (other) {
+                locked.complete(null);
+                release.join();
+            }
+        });
+        try {
+            locked.get(10, TimeUnit.SECONDS);
+            assertFalse(assertTimeoutPreemptively(Duration.ofSeconds(5),
+                    () -> StuckSfvUpload.isUploading(other, new FileHandle("/rel/rel.sfv"))));
+        } finally {
+            release.complete(null);
+            holder.join(10000);
+        }
     }
 
     @Test
