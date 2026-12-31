@@ -114,13 +114,17 @@ public class ZipscriptPreHook {
             return request;
         }
         FileHandle sfv = request.getCurrentDirectory().getNonExistentFileHandle(name);
-        User user = conn.getUserNull();
         Properties cfg = ConfigLoader.loadPluginConfig("zipscript.conf");
-        if (sfv.exists() && user != null && !ZipscriptStrictness.isNoCheckDir(cfg, sfv.getParent().getPath())
-                && GlobalContext.getConfig().getVFSPermissions().checkPathPermission("upload", user, sfv)) {
+        if (sfv.exists() && !ZipscriptStrictness.isNoCheckDir(cfg, sfv.getParent().getPath()) && mayUpload(conn, sfv)) {
             StuckSfvUpload.free(cfg, sfv, conn);
         }
         return request;
+    }
+
+    /** The pre-hooks run before STOR checks this: who may not upload here must not abort the upload of others. */
+    private static boolean mayUpload(BaseFtpConnection conn, FileHandle file) {
+        User user = conn.getUserNull();
+        return user != null && GlobalContext.getConfig().getVFSPermissions().checkPathPermission("upload", user, file);
     }
 
     @CommandHook(commands = "doSTOR", priority = 10, type = HookType.PRE)
@@ -193,7 +197,7 @@ public class ZipscriptPreHook {
                 request.setAllowed(false);
                 request.setDeniedResponse(new CommandResponse(533,
                         "Requested action not taken. You must upload sfv first."));
-                if (request.getSession() instanceof BaseFtpConnection conn) {
+                if (request.getSession() instanceof BaseFtpConnection conn && mayUpload(conn, checkFile)) {
                     // an .sfv without data must not keep the others waiting: its name is free again
                     StuckSfvUpload.freeAll(cfg, checkFile.getParent(), conn);
                 }
