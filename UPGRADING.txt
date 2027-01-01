@@ -410,6 +410,22 @@ PASV in three cases. Scripts or clients that check the codes may need updating:
 These codes are untested with real clients (cbftp, FlashFXP, lftp): nobody has checked yet how
 they react to 425 instead of 450, or to 503 instead of 500.
 
+### CEPR: EPSV replies with an address, as in glFTPd (5.0)
+
+Some clients know the CEPR command of glFTPd (Custom Extended Passive Reply) and not EPSV ADDRESS.
+To offer it, copy the CEPR entry from config/commands/ftp/core.conf.dist to your
+config/commands/ftp/core.conf. Without the entry CEPR stays "not implemented" and is not in FEAT.
+
+After "CEPR ON", file transfers work as with OPTS EPSV ADDRESS ON (see above): same addresses
+(pasv_addr, pasv_addr6, epsv_prefer_ipv6) and same error codes. Listings name an address too, which
+they don't with EPSV ADDRESS: pasv_addr of perms.conf when it is of the protocol (IPv4 or IPv6) of
+the control connection, else the address the master listens on.
+"CEPR OFF" turns it off, "CEPR" alone tells the state. It lasts for the session.
+Behind a bouncer, listings after CEPR ON need a pasv_addr of the client's protocol in perms.conf:
+without it EPSV gets 500, so the address on the bouncer's side is never shown.
+
+Compatibility: nothing changes for clients that never send CEPR.
+
 ### SiteBot: IRC TLS certificates are verified by default (5.0)
 
 Compatibility: the sitebot now verifies the certificate of every IRC server it connects to with

@@ -127,6 +127,9 @@
     Other clients get the RFC 2428 reply format, but the EPSV error codes below apply to them too.
     EPSV errors use the codes of the draft for every client, with or without the extension (503
     without PRET, 425 when no slave can serve the transfer); PASV keeps its codes. See UPGRADING.txt.
+  - New FTP command CEPR, as in glFTPd: after "CEPR ON" the reply to EPSV names the address, of the
+    slave for file transfers and of the master for listings. For clients that know CEPR but not EPSV
+    ADDRESS. Add the CEPR entry from core.conf.dist to your core.conf. See UPGRADING.txt.
   - PASV now answers with an error instead of a broken reply when it would have to report an
     IPv6 address.
   - Two passive addresses per slave: SITE SLAVE <name> SET pasv_addr6 <IPv6 address> adds the
