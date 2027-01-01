@@ -23,6 +23,7 @@ import org.drftpd.master.commands.*;
 import org.drftpd.master.commands.dataconnection.DataConnectionHandler;
 import org.drftpd.master.network.BaseFtpConnection;
 import org.drftpd.master.network.Session;
+import org.drftpd.master.usermanager.User;
 import org.drftpd.master.util.ReplacerUtils;
 
 import java.util.*;
@@ -35,6 +36,8 @@ import java.util.Map.Entry;
 public class Misc extends CommandInterface {
 
     private static final Logger logger = LogManager.getLogger(Misc.class);
+
+    private static final int HELP_NAMES_PER_LINE = 8;
 
     private StandardCommandManager _cManager;
 
@@ -160,46 +163,64 @@ public class Misc extends CommandInterface {
     }
 
     /**
-     * <code>HELP [&lt;SP&gt; <string>] &lt;CRLF&gt;</code><br>
+     * {@code ALLO <SP> <decimal-integer> [<SP> R <SP> <decimal-integer>] <CRLF>}<br>
      * <p>
-     * This command shall cause the server to send helpful
-     * information regarding its implementation status over the
-     * control connection to the user.  The command may take an
-     * argument (e.g., any command name) and return more specific
-     * information as a response.
+     * Reserves storage before an upload. Nothing has to be reserved here, so the argument is ignored
+     * (RFC 959 section 4.1.3).
      */
+    public CommandResponse doALLO(CommandRequest request) {
+        return new CommandResponse(202, "No storage allocation necessary.");
+    }
 
-    //TODO implement HELP, SITE HELP would be good too.
-    //	public FtpReply doHELP(BaseFtpConnection conn) {
-    //
-    // print global help
-    //		if (!request.hasArgument()) {
-    //		FtpReply response = new FtpReply(214);
-    //		response.addComment("The following commands are recognized.");
-    //out.write(ftpStatus.getResponse(214, null, user, null));
-    //		Method methods[] = this.getClass().getDeclaredMethods();
-    //		for (int i = 0; i < methods.length; i++) {
-    //			Method method = methods[i];
-    //			Class parameterTypes[] = method.getParameterTypes();
-    //			if (parameterTypes.length == 2
-    //				&& parameterTypes[0] == FtpRequest.class
-    //				&& parameterTypes[1] == PrintWriter.class) {
-    //				String commandName =
-    //					method.getName().substring(2).replace('_', ' ');
-    //				response.addComment(commandName);
-    //			}
-    //		}
-    //		out.print(response);
-    //		return;
-    //		}
-    //
-    //		// print command specific help
-    //		String ftpCmd = request.getArgument().toUpperCase();
-    //		String args[] = null;
-    //		FtpRequest tempRequest = new FtpRequest(ftpCmd);
-    //		out.write(ftpStatus.getResponse(214, tempRequest, user, args));
-    //		return;
-    //	}
+    /**
+     * {@code HELP [<SP> <string>] <CRLF>}<br>
+     * <p>
+     * Without an argument, lists the FTP commands this user may use. With a command name, says whether
+     * this user may use it. The SITE commands are left to SITE HELP.
+     * <p>
+     * The argument is never sent back: a name in a reply always comes from the commands configuration.
+     */
+    public CommandResponse doHELP(CommandRequest request) {
+        String argument = request.hasArgument() ? request.getArgument().trim().toLowerCase(Locale.ROOT) : "";
+        if (argument.equals("site") || argument.startsWith("site ")) {
+            return new CommandResponse(214, "Use SITE HELP for the SITE commands.");
+        }
+        List<String> allowed = allowedCommands(request);
+        if (!argument.isEmpty()) {
+            int index = allowed.indexOf(argument.toUpperCase(Locale.ROOT));
+            // the same reply for an unknown command and a refused one
+            return index < 0 ? StandardCommandManager.genericResponse("RESPONSE_502_COMMAND_NOT_IMPLEMENTED")
+                    : new CommandResponse(214, "The " + allowed.get(index) + " command is supported.");
+        }
+        CommandResponse response = new CommandResponse(214, "Use SITE HELP for the SITE commands.");
+        response.addComment("The following commands are recognized:");
+        for (int i = 0; i < allowed.size(); i += HELP_NAMES_PER_LINE) {
+            response.addComment(String.join(" ", allowed.subList(i, Math.min(i + HELP_NAMES_PER_LINE, allowed.size()))));
+        }
+        return response;
+    }
+
+    /** The loaded non-SITE commands whose perms let this user run them, upper case and sorted. */
+    private List<String> allowedCommands(CommandRequest request) {
+        User user = request.getSession().getUserNull(request.getUser());
+        List<String> allowed = new ArrayList<>();
+        for (Map.Entry<String, Properties> command : request.getSession().getCommands().entrySet()) {
+            String name = command.getKey();
+            if (name.equals("site") || name.startsWith("site ")
+                    || !_cManager.getCommandHandlersMap().containsKey(name)) {
+                continue;
+            }
+            // the check of PermissionPreHook
+            CommandRequest check = new CommandRequest(name, null, request.getCurrentDirectory(), request.getUser(),
+                    request.getSession(), command.getValue());
+            if (check.getPermission().check(user)) {
+                allowed.add(name.toUpperCase(Locale.ROOT));
+            }
+        }
+        Collections.sort(allowed);
+        return allowed;
+    }
+
     public CommandResponse doSITE_STAT(CommandRequest request) {
         if (request.hasArgument()) {
             return StandardCommandManager.genericResponse("RESPONSE_504_COMMAND_NOT_IMPLEMENTED_FOR_PARM");

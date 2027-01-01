@@ -15,6 +15,13 @@ method doABOR
 perms *
 }
 
+ALLO {
+plugin org.drftpd.master.commands.misc
+class Misc
+method doALLO
+perms *
+}
+
 AUTH {
 plugin org.drftpd.master.commands.dataconnection
 class DataConnectionHandler
@@ -23,6 +30,13 @@ perms %
 }
 
 CDUP {
+plugin org.drftpd.master.commands.dir
+class Dir
+method doCDUP
+perms *
+}
+
+XCUP {
 plugin org.drftpd.master.commands.dir
 class Dir
 method doCDUP
@@ -47,6 +61,13 @@ perms *
 }
 
 CWD {
+plugin org.drftpd.master.commands.dir
+class Dir
+method doCWD
+perms *
+}
+
+XCWD {
 plugin org.drftpd.master.commands.dir
 class Dir
 method doCWD
@@ -81,6 +102,13 @@ method doFEAT
 perms *
 }
 
+HELP {
+plugin org.drftpd.master.commands.misc
+class Misc
+method doHELP
+perms *
+}
+
 IDNT {
 plugin org.drftpd.master.commands.login
 class LoginHandler
@@ -106,6 +134,13 @@ perms *
 }
 
 MKD {
+plugin org.drftpd.master.commands.dir
+class Dir
+method doMKD
+perms *
+}
+
+XMKD {
 plugin org.drftpd.master.commands.dir
 class Dir
 method doMKD
@@ -197,6 +232,13 @@ method doPWD
 perms *
 }
 
+XPWD {
+plugin org.drftpd.master.commands.dir
+class Dir
+method doPWD
+perms *
+}
+
 QUIT {
 plugin org.drftpd.master.commands.login
 class LoginHandler
@@ -219,6 +261,13 @@ perms *
 }
 
 RMD {
+plugin org.drftpd.master.commands.dir
+class Dir
+method doRMD
+perms *
+}
+
+XRMD {
 plugin org.drftpd.master.commands.dir
 class Dir
 method doRMD
@@ -830,7 +879,7 @@ method doSITE_HELP
 perms *
 help Duh! it does this dummy!
 help.specific ${command} <site cmd> will display specific information on that command.
-nohelp ABOR,AUTH,CDUP,CLNT,CPSV,CWD,DELE,FEAT,IDNT,LIST,MDTM,MKD,MLSD,MLST,MODE,NOOP,OPTS,PASS,PASV,PBSZ,PORT,PRET,PROT,PWD,QUIT,REST,RETR,RMD,RNFR,RNTO,SIZE,SSCN,STOR,SYST,TYPE,USER,XCRC
+nohelp ABOR,ALLO,AUTH,CDUP,CLNT,CPSV,CWD,DELE,FEAT,HELP,IDNT,LIST,MDTM,MKD,MLSD,MLST,MODE,NOOP,OPTS,PASS,PASV,PBSZ,PORT,PRET,PROT,PWD,QUIT,REST,RETR,RMD,RNFR,RNTO,SIZE,SSCN,STOR,SYST,TYPE,USER,XCRC,XCUP,XCWD,XMKD,XPWD,XRMD
 }
 
 SITE IDLERS {
