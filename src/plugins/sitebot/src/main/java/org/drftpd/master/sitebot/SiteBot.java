@@ -1476,15 +1476,12 @@ public class SiteBot implements ReplyConstants, Runnable {
 
     private void joinChannels() {
         for (ChannelConfig chan : _config.getChannels()) {
+            if (!hasUsableBlowfishSettings(chan)) {
+                leaveRefusedChannel(chan);
+                continue;
+            }
             BlowfishManager cipher = null;
             if (_config.getBlowfishEnabled()) {
-                String chanKey = chan.getBlowKey();
-                if (chanKey == null || chanKey.equals("")) {
-                    logger.error(
-                            "BlowfishManager is enabled but no BlowfishManager key is set for channel {} ,the bot will not join this channel",
-                            chan.getName());
-                    break;
-                }
                 cipher = new BlowfishManager(chan.getBlowKey(), chan.getBlowMode(), _config.getBlowfishEcbFallback());
                 _ciphers.put(chan.getName(), cipher);
             }
@@ -1493,6 +1490,40 @@ public class SiteBot implements ReplyConstants, Runnable {
             if (!_channels.containsKey(chan.getName())) {
                 joinChannel(chan);
             }
+        }
+    }
+
+    /**
+     * @return false if blowfish is enabled and the channel has no key or an unknown mode, which is logged.
+     * The bot must not use such a channel, it would send less protected text than the admin expects
+     */
+    private boolean hasUsableBlowfishSettings(ChannelConfig chan) {
+        if (!_config.getBlowfishEnabled()) {
+            return true;
+        }
+        if (chan.getBlowKey() == null || chan.getBlowKey().isEmpty()) {
+            logger.error("Blowfish is enabled but no blowkey is set for channel {}, the bot will not join this channel",
+                    chan.getName());
+            return false;
+        }
+        if (!BlowfishManager.isKnownMode(chan.getBlowMode())) {
+            logger.error("Unknown blowmode [{}] for channel {}, use cbc or ecb, the bot will not join this channel",
+                    chan.getBlowMode(), chan.getName());
+            return false;
+        }
+        return true;
+    }
+
+    /**
+     * On a reload the bot may already be in a channel whose new settings are refused: stop using
+     * the old key and leave, otherwise the announces would go on with the old settings.
+     */
+    private void leaveRefusedChannel(ChannelConfig chan) {
+        // These maps only lower case the key in get/put/containsKey
+        _ciphers.remove(chan.getName().toLowerCase());
+        _writers.remove(chan.getName().toLowerCase());
+        if (_channels.containsKey(chan.getName())) {
+            partChannel(chan.getName(), "No longer servicing this channel");
         }
     }
 
@@ -2747,6 +2778,9 @@ public class SiteBot implements ReplyConstants, Runnable {
             for (ChannelConfig chan : _config.getChannels()) {
                 if (chan.getName().equalsIgnoreCase(channel)) {
                     if (!isWithinLimit(_inviteLimiter, "invites", chan.getName(), sourceNick)) {
+                        return;
+                    }
+                    if (!hasUsableBlowfishSettings(chan)) {
                         return;
                     }
                     BlowfishManager cipher = null;
