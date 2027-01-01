@@ -19,6 +19,7 @@ package org.drftpd.slave;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.drftpd.common.exceptions.SSLServiceException;
+import org.drftpd.common.network.ClientServerName;
 import org.drftpd.common.network.DataTlsPeerCheck;
 import org.drftpd.common.network.SSLGetContext;
 import org.drftpd.common.network.SharedTlsKey;
@@ -307,6 +308,8 @@ public class Slave {
 
     public static void main(String... args) {
         try {
+            // before anything uses TLS
+            ClientServerName.ignore();
             Slave.boot();
         }
         catch (Throwable th) {

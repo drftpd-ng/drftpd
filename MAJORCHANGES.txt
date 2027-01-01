@@ -145,6 +145,8 @@
   - IP masks of users and slaves accept network ranges, for IPv4 and IPv6 (#794): *@10.0.0.0/22,
     *@2001:db8:1:200::/56. The ipsecurity and ipsecurity6 lines limit how wide a range can be, see
     UPGRADING.txt.
+  - FTP clients that send the IPv6 address they connect to as the TLS server name (seen with FlashFXP)
+    can now connect with TLS. Java refused them ("Illegal server name"). See UPGRADING.txt.
   - Upgrade the master and all slaves together: older slaves can't connect out to IPv6 clients.
 * Now compiles and runs on JDK25 (LTS). JDK 17 is no longer supported: install a Java 25 runtime
   on the master and on every slave before upgrading. The Docker images use amazoncorretto:25.

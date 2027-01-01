@@ -21,6 +21,7 @@ import org.apache.logging.log4j.Logger;
 import org.drftpd.master.event.AnnotationProcessor;
 import org.drftpd.master.event.EventSubscriber;
 import org.drftpd.common.socks.Ident;
+import org.drftpd.common.network.ClientServerName;
 import org.drftpd.common.network.InetAddressUtils;
 import org.drftpd.common.util.BindAddressList;
 import org.drftpd.common.util.HostMask;
@@ -75,6 +76,8 @@ public class Master {
     }
 
     public static void main(String... args) {
+        // before anything uses TLS
+        ClientServerName.ignore();
         Master.boot();
     }
 
