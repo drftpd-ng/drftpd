@@ -407,7 +407,7 @@ class Doctor
 method doSITE_DOCTOR
 perms =siteop
 help Check the configuration and the state of the site.
-help.specific ${command} [config|slaves]
+help.specific ${command} [config|slaves|upgrade]
 input all
 output source
 }

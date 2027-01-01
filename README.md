@@ -119,7 +119,7 @@ Git:
 - Run `cd drftpd`
 - Run `git checkout 5.0` (5.0 development branch, Java 25; `master` is the 4.0.x line, Java 17)
 
-Upgrading an existing 4.x site to 5.0: read the "Upgrading to 5.0" part of [UPGRADING.txt](UPGRADING.txt) first (Java 25, backup, search index rebuild).
+Upgrading an existing 4.x site to 5.0: read the "Upgrading to 5.0" part of [UPGRADING.txt](UPGRADING.txt) first (Java 25, backup, search index rebuild). `drftpd-config-check.sh` (`.bat` on Windows) lists the commands and settings that your own `.conf` files miss, run it before the first start.
 
 ### Compile
 
