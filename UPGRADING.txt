@@ -354,6 +354,7 @@ core.conf of an older version SITE DOCTOR is itself one of the missing commands,
   longer used or not documented. Numbers are shown as #, for example server.#.ssl.verify.
 - A .theme file can't miss anything, those texts come from the .theme.default. A text file (config/themes/text)
   of your own replaces the whole .dist, so compare it by hand.
+- A directory without .dist files, such as a backup in config, is skipped.
 - Not seen: a default that changed between two versions, and the slaves from the master. Run the script there.
 
 Nothing is changed in your files, and the values in them are not shown.

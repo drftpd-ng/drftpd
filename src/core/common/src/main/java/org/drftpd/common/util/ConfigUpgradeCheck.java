@@ -26,6 +26,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -119,6 +120,8 @@ public final class ConfigUpgradeCheck {
             add(Level.FAIL, _config, "no .dist files here, copy the config directory of the new version first", List.of());
             return;
         }
+        Set<Path> shipped = new HashSet<>();
+        files.stream().filter(file -> file.toString().endsWith(DIST)).forEach(file -> shipped.add(file.getParent()));
         Path commands = _config.resolve("commands");
         Path themes = _config.resolve("themes");
         Path texts = themes.resolve("text");
@@ -137,7 +140,8 @@ public final class ConfigUpgradeCheck {
                 if (name.endsWith(THEME)) {
                     theme(file, themes);
                 }
-            } else if (name.endsWith(".conf")) {
+            } else if (name.endsWith(".conf") && shipped.contains(file.getParent())) {
+                // a directory without any .dist is a backup or belongs to the site
                 settings(file, name);
             }
         }

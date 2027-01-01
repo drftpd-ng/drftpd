@@ -132,6 +132,14 @@ public class ConfigUpgradeCheckTest {
     }
 
     @Test
+    public void aBackupIsNotChecked() throws IOException {
+        write("master.conf.dist", "a=1");
+        write("commands.bak/ftp/core.conf", "SITE HELP {", "}");
+        write("old/master.conf", "b=2");
+        assertEquals(List.of(), run());
+    }
+
+    @Test
     public void aLinkedDirectoryIsChecked(@TempDir Path elsewhere) throws IOException {
         write("master.conf.dist", "a=1");
         Files.writeString(elsewhere.resolve("irc.conf.dist"), "a=1\nb=2\n");
@@ -153,7 +161,7 @@ public class ConfigUpgradeCheckTest {
 
     @Test
     public void aFileWithoutDist() throws IOException {
-        write("master.conf.dist", "a=1");
+        write("plugins/irc.conf.dist", "a=1");
         write("plugins/mine.conf", "a=1");
         only(Level.NOTE, "plugins/mine.conf");
     }
