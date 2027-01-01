@@ -21,6 +21,7 @@ import java.io.PrintStream;
 import java.io.StringReader;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileVisitOption;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -72,6 +73,12 @@ public final class ConfigUpgradeCheck {
     /** A commented setting that only needs its # removed: no space before the =. */
     private static final Pattern OPTIONAL = Pattern.compile("^#[ \\t]?([A-Za-z0-9][\\w.-]*)=");
 
+    /** A directive that is commented out in one of the {@link #DIRECTIVES} files. */
+    private static final Pattern COMMENTED_DIRECTIVE = Pattern.compile("^#(\\w+)\\s");
+
+    /** These files have lines such as "upload * *", without an = sign. */
+    private static final Set<String> DIRECTIVES = Set.of("perms.conf", "ipsecurity.conf", "securepass.conf");
+
     /** A number, or the x, n or y that stands for one in the explanations. */
     private static final Pattern NUMBER = Pattern.compile("\\d+|[xnyXNY]");
 
@@ -104,7 +111,8 @@ public final class ConfigUpgradeCheck {
 
     private void check() throws IOException {
         List<Path> files;
-        try (Stream<Path> walk = Files.walk(_config)) {
+        // config/plugins and the like can be links, DrFTPD opens the files all the same
+        try (Stream<Path> walk = Files.walk(_config, FileVisitOption.FOLLOW_LINKS)) {
             files = walk.filter(Files::isRegularFile).sorted().toList();
         }
         if (files.stream().noneMatch(file -> file.toString().endsWith(DIST))) {
@@ -163,6 +171,16 @@ public final class ConfigUpgradeCheck {
         }
     }
 
+    /** Reads "name value" lines as ConfigManager does: the name in any case, and a backslash is nothing special. */
+    private static Properties directives(String content) {
+        Properties directives = new Properties();
+        content.lines().map(String::trim).filter(line -> !line.isEmpty() && !line.startsWith("#")).forEach(line -> {
+            String[] parts = line.split("\\s+", 2);
+            directives.setProperty(parts[0].toLowerCase(Locale.ROOT), parts.length == 2 ? parts[1] : "");
+        });
+        return directives;
+    }
+
     /** server.1.host and x.type become server.#.host and #.type: the numbers are chosen by the site. */
     private static String pattern(String key) {
         String[] parts = key.split("\\.", -1);
@@ -191,7 +209,6 @@ public final class ConfigUpgradeCheck {
         return keys;
     }
 
-    /** perms.conf and the like, with "name value" lines, work too: Properties also splits a line at the first space. */
     private void settings(Path file, String name) throws IOException {
         Path distFile = withSuffix(file, DIST);
         if (!Files.exists(distFile)) {
@@ -201,14 +218,15 @@ public final class ConfigUpgradeCheck {
         }
         String content = read(file);
         String distContent = read(distFile);
-        Properties own = load(file, content);
-        Properties dist = load(distFile, distContent);
+        boolean directives = DIRECTIVES.contains(name);
+        Properties own = directives ? directives(content) : load(file, content);
+        Properties dist = directives ? directives(distContent) : load(distFile, distContent);
         if (own == null || dist == null) {
             return;
         }
         Set<String> ownPatterns = patterns(own.stringPropertyNames());
         // kept as a comment: the site knows the setting and does without
-        Set<String> ownCommented = patterns(find(COMMENTED, content));
+        Set<String> ownCommented = patterns(find(directives ? COMMENTED_DIRECTIVE : COMMENTED, content));
 
         Set<String> missing = new TreeSet<>();
         Set<String> optional = new TreeSet<>();
@@ -280,7 +298,7 @@ public final class ConfigUpgradeCheck {
         if (!Files.isDirectory(directory)) {
             return false;
         }
-        try (Stream<Path> walk = Files.walk(directory)) {
+        try (Stream<Path> walk = Files.walk(directory, FileVisitOption.FOLLOW_LINKS)) {
             return walk.anyMatch(path -> path.toString().endsWith(THEME + ".default"));
         }
     }
@@ -337,7 +355,7 @@ public final class ConfigUpgradeCheck {
         return header.substring(0, header.length() - 1).trim().toLowerCase(Locale.ROOT);
     }
 
-    /** The names as GlobalContext.loadCommandConfig reads them. */
+    /** The names as GlobalContext.loadCommandConfig reads them. What it refuses is reported. */
     private List<String> commandNames(Path file) throws IOException {
         List<String> names = new ArrayList<>();
         boolean inside = false;
@@ -345,15 +363,26 @@ public final class ConfigUpgradeCheck {
         for (String raw : read(file).lines().toList()) {
             number++;
             String line = raw.trim();
+            if (line.isEmpty() || line.startsWith("#")) {
+                continue;
+            }
             if (inside) {
                 inside = !line.equals("}");
-            } else if (line.endsWith("{") && !line.startsWith("#") && !line.startsWith("skip")) {
+                if (inside && line.indexOf(' ') == -1) {
+                    add(Level.FAIL, file, "can't be loaded: line " + number + " has no value, or the } before it is missing",
+                            List.of());
+                    return names;
+                }
+            } else if (line.endsWith("{") && !line.startsWith("skip")) {
                 names.add(commandName(line));
                 inside = true;
-            } else if (!line.isEmpty() && !line.startsWith("#") && !line.startsWith("skip")) {
+            } else if (!line.startsWith("skip")) {
                 add(Level.FAIL, file, "can't be loaded: line " + number + " should end with {", List.of());
-                break;
+                return names;
             }
+        }
+        if (inside) {
+            add(Level.FAIL, file, "can't be loaded: the last command has no }", List.of());
         }
         return names;
     }

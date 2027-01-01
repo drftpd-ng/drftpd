@@ -18,6 +18,7 @@ package org.drftpd.common.util;
 
 import org.drftpd.common.util.ConfigUpgradeCheck.Finding;
 import org.drftpd.common.util.ConfigUpgradeCheck.Level;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -123,6 +124,27 @@ public class ConfigUpgradeCheckTest {
     }
 
     @Test
+    public void directivesAreReadAsTheMasterDoes() throws IOException {
+        write("perms.conf.dist", "upload         *   *", "renameown      *   *");
+        // no escapes, and the name in any case
+        write("perms.conf", "Upload /a\\users/* *", "#renameown * *");
+        assertEquals(List.of(), run());
+    }
+
+    @Test
+    public void aLinkedDirectoryIsChecked(@TempDir Path elsewhere) throws IOException {
+        write("master.conf.dist", "a=1");
+        Files.writeString(elsewhere.resolve("irc.conf.dist"), "a=1\nb=2\n");
+        Files.writeString(elsewhere.resolve("irc.conf"), "a=1\n");
+        try {
+            Files.createSymbolicLink(_config.resolve("plugins"), elsewhere);
+        } catch (IOException | UnsupportedOperationException e) {
+            Assumptions.abort("no symbolic links here: " + e);
+        }
+        assertEquals(List.of("b=2"), only(Level.WARN, "plugins/irc.conf"));
+    }
+
+    @Test
     public void aFileThatCannotBeLoaded() throws IOException {
         write("master.conf.dist", "a=1");
         write("master.conf", "a=d:\\users");
@@ -169,6 +191,11 @@ public class ConfigUpgradeCheckTest {
         List<Finding> findings = run();
         assertEquals(Level.FAIL, findings.get(0).level());
         assertTrue(findings.get(0).message().contains("line 1"), findings.toString());
+
+        write("commands/ftp/core.conf", "SITE HELP {", "class Help");
+        only(Level.FAIL, "commands/ftp/core.conf");
+        write("commands/ftp/core.conf", "SITE HELP {", "class", "}");
+        only(Level.FAIL, "commands/ftp/core.conf");
     }
 
     @Test
