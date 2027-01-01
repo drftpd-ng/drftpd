@@ -1488,6 +1488,8 @@ org.drftpd was searched.
 The reflections and javassist libraries are no longer in lib. A plugin that uses them has to bring them.
 The same goes for commons-io and commons-net. DrFTPD itself does not use them.
 
+The class org.drftpd.master.util.Crypt is gone, DrFTPD did not use it.
+
 Events: the org.bushe EventBus library (eventbus-1.4.jar) is no longer shipped, DrFTPD has its own event
 bus. Only the imports change:
 

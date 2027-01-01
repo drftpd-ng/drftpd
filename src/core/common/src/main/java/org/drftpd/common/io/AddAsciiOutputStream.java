@@ -1,10 +1,10 @@
 /*
  * This file is part of DrFTPD, Distributed FTP Daemon.
  *
- * DrFTPD is free software; you can redistribute it and/or
- * modify it under the terms of the GNU General Public License
- * as published by the Free Software Foundation; either version 2
- * of the License, or (at your option) any later version.
+ * DrFTPD is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 3 of the License, or
+ * (at your option) any later version.
  *
  * DrFTPD is distributed in the hope that it will be useful,
  * but WITHOUT ANY WARRANTY; without even the implied warranty of
@@ -12,54 +12,70 @@
  * GNU General Public License for more details.
  *
  * You should have received a copy of the GNU General Public License
- * along with DrFTPD; if not, write to the Free Software
- * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
+ * along with DrFTPD.  If not, see <https://www.gnu.org/licenses/>.
  */
 package org.drftpd.common.io;
 
 import java.io.IOException;
 import java.io.OutputStream;
+import java.util.Objects;
 
 /**
- * AddAsciiOutputStream that ensures that there's an \r before every \n.
- *
- * @author <a href="mailto:rana_b@yahoo.com">Rana Bhattacharyya</a>
- * @version $Id$
+ * Passes bytes on to another stream, adding a CR before each LF that does not
+ * already follow a CR. The replies to an FTP client go through it.
  */
 public class AddAsciiOutputStream extends OutputStream {
-    private final OutputStream _out;
 
-    private boolean _lastWasCarriageReturn = false;
+    private final OutputStream out;
 
-    /**
-     * Constructor.
-     *
-     * @param os {@code java.io.OutputStream} to be filtered.
-     */
-    public AddAsciiOutputStream(OutputStream os) {
-        _out = os;
+    // Whether the last byte written was a CR
+    private boolean lastWasCr;
+
+    public AddAsciiOutputStream(OutputStream out) {
+        this.out = out;
     }
 
-    /**
-     * Write a single byte. ASCII characters are defined to be the lower half of
-     * an eight-bit code set (i.e., the most significant bit is zero). Change
-     * "\n" to "\r\n".
-     */
-    public void write(int i) throws IOException {
-        if ((i == '\n') && !_lastWasCarriageReturn) {
-            _out.write('\r');
+    @Override
+    public void write(int b) throws IOException {
+        // Only the low eight bits of the value are written
+        byte value = (byte) b;
+        if (value == '\n' && !lastWasCr) {
+            out.write('\r');
         }
-
-        _lastWasCarriageReturn = i == '\r';
-
-        _out.write(i);
+        out.write(b);
+        lastWasCr = value == '\r';
     }
 
-    public void close() throws IOException {
-        _out.close();
+    @Override
+    public void write(byte[] b, int off, int len) throws IOException {
+        Objects.checkFromIndexSize(off, len, b.length);
+
+        int end = off + len;
+        // Start of the bytes that are not yet passed on
+        int start = off;
+        for (int i = off; i < end; i++) {
+            if (b[i] == '\n' && !lastWasCr) {
+                if (i > start) {
+                    out.write(b, start, i - start);
+                }
+                out.write('\r');
+                // The LF itself goes out with the next run
+                start = i;
+            }
+            lastWasCr = b[i] == '\r';
+        }
+        if (end > start) {
+            out.write(b, start, end - start);
+        }
     }
 
+    @Override
     public void flush() throws IOException {
-        _out.flush();
+        out.flush();
+    }
+
+    @Override
+    public void close() throws IOException {
+        out.close();
     }
 }
