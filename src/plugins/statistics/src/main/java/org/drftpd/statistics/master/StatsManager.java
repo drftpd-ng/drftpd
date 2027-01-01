@@ -157,7 +157,7 @@ public class StatsManager implements PluginInterface {
      * @param userName the user who uploaded the file
      * @param fileSize size of the file
      * @param xferTime transfer time of the upload
-     * @param uploadTime when the file was uploaded (its last modified time), to only take the upload
+     * @param uploadTime when the file was uploaded, to only take the upload
      *                   back from the stats periods it was counted in
      */
     public void revokeUpload(DirectoryHandle dir, String userName, long fileSize, long xferTime, long uploadTime)

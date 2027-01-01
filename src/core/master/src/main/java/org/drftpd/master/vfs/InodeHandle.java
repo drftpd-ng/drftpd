@@ -345,10 +345,10 @@ public abstract class InodeHandle implements InodeHandleInterface, Comparable<In
     }
 
     /**
-     * When this was uploaded, for the statistics: the modification time, unless MFMT set it to before the upload.
+     * When this was uploaded, for the statistics. A file has its own, which MFMT does not change.
      */
     public long uploadTime() throws FileNotFoundException {
-        return Math.max(lastModified(), creationTime());
+        return lastModified();
     }
 
     public long creationTime() throws FileNotFoundException {

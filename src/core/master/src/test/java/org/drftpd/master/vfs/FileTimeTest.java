@@ -311,6 +311,13 @@ public class FileTimeTest {
         assertEquals(213, run("MFMT", "20010101000000 my file.nfo").getCode());
         assertTrue(file.lastModified() < uploaded);
         assertEquals(uploaded, file.uploadTime());
+        // an upload of long ago does not count as one of today when its time is set to now
+        file.getInode().setCreationTime(1_000_000_000_000L);
+        file.setXfertime(5_000L);
+        file.setLastModified(System.currentTimeMillis());
+        assertEquals(1_000_000_005_000L, file.uploadTime());
+        file.getInode().setCreationTime(uploaded);
+        file.setXfertime(0L);
 
         file.renameToUnchecked(base.getNonExistentFileHandle("moved.nfo"));
         assertEquals(created, base.creationTime());

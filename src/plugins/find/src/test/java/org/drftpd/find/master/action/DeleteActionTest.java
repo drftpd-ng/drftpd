@@ -165,7 +165,7 @@ public class DeleteActionTest {
         assertEquals(1000L, event.getSize());
         assertEquals(250L, event.getXferTime());
         // not the time of the file, which MFMT can change
-        assertEquals(uploaded, event.getUploadTime());
+        assertEquals(uploaded + 250L, event.getUploadTime());
     }
 
     @Test

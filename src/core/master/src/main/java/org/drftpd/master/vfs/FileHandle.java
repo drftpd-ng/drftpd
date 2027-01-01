@@ -380,6 +380,15 @@ public class FileHandle extends InodeHandle implements FileHandleInterface {
         getInode().setXfertime(x);
     }
 
+    /**
+     * The end of the upload, for the statistics. Not the modification time, which MFMT can set to any time: the
+     * creation time is the start of the upload, or the time on the slave's disk for a remerged file.
+     */
+    @Override
+    public long uploadTime() throws FileNotFoundException {
+        return creationTime() + getXfertime();
+    }
+
     public boolean isUploading() throws FileNotFoundException {
         return getInode().isUploading();
     }

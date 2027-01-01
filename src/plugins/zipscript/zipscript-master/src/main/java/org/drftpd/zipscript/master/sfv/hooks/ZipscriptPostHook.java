@@ -310,8 +310,7 @@ public class ZipscriptPostHook extends SFVTools {
                     response.addComment("checksum mismatch: " + file.getName() + " SLAVE: " + slaveChecksum
                             + " SFV: " + expectedChecksum + " - deleting file");
                     // The uploader got credits and stats for this file when it was uploaded, take them back
-                    GlobalContext.getEventService().publish(new UploadRevokedEvent(dir, file.getName(),
-                            file.getUsername(), file.getSize(), file.getXfertime(), file.lastModified()));
+                    GlobalContext.getEventService().publish(new UploadRevokedEvent(file));
                     GlobalContext.getEventService().publishAsync(new BadFileEvent(file.getUsername(), dir,
                             file.getName(), BadFileReason.BAD_CRC,
                             "SLAVE: " + slaveChecksum + " SFV: " + expectedChecksum));
