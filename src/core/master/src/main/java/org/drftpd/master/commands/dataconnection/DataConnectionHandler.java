@@ -41,6 +41,7 @@ import org.drftpd.master.network.Checksum;
 import org.drftpd.common.network.InetAddressUtils;
 import org.drftpd.common.util.BindAddressList;
 import org.drftpd.master.network.FtpReply;
+import org.drftpd.master.network.Session;
 import org.drftpd.master.network.TransferState;
 import org.drftpd.master.slavemanagement.PassiveAddresses;
 import org.drftpd.master.slavemanagement.RemoteSlave;
@@ -96,6 +97,11 @@ public class DataConnectionHandler extends CommandInterface {
      * (docs/rfc/0007-epsv-address-extension.md). Off by default, so other clients see RFC 2428 replies.
      */
     public static final Key<Boolean> EPSV_ADDRESS = new Key<>(DataConnectionHandler.class, "epsvAddress");
+    /**
+     * Set by "CEPR ON", the command glFTPd uses for the same purpose: every 229 reply to EPSV then names an
+     * address, for file transfers as with EPSV_ADDRESS, and for listings as well. Off by default.
+     */
+    public static final Key<Boolean> CEPR = new Key<>(DataConnectionHandler.class, "cepr");
     private static final Logger logger = LogManager.getLogger(DataConnectionHandler.class);
     private ResourceBundle _bundle;
 
@@ -275,8 +281,9 @@ public class DataConnectionHandler extends CommandInterface {
         return response;
     }
 
-    /** pasv_addr of perms.conf: where clients reach the master's own passive listeners, or null when it is unset. */
-    private static String masterPasvAddr() {
+    /** pasv_addr of perms.conf: where clients reach the master's own passive listeners, or null when it is unset.
+     *  Package-private so tests can replace it. */
+    String masterPasvAddr() {
         try {
             return GlobalContext.getConfig().getPasvAddress();
         } catch (NullPointerException e) {
@@ -591,11 +598,14 @@ public class DataConnectionHandler extends CommandInterface {
      * taken from its pasv_addr or pasv_addr6 (see PassiveAddresses). Other clients are told to use
      * active mode instead, and a refused EPSV keeps the PRET, so the client can fall back without
      * sending it again.
+     * <p>
+     * Clients that sent "CEPR ON" get the same for file transfers, and listings name the master's address too.
      */
     public CommandResponse doEPSV(CommandRequest request) {
         BaseFtpConnection conn = (BaseFtpConnection) request.getSession();
         int controlFamily = InetAddressUtils.getAddressFamily(conn.getControlSocket().getLocalAddress());
-        boolean withAddress = conn.getObjectBoolean(EPSV_ADDRESS);
+        boolean cepr = conn.getObjectBoolean(CEPR);
+        boolean withAddress = cepr || conn.getObjectBoolean(EPSV_ADDRESS);
 
         Integer protocol = null;
         if (request.hasArgument()) {
@@ -634,13 +644,18 @@ public class DataConnectionHandler extends CommandInterface {
             CommandResponse response = new CommandResponse(500,
                     "EPSV can't be used for file transfers on this site, they go directly to a slave");
             response.addComment("Use active mode (EPRT or PORT), or PASV over IPv4.");
-            response.addComment("Clients that support it can send OPTS EPSV ADDRESS ON to get the slave's address.");
+            response.addComment("Clients that support it can send OPTS EPSV ADDRESS ON (or CEPR ON) to get the slave's"
+                    + " address.");
             return response;
         }
 
         if (protocol != null && protocol != controlFamily) {
             // listings come from the master, at the control connection's address
             return new CommandResponse(522, "Network protocol not supported, use (" + controlFamily + ")");
+        }
+
+        if (cepr) {
+            return ceprOnMaster(conn, ts);
         }
 
         PassiveConnection pc;
@@ -669,7 +684,82 @@ public class DataConnectionHandler extends CommandInterface {
     }
 
     /**
-     * EPSV after PRET RETR/STOR, for a client that enabled EPSV ADDRESS: a slave listens like for
+     * EPSV for a listing after "CEPR ON": the master listens as for PASV, and the reply names the address. That is
+     * pasv_addr of perms.conf when it is of the control connection's protocol, else the address that listens.
+     */
+    private CommandResponse ceprOnMaster(BaseFtpConnection conn, TransferState ts) {
+        InetAddress control = conn.getControlSocket().getLocalAddress();
+        String pasvAddr = masterPasvAddr();
+        InetAddress announced = pasvAddr == null ? null : new InetSocketAddress(pasvAddr, 0).getAddress();
+        if (pasvAddr != null && announced == null) {
+            // Leave the PRET in place, as for every refused EPSV, so the client can fall back
+            return new CommandResponse(500, "Address is unresolvable, check pasv_addr setting on the master");
+        }
+        if (announced != null
+                && InetAddressUtils.getAddressFamily(announced) != InetAddressUtils.getAddressFamily(control)) {
+            announced = null;
+        }
+        if (announced == null && conn.getObject(BaseFtpConnection.BOUNCERALLOWED, false)) {
+            // our end of the control connection faces the bouncer: of no use to the client, and not for it to see
+            CommandResponse response = new CommandResponse(500, "EPSV can't name an address for listings through a"
+                    + " bouncer, the master has no pasv_addr of this protocol");
+            response.addComment("Use active mode (EPRT or PORT), or send CEPR OFF.");
+            return response;
+        }
+        InetSocketAddress address;
+        PassiveConnection pc;
+        try {
+            InetAddress bindIP = masterPasvBindIP(dataBindIPs(), control, announced);
+            pc = listenOnMaster(conn, ts, bindIP);
+            address = new InetSocketAddress(announced != null ? announced : masterPassiveAddress(bindIP, control),
+                    pc.getLocalPort());
+        } catch (IOException e) {
+            reset(conn);
+            return new CommandResponse(500, e.getMessage());
+        }
+        ts.setPasv(true);
+        ts.setLocalPassiveConnection(pc);
+        // the last data connection command wins: the listing must use this listener, not an earlier EPRT/PORT
+        ts.setPortAddress(null);
+        logger.debug("EPSV listening at {} for a local transfer", address);
+        return new CommandResponse(229, InetAddressUtils.formatEpsvReply(address));
+    }
+
+    /** master.data.ip. Package-private so tests can replace it. */
+    BindAddressList dataBindIPs() {
+        return Master.getDataBindIPs();
+    }
+
+    /** The master's own listener for a listing. Package-private so tests can replace it. */
+    PassiveConnection listenOnMaster(BaseFtpConnection conn, TransferState ts, InetAddress bindIP)
+            throws IOException {
+        return new PassiveConnection(ts.getSendFilesEncrypted() ? conn.getGlobalContext().getSSLContext() : null,
+                conn.getGlobalContext().getPortRange(), false, bindIP);
+    }
+
+    /**
+     * <code>CEPR [&lt;SP&gt; ON | OFF] &lt;CRLF&gt;</code><br>
+     * <p>
+     * Custom Extended Passive Reply, a command of glFTPd: with ON the client asks for the address in every 229
+     * reply to EPSV, with OFF it gets RFC 2428 replies again. Without an argument the reply is the current state.
+     * For the rest of the session, independent of OPTS EPSV ADDRESS. Accepted before and after login.
+     */
+    public CommandResponse doCEPR(CommandRequest request) {
+        Session session = request.getSession();
+        String arg = request.hasArgument() ? request.getArgument().trim() : "";
+        if (arg.isEmpty()) {
+            return new CommandResponse(200, "CEPR is " + (session.getObjectBoolean(CEPR) ? "ON" : "OFF"));
+        }
+        boolean on = arg.equalsIgnoreCase("ON");
+        if (!on && !arg.equalsIgnoreCase("OFF")) {
+            return new CommandResponse(501, "Syntax: CEPR [ON|OFF]");
+        }
+        session.setObject(CEPR, on);
+        return new CommandResponse(200, on ? "CEPR enabled" : "CEPR disabled");
+    }
+
+    /**
+     * EPSV after PRET RETR/STOR, for a client that enabled EPSV ADDRESS or CEPR: a slave listens like for
      * PASV, and the reply names it. Errors keep the PRET (RFC 0007), so the client can retry or
      * fall back to active mode.
      *
@@ -1078,6 +1168,9 @@ public class DataConnectionHandler extends CommandInterface {
         if ("doEPSV".equals(method)) {
             // EPSV ADDRESS: docs/rfc/0007-epsv-address-extension.md, enabled with OPTS (see Misc)
             return new String[]{"EPSV", "EPSV ADDRESS"};
+        }
+        if ("doCEPR".equals(method)) {
+            return new String[]{"CEPR"};
         }
         return null;
     }

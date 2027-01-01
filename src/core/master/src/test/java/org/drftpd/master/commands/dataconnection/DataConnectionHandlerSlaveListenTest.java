@@ -282,6 +282,31 @@ public class DataConnectionHandlerSlaveListenTest {
         _conn.setObject(DataConnectionHandler.EPSV_ADDRESS, true);
     }
 
+    @Test
+    public void ceprNamesTheSlaveLikeEpsvAddress() {
+        _selected = new ListeningSlave("slave6", "192.0.2.30", "2001:db8::20");
+        _conn.setObject(DataConnectionHandler.CEPR, true);
+        assertCode(200, send("PRET", "RETR file.bin"));
+        CommandResponse r = send("EPSV", "2");
+        assertCode(229, r);
+        assertEquals("Entering Extended Passive Mode (|2|2001:db8::20|7001|)", r.getMessage());
+        assertSame(_selected, ts().getTransferSlave());
+        // no "1" or "2": the protocol of the control connection, here IPv4
+        r = send("EPSV", null);
+        assertCode(229, r);
+        assertTrue(r.getMessage().contains("(|1|192.0.2.30|"), r.getMessage());
+    }
+
+    @Test
+    public void afterCeprOffAFileTransferIsRefusedAgain() {
+        _conn.setObject(DataConnectionHandler.CEPR, false);
+        assertCode(200, send("PRET", "RETR file.bin"));
+        CommandResponse r = send("EPSV", null);
+        assertCode(500, r);
+        assertTrue(r.getComment().toString().contains("CEPR ON"), r.getComment().toString());
+        assertTrue(ts().isPreTransfer());
+    }
+
     private TransferState ts() {
         return _conn.getTransferState();
     }
