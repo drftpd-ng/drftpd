@@ -990,6 +990,17 @@ to configure.
 - This is looser than the cleaning of the versions in SITE SLAVES MORE (ASCII letters, digits and a few
   signs, 64 characters), which only ever holds version strings.
 
+### TLS: the server name sent by a client is ignored (5.0)
+
+A TLS client can send the name of the server it wants (server_name, SNI). Some FTP clients send the
+address they connect to instead, and Java refuses the connection if that is an IPv6 address: "Illegal
+server name" in the log of the master, "alert illegal parameter" in the client. The master and the
+slaves now ignore that name. DrFTPD never used it: it has one key for all names.
+
+- Nothing to set. Certificates, protocols and ciphers are not affected.
+- Compatibility: this uses the Java setting jdk.tls.server.disableExtensions. Extensions that you set
+  there yourself with -D stay ignored, server_name is added to them.
+
 ### TLS on FXP data connections is encrypted, not authenticated (5.0)
 
 Nothing changes; this only writes down how DrFTPD already behaves (issue #756).
