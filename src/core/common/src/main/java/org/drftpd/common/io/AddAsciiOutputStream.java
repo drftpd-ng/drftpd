@@ -22,7 +22,7 @@ import java.util.Objects;
 
 /**
  * Passes bytes on to another stream, adding a CR before each LF that does not
- * already follow a CR. Used for FTP ASCII transfers.
+ * already follow a CR. The replies to an FTP client go through it.
  */
 public class AddAsciiOutputStream extends OutputStream {
 

@@ -27,7 +27,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
-/** ASCII transfers: each line end goes out as CR LF */
+/** Each line end goes out as CR LF */
 public class AddAsciiOutputStreamTest {
 
     /** Counts flush() and close(), to see what is passed on */
