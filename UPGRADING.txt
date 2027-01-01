@@ -664,7 +664,8 @@ search.timeout and tag.x; in autonuke.conf, x.imdb.search.
   merged with the waiting item (it used to be read twice); NFOs are now read before name searches,
   and at most 1000 name searches wait in the queue (more are dropped, logged at DEBUG).
 - Compatibility: an NFO is queued when its upload starts, as before, and again when the upload is done,
-  so one that was read while still empty is now read again. A movie already found is not fetched or announced twice.
+  so one that was read while still empty is now read again. A movie already found is not
+  fetched or announced twice.
 - Compatibility: after an NFO upload the announce waits up to 120 s (was 20 s) while the NFO of
   that directory is still queued or being read. An NFO that confirms the id found by search is not
   announced a second time.
