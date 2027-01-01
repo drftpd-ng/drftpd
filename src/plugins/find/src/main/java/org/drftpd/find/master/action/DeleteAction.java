@@ -62,7 +62,7 @@ public class DeleteAction implements ActionInterface {
             if (inode.isFile() && !NukeUtils.isInNukedDirectory(inode.getParent())) {
                 FileHandle file = (FileHandle) inode;
                 revoked = new UploadRevokedEvent(file.getParent(), file.getName(), file.getUsername(),
-                        file.getSize(), file.getXfertime(), file.lastModified());
+                        file.getSize(), file.getXfertime(), file.uploadTime());
             }
 
             try {

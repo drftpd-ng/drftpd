@@ -149,7 +149,7 @@ public class DeleteActionTest {
     @Test
     void deletingAFileRevokesTheUploadOnce() throws Exception {
         DirectoryHandle release = _base.createDirectoryUnchecked("rel", "drftpd", "drftpd");
-        upload(release, "a.rar", "racer");
+        long uploaded = upload(release, "a.rar", "racer").creationTime();
         _users.add("racer");
         DeleteAction action = new DeleteAction();
 
@@ -164,7 +164,8 @@ public class DeleteActionTest {
         assertEquals("racer", event.getUsername());
         assertEquals(1000L, event.getSize());
         assertEquals(250L, event.getXferTime());
-        assertEquals(1_600_000_000_000L, event.getUploadTime());
+        // not the time of the file, which MFMT can change
+        assertEquals(uploaded, event.getUploadTime());
     }
 
     @Test

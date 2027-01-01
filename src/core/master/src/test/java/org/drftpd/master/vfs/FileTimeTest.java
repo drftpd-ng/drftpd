@@ -303,6 +303,25 @@ public class FileTimeTest {
     }
 
     @Test
+    public void theUploadTimeAndTheAgeOfTheDirectoryStay() throws Exception {
+        DirectoryHandle base = new DirectoryHandle(BASE);
+        FileHandle file = base.getFileUnchecked("my file.nfo");
+        long uploaded = file.uploadTime();
+        long created = base.creationTime();
+        assertEquals(213, run("MFMT", "20010101000000 my file.nfo").getCode());
+        assertTrue(file.lastModified() < uploaded);
+        assertEquals(uploaded, file.uploadTime());
+
+        file.renameToUnchecked(base.getNonExistentFileHandle("moved.nfo"));
+        assertEquals(created, base.creationTime());
+        DirectoryHandle dir = base.getDirectoryUnchecked("dir");
+        long dirCreated = dir.creationTime();
+        base.getFileUnchecked("moved.nfo").renameToUnchecked(dir.getNonExistentFileHandle("moved.nfo"));
+        assertTrue(dir.creationTime() >= Math.min(dirCreated, uploaded), "the directory looks older than the upload");
+        assertEquals(uploaded, dir.getFileUnchecked("moved.nfo").uploadTime());
+    }
+
+    @Test
     public void featFollowsPermsConf() throws Exception {
         assertArrayEquals(new String[]{"MFMT"}, feat("doMFMT"));
         assertNull(feat("doMKD"));

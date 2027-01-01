@@ -1633,9 +1633,8 @@ MFMT works on files only, not on directories or links, and not on a file that is
 - Only the master keeps the new time. The file on the disks of the slaves keeps its own, and a remerge does not
   change what the master has. If the master loses the file and a remerge finds it again, it gets the time
   from the disk.
-- Give these permissions only to users you trust, other parts of DrFTPD use the time of a file. An upload with an
-  older time stays in the day, week and month statistics when it is deleted (the credits are taken back). When
-  a file with an old time is renamed or moved, the directory it goes to gets an old creation time as well,
-  and autofreespace, archive and SITE NEW use that one.
+- The time of the upload is kept apart, and MFMT does not change it: a deleted upload is still taken back from the
+  day, week and month statistics, and the age of the directory stays the same for autofreespace, archive and
+  SITE NEW. The race time in the announces of the zipscript does use the time of the files.
 
 Compatibility: nothing changes until you add one of these lines to perms.conf.

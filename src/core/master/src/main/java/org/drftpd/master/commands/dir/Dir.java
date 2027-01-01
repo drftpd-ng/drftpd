@@ -134,7 +134,7 @@ public class Dir extends CommandInterface {
         response.setObject(USERNAME, victim.getUsername());
         response.setObject(ISFILE, victim.isFile());
         response.setObject(XFERTIME, victim.isFile() ? ((FileHandle) victim).getXfertime() : 0L);
-        response.setObject(LASTMODIFIED, victim.lastModified());
+        response.setObject(LASTMODIFIED, victim.uploadTime());
     }
 
     /**

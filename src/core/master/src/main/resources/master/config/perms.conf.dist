@@ -50,8 +50,7 @@ rename         *   =siteop
 
 # Who may change the time of a file with MFMT: filetimeown for the user's own files,
 #  filetime for the files of others. Without a line nobody may, and FEAT does not list MFMT.
-# Only for users you trust: the time of a file decides, for example, from which day, week
-#  and month statistics a deleted upload is taken back. See UPGRADING.txt.
+# See UPGRADING.txt.
 #filetimeown    *   =siteop
 #filetime       *   =siteop
 
