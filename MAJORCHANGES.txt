@@ -225,9 +225,9 @@
   default changes. See UPGRADING.txt.
 * Slaves send their DrFTPD and Java versions when they connect. SITE SLAVES MORE (and the IRC
   "slave <name> more" command) shows them, "unknown" for a slave older than this change, and the
-  master log warns when a slave runs another DrFTPD version than the master. Mixed versions still
-  connect both ways (4.0.x or older 5.0 slaves to this master and the reverse): an old slave shows
-  "unknown", an old master ignores the new fields. SITE SLAVES MORE used to answer "No slaves are currently
+  master log warns when a slave runs another DrFTPD version than the master. A 4.0.x slave can't
+  connect to a 5.0 master: it does not have the SRR plugin. Upgrade the slaves together with the master. An old
+  master ignores the new fields. SITE SLAVES MORE used to answer "No slaves are currently
   loaded" (it took "more" as a slave name prefix); it now lists the slaves. See UPGRADING.txt.
 * Slaves only accept the classes of the master/slave protocol from the master connection (a Java
   deserialization filter); anything else ends the connection with an ERROR naming the class. Older
