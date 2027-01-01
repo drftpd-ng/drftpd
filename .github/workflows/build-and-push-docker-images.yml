@@ -66,7 +66,9 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build
+      # Without a target only the last stage of the Dockerfile (the slave) is built. Both images are built
+      # before one is pushed, and a manual run tests both.
+      - name: Build master
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
@@ -75,6 +77,18 @@ jobs:
           push: false
           cache-from: type=gha
           cache-to: type=gha,mode=max
+          target: drftpd-master
+
+      - name: Build slave
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: 'drftpd-source/Dockerfile'
+          platforms: linux/amd64,linux/arm64
+          push: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          target: drftpd-slave
 
       - name: Push master
         if: github.event_name == 'push'
