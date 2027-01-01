@@ -344,6 +344,8 @@
   way round. A release does not stop the jobs of another one whose name starts the same.
 * speedtest: a path in speedtest.conf no longer matches a directory whose name only starts the same, so
   uploads to /SPEEDTEST2 are not deleted because of path.1=/SPEEDTEST. See UPGRADING.txt.
+* New FTP command MFMT: changes the time of a file on the site (the time is UTC). Off by default: it needs
+  filetime or filetimeown lines in perms.conf, and FEAT lists it only then. See UPGRADING.txt.
 * The name and version an FTP client gives with CLNT are now kept for its session: logged once per login in
   master.log, available as ${client} in the SITE WHO and SWHO themes only, and announced to the sysops on IRC
   when CLIENT is turned on in sysop.conf (off by default). It is whatever the client claims. CLNT is now

@@ -18,10 +18,14 @@ package org.drftpd.master.vfs;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.drftpd.common.io.PermissionDeniedException;
 import org.drftpd.master.exceptions.NoAvailableSlaveException;
 import org.drftpd.master.exceptions.SlaveResponseTimeoutException;
 import org.drftpd.master.exceptions.SlaveUnavailableException;
 import org.drftpd.master.slavemanagement.RemoteSlave;
+import org.drftpd.master.usermanager.User;
+import org.drftpd.master.vfs.perms.PathPermissionDeniedException;
+import org.drftpd.master.vfs.perms.PermissionDecision;
 import org.drftpd.slave.exceptions.ObjectNotFoundException;
 
 import java.io.FileNotFoundException;
@@ -443,6 +447,28 @@ public class FileHandle extends InodeHandle implements FileHandleInterface {
     public void setSize(long size) throws FileNotFoundException {
         getInode().setSize(size);
         getInode().commit();
+    }
+
+    /**
+     * Checks if the user may change the modification time of this file: hidden path, then 'filetimeown' for the
+     * owner or 'filetime' for the others (perms.conf). Without a matching line nobody may.
+     *
+     * @throws FileNotFoundException     if it doesn't exist or is hidden from the user.
+     * @throws PermissionDeniedException if the user is not allowed to change the time.
+     */
+    public void checkFileTimePermission(User user) throws FileNotFoundException, PermissionDeniedException {
+        if (user == null) {
+            throw new PermissionDeniedException("User cannot be null");
+        }
+
+        checkHiddenPath(this, user);
+
+        // filetimeown > filetime, as for deleteown and renameown
+        String type = user.getName().equals(getUsername()) ? "filetimeown" : "filetime";
+        PermissionDecision decision = getVFSPermissions().checkPathPermissionDecision(type, user, this);
+        if (!decision.allowed()) {
+            throw new PathPermissionDeniedException("You are not allowed to change the time of " + getPath(), decision);
+        }
     }
 
     @Override

@@ -48,6 +48,13 @@ delete         *   =siteop
 renameown      *   *
 rename         *   =siteop
 
+# Who may change the time of a file with MFMT: filetimeown for the user's own files,
+#  filetime for the files of others. Without a line nobody may, and FEAT does not list MFMT.
+# Only for users you trust: the time of a file decides, for example, from which day, week
+#  and month statistics a deleted upload is taken back. See UPGRADING.txt.
+#filetimeown    *   =siteop
+#filetime       *   =siteop
+
 # Where SITE WIPE (and SITE FIND -wipe) may be used. Who may use the
 #  command at all is set in the commands config ("site wipe" perms).
 # The first matching line wins. If no wipe line matches a path, wiping is
@@ -251,6 +258,8 @@ pre	/pre/* =siteop
 # deleteownex - Delete Own Permission                                                              #
 # renameex    - Rename Permission                                                                  #
 # renameownex - Rename Own Permission                                                              #
+# filetimeex  - File Time Permission (MFMT)                                                        #
+# filetimeownex - File Time Own Permission (MFMT)                                                  #
 # privpathex  - Private Path Permission                                                            #
 # wipeex      - Wipe Permission                                                                    #
 #                                                                                                  #
@@ -264,7 +273,8 @@ pre	/pre/* =siteop
 # Optional reason shown to the FTP client when a line denies an action.
 # Works on the makedir, upload, download, delete, deleteown, rename, renameown
 #  and wipe lines and their 'ex' variants (not on privpath, a hidden path stays
-#  hidden). Exact syntax, always at the end of the line, after the groups:
+#  hidden), and on filetime and filetimeown lines.
+#  Exact syntax, always at the end of the line, after the groups:
 #    reason="<text>"   the quotes close at the end of the line
 #    reason=<word>     a single word, the last token of the line
 #  No word of the text may start with % * - = or ! (they would be read as
