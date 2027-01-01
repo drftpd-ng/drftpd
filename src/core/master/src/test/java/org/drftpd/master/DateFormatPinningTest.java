@@ -245,12 +245,13 @@ public class DateFormatPinningTest {
     }
 
     @Test
-    void mdtmMatchesLegacy() throws Exception {
+    void mdtmIsUtcWithPlainDigits() throws Exception {
         forEachScenario(cl -> {
             Object f = field(cl, DIR, "DATE_FMT");
-            SimpleDateFormat legacy = new SimpleDateFormat("yyyyMMddHHmmss.SSS");
+            SimpleDateFormat expected = new SimpleDateFormat("yyyyMMddHHmmss.SSS", Locale.ROOT);
+            expected.setTimeZone(TimeZone.getTimeZone("UTC"));
             for (long t : fixedInstants()) {
-                assertEquals(legacy.format(new Date(t)), format(f, t), "t=" + t);
+                assertEquals(expected.format(new Date(t)), format(f, t), "t=" + t);
             }
         });
     }
@@ -312,25 +313,25 @@ public class DateFormatPinningTest {
     @Test
     void literalSamplesParisAndNewYork() throws Exception {
         for (Locale locale : List.of(Locale.ENGLISH, Locale.FRANCE, Locale.GERMANY, Locale.ROOT)) {
-            // MLST is always GMT, everything else uses the default zone
+            // MLST and MDTM are always GMT, everything else uses the default zone
             withDefaults(locale, "Europe/Paris", cl -> {
-                literals(cl, utc("2023-12-31T23:30:00.000Z"), "20231231233000.000", "20240101003000.000",
+                literals(cl, utc("2023-12-31T23:30:00.000Z"), "20231231233000.000", "20231231233000.000",
                         "Mon Jan 1 00:30:00 2024", "20240101-003000", "Jan  1 00:30:00 2024");
                 // Paris spring forward: 01:00Z becomes 03:00 local
-                literals(cl, utc("2024-03-31T01:00:00.000Z"), "20240331010000.000", "20240331030000.000",
+                literals(cl, utc("2024-03-31T01:00:00.000Z"), "20240331010000.000", "20240331010000.000",
                         "Sun Mar 31 03:00:00 2024", "20240331-030000", "Mar 31 03:00:00 2024");
                 // Paris fall back: 01:30Z is 02:30 local (second occurrence)
-                literals(cl, utc("2024-10-27T01:30:00.000Z"), "20241027013000.000", "20241027023000.000",
+                literals(cl, utc("2024-10-27T01:30:00.000Z"), "20241027013000.000", "20241027013000.000",
                         "Sun Oct 27 02:30:00 2024", "20241027-023000", "Oct 27 02:30:00 2024");
             });
             withDefaults(locale, "America/New_York", cl -> {
-                literals(cl, utc("2024-01-01T04:59:59.999Z"), "20240101045959.999", "20231231235959.999",
+                literals(cl, utc("2024-01-01T04:59:59.999Z"), "20240101045959.999", "20240101045959.999",
                         "Sun Dec 31 23:59:59 2023", "20231231-235959", "Dec 31 23:59:59 2023");
                 // New York spring forward: 07:00Z becomes 03:00 EDT
-                literals(cl, utc("2024-03-10T07:00:00.000Z"), "20240310070000.000", "20240310030000.000",
+                literals(cl, utc("2024-03-10T07:00:00.000Z"), "20240310070000.000", "20240310070000.000",
                         "Sun Mar 10 03:00:00 2024", "20240310-030000", "Mar 10 03:00:00 2024");
                 // New York fall back: 06:30Z is 01:30 EST (second occurrence)
-                literals(cl, utc("2024-11-03T06:30:00.000Z"), "20241103063000.000", "20241103013000.000",
+                literals(cl, utc("2024-11-03T06:30:00.000Z"), "20241103063000.000", "20241103063000.000",
                         "Sun Nov 3 01:30:00 2024", "20241103-013000", "Nov  3 01:30:00 2024");
             });
         }

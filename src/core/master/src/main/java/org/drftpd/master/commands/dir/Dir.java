@@ -22,7 +22,6 @@ import org.drftpd.common.dynamicdata.Key;
 import org.drftpd.common.io.PermissionDeniedException;
 import org.drftpd.common.util.Bytes;
 import org.drftpd.master.GlobalContext;
-import org.drftpd.master.util.LegacyDateTimeFormatter;
 import org.drftpd.master.commands.*;
 import org.drftpd.master.event.DirectoryFtpEvent;
 import org.drftpd.master.exceptions.NoAvailableSlaveException;
@@ -34,7 +33,9 @@ import org.drftpd.slave.exceptions.FileExistsException;
 
 import java.io.FileNotFoundException;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
+import java.util.Locale;
 import java.util.StringTokenizer;
 
 
@@ -57,9 +58,21 @@ public class Dir extends CommandInterface {
     public static final Key<Long> LASTMODIFIED = new Key<>(Dir.class, "lastModified");
     public static final Key<Boolean> WIPE_RECURSIVE = new Key<>(Dir.class, "wipe_recursive");
     public static final Key<String> WIPE_PATH = new Key<>(Dir.class, "wipe_path");
-    private static final DateTimeFormatter DATE_FMT = LegacyDateTimeFormatter.ofPattern(
-            "yyyyMMddHHmmss.SSS");
+    // RFC 3659: always UTC, whatever the time zone and language of the host, as for MLST and MLSD
+    private static final DateTimeFormatter DATE_FMT = DateTimeFormatter.ofPattern(
+            "uuuuMMddHHmmss.SSS", Locale.ROOT).withZone(ZoneOffset.UTC);
     private static final Logger logger = LogManager.getLogger(Dir.class);
+
+    /** FEAT lists SIZE and MDTM, so that clients that trust FEAT use them (RFC 3659). */
+    @Override
+    public void initialize(String method, String pluginName, StandardCommandManager cManager) {
+        super.initialize(method, pluginName, cManager);
+        _featReplies = switch (method) {
+            case "doSIZE" -> new String[]{"SIZE"};
+            case "doMDTM" -> new String[]{"MDTM"};
+            default -> null;
+        };
+    }
 
     /**
      * {@code CDUP <CRLF>}<br>
