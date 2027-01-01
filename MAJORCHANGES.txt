@@ -1,4 +1,6 @@
 ==== 5.0
+* DrFTPD 5.0 is licensed under the GNU GPL, version 3 or any later version (see LICENSE.txt). It was version 2 or
+  any later version. Nothing changes for running a site. 4.x stays under version 2 or later. See UPGRADING.txt.
 * The sitebot announces the info of an MP3 or FLAC release only once when none of its files has a usable tag. It
   did so again each time somebody entered or listed the directory. Also in 4.0.18.
 * Zipscript: an .sfv whose upload does not get any data no longer keeps everybody else waiting. After 5 seconds
