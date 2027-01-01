@@ -1598,6 +1598,15 @@ affected.
 LIST and MLSD send names with accents back with the bytes the client used. Before, they were converted to UTF-8
 once more. If you set up a client to undo that, put it back to its normal setting.
 
+### Bouncers: IDNT with an IPv6 address (5.0)
+
+A bouncer listed in bouncer_ips tells the address of the client with IDNT ident@address:hostname. The address
+can now be an IPv6 address, with brackets or without: ident@[2001:db8::1]:host.example.com. Without a host name
+the bouncer can send the address twice. Before, the address was cut at its first colon.
+
+Compatibility: nothing changes for IPv4 addresses and host names. IDNT with an empty or broken address is now
+refused with 501. Users who log in through the bouncer over IPv6 need an IP mask for their IPv6 address.
+
 ### Language of the replies and of the IRC bot (5.0)
 
 theme.language in master.conf is english (default), german or french. When it is missing, for example with your
