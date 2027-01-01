@@ -31,6 +31,7 @@ import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.util.Properties;
 
@@ -161,6 +162,14 @@ public class DataConnectionHandlerCeprTest {
         _control = "2001:db8::1";
         _pasvAddr = "2001:db8::9";
         assertNames("|2|2001:db8::9|", epsvForListing(null));
+    }
+
+    @Test
+    public void listingUsesTheListenerAndNotAnEarlierEprt() {
+        cepr("ON");
+        _conn.getTransferState().setPortAddress(new InetSocketAddress(InetAddress.ofLiteral("2001:db8::7"), 5000));
+        assertNames("|2|2001:db8::1|", epsvForListing(null));
+        assertFalse(_conn.getTransferState().isPort());
     }
 
     @Test

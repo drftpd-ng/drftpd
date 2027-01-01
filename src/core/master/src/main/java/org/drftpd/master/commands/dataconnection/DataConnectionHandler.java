@@ -719,6 +719,8 @@ public class DataConnectionHandler extends CommandInterface {
         }
         ts.setPasv(true);
         ts.setLocalPassiveConnection(pc);
+        // the last data connection command wins: the listing must use this listener, not an earlier EPRT/PORT
+        ts.setPortAddress(null);
         logger.debug("EPSV listening at {} for a local transfer", address);
         return new CommandResponse(229, InetAddressUtils.formatEpsvReply(address));
     }
