@@ -61,7 +61,7 @@ Each phase is its own PR. B needs A, and C needs B. A is useful alone.
 
 **Channels.** `channel.N.blowmode=aead` with a `blowkey` of 64 hex characters.
 
-**Private messages.** `SITE SETBLOWFISH aead:<64 hex characters>`, like `cbc:` today. It already requires TLS.
+**Private messages.** `SITE SETBLOWFISH aead:<64 hex characters>`, like `cbc:` today. An `aead:` key is accepted only on FTP, over TLS. The command also works on IRC, where `ServiceCommand.isSecure()` only checks that Blowfish is on, so an AEAD key would be sent in a Blowfish line. Blowfish keys can still be set there.
 
 **Mistakes never lead to weaker encryption.** With `blowfish.enable=true`:
 
@@ -71,6 +71,9 @@ Each phase is its own PR. B needs A, and C needs B. A is useful alone.
 | `aead` with a key that isn't 64 hex characters, or is all zero | The same |
 | The same AEAD key for two channels | The same, for the second one. A line of one channel could otherwise be delivered in the other |
 | `aead` with a key that starts with `cbc:` | The same. Today `cbc:` wins over `blowmode`, which stays so for `ecb` |
+| `SITE SETBLOWFISH` with an AEAD key that a channel of the bot or another user already has | The command is refused and nothing is stored |
+
+`SITE RELOAD` finds the bot already in its channels. A channel that is refused then loses its old key at once, and the bot leaves it. Otherwise announces would go on with the old settings.
 
 The other channels are still joined. Today the bot stops at the first channel without a key and doesn't join those after it. That changes too.
 
@@ -109,6 +112,8 @@ Users get a private key without copying 64 characters.
 1. The user types `/FiSH.aeadkeyx <bot>` in mIRC. The bot answers, with ML-KEM-768 when the client offers it. Only users linked to an FTP user get an answer.
 2. mIRC shows a code of 12 digits.
 3. The user types `SITE IRCKEY confirm <code>` on FTP, over TLS. If it is the code of the bot's key, the key is stored for that user. Until then the bot doesn't use it, and it is dropped after 10 minutes.
+
+`SITE IRCKEY` is refused on IRC, because a code confirmed there would take the same way as the exchange.
 
 **This settles the weak point of any exchange over IRC.** Somebody in the middle, such as the server, can run one exchange with each side. The two codes then differ, and people are asked to compare them by voice. Here the user is already logged in over a second, encrypted connection, and the master compares.
 
@@ -177,8 +182,8 @@ On JDK 25, unit tests and test bed for each phase.
 - **Vectors:** all published ones, as in the check above.
 - **Frames:** changed, cut, too short, wrong alphabet, wrong key, text after the frame, too old, too new, repeated, out of order, own line sent back.
 - **State:** the same line again after a reconnect, after `SITE RELOAD` and after a restart. A 257th session.
-- **Settings:** each row of the table of mistakes, and no line in a weaker mode or in plain text in any of them.
-- **Keys:** DH1080 from a user with an AEAD key, a wrong, late and repeated code, a user who isn't linked. No key in any log file, with debug on.
+- **Settings:** each row of the table of mistakes, and no line in a weaker mode or in plain text in any of them, at the start and after `SITE RELOAD`.
+- **Keys:** DH1080 from a user with an AEAD key, a wrong, late and repeated code, a user who isn't linked. `aead:` keys and `SITE IRCKEY` sent over IRC or FTP without TLS. No key in any log file, with debug on.
 - **Lines:** lengths at the limit with UTF-8 text, short and long host names.
 - **Old behaviour:** the existing Blowfish and DH1080 tests, unchanged.
 - **Real client:** mIRC with ReefCrypt in a real channel on EFnet: announces, commands in the channel and in private, and a CBC channel next to it.
