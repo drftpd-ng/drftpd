@@ -336,6 +336,14 @@ STOR/RETR gets a failed transfer and has to send PASV again.
 - After the upgrade, run SITE FIXSLAVECOUNT / once (from the root directory) to rewrite every
   directory in the new format.
 
+### License: GPL version 3 or later (5.0)
+
+There is nothing to do on a site. 4.x stays under the GPL, version 2 or later.
+
+If you pass on DrFTPD 5.0 or a changed version of it, the terms of the GPL version 3 apply (LICENSE.txt). A plugin
+that you pass on together with DrFTPD 5.0 needs a license that fits the GPL version 3: "GPL version 2 or any later
+version" does, "GPL version 2 only" does not.
+
 ### IPv6: passive transfers with EPSV ADDRESS (5.0)
 
 Clients that support the EPSV ADDRESS extension (docs/rfc/0007-epsv-address-extension.md) can

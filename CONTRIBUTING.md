@@ -43,5 +43,6 @@ problems only show there.
 
 ## License
 
-DrFTPD is licensed under the GNU GPL, see [LICENSE.txt](LICENSE.txt). By contributing, you agree that your work is
-released under the same license.
+DrFTPD 5.0 is licensed under the GNU GPL, version 3 or (at your option) any later version, see
+[LICENSE.txt](LICENSE.txt). DrFTPD 4.x stays under version 2 or later. By contributing, you agree that your work is
+released under the license of the branch it goes into.
