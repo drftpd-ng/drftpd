@@ -39,6 +39,7 @@ import org.drftpd.slave.exceptions.FileExistsException;
 
 import java.io.FileNotFoundException;
 import java.io.IOException;
+import java.net.Inet6Address;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
 import java.util.ResourceBundle;
@@ -82,7 +83,9 @@ public class LoginHandler extends CommandInterface {
     }
 
     /**
-     * Syntax: IDNT ident@ip:dns
+     * Syntax: IDNT ident@ip:dns<br>
+     * An IPv6 address can be in brackets, ident@[ip]:dns, or not. Without a host name a bouncer sends the address
+     * again in place of dns.<br>
      * Returns nothing on success.
      */
     public CommandResponse doIDNT(CommandRequest request) {
@@ -101,7 +104,7 @@ public class LoginHandler extends CommandInterface {
             return StandardCommandManager.genericResponse("RESPONSE_530_ACCESS_DENIED");
         }
 
-        String arg = request.getArgument();
+        String arg = request.hasArgument() ? request.getArgument() : "";
         int pos1 = arg.indexOf('@');
 
         if (pos1 == -1) {
@@ -109,15 +112,15 @@ public class LoginHandler extends CommandInterface {
             return StandardCommandManager.genericResponse("RESPONSE_501_SYNTAX_ERROR");
         }
 
-        int pos2 = arg.indexOf(':', pos1 + 1);
+        String address = idntAddress(arg.substring(pos1 + 1));
 
-        if (pos2 == -1) {
+        if (address == null) {
             request.getSession().setObject(BaseFtpConnection.FAILEDREASON, "IDNT Syntax");
             return StandardCommandManager.genericResponse("RESPONSE_501_SYNTAX_ERROR");
         }
 
         try {
-            request.getSession().setObject(BaseFtpConnection.ADDRESS, InetAddress.getByName(arg.substring(pos1 + 1, pos2)));
+            request.getSession().setObject(BaseFtpConnection.ADDRESS, InetAddress.getByName(address));
             request.getSession().setObject(BaseFtpConnection.IDENT, arg.substring(0, pos1));
         } catch (UnknownHostException e) {
             logger.info("Invalid hostname passed to IDNT", e);
@@ -130,6 +133,48 @@ public class LoginHandler extends CommandInterface {
         // bnc doesn't expect any reply
         request.getSession().setObject(BaseFtpConnection.FAILEDLOGIN, false);
         return null;
+    }
+
+    /**
+     * The address in the "ip:dns" part of an IDNT command. An IPv6 address has colons of its own, so the first colon
+     * only ends an IPv4 address or a host name.
+     *
+     * @return the address, or null if there is none
+     */
+    static String idntAddress(String ipAndDns) {
+        if (ipAndDns.startsWith("[")) {
+            int end = ipAndDns.indexOf("]:");
+            return end > 0 && isIPv6(ipAndDns.substring(1, end)) ? ipAndDns.substring(1, end) : null;
+        }
+        // the address twice, when the bouncer has no host name
+        int half = ipAndDns.length() / 2;
+        if (ipAndDns.length() % 2 == 1 && ipAndDns.charAt(half) == ':'
+                && ipAndDns.substring(0, half).equals(ipAndDns.substring(half + 1)) && isIPv6(ipAndDns.substring(0, half))) {
+            return ipAndDns.substring(0, half);
+        }
+        int last = ipAndDns.lastIndexOf(':');
+        if (last > 0 && isIPv6(ipAndDns.substring(0, last))) {
+            return ipAndDns.substring(0, last);
+        }
+        int first = ipAndDns.indexOf(':');
+        if (first <= 0) {
+            return null;
+        }
+        String address = ipAndDns.substring(0, first);
+        // the start of an IPv6 address that could not be read: "2001" alone would be taken as 0.0.7.209
+        return first != last && address.matches("[0-9a-fA-F]{1,4}") ? null : address;
+    }
+
+    private static boolean isIPv6(String address) {
+        if (address.indexOf(':') == -1 || address.startsWith("[")) {
+            return false;
+        }
+        try {
+            Inet6Address.ofLiteral(address);
+            return true;
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
     }
 
     /**
