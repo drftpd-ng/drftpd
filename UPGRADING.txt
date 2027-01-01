@@ -995,11 +995,15 @@ to configure.
 A TLS client can send the name of the server it wants (server_name, SNI). Some FTP clients send the
 address they connect to instead, and Java refuses the connection if that is an IPv6 address: "Illegal
 server name" in the log of the master, "alert illegal parameter" in the client. The master and the
-slaves now ignore that name. DrFTPD never used it: it has one key for all names.
+slaves now ignore that name.
 
-- Nothing to set. Certificates, protocols and ciphers are not affected.
-- Compatibility: this uses the Java setting jdk.tls.server.disableExtensions. Extensions that you set
-  there yourself with -D stay ignored, server_name is added to them.
+- Nothing to set with one key in the keystore (ssl.keystore.path), which is what genkey.sh makes.
+- Compatibility: with several keys in one keystore, Java used the name to choose the certificate. It no
+  longer does. To keep the choice by name, add this line to master.jvmoptions and slave.jvmoptions
+  (copies of the .dist files); IPv6 addresses as server name are then refused as before:
+    -Djdk.tls.server.disableExtensions=
+- If you already set jdk.tls.server.disableExtensions yourself, DrFTPD leaves it as it is: add
+  server_name to your list to accept those clients.
 
 ### TLS on FXP data connections is encrypted, not authenticated (5.0)
 

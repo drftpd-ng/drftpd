@@ -20,36 +20,26 @@ package org.drftpd.common.network;
  * The name of the server that a TLS client sends when it connects (server_name, RFC 6066).
  * <p>
  * It has to be a host name, but some FTP clients send the address they connect to. Java refuses the
- * connection when that is an IPv6 address ("Illegal server name"). DrFTPD has one key and never looks at
- * the name, so Java is told to ignore it.
+ * connection when that is an IPv6 address ("Illegal server name"), so Java is told to ignore the name.
+ * <p>
+ * Java only needs the name to choose between several keys in one keystore. Whoever has such a keystore can
+ * set the property with -D, see {@link #ignore()}.
  */
 public final class ClientServerName {
 
     /** Setting of Java: TLS extensions that are ignored when Java is the TLS server */
     static final String PROPERTY = "jdk.tls.server.disableExtensions";
 
-    private static final String SERVER_NAME = "server_name";
-
     private ClientServerName() {
     }
 
     /**
-     * Has to be called before the first use of TLS: Java reads the setting once. Extensions that are already
-     * set (with -D) stay ignored too. TLS connections that DrFTPD makes itself are not affected.
+     * Has to be called before the first use of TLS: Java reads the setting once. A value set with -D, even an
+     * empty one, is left as it is. TLS connections that DrFTPD makes itself are not affected.
      */
     public static void ignore() {
-        System.setProperty(PROPERTY, withServerName(System.getProperty(PROPERTY)));
-    }
-
-    static String withServerName(String current) {
-        if (current == null || current.isBlank()) {
-            return SERVER_NAME;
+        if (System.getProperty(PROPERTY) == null) {
+            System.setProperty(PROPERTY, "server_name");
         }
-        for (String extension : current.split(",")) {
-            if (extension.trim().equals(SERVER_NAME)) {
-                return current;
-            }
-        }
-        return current + "," + SERVER_NAME;
     }
 }

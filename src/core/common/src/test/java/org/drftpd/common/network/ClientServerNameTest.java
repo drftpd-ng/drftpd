@@ -39,6 +39,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyStore;
 import java.security.cert.X509Certificate;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 
@@ -50,13 +51,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class ClientServerNameTest {
 
-    @Test
-    void keepsExtensionsThatAreAlreadyIgnored() {
-        assertEquals("server_name", ClientServerName.withServerName(null));
-        assertEquals("server_name", ClientServerName.withServerName(" "));
-        assertEquals("status_request,server_name", ClientServerName.withServerName("status_request"));
-        assertEquals("status_request, server_name", ClientServerName.withServerName("status_request, server_name"));
-    }
+    private static final List<String> REFUSED = List.of("TLSv1.2 ::1 refused", "TLSv1.2 2001:db8::5 refused",
+            "TLSv1.2 127.0.0.1 ok", "TLSv1.2 ftp.example.org ok", "TLSv1.3 ::1 refused",
+            "TLSv1.3 2001:db8::5 refused", "TLSv1.3 127.0.0.1 ok", "TLSv1.3 ftp.example.org ok");
 
     @Test
     @Timeout(90)
@@ -70,19 +67,26 @@ class ClientServerNameTest {
     @Test
     @Timeout(90)
     void javaRefusesAnIPv6AddressByItself() throws Exception {
-        assertEquals(List.of("TLSv1.2 ::1 refused", "TLSv1.2 2001:db8::5 refused", "TLSv1.2 127.0.0.1 ok",
-                "TLSv1.2 ftp.example.org ok", "TLSv1.3 ::1 refused", "TLSv1.3 2001:db8::5 refused",
-                "TLSv1.3 127.0.0.1 ok", "TLSv1.3 ftp.example.org ok"), runServer("default"));
+        assertEquals(REFUSED, runServer("default"));
+    }
+
+    @Test
+    @Timeout(90)
+    void aValueSetByTheOperatorIsKept() throws Exception {
+        assertEquals(REFUSED, runServer("ignore", "-D" + ClientServerName.PROPERTY + "="));
+        assertEquals(REFUSED, runServer("ignore", "-D" + ClientServerName.PROPERTY + "=status_request"));
     }
 
     /** Java reads the setting once, so each case has its own JVM. */
-    private static List<String> runServer(String mode) throws Exception {
+    private static List<String> runServer(String mode, String... jvmOptions) throws Exception {
         Path out = Files.createTempFile("drftpd-server-name", ".txt");
         try {
-            Process proc = new ProcessBuilder(
-                    System.getProperty("java.home") + File.separator + "bin" + File.separator + "java",
-                    "-cp", System.getProperty("java.class.path"), Handshakes.class.getName(), mode,
-                    TlsTestKeys.MASTER_UNNAMED.toString())
+            List<String> cmd = new ArrayList<>();
+            cmd.add(System.getProperty("java.home") + File.separator + "bin" + File.separator + "java");
+            cmd.addAll(List.of(jvmOptions));
+            cmd.addAll(List.of("-cp", System.getProperty("java.class.path"), Handshakes.class.getName(), mode,
+                    TlsTestKeys.MASTER_UNNAMED.toString()));
+            Process proc = new ProcessBuilder(cmd)
                     .redirectError(ProcessBuilder.Redirect.DISCARD).redirectOutput(out.toFile()).start();
             try {
                 assertTrue(proc.waitFor(60, TimeUnit.SECONDS), "timed out");
