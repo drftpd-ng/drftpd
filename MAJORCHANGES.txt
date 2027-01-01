@@ -11,6 +11,9 @@
 * The replies to users and the texts of the IRC bot are also there in German and French: set theme.language in
   master.conf to german or french and use SITE RELOAD. The default stays English, and your own .theme files go
   first. Replies that are not in the theme files stay in English.
+* After an upgrade, SITE DOCTOR upgrade lists the commands and settings that your own configuration files miss
+  compared with the .dist files of the new version. drftpd-config-check.sh (.bat on Windows) does the same before
+  the first start, on the master and on a slave. Neither changes a file. See UPGRADING.txt.
 * Two uploads started at the same time into a directory a slave does not have yet no longer make one
   of them fail with "426 Transfer failed" (mkdirs failed).
 * SITE REMERGE, and a slave that remerges while it is online: deleting or wiping a release meanwhile no longer

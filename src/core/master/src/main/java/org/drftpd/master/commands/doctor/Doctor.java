@@ -66,6 +66,7 @@ public class Doctor extends CommandInterface {
             }
             case "config" -> config(results);
             case "slaves" -> slaves(results);
+            case "upgrade" -> results.addAll(guarded(UpgradeCheck.NAME, () -> UpgradeCheck.run(configDirectory())));
             default -> throw new ImproperUsageException();
         }
         return report(results);
@@ -89,6 +90,11 @@ public class Doctor extends CommandInterface {
         }));
         results.addAll(guarded(TlsCheck.NAME, () -> TlsCheck.run(GlobalContext.getConfig().getMainProperties(),
                 GlobalContext.getGlobalContext().getSSLContext() != null, Instant.now())));
+        results.addAll(guarded(UpgradeCheck.NAME, () -> UpgradeCheck.summary(configDirectory())));
+    }
+
+    private static Path configDirectory() {
+        return Path.of(ConfigLoader.configPath("config"));
     }
 
     private static void slaves(List<CheckResult> results) {
