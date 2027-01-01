@@ -193,6 +193,8 @@
   reload. SITE IMDB / !imdb now searches through the name search source, or OMDb when only an OMDb key
   is set; the old imdb.com/find scraping (url.search) is gone. Without any source it says so instead
   of "not found". See UPGRADING.txt.
+* IMDB: an NFO that arrives slowly is no longer missed. It could be read before its data was there,
+  and was then never looked up. See UPGRADING.txt.
 * perms.conf: makedir, upload, download, delete, deleteown, rename, renameown and wipe lines (and their
   regex variants) accept an optional reason="..." at the end. A user refused by that line gets
   "Access denied: <reason>". Existing lines are unchanged. See UPGRADING.txt.

@@ -338,10 +338,20 @@ public class IMDBConfig {
     public void inodeCreated(VirtualFileSystemInodeCreatedEvent event) {
         if (!event.getInode().isFile()) return;
 
-        String fileName = event.getInode().getName().toLowerCase();
-        if (!fileName.endsWith(".nfo") || fileName.endsWith("imdb.nfo")) return;
+        queueNfo(event.getInode().getName(), event.getInode().getParent());
+    }
 
-        DirectoryHandle parentDir = event.getInode().getParent();
+    /**
+     * Queues the directory of an NFO to be read, if the directory is in a race section and not excluded.
+     * Called when the file is created, which for an upload is before its data arrives, and again when
+     * the upload is done: the first read may have found an empty file.
+     *
+     * @param name      the name of the file, ignored unless it is an NFO
+     * @param parentDir the directory of the file
+     */
+    public void queueNfo(String name, DirectoryHandle parentDir) {
+        String fileName = name.toLowerCase();
+        if (!fileName.endsWith(".nfo") || fileName.endsWith("imdb.nfo")) return;
 
         SectionInterface sec = GlobalContext.getGlobalContext().getSectionManager().lookup(parentDir);
         if (!IMDBUtils.containSection(sec, getRaceSections())) return;

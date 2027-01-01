@@ -47,7 +47,7 @@ public class IMDBPostHook {
         }
 
         String fileName = request.getArgument();
-        if (!fileName.endsWith(".nfo") || fileName.endsWith("imdb.nfo"))
+        if (!fileName.toLowerCase().endsWith(".nfo") || fileName.toLowerCase().endsWith("imdb.nfo"))
             return;
 
         // The directory the file was uploaded to, not the client's current directory:
@@ -55,6 +55,16 @@ public class IMDBPostHook {
         DirectoryHandle workingDir = uploadDirectory(request, response);
         if (workingDir.isRoot()) {
             // The root directory is not part of any section
+            return;
+        }
+
+        // The file was queued when it was created, before its data arrived: if it was read since then
+        // it was still empty. Nothing happens if it is still queued. Must come before the announce
+        // thread, which waits while the NFO is queued.
+        IMDBConfig.getInstance().queueNfo(fileName, workingDir);
+
+        if (!fileName.endsWith(".nfo")) {
+            // Announced only with a lower case extension, as before
             return;
         }
 
