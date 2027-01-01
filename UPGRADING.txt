@@ -914,9 +914,9 @@ handshake. Nothing to configure.
   slave.online, slave.offline and slave.remerging lines of SITE SLAVES do not change; custom themes
   can use ${slaveversion} and ${slavejava} in them. An offline slave still shows "name:offline".
 - A slave older than this change shows version=[unknown]java=[unknown] and the master logs at WARN
-  "Slave <name> did not report its DrFTPD version, ...". It keeps working: the handshake object
-  keeps the serialVersionUID of older builds, so old slaves can connect to a new master and new
-  slaves to an old master.
+  "Slave <name> did not report its DrFTPD version, ...". This is only
+  seen with slaves of an older 5.0 build. A 4.0.x slave can't connect to a 5.0 master, because it does not
+  have the SRR plugin (see "New SRR plugin" above): upgrade the slaves together with the master.
 - When a slave reports another DrFTPD version than the master, the master logs at WARN
   "Slave <name> runs DrFTPD <slave version> but the master runs <master version>". The connection is
   not refused. Builds that differ only by git commit are not reported.
