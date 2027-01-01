@@ -193,7 +193,7 @@ public class SiteBotConfig {
             String chanKey = cfg.getProperty("channel." + i + ".chankey");
             String chanPerms = cfg.getProperty("channel." + i + ".perms");
             String blowKey = cfg.getProperty("channel." + i + ".blowkey");
-            String blowMode = cfg.getProperty("channel." + i + ".blowmode", "cbc");
+            String blowMode = cfg.getProperty("channel." + i + ".blowmode", "cbc").trim();
             // A key written FiSH style as cbc:<key> is a CBC key, the prefix is not part of it
             if (blowKey != null && blowKey.regionMatches(true, 0, "cbc:", 0, 4)) {
                 blowKey = blowKey.substring(4);

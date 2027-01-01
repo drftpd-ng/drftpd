@@ -49,10 +49,20 @@ class BlowfishManager {
      * @param ecbFallback accept incoming ECB lines when the configured mode is CBC
      */
     BlowfishManager(String key, String mode, boolean ecbFallback) {
-        _cbcMode = CBC.equals(mode.toLowerCase());
+        if (!isKnownMode(mode)) {
+            throw new IllegalArgumentException("Unknown blowfish mode: " + mode);
+        }
+        _cbcMode = CBC.equalsIgnoreCase(mode);
         _ecbFallback = ecbFallback;
         _ecb = new BlowfishECB(key);
         _cbc = new BlowfishCBC(key);
+    }
+
+    /**
+     * @return true for cbc and ecb, in any case
+     */
+    static boolean isKnownMode(String mode) {
+        return CBC.equalsIgnoreCase(mode) || ECB.equalsIgnoreCase(mode);
     }
 
     boolean isCBC() {

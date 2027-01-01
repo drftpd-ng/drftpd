@@ -11,6 +11,9 @@
 * The replies to users and the texts of the IRC bot are also there in German and French: set theme.language in
   master.conf to german or french and use SITE RELOAD. The default stays English, and your own .theme files go
   first. Replies that are not in the theme files stay in English.
+* Sitebot: with blowfish on, a channel whose blowmode is not cbc or ecb is no longer joined and an error is logged.
+  Such a line, even a typo, silently meant ECB. A channel without a blowkey no longer keeps the bot out of the
+  channels after it. See UPGRADING.txt.
 * Two uploads started at the same time into a directory a slave does not have yet no longer make one
   of them fail with "426 Transfer failed" (mkdirs failed).
 * SITE REMERGE, and a slave that remerges while it is online: deleting or wiping a release meanwhile no longer

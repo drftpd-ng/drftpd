@@ -273,6 +273,8 @@ blowfish.unencrypted.reason=Unencrypted text is not permitted
 #  you would like the bot to set on joining.
 #  The blowkey can also be written FiSH style as cbc:<key>, the prefix is removed
 #  and the channel uses CBC whatever blowmode says.
+#  blowmode is cbc (default) or ecb. The bot does not join a channel with any other
+#  blowmode or without a blowkey (when blowfish.enable=true), and logs an error.
 channel.1=#drftpd-test
 channel.1.perms=*
 channel.1.blowkey=drftpd
