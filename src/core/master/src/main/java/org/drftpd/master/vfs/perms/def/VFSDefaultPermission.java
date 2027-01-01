@@ -20,6 +20,7 @@ import org.drftpd.master.permissions.GlobPathPermission;
 import org.drftpd.master.vfs.perms.PermsLineAcl;
 import org.drftpd.master.vfs.perms.VFSPermHandler;
 
+import java.util.HashMap;
 import java.util.Map;
 import java.util.StringTokenizer;
 import java.util.regex.PatternSyntaxException;
@@ -41,7 +42,8 @@ public class VFSDefaultPermission extends VFSPermHandler {
 
     @Override
     public Map<String, String> getDirectives() {
-        return Map.of("upload", "upload",
+        // Map.of takes at most 10 entries
+        Map<String, String> directives = new HashMap<>(Map.of("upload", "upload",
                 "makedir", "makedir",
                 "delete", "delete",
                 "deleteown", "deleteown",
@@ -49,7 +51,10 @@ public class VFSDefaultPermission extends VFSPermHandler {
                 "renameown", "renameown",
                 "privpath", "privpath",
                 "download", "download",
-                "wipe", "wipe");
+                "wipe", "wipe"));
+        directives.put("filetime", "filetime");
+        directives.put("filetimeown", "filetimeown");
+        return directives;
     }
 
     @Override

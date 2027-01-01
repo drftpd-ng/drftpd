@@ -344,6 +344,13 @@ public abstract class InodeHandle implements InodeHandleInterface, Comparable<In
         return getInode().getLastModified();
     }
 
+    /**
+     * When this was uploaded, for the statistics. A file has its own, which MFMT does not change.
+     */
+    public long uploadTime() throws FileNotFoundException {
+        return lastModified();
+    }
+
     public long creationTime() throws FileNotFoundException {
         return getInode().getCreationTime();
     }

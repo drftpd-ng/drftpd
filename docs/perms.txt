@@ -22,6 +22,12 @@ rename		/site/GRP_PRE/*		=GRP =siteop
 # who can rename their own files where
 renameown	/site/*			=TRUSTED
 
+# who can change the time of any files with MFMT where (5.0)
+filetime	/site/*			=siteop
+
+# who can change the time of their own files with MFMT where (5.0)
+filetimeown	/site/*			=TRUSTED
+
 # who can create directories where
 makedir		/site*			*
 	

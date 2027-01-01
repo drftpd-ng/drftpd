@@ -105,6 +105,13 @@ method doMDTM
 perms *
 }
 
+MFMT {
+plugin org.drftpd.master.commands.dir
+class Dir
+method doMFMT
+perms *
+}
+
 MKD {
 plugin org.drftpd.master.commands.dir
 class Dir
@@ -830,7 +837,7 @@ method doSITE_HELP
 perms *
 help Duh! it does this dummy!
 help.specific ${command} <site cmd> will display specific information on that command.
-nohelp ABOR,AUTH,CDUP,CLNT,CPSV,CWD,DELE,FEAT,IDNT,LIST,MDTM,MKD,MLSD,MLST,MODE,NOOP,OPTS,PASS,PASV,PBSZ,PORT,PRET,PROT,PWD,QUIT,REST,RETR,RMD,RNFR,RNTO,SIZE,SSCN,STOR,SYST,TYPE,USER,XCRC
+nohelp ABOR,AUTH,CDUP,CLNT,CPSV,CWD,DELE,FEAT,IDNT,LIST,MDTM,MFMT,MKD,MLSD,MLST,MODE,NOOP,OPTS,PASS,PASV,PBSZ,PORT,PRET,PROT,PWD,QUIT,REST,RETR,RMD,RNFR,RNTO,SIZE,SSCN,STOR,SYST,TYPE,USER,XCRC
 }
 
 SITE IDLERS {

@@ -30,12 +30,18 @@ import org.drftpd.master.network.Checksum;
 import org.drftpd.master.network.Session;
 import org.drftpd.master.usermanager.User;
 import org.drftpd.master.vfs.*;
+import org.drftpd.master.vfs.perms.VFSPermissions;
 import org.drftpd.slave.exceptions.FileExistsException;
 
 import java.io.FileNotFoundException;
+import java.time.DateTimeException;
 import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.StringTokenizer;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 
 /**
@@ -128,7 +134,7 @@ public class Dir extends CommandInterface {
         response.setObject(USERNAME, victim.getUsername());
         response.setObject(ISFILE, victim.isFile());
         response.setObject(XFERTIME, victim.isFile() ? ((FileHandle) victim).getXfertime() : 0L);
-        response.setObject(LASTMODIFIED, victim.lastModified());
+        response.setObject(LASTMODIFIED, victim.uploadTime());
     }
 
     /**
@@ -229,6 +235,89 @@ public class Dir extends CommandInterface {
         //} else {
         //	out.write(ftpStatus.getResponse(550, request, user, null));
         //}
+    }
+
+    // MFMT: time-val of RFC 3659, one space, the path
+    private static final Pattern MFMT_ARGUMENT = Pattern.compile("([0-9]{14})(?:\\.([0-9]+))? (.+)",
+            Pattern.DOTALL);
+
+    // MFMT: how far in the future a time may be, for a client whose clock is some minutes ahead
+    private static final long MFMT_MAX_AHEAD = 5 * 60 * 1000L;
+
+    /**
+     * {@code MFMT <SP> <time-val> <SP> <pathname> <CRLF>}<br>
+     * <p>
+     * Changes the modification time of a file (draft-somers-ftp-mfxx-04). The time is UTC. Only the VFS of the
+     * master is changed, the file on the disks of the slaves keeps its own time.
+     */
+    public CommandResponse doMFMT(CommandRequest request) {
+        Matcher argument = request.hasArgument() ? MFMT_ARGUMENT.matcher(request.getArgument()) : null;
+        if (argument == null || !argument.matches()) {
+            return StandardCommandManager.genericResponse("RESPONSE_501_SYNTAX_ERROR");
+        }
+        String timeVal = argument.group(1);
+        String path = argument.group(3);
+        long time;
+        try {
+            time = parseTimeVal(timeVal, argument.group(2));
+        } catch (DateTimeException e) {
+            return StandardCommandManager.genericResponse("RESPONSE_501_SYNTAX_ERROR");
+        }
+        if (time < 0L) {
+            return new CommandResponse(550, "The time is before 1970");
+        }
+        if (time > System.currentTimeMillis() + MFMT_MAX_AHEAD) {
+            return new CommandResponse(550, "The time is in the future");
+        }
+
+        User user = request.getSession().getUserNull(request.getUser());
+        try {
+            // the same lookup and reply as MDTM, so that a hidden file looks like a missing one
+            InodeHandle inode = request.getCurrentDirectory().getInodeHandle(path, user);
+            if (!(inode instanceof FileHandle file)) {
+                return new CommandResponse(550, "Only the time of a file can be changed");
+            }
+            file.checkFileTimePermission(user);
+            if (file.isUploading()) {
+                // the end of the upload sets the time
+                return new CommandResponse(550, "The file is being uploaded");
+            }
+            file.setLastModified(time);
+        } catch (FileNotFoundException e) {
+            return StandardCommandManager.genericResponse("RESPONSE_550_REQUESTED_ACTION_NOT_TAKEN");
+        } catch (PermissionDeniedException e) {
+            logger.debug(e);
+            return StandardCommandManager.deniedResponse("RESPONSE_530_ACCESS_DENIED", e);
+        }
+        return new CommandResponse(213, "Modify=" + timeVal + "; " + path);
+    }
+
+    /**
+     * @param digits   YYYYMMDDHHMMSS, 14 ASCII digits
+     * @param fraction the digits after the dot, or null
+     * @return the time in milliseconds, what is smaller than a millisecond is left out
+     * @throws DateTimeException if there is no such date or time
+     */
+    private static long parseTimeVal(String digits, String fraction) {
+        LocalDateTime time = LocalDateTime.of(Integer.parseInt(digits.substring(0, 4)),
+                Integer.parseInt(digits.substring(4, 6)), Integer.parseInt(digits.substring(6, 8)),
+                Integer.parseInt(digits.substring(8, 10)), Integer.parseInt(digits.substring(10, 12)),
+                Integer.parseInt(digits.substring(12, 14)));
+        int millis = fraction == null ? 0 : Integer.parseInt((fraction + "00").substring(0, 3));
+        return time.toInstant(ZoneOffset.UTC).toEpochMilli() + millis;
+    }
+
+    /**
+     * FEAT lists MFMT only when perms.conf lets somebody use it. Asked on each FEAT, so SITE RELOAD is enough.
+     */
+    @Override
+    public String[] getFeatReplies() {
+        if (!"doMFMT".equals(getHandlerMethod())) {
+            return super.getFeatReplies();
+        }
+        VFSPermissions perms = GlobalContext.getConfig().getVFSPermissions();
+        return perms.hasPathPermissions("filetime") || perms.hasPathPermissions("filetimeown")
+                ? new String[]{"MFMT"} : null;
     }
 
     /**

@@ -1612,3 +1612,29 @@ old master.conf, the texts stay in English. SITE RELOAD applies a change.
   stay in English too.
 - Scripts that read other replies or the IRC announces expect the English words: check them before you change
   the language.
+
+### MFMT: changing the time of a file (5.0)
+
+"MFMT YYYYMMDDHHMMSS <path>" changes the time of a file on the site, for clients that keep the time of what they
+upload. The time is UTC. To use it:
+
+- If you have your own config/commands/ftp/core.conf, copy the MFMT entry from core.conf.dist to it.
+- Add filetimeown (the user's own files) or filetime (the files of others) to perms.conf, in the same form as
+  renameown and rename. There are also filetimeownex and filetimeex for regular expressions, and reason="..."
+  works too. Until there is such a line nobody may use MFMT, siteops included, and FEAT does not list it.
+  SITE RELOAD applies a change.
+
+      filetimeown    *   =siteop =trusted
+      filetime       *   =siteop
+
+MFMT works on files only, not on directories or links, and not on a file that is being uploaded. Times before
+1970 or more than 5 minutes in the future are refused.
+
+- Only the master keeps the new time. The file on the disks of the slaves keeps its own, and a remerge does not
+  change what the master has. If the master loses the file and a remerge finds it again, it gets the time
+  from the disk.
+- The time of the upload is kept apart, and MFMT does not change it: a deleted upload is still taken back from the
+  day, week and month statistics, and the age of the directory stays the same for autofreespace, archive and
+  SITE NEW. The race time in the announces of the zipscript does use the time of the files.
+
+Compatibility: nothing changes until you add one of these lines to perms.conf.

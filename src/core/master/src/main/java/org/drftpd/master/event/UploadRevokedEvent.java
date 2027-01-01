@@ -17,6 +17,9 @@
 package org.drftpd.master.event;
 
 import org.drftpd.master.vfs.DirectoryHandle;
+import org.drftpd.master.vfs.FileHandle;
+
+import java.io.FileNotFoundException;
 
 /**
  * Published when the site removes an already uploaded file on the uploader's behalf (for example
@@ -41,7 +44,7 @@ public class UploadRevokedEvent extends Event {
      * @param username   the user who uploaded the file
      * @param size       size of the file in bytes
      * @param xferTime   transfer time of the upload in milliseconds
-     * @param uploadTime when the file was uploaded (its last-modified time)
+     * @param uploadTime when the file was uploaded, see {@link FileHandle#uploadTime()}
      */
     public UploadRevokedEvent(DirectoryHandle directory, String fileName, String username,
                               long size, long xferTime, long uploadTime) {
@@ -52,6 +55,15 @@ public class UploadRevokedEvent extends Event {
         _size = size;
         _xferTime = xferTime;
         _uploadTime = uploadTime;
+    }
+
+    /**
+     * @param file the file that is about to be deleted
+     * @throws FileNotFoundException if it is already gone
+     */
+    public UploadRevokedEvent(FileHandle file) throws FileNotFoundException {
+        this(file.getParent(), file.getName(), file.getUsername(), file.getSize(), file.getXfertime(),
+                file.uploadTime());
     }
 
     public DirectoryHandle getDirectory() {

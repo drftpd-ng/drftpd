@@ -157,6 +157,13 @@ public abstract class CommandInterface {
         return GlobalContext.getGlobalContext().getUserManager().getUserByName(user);
     }
 
+    /**
+     * @return the handler method of this command (e.g. doUSER), null before initialize()
+     */
+    protected String getHandlerMethod() {
+        return _handlerMethod;
+    }
+
     public String[] getFeatReplies() {
         return _featReplies;
     }

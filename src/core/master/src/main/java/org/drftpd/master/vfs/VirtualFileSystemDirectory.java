@@ -73,9 +73,11 @@ public class VirtualFileSystemDirectory extends VirtualFileSystemInode {
                 (getLastModified() < inode.getLastModified() || _placeHolderLastModified)) {
             setLastModified(inode.getLastModified());
         }
-        if (getCreationTime() > inode.getLastModified() ||
-                getCreationTime() > inode.getCreationTime()) {
-            setCreationTime(inode.getCreationTime() > inode.getLastModified() ? inode.getLastModified() : inode.getCreationTime());
+        // the modification time of a file can be any time since MFMT: it must not make the directory look old
+        long created = inode.isFile() ? inode.getCreationTime()
+                : Math.min(inode.getCreationTime(), inode.getLastModified());
+        if (getCreationTime() > created) {
+            setCreationTime(created);
         }
         addSize(inode.getSize());
         addChildSlaveRefCounts(inode, inode.getSlaveRefCounts());
