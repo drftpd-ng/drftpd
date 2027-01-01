@@ -1072,6 +1072,9 @@ public class DataConnectionHandler extends CommandInterface {
         if ("doPRET".equals(method)) {
             return new String[]{"PRET"};
         }
+        if ("doREST".equals(method)) {
+            return new String[]{"REST STREAM"}; // RFC 3659
+        }
         if ("doEPRT".equals(method)) {
             return new String[]{"EPRT"};
         }
